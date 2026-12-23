@@ -132,7 +132,7 @@ NEXT = {
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
     "co create": HANDLER,             # "co deploy" after the resources block
-    "co deploy": HANDLER,             # cloud: "co status"; --to: the journalctl line
+    "co deploy": HANDLER,             # no --to: "co server add"; --to: the journalctl line
     "co host": HANDLER,               # runs until stopped; agent.py's banner is the output, or exits by raise
     "co doctor": HANDLER,             # "run 'co auth'" only when not authenticated
     "co benchmark list": HANDLER,     # empty: the schema and "check"; else "check <first invalid>"
@@ -142,7 +142,7 @@ NEXT = {
     "co eval legacy": HANDLER,        # the older evals print their own tip (LEGACY_EVAL_TIP in main.py)
     "co fetch": HANDLER,              # the page is the output; a cross-site redirect names "co fetch <target>"
     "co search": HANDLER,             # "co fetch <first result>"; a failure names "--engine ddg"
-    "co init": HANDLER,               # global: "co init ./"; project: "co deploy"
+    "co init": HANDLER,               # global: "co init ./"; project: "co deploy --to <server>"
     "co keys": HANDLER,               # "co keys --reveal" / "co status" / "co keys --ssh --write"
     "co proxy": HANDLER,              # every verb ends with a co proxy command; exits by raise
     "co remote-browser": HANDLER,     # prints the remote's next_actions; exits by raise
@@ -209,6 +209,19 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co imessage listen": "co imessage receive --timeout 0",
+    "co imessage receive": "co imessage reply <message-id>",
+    "co imessage send": "co imessage receive --timeout 0",
+    "co imessage reply": "co imessage receive --timeout 0",
+    "co imessage done": "co imessage receive --timeout 0",
+    "co imessage edit": "co imessage log",
+    "co imessage delete": "co imessage log",
+    "co imessage react": "co imessage log",
+    "co imessage check": HANDLER,  # names what is missing: macOS, Full Disk Access, sign-in
+    "co imessage ls": "co imessage receive --timeout 0",
+    "co imessage chats": HANDLER,
+    "co imessage log": "co imessage ls",
+    "co imessage consume": "co imessage ls",
     "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
@@ -247,6 +260,20 @@ NEXT = {
     "co slack chats": HANDLER,
     "co slack log": "co slack ls",
     "co slack consume": "co slack ls",
+    "co github watch": "co github check",
+    "co github unwatch": "co github watches",
+    "co github watches": "co github check",
+    "co github issues": "co github issue <owner/repo> <number>",
+    "co github pulls": "co github watch <owner/repo>",
+    "co github issue": "co github watch <owner/repo>",
+    "co github listen": "co github receive --timeout 0",
+    "co github receive": "co github done <message-id>",
+    "co github done": "co github receive --timeout 0",
+    "co github check": HANDLER,  # every branch of _report_connection names its own
+    "co github ls": "co github receive --timeout 0",
+    "co github chats": HANDLER,
+    "co github log": "co github ls",
+    "co github consume": "co github ls",
     # The read verbs (#2051) print their own Next: after the results, naming a
     # real id from them; this table's line would print first in a pipe.
     "co slack channels": HANDLER,
@@ -329,6 +356,7 @@ NEXT = {
     "co teams channels": HANDLER,
     "co outlook calendar *": HANDLER,
     "co gcalendar *": HANDLER,
+    "co gsc *": HANDLER,  # JSON is the result. Errors include recovery guidance.
     "co gdrive *": HANDLER,
     "co gsheet list": HANDLER,       # names the first sheet's id
     "co gsheet read": "co gsheet update <sheet> --row <n> --set COLUMN=VALUE",

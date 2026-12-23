@@ -25,7 +25,7 @@ from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
 from .page_runs import added_counts
-from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
+from .service import mail_client, notebook_today, notebook_zone, now, run_logs, run_sync, status, subscriptions
 
 # At most this many calls for the first run's portion. It was "everything but
 # two", which at the old cap of 6 meant 4; at the default cap of 50 it would
@@ -707,11 +707,25 @@ def _owner_due(root: Path) -> list[dict]:
     today = notebook_today(root)
     from .catchup import key, marker, number
     tried = read_json(marker(root, "owner-refresh.json"), {}).get("date", "")
-    if (number(root) is None and read and read >= today) or tried == key(root, today):
+    unread = _only_quick(root, record, read)
+    if (number(root) is None and read and read >= today and not unread) or tried == key(root, today):
         return []
-    days = min(RETRY_DAYS, (today - read).days + 1) if read else RETRY_DAYS
+    days = min(RETRY_DAYS, (today - read).days + 1) if read and not unread else RETRY_DAYS
     return [{'record': record, 'kind': 'owner', 'mode': 'owner', 'days': days,
              'addresses': owner['addresses'], 'last_activity': ''}]
+
+
+def _only_quick(root, record, read) -> bool:
+    """The first run wrote the owner's quick page and never came to the whole one (#2172).
+
+    Stamped "investigated" like any other, it was then read from yesterday on, and the
+    month before was read by nobody."""
+    run = next((run for run in run_logs(root) if run.get("phase") == "investigate me" and run.get("record") == record
+                and run.get("outcome") == "completed"), {})
+    if not run.get("quick"):
+        return False
+    written = datetime.fromisoformat(run["started_at"]).astimezone(notebook_zone(read_config(root))).date()
+    return read is None or read <= written
 
 
 def _owner(root, row, *, clients, subscriptions):
@@ -746,7 +760,7 @@ def _maintain_again(root, record, entry, config) -> dict:
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         task = prepare_retry(root, record, entry, config)
         if task is None:
-            return {'changed': [], 'refused': 0, 'report': 'Feedback targets already processed or unavailable'}
+            return {'changed': [], 'refused': 0, 'report': 'No material available for this page on this retry'}
         from . import feedback
         material, managed, progress, kind = (task[key] for key in ("material", "managed", "progress", "kind"))
         def finished(page, result):
@@ -756,7 +770,7 @@ def _maintain_again(root, record, entry, config) -> dict:
         _hold_for_refused(root, result, material)
         if result['refused']:
             raise RunFailed(result['refusals'][0]['errors'][0], result.get('usage'))
-        forget_refusal(root, record)
+        forget_refusal(root, record, task.get("accepted_sources"))
     return result
 
 
@@ -793,4 +807,15 @@ def prepare_retry(root, record, entry, config):
         if not material:
             forget_refusal(root, record, [item['source'] for item in managed])
             return None
-    return {"material": material, "managed": managed, "progress": progress, "kind": kind}
+    from .leads import held_wechat_material
+    from .refusals import material_sources
+    retry = {"material": material, "managed": managed, "progress": progress, "kind": kind}
+    scoped = held_wechat_material(Notebook(root), record, material, retry=True)
+    if not scoped:
+        return None
+    if scoped != material:
+        sources = material_sources(scoped)
+        if any(source.startswith("wechat:") for source in sources):
+            sources.append("wechat")
+        retry.update(material=scoped, kind=scoped[0].get("source", "").split(":", 1)[0], accepted_sources=sources)
+    return retry

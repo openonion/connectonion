@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.9a4"
+version = "1.9.9a5"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -13,16 +13,18 @@ authors = [
     { name = "ConnectOnion Team", email = "pypi@connectonion.com" }
 ]
 keywords = [
-    "ai",
-    "agent",
+    "ai-agent",
+    "cli",
+    "agent-harness",
+    "claude-code",
+    "codex",
+    "mcp",
+    "gmail-cli",
+    "google-drive-cli",
+    "whatsapp-cli",
+    "browser-automation",
     "llm",
-    "tools",
-    "openai",
     "automation",
-    "debugging",
-    "interactive-debugging",
-    "breakpoints",
-    "xray",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -82,7 +84,7 @@ dependencies = [
     # `--disable-blink-features=AutomationControlled`, and navigator.webdriver must be false.
     "patchright==1.61.2",
     "charset-normalizer>=3.0.0",
-    "pypdf>=6.21.4",
+    "pypdf>=7.2.0",
     "Pillow>=13.0.0",
     "python-pptx>=1.0.0",
     "python-docx>=1.1.0",
@@ -168,7 +170,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/openonion/connectonion"
+Homepage = "https://www.connectonion.com"
 Documentation = "https://docs.connectonion.com"
 Repository = "https://github.com/openonion/connectonion"
 "Bug Tracker" = "https://github.com/openonion/connectonion/issues"
@@ -271,6 +273,7 @@ include = [
     "connectonion/**/*.proto",
     "connectonion/**/*.example",
     "connectonion/**/*.js",
+    "connectonion/useful_tools/browser_tools/tab_groups_extension/manifest.json",
     "connectonion/cli/templates/**/Dockerfile",
 ]
 

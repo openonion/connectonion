@@ -1,8 +1,9 @@
 """The raw material in co rem's index (#2067): mail, typed session messages and runs, by id.
 
-Bodies stay where they are -- one JSON per archived mail, one JSONL per
-project -- and a row says where: `body_path`, and `body_line` for a JSONL. The
-index is for finding and ordering; reading a body is the thread view's job.
+Bodies stay where they are. A mail's is in `notebook.db` under the same provider
+and ID (mail_store.py); a session message's is one line of its project's JSONL,
+which `body_path` and `body_line` name. The index is for finding and ordering;
+reading a body is the thread view's job.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 
+from . import mail_store
 from .files import read_json, state_path
 from .store_build import dumps, insert, map_state, reconcile, thread_key, utc
 
@@ -46,29 +48,24 @@ def owner_addresses(root: Path) -> set:
                                    *archive.get("owner_addresses", [])]}
 
 
-def _mail_row(root: Path, row: dict, owner: set) -> dict:
+def mail_row(row: dict, owner: set) -> dict:
     from .mail import _address, _addresses
-    from .mail_archive import message_path, observed_message_path
     provider, message_id = row["source"], row["id"]
     sender, to, cc = _address(row.get("from", "")), _addresses(row.get("to")), _addresses(row.get("cc"))
     # Who the conversation is with: From and To, never the owner, never Cc.
     counterparts = sorted(({sender, *to} - owner) - {""})
-    path = message_path(root, provider, message_id)
-    if not path.is_file():
-        path = observed_message_path(root, provider, message_id)
     # The provider's thread when the inventory recorded it; before that, subject and counterparts.
     thread = (f"mail:{provider}:{row['thread']}" if row.get("thread") else
               "mail:" + thread_key(provider, subject_key(row.get("subject", "")), ",".join(counterparts)))
     return {"id": f"{provider}:{message_id}", "source": provider, "thread": thread,
             "sender": sender, "recipients": dumps(to + cc), "time": utc(row.get("date", "")),
-            "subject": row.get("subject", ""), "body_line": None,
-            "body_path": path.relative_to(root / ".state").as_posix() if path.is_file() else None}
+            "subject": row.get("subject", ""), "body_line": None, "body_path": None}
 
 
 def build_mail(db, root: Path) -> None:
     from .mail_archive import mail_metadata
     owner = owner_addresses(root)
-    rows = [_mail_row(root, row, owner) for row in mail_metadata(root)]
+    rows = [mail_row(row, owner) for row in mail_metadata(root)]
     reconcile(db, "messages", rows, ("id",), scope="thread like 'mail:%'")
 
 
@@ -107,23 +104,18 @@ def build_runs(db, root: Path) -> None:
 
 def archived_message(root: Path, row: dict):
     """The saved source record, including its input limits; None if not archived."""
-    if not row.get("body_path"):
+    if row.get("source") in mail_store.PROVIDERS:
+        return mail_store.find(root, row["source"], row["id"].removeprefix(row["source"] + ":"))
+    if not row.get("body_path") or not row.get("body_line"):
         return None
     path = state_path(root, row["body_path"])
     if not path.is_file():
         return None
-    if row.get("body_line"):
-        stat = path.stat()
-        lines = _jsonl_lines(path, stat.st_mtime_ns, stat.st_size)
-        number = row["body_line"]
-        saved = json.loads(lines[number - 1]) if 0 < number <= len(lines) else None
-        return saved if saved and saved.get("source") == row.get("id") else None
-    saved = read_json(path, {})
-    provider = row.get("source")
-    if provider in ("gmail", "outlook") and (
-            saved.get("provider") != provider or f"{provider}:{saved.get('id')}" != row.get("id")):
-        return None
-    return saved
+    stat = path.stat()
+    lines = _jsonl_lines(path, stat.st_mtime_ns, stat.st_size)
+    number = row["body_line"]
+    saved = json.loads(lines[number - 1]) if 0 < number <= len(lines) else None
+    return saved if saved and saved.get("source") == row.get("id") else None
 
 
 @lru_cache(maxsize=8)
@@ -133,7 +125,7 @@ def _jsonl_lines(path: Path, mtime_ns: int, size: int) -> tuple[str, ...]:
 
 
 def body(root: Path, row: dict):
-    """The text of one message, read from its file; None when it was never archived."""
+    """The text of one message; None when it was never archived."""
     saved = archived_message(root, row)
     return saved.get("text" if row.get("body_line") else "body") if saved else None
 

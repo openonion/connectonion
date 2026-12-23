@@ -909,7 +909,7 @@ def old_host_here(host, monkeypatch):
     while not live_host._info(port):
         assert process.poll() is None and time.monotonic() < deadline, "the stub Host did not answer"
     live_host.write_json(host.routes["identity_dir"] / "rem-live-host.json", {
-        "address": "owner", "pid": process.pid, "port": port, "command": " ".join(args[1:])})
+        "address": "owner", "install": live_host._install(), "pid": process.pid, "port": port, "command": " ".join(args[1:])})
     yield process, port
     process.kill()
     process.wait()
@@ -1222,3 +1222,58 @@ def test_a_bots_memory_is_edited_from_its_profile(host, monkeypatch):
     assert post(action="forget", bot="bots/research", number=1) == (200, {"memory": []})
     assert post(action="forget", bot="bots/research", number="1")[0] == 409
     reader.owner_changed.assert_not_called()
+
+
+def test_separate_runtime_prewarm_keeps_running_host_snapshot_and_work(host, cache, monkeypatch, tmp_path):
+    root = host.root
+    saved = reader._reader_install()
+    version = [0, 0, *saved]
+
+    def publish(label):
+        reader._publish(root, {"full": ({"data.json": label}, "", 0)}, version)
+
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "host"))
+    publish("host")
+    own = reader.page_path(root, "data.json")
+    signals = [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+    pending = reader._cached(root, "pending-full")
+    pending.write_text("requested")
+    reader._cached(root, "failed.json").write_text("{}")
+    with monkeypatch.context() as cli:
+        cli.setattr(sys, "prefix", str(tmp_path / "cli"))
+        assert not reader.page_path(root, "data.json")
+        assert not reader._cached(root, "pending-full").exists()
+        assert not reader._cached(root, "failed.json").exists()
+        assert signals == [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+        for i in range(3):
+            publish(f"cli-{i}")
+        other = reader.page_path(root, "data.json")
+        assert other.read_text() == "cli-2"
+    assert reader.page_path(root, "data.json") == own
+    assert own.read_text() == "host"
+    assert pending.is_file()
+    for i in range(3):
+        publish(f"host-{i}")
+    assert other.read_text() == "cli-2"
+    assert not own.exists()
+
+
+def test_bot_delivery_requires_owner_cookie_and_published_file(host):
+    from connectonion.rem import bot_files, bots
+
+    bots.provision(host.root)
+    folder = host.root.parent / 'output'
+    folder.mkdir()
+    (folder / 'brief.txt').write_bytes(b'one')
+    files = bot_files.capture(host.root, folder)
+    message = {'role': 'assistant', 'content': 'Brief', 'rem_files': files}
+    record = SimpleNamespace(session={'messages': [message]})
+    host.routes.update(bot_storage={'bot-code': record}, bot_registry={})
+    data = json.dumps(dict(action='file', bot='bots/code', id=files[0]['id'])).encode()
+    args = host.routes, 'POST', '/rem/bots'
+    assert call(*args, body=data)[0] == 401
+    cookie = f'co_rem={host.token}'
+    status, _, body = call(*args, cookie=cookie, body=data)
+    assert status == 200 and json.loads(body) == {**files[0], 'data': 'b25l'}
+    message['internal'] = True
+    assert call(*args, cookie=cookie, body=data)[0] == 409

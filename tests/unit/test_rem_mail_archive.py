@@ -3,56 +3,48 @@
 import json
 import os
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from connectonion.rem.config import prepare
 from connectonion.rem.investigate import gather
 from connectonion.rem.mail_archive import archive_init, person_index_path, project_index_path
 from connectonion.rem.map import build_map
+from tests.utils.rem_mail import save_mail
 
 
-def test_mail_metadata_memo_tracks_observations_and_inventory(tmp_path, monkeypatch):
-    from connectonion.rem import mail_archive as archive
-    from connectonion.rem.files import state_path, write_json
+def test_mail_metadata_memo_tracks_saved_mail_and_inventory(tmp_path, monkeypatch):
+    from connectonion.rem import mail_archive as archive, mail_store
+    from connectonion.rem.files import state_path
 
     prepare(tmp_path)
-    observed = state_path(tmp_path, 'mail/observed-metadata/gmail/one.json')
-    observed.parent.mkdir(parents=True)
-    row = {'type': 'mail', 'source': 'gmail', 'id': 'one', 'subject': 'Observed'}
-    write_json(observed, row)
+    save_mail(tmp_path, 'gmail', 'one', subject='Observed', body='Hello')
     inventory = state_path(tmp_path, 'source-inventory.jsonl')
-    inventory.write_text(json.dumps({**row, 'subject': 'Initial'}) + '\n')
+    listed = {'type': 'mail', 'source': 'gmail', 'id': 'one', 'subject': 'Initial'}
+    inventory.write_text(json.dumps(listed) + '\n')
     reads = []
-    original = Path.read_text
-
-    def read(path, *args, **kwargs):
-        reads.append(path)
-        return original(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, 'read_text', read)
+    original = mail_store.headers
+    monkeypatch.setattr(mail_store, 'headers', lambda root: reads.append(root) or original(root))
     first = archive.mail_metadata(tmp_path)
     second = archive.mail_metadata(tmp_path)
-    assert reads == [observed, inventory]
-    assert first == second == [{**row, 'subject': 'Initial'}]
+    assert len(reads) == 1
+    assert first == second == [listed]
     assert first is not second and first[0] is second[0]
     first.clear()
     assert archive.mail_metadata(tmp_path) == second
 
-    stat = observed.stat()
-    os.utime(observed, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
-    assert archive.mail_metadata(tmp_path) == second
-    assert reads == [observed, inventory] * 2
-
-    added = observed.with_name('two.json')
-    write_json(added, {**row, 'id': 'two'})
-    assert len(archive.mail_metadata(tmp_path)) == 2
-    assert reads[-3:] == [observed, added, inventory]
-
+    save_mail(tmp_path, 'gmail', 'two', body='Again')
+    assert len(archive.mail_metadata(tmp_path)) == 2 and len(reads) == 2
     with inventory.open('a') as output:
-        output.write(json.dumps({**row, 'id': 'three'}) + '\n')
-    assert len(archive.mail_metadata(tmp_path)) == 3
-    assert reads[-3:] == [observed, added, inventory]
-    assert len(reads) == 10
+        output.write(json.dumps({**listed, 'id': 'three'}) + '\n')
+    assert len(archive.mail_metadata(tmp_path)) == 3 and len(reads) == 3
+
+
+def test_mail_dropped_by_a_later_map_keeps_its_place_in_the_index(tmp_path):
+    """#2626: a new map writes a new inventory; bodies saved under the one before it lost their index rows."""
+    from connectonion.rem.mail_archive import mail_metadata
+
+    prepare(tmp_path)
+    save_mail(tmp_path, 'gmail', 'earlier', {'from': 'mia@example.test', 'subject': 'Terms'}, body='Agreed.', thread='t')
+    assert [(row['id'], row['subject'], row['thread']) for row in mail_metadata(tmp_path)] == [('earlier', 'Terms', 't')]
 
 
 def test_mail_metadata_memo_tracks_missing_inventory(tmp_path):
@@ -71,7 +63,7 @@ def test_mail_metadata_memo_tracks_missing_inventory(tmp_path):
 
 def test_org_mail_excludes_owner_and_notice_membership_in_archive_and_observations(tmp_path):
     from connectonion.rem.files import state_path, write_json
-    from connectonion.rem.mail_archive import domain_material, message_path, retain_message
+    from connectonion.rem.mail_archive import domain_material, retain_message
 
     prepare(tmp_path)
     now = datetime.now(timezone.utc)
@@ -98,7 +90,7 @@ def test_org_mail_excludes_owner_and_notice_membership_in_archive_and_observatio
                    'date': (now - timedelta(days=1)).isoformat(), 'subject': 'Pilot'}
             retain_message(tmp_path, 'gmail', row, native, fetched_at=now.isoformat())
             if storage == 'initial':
-                write_json(message_path(tmp_path, 'gmail', row['id']), {'provider': 'gmail', **row, 'body': native})
+                save_mail(tmp_path, 'gmail', row['id'], row, body=native)
 
     for observed in (False, True):
         material, _, _ = domain_material(tmp_path, ['mail.example.ai', 'example.ai'], include_observed=observed)
@@ -117,7 +109,6 @@ def test_org_mail_excludes_owner_and_notice_membership_in_archive_and_observatio
 
 def test_org_archive_exclusion_coverage_uses_the_requested_window_and_subscriptions(tmp_path):
     from connectonion.rem.files import state_path, write_json
-    from connectonion.rem.mail_archive import message_path
 
     prepare(tmp_path)
     now = datetime.now(timezone.utc)
@@ -127,8 +118,8 @@ def test_org_archive_exclusion_coverage_uses_the_requested_window_and_subscripti
     write_json(state_path(tmp_path, 'map.json'), {
         'automated_correspondents': [{'address': 'billing@service.example.net'}]})
     for provider, native, age in [('gmail', 'current', 1), ('gmail', 'old', 90), ('outlook', 'unsubscribed', 1)]:
-        write_json(message_path(tmp_path, provider, native), {
-            'provider': provider, 'id': native, 'from': 'billing@service.example.net',
+        save_mail(tmp_path, provider, native, {
+            'from': 'billing@service.example.net',
             'to': ['owner@example.ai'], 'date': (now - timedelta(days=age)).isoformat(), 'body': 'Invoice'})
     items, coverage = gather('Example', ['example.ai'], days=20, clients={},
                              subscriptions={'outlook': {'unsubscribed': True}},
@@ -296,7 +287,7 @@ def test_org_new_exact_thread_reply_keeps_the_cited_older_original(tmp_path):
 
 def test_live_gather_retains_full_mail_and_recipients_outside_init_inventory(tmp_path):
     from connectonion.rem.files import read_json, state_path
-    from connectonion.rem.mail_archive import observed_message_path
+    from connectonion.rem import mail_store
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
     prepare(tmp_path)
@@ -314,7 +305,7 @@ def test_live_gather_retains_full_mail_and_recipients_outside_init_inventory(tmp
                       subscriptions={}, archive_root=tmp_path, record='people/mentor.md')
     assert len(items) == 1 and 'Previous proposal.' not in items[0]['text']
     assert items[0]['participants'] == {key: row[key] for key in ('from', 'to', 'cc')}
-    saved = read_json(observed_message_path(tmp_path, 'outlook', row['id']), {})
+    saved = mail_store.find(tmp_path, 'outlook', row['id'])
     assert saved['body'] == raw and saved['fetched_at'] and saved['retained_at']
     assert items[0]['captured_at'] == saved['fetched_at']
     assert items[0]['retained_at'] == saved['retained_at']
@@ -340,7 +331,8 @@ def test_live_gather_retains_full_mail_and_recipients_outside_init_inventory(tmp
 def test_recovered_citation_keeps_unknown_retrieval_and_initial_coverage(tmp_path):
     import hashlib
     from connectonion.rem.files import atomic_write, read_json, state_path, write_json
-    from connectonion.rem.mail_archive import observed_message_path, retain_message, saved_share, domain_material
+    from connectonion.rem.mail_archive import retain_message, saved_share, domain_material
+    from connectonion.rem import mail_store
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
     prepare(tmp_path)
@@ -356,9 +348,9 @@ def test_recovered_citation_keeps_unknown_retrieval_and_initial_coverage(tmp_pat
     retain_message(tmp_path, 'outlook', row, raw, fetched_at='', input_scope=scope)
     assert saved_share(tmp_path) == (0, 10)
     assert domain_material(tmp_path, ['example.org'])[0]['outlook'] == []
-    first = read_json(observed_message_path(tmp_path, 'outlook', row['id']), {})
+    first = mail_store.find(tmp_path, 'outlook', row['id'])
     retain_message(tmp_path, 'outlook', row, 'Later provider rendering', fetched_at='2026-10-03T10:00:00Z')
-    assert read_json(observed_message_path(tmp_path, 'outlook', row['id']), {}) == first
+    assert mail_store.find(tmp_path, 'outlook', row['id']) == first
     assert first['body'] == raw and first['fetched_at'] == '' and first['retained_at']
     assert state_path(tmp_path, 'source-inventory.jsonl').read_text() == inventory
     assert read_json(state_path(tmp_path, 'mail/archive.json'), {}) == manifest
@@ -370,8 +362,7 @@ def test_recovered_citation_keeps_unknown_retrieval_and_initial_coverage(tmp_pat
     assert context['retained_at'] == first['retained_at']
     assert context['input_scope'] == scope and context['body_format'] == first['body_format']
     assert cited_context(tmp_path, [{'text': 'No citations'}]) == {}
-    assert os.stat(observed_message_path(tmp_path, 'outlook', row['id'])).st_mode & 0o777 == 0o600
-    assert os.stat(state_path(tmp_path, 'mail/observed/outlook')).st_mode & 0o777 == 0o700
+    assert os.stat(tmp_path / 'notebook.db').st_mode & 0o777 == 0o600
     index = person_index_path(tmp_path, 'people/mentor.md')
     index.parent.mkdir(parents=True)
     index.write_text('')
@@ -389,7 +380,8 @@ def test_recovered_citation_keeps_unknown_retrieval_and_initial_coverage(tmp_pat
 
 def test_initial_metadata_and_body_win_while_new_exact_thread_replies_are_added(tmp_path):
     from connectonion.rem.files import state_path, write_json
-    from connectonion.rem.mail_archive import mail_metadata, message_path, person_material, retain_message
+    from connectonion.rem.mail_archive import mail_metadata, person_material, retain_message
+    from connectonion.rem import mail_store
     prepare(tmp_path)
     write_json(state_path(tmp_path, 'mail/archive.json'), {
         'phase': 'complete', 'providers': ['outlook'], 'owner_addresses': ['me@example.org'],
@@ -399,12 +391,11 @@ def test_initial_metadata_and_body_win_while_new_exact_thread_replies_are_added(
                 'date': '2026-10-01T00:00:00Z', 'subject': 'Scope'}
     inventory = state_path(tmp_path, 'source-inventory.jsonl')
     inventory.write_text(json.dumps(original) + '\n')
-    path = message_path(tmp_path, 'outlook', 'shared')
-    snapshot = {**original, 'provider': 'outlook', 'body': 'Original request.'}
-    write_json(path, snapshot)
+    save_mail(tmp_path, 'outlook', 'shared', original, body='Original request.')
+    snapshot = mail_store.find(tmp_path, 'outlook', 'shared')
     index = person_index_path(tmp_path, 'people/member.md')
     index.parent.mkdir(parents=True)
-    index.write_text(json.dumps({'provider': 'outlook', 'id': 'shared', 'message': str(path.relative_to(tmp_path))}) + '\n')
+    index.write_text(json.dumps({'provider': 'outlook', 'id': 'shared'}) + '\n')
     retain_message(tmp_path, 'outlook', {**original, 'thread_id': 'later-thread'},
                    'Changed rendering.', fetched_at='2026-10-03T12:00:00Z')
     for native, thread in [('correct-reply', 'original-thread'), ('wrong-reply', 'later-thread')]:
@@ -418,41 +409,7 @@ def test_initial_metadata_and_body_win_while_new_exact_thread_replies_are_added(
     assert {item['thread'] for item in material['outlook']} == {'mail:outlook:original-thread'}
     assert material['outlook'][1]['relationship_scope'] and material['outlook'][1]['role'] == 'user'
     assert (start.isoformat(), end.isoformat()) == ('2026-10-01T00:00:00+00:00', '2026-10-03T00:00:00+00:00')
-    assert json.loads(path.read_text()) == snapshot
-
-
-def test_observed_direct_membership_uses_saved_headers_not_only_metadata(tmp_path):
-    from connectonion.rem.files import read_json, state_path, write_json
-    from connectonion.rem.mail_archive import person_material, retain_message
-    prepare(tmp_path)
-    write_json(state_path(tmp_path, 'mail/archive.json'), {
-        'phase': 'complete', 'providers': ['outlook'], 'owner_addresses': ['me@example.org'],
-        'range_start': '2026-10-01T00:00:00+00:00', 'range_end': '2026-10-03T00:00:00+00:00'})
-    index = person_index_path(tmp_path, 'people/member.md')
-    index.parent.mkdir(parents=True)
-    index.write_text('')
-    row = {'id': 'unrelated', 'thread_id': 'scope', 'from': 'lead@school.example',
-           'to': ['other@school.example'], 'cc': [], 'date': '2026-10-01T00:00:00Z', 'subject': 'Scope'}
-    retain_message(tmp_path, 'outlook', row, 'Mentions member@school.example in body only.', fetched_at='')
-    metadata = next(state_path(tmp_path, 'mail/observed-metadata/outlook').glob('*.json'))
-    write_json(metadata, {**read_json(metadata, {}), 'cc': ['member@school.example']})
-    material, _, _ = person_material(tmp_path, 'people/member.md', handles=['member@school.example'])
-    assert material['outlook'] == []
-
-
-def test_mail_metadata_rejects_linked_provider_directory(tmp_path):
-    import pytest
-    from connectonion.rem.files import RemError, state_path
-    from connectonion.rem.mail_archive import mail_metadata
-    prepare(tmp_path)
-    outside = tmp_path / 'outside'
-    outside.mkdir()
-    (outside / 'mail.json').write_text('{}')
-    folder = state_path(tmp_path, 'mail/observed-metadata')
-    folder.mkdir(parents=True)
-    (folder / 'outlook').symlink_to(outside, target_is_directory=True)
-    with pytest.raises(RemError, match='Symlinks'):
-        mail_metadata(tmp_path)
+    assert mail_store.find(tmp_path, 'outlook', 'shared') == snapshot
 
 
 def test_material_keeps_named_corecipients_separate_from_the_reply_author():
@@ -472,7 +429,7 @@ def test_material_keeps_named_corecipients_separate_from_the_reply_author():
 
 def test_person_archive_keeps_exact_thread_replies_after_cc_member_is_dropped(tmp_path):
     from connectonion.rem.files import state_path, write_json
-    from connectonion.rem.mail_archive import message_path, person_material
+    from connectonion.rem.mail_archive import person_material
     from connectonion.rem.fact_extract import extract
     prepare(tmp_path)
     record = "people/member.md"
@@ -494,13 +451,12 @@ def test_person_archive_keeps_exact_thread_replies_after_cc_member_is_dropped(tm
     state_path(tmp_path, "source-inventory.jsonl").write_text("".join(
         json.dumps({"type": "mail", "subject": "Scope approval", **r}) + "\n" for r in rows))
     for row in rows:
-        write_json(message_path(tmp_path, row["source"], row["id"]), {
-            **row, "provider": row["source"], "subject": "Scope approval",
+        save_mail(tmp_path, row["source"], row["id"], row, **{
+            "subject": "Scope approval",
             "body": "Approved with additions." if row["id"] == "approval" else "Please approve."})
     index = person_index_path(tmp_path, record)
     index.parent.mkdir(parents=True, exist_ok=True)
-    index.write_text(json.dumps({"provider": "outlook", "id": "request", "roles": ["cc"],
-        "message": str(message_path(tmp_path, "outlook", "request").relative_to(tmp_path))}) + "\n")
+    index.write_text(json.dumps({"provider": "outlook", "id": "request", "roles": ["cc"]}) + "\n")
     material, _, _ = person_material(tmp_path, record)
     items = material["outlook"]
     assert len(items) == 2 and not material["gmail"]
@@ -555,15 +511,16 @@ def test_init_archive_is_private_resumable_and_people_read_it_without_listing(tm
     a, b = by_address["a@example.org"], by_address["b@example.org"]
     assert len(person_index_path(tmp_path, a).read_text().splitlines()) == 2
     assert len(person_index_path(tmp_path, b).read_text().splitlines()) == 2
-    stored = list((tmp_path / ".state/mail/messages/gmail").glob("*.json"))
-    assert len(stored) == 3  # shared message is indexed twice, stored once
-    assert all(os.stat(path).st_mode & 0o777 == 0o600 for path in stored)
+    from connectonion.rem import mail_store
+    assert mail_store.count(tmp_path) == {"gmail": 3}  # shared message is indexed twice, stored once
+    assert os.stat(tmp_path / "notebook.db").st_mode & 0o777 == 0o600
+    assert not (tmp_path / ".state/mail/messages").exists()
     assert "body shared" not in (tmp_path / a).read_text()
     # Other people's mail is owner-only at every level, and no page outside
     # .state carries a body.
-    for folder in ("mail", "mail/messages", "mail/messages/gmail", "mail/people", "mail/projects"):
+    for folder in ("mail", "mail/people", "mail/projects"):
         assert os.stat(tmp_path / ".state" / folder).st_mode & 0o777 == 0o700
-    pages = [path for path in tmp_path.rglob("*") if path.is_file() and ".state" not in path.parts]
+    pages = [path for path in tmp_path.rglob("*.md") if ".state" not in path.parts]
     assert pages and not [path for path in pages if "body shared" in path.read_text(errors="ignore")]
     # Map metadata is persisted by the CLI after archiving; mimic that handoff.
     from connectonion.rem.files import state_path, write_json

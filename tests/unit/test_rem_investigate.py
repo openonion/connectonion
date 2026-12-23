@@ -1675,6 +1675,17 @@ def test_investigation_reads_the_main_checkout_not_a_stale_agent_worktree(tmp_pa
     assert inv.project_file_inventory(page) == [str(main / 'pyproject.toml')]
 
 
+def test_project_paths_resolves_a_windows_path_from_an_imported_page(monkeypatch, tmp_path):
+    from connectonion.rem import investigate
+
+    project = tmp_path / "Projects" / "PROJECT_NAME"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(investigate, "local_path", lambda value: str(project))
+    page = "# Project\n\n## Paths\n- D:\\Projects\\PROJECT_NAME\n\n## Sources\n"
+
+    assert inv.project_paths(page) == [str(project)]
+
+
 # ------------------------------------------------ #1974: no stamp without material
 
 
@@ -2747,7 +2758,7 @@ def test_a_search_the_provider_refuses_is_reported_not_fatal(tmp_path):
 @pytest.mark.parametrize("provider", ["gmail", "outlook"])
 def test_mail_search_retains_returned_bodies_only(tmp_path, provider):
     """2026-10-16 trial: Zia Tanaka's searched citation had no archived body."""
-    from connectonion.rem.mail_archive import message_path, observed_message_path
+    from connectonion.rem import mail_store
 
     body = "--- Email Body ---\nCompany: OpenOnion"
     reads = []
@@ -2769,15 +2780,12 @@ def test_mail_search_retains_returned_bodies_only(tmp_path, provider):
 
     assert item["text"] == body
     assert reads == ["m1"]
-    saved = observed_message_path(tmp_path, provider, "m1")
-    assert saved.is_file()
-    snapshot = json.loads(saved.read_text())
+    snapshot = mail_store.find(tmp_path, provider, "m1")
     assert snapshot["body"] == body
     assert snapshot["fetched_at"] and snapshot["retained_at"]
     assert snapshot["input_scope"] == "Provider read during investigation; not initial-window coverage."
     for message_id in ("m2", "m3"):
-        assert not message_path(tmp_path, provider, message_id).exists()
-        assert not observed_message_path(tmp_path, provider, message_id).exists()
+        assert mail_store.find(tmp_path, provider, message_id) is None
 
 
 def test_automated_senders_are_left_out_of_search_answers(tmp_path):
@@ -3707,7 +3715,7 @@ def test_an_investigated_page_is_appended_to_with_its_own_task_and_the_archive(t
     assert page["append"] is True
     task = next(item for item in seen if item.get("source") == "investigation:append")
     assert "Markdown patch" in task["text"] and "Superseded:" in task["text"]
-    assert str(root / ".state" / "mail") in task["text"]
+    assert f"co rem --root {root} search TEXT --mail" in task["text"]
     assert result["mode"] == "append"
 
 

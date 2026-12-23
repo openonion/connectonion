@@ -144,11 +144,9 @@ function hubPage(title, groups, top = [], tail = []) {
     ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
 }
 function memoryHub() {
-  const find = el("input", { type: "search", class: "hub-find control-field", placeholder: t("Search the notebook"), "aria-label": t("Search the notebook") });
-  find.onkeydown = event => { if (event.key === "Enter" && find.value.trim()) location.hash = "q=" + encodeURIComponent(find.value.trim()); };
   const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
-  const top = [el("div", {class:"hub-top"}, [find])];
+  const top = [];
   if (!REM.shared && !REM.records.length)
     top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
   hubPage(t("Memory"), MEMORY_SECTIONS, top);
@@ -1299,6 +1297,7 @@ if (typeof lastPass === "function") {
     const runChangedSet = new Set();
     for (const run of runs) for (const path of run.changed || []) if (byPath(path) && path !== "skills/catalog/index.md") runChangedSet.add(path);
     const startDay = localNightDay(windowStart), endDay = localNightDay(latest);
+    // A new date on a page is not a rewrite: only a run's own record counts as changed (#2629).
     const stampChangedSet = new Set();
     for (const r of listedRecords()) {
       if (runChangedSet.has(r.path)) continue;
@@ -1307,13 +1306,16 @@ if (typeof lastPass === "function") {
     }
     const runChanged = [...runChangedSet].map(byPath).sort(byActivity);
     const stampChanged = [...stampChangedSet].map(byPath).sort(byActivity);
-    const changed = [...new Set([...runChangedSet, ...stampChangedSet])].map(byPath).sort(byActivity);
     const sources = [...new Set(runs.flatMap(run => Array.isArray(run.sources) ? run.sources.map(sourceName) : []).filter(Boolean))];
     const failed = runs.filter(run => FAILED.test(String(run.outcome || "")) && !/translat/.test(run.phase || ""));
     const items = runs.reduce((n, run) => n + (Number(run.items) || 0), 0);
     const claims = runs.flatMap(run => Array.isArray(run.claim_changes) ? run.claim_changes : [])
       .filter(claim => byPath(claim.record) && (claim.sources || []).length && !sameClaim(claim.before || "", claim.after || ""));
-    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed, runChanged, stampChanged, sources, failed, items, claims };
+    // At Public only a page in a closed place is a number, here as in its own place.
+    const shown = r => !publicClosedRecord(r), closed = [...runChanged, ...stampChanged].filter(publicClosedRecord).length;
+    const rewritten = runChanged.filter(shown);
+    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: rewritten, runChanged: rewritten,
+      stampChanged: stampChanged.filter(shown), closed, sources, failed, items, claims: claims.filter(claim => shown(byPath(claim.record))) };
   };
 }
 if (typeof updatedMarker === "function") {

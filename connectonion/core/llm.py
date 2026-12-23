@@ -1618,6 +1618,8 @@ class OpenOnionLLM(LLM):
             api_kwargs["tools"] = [{"type": "function", "function": tool} for tool in tools]
             api_kwargs["tool_choice"] = "auto"
 
+        from uuid import uuid4
+
         response = self._call(lambda: self.client.chat.completions.create(**api_kwargs))
 
         message = response.choices[0].message
@@ -1639,7 +1641,9 @@ class OpenOnionLLM(LLM):
                 tool_calls.append(ToolCall(
                     name=tc.function.name,
                     arguments=json.loads(tc.function.arguments) if isinstance(tc.function.arguments, str) else tc.function.arguments,
-                    id=tc.id,
+                    # Same fallback as OpenAICompatibleLLM: a missing id made
+                    # every tool message share one id (#1322).
+                    id=tc.id or f"call_{uuid4().hex}",
                     extra_content=extra
                 ))
 

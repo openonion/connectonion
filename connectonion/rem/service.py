@@ -790,7 +790,12 @@ def schedule_failure(root: Path) -> dict | None:
     if not blocked and not failures:
         return None
     evidence = ' '.join((last.get('reason') or f"{last.get('result')} (exit {last.get('exit_code')})").split())[:240]
+    from .turn_failure import failure_code
+    diagnostic = failure_code(root, last)
+    if diagnostic == 'workspace_routing':
+        evidence = 'Codex could not find a route to the workspace'
     return {'code': 'blocked' if blocked else 'repeated_failure', 'evidence': evidence,
+            **({'failure_code': diagnostic} if diagnostic else {}),
             # `empty`: how many of them exited 0 with no task served and nothing submitted.
             **({'failures': len(failures), 'since': failures[-1].get('started_at', ''),
                 'empty': sum(bool(turn.get('produced_nothing')) for turn in failures),
@@ -965,6 +970,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
                 "codex-app" if worker_state(root).get("scheduler") == "codex-native"
                 else "sync" if worker_state(root).get("scheduler") else config['schedule']['runner']),
             "last_turn": read_json(state_path(root, "last-turn.json"), None),
+            **({"wechat_reviews": reviews} if (reviews := wechat_reviews(recent)) else {}),
             "round": round_state(root, config),
             "paused": paused(root),
             "nights": _nights(root),
@@ -1034,6 +1040,25 @@ def notebook_zone(config: dict):
 def notebook_today(root: Path) -> date:
     """Calendar dates on pages and in daily decisions use the notebook's zone."""
     return now().astimezone(notebook_zone(read_config(root))).date()
+
+
+def wechat_reviews(logs):
+    """Latest review per task in these newest-first logs, including repairs after a refusal."""
+    latest = {}
+    for row in logs:
+        if row.get("wechat_review") and row["outcome"] in ("completed", "parked", "refused"):
+            latest.setdefault(row.get("task_id") or row["id"], row)
+    if not latest:
+        return {}
+    checks = [row["wechat_review"] for row in latest.values()]
+    return {"reviewed": len(checks),
+            "passed": sum(check["verdict"] == "pass" for check in checks),
+            "retention": sum(check["verdict"] == "retention" for check in checks),
+            "missing_guidance": sum(check.get("guidance") is False for check in checks),
+            "insufficient": sum(check["verdict"] == "insufficient" for check in checks),
+            "unavailable": sum(check["unavailable"] for check in checks),
+            "unsupported": sum(check["unsupported"] for check in checks),
+            "parked": sum(row["outcome"] == "parked" for row in latest.values())}
 
 
 def runs_today(logs: list[dict], zone) -> tuple:
@@ -1468,11 +1493,14 @@ PAGES_PER_BATCH = 5
 
 def _hold_for_refused(root: Path, result: dict, items: list[dict]) -> None:
     from .refusals import forget_refusal, material_sources, remember_refusal
-    sources = material_sources(items)
+    from .leads import held_wechat_material
+    book = Notebook(root)
     for row in result.get("refusals", []):
-        remember_refusal(root, row["record"], sources, "; ".join(row["errors"]), stage="maintain", material=items)
+        material = held_wechat_material(book, row["record"], items)
+        remember_refusal(root, row["record"], material_sources(material), "; ".join(row["errors"]),
+                         stage="maintain", material=material)
     for page in result.get("changed", []):
-        forget_refusal(root, page, sources)
+        forget_refusal(root, page, material_sources(held_wechat_material(book, page, items)))
 
 
 def _rotated(selected: dict, last: str) -> dict:
@@ -1501,15 +1529,18 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
     from .daily import outcome_line
     from .leads import remember_no_change
     from .page_review import shrinkage
-    from .runner import RunFailed, run_stage
+    from .runner import RunFailed, WorkspaceUnavailable, run_stage
     execute = runner or run_stage
     notebook = Notebook(root)
-    usage, changed, refusals, reviews, sizes, growth = {}, [], [], [], [], {}
+    usage, changed, refusals, reviews, sizes, growth, quotes = {}, [], [], [], [], {}, {}
     say = say or (lambda text: None)
     for record in leads:
         material = [item for item in items if item.get("role") != "page" and
                     (not item.get("feedback_revision") or record in item.get("feedback_pending_targets", []))]
         before = notebook.read(record)
+        if kind == "wechat":
+            from .leads import wechat_page_material
+            material = wechat_page_material(record, before, material)
         page_items = [{"role": "page", "record": record, "source": "investigation:page", "one_page": True,
                        "timestamp": now().isoformat(),
                        "text": f"The page as it stands, at {record}. Add what the material says about its "
@@ -1523,6 +1554,8 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             supplied = page_items if execute is run_stage else [*material, page_items[0]]
             options = {"stage": "maintain", "maintenance_lock_held": True} if execute is run_stage else {}
             result = execute(notebook, supplied, config, kind=kind, **options)
+        except WorkspaceUnavailable:
+            raise
         except RunFailed as error:
             result = {"usage": error.usage, "refused": str(error)}
         shrunk = shrinkage(before, notebook.read(record)) if record in result.get("changed", []) else ""
@@ -1537,6 +1570,8 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
             if result.get("page_chars"):
                 growth[record] = result["page_chars"]
+            for key, rows in (result.get("quotes") or {}).items():
+                quotes.setdefault(key, []).extend({**row, "record": record} for row in rows)
             remember_no_change(root, record, record not in changed)
         if on_page:
             on_page(record, result)
@@ -1550,7 +1585,7 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             "review_candidates": reviews[:2],
             # The largest one-page turn: the 15k ceiling is per turn (#1959).
             "instructions_chars": max(sizes) if sizes else None,
-            "page_chars": growth}
+            "page_chars": growth, **({"quotes": quotes} if quotes else {})}
 
 
 def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bool = False,
@@ -2138,6 +2173,8 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
                 record.setdefault("instructions_chars", {})["maintain"] = result["instructions_chars"]
             if result.get("page_chars"):
                 record["page_chars"] = result["page_chars"]
+            if result.get("quotes"):
+                record["quotes"] = result["quotes"]
             for key, value in (result.get("usage") or {}).items():
                 usage[key] = usage.get(key, 0) + value
         else:

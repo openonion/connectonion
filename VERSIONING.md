@@ -400,7 +400,18 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a4
+## Current Version: 1.9.9a5
+
+Preview 1.9.9a5 fixes what a real-account smoke test of 1.9.9a4 found (#3786):
+- A WhatsApp send with no text now says so instead of failing as `'text'`.
+- Outlook previews drop invisible padding, and `--mailbox` keeps the current sign-in.
+- `co rem doctor`, `status`, `sync --dry-run` and `sources` now say what is true for the reader.
+
+It also carries REM To Do completion and swipe, read-only task Markdown, and offline speech providers for `co asr`. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a5.md).
+
+- 1.9.9a5 (smoke-test fixes #3863, #3865, #3866, #3867; #3820, #3821, #3827).
+
+## Previous preview: 1.9.9a4
 
 Preview 1.9.9a4 lets an explicit effort win over the effort in an Antigravity model's name: agy's names such as
 `gemini-4-hydrogen-high` are one model at one effort, and agy refuses the name with a different `--effort`, which REM

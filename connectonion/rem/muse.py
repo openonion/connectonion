@@ -40,7 +40,8 @@ def ledger_dir(root, record) -> Path:
 
 
 def _archive_note(root) -> str:
-    return (f"Raw mail archive: {root}/.state/mail/messages (search with rg -il). "
+    from .mail_store import search_command
+    return (f"Saved mail: search it with `{search_command(root)}`, then `show` the source it prints. "
             f"Attachments: {root}/.state/attachments.")
 
 

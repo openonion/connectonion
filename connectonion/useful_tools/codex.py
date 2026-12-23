@@ -82,6 +82,8 @@ _OPEN_THREAD_TTL_SECONDS = 15 * 60
 _MAX_OPEN_THREADS = 8
 _MAX_WORKROOM_IMAGE_BYTES = 180 * 1024
 _MAX_WORKROOM_INPUT_LENGTH = 12_000
+# rem/runner.py looks for these words in co ai's stderr, to pass the warning on.
+ARCHIVE_FAILED = "REM thread/archive failed"
 _open_threads = {}
 _open_threads_lock = threading.Lock()
 
@@ -207,6 +209,11 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
     deadline = time.monotonic() + timeout
     force_close = False
     keep_open = False
+    # Host-only policy. A legacy REM thread must never be resumed, even
+    # during migration from a Bot that used to persist its native ID.
+    ephemeral = getattr(agent, "ephemeral_codex", False) is True
+    if ephemeral:
+        session_id = ""
     sid = session_id
     turn = {}
     try:
@@ -230,17 +237,30 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             sid = session_id
             resumed = True
         else:
-            client = CodexAppServer(
-                command=command,
-                cwd=working_directory,
-                on_event=on_event,
-                on_approval=on_approval,
-                cancelled=cancellation_check,
-            )
-            client.start()
-            client.initialize(timeout=_remaining(deadline))
-            if has_prompt:
-                client.refresh_account(timeout=_remaining(deadline))
+            for attempt in range(2):
+                client = CodexAppServer(
+                    command=command, cwd=working_directory, on_event=on_event,
+                    on_approval=on_approval, cancelled=cancellation_check,
+                )
+                client.start()
+                client.initialize(timeout=_remaining(deadline))
+                if not has_prompt:
+                    break
+                try:
+                    if ephemeral:
+                        client.refresh_account(timeout=_remaining(deadline), rem_bot=True)
+                    else:
+                        client.refresh_account(timeout=_remaining(deadline))
+                    break
+                except RuntimeError as error:
+                    if not _rem_route_failure(error) or ephemeral:
+                        raise
+                    if attempt or deadline - time.monotonic() <= 30:
+                        raise RuntimeError("REM workspace unavailable before thread start") from error
+                    # A stuck route may outlive every account/read on the same server.
+                    client.close()
+                    client = None
+                    _wait_for_route(cancellation_check, deadline)
         if not reused_open_thread:
             if session_id:
                 if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
@@ -257,6 +277,7 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                 resumed = True
             else:
                 sid = client.start_thread(
+                    **({"ephemeral": True} if ephemeral else {}),
                     sandbox=sandbox,
                     model=model,
                     approval_policy=approval_policy,
@@ -300,7 +321,9 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                 prompt,
             )
         try:
-            turn = client.run_turn(sid, prompt, **turn_options)
+            # Expand history here so the invocation trace never stores repeated transcripts.
+            turn_prompt = agent.bot_turn_prompt(prompt) if ephemeral else prompt
+            turn = client.run_turn(sid, turn_prompt, **turn_options)
         except TimeoutError:
             # A turn past its deadline is still running in the app-server. Ask it to
             # stop while it can still answer, then kill the process group without the
@@ -310,14 +333,16 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             force_close = True
             raise
         finally:
-            if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
+            if not ephemeral and os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
                 try:
                     client.request("thread/archive", {"threadId": sid}, timeout=10)
-                except TimeoutError:
-                    # This separate cleanup clock must not replace a completed
-                    # turn, its usage, or the exception already in flight.
+                except (TimeoutError, RuntimeError) as error:
+                    # Filing the trace away is housekeeping. Whether it is slow, refused or
+                    # the server is gone, it must not replace a completed turn, its usage,
+                    # or the exception already in flight: a turn that timed out was
+                    # recorded as a refused archive (#2907).
                     logging.getLogger(__name__).warning(
-                        "REM thread/archive timed out after 10s. The trace may remain in recent history.")
+                        "%s: %s. The trace may remain in recent history.", ARCHIVE_FAILED, error)
     except _ProviderCancelled as e:
         # ``turn/interrupt`` is sent before this control path exits. The
         # app-server owns the persisted native thread, but its local process
@@ -487,6 +512,23 @@ def _turn_error(turn):
     return str(err) if err else "no details"
 
 
+def _rem_route_failure(error):
+    message = str(error)
+    return (os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
+            and message.startswith("account/read failed:")
+            and any(reason in message for reason in
+                    ("workspace routing discovery failed", "workspace routing discovery timed out")))
+
+
+def _wait_for_route(cancelled, deadline):
+    for _ in range(30):
+        if cancelled and cancelled():
+            raise _ProviderCancelled("cancelled before workspace discovery")
+        if deadline - time.monotonic() <= 1:
+            raise RuntimeError("REM workspace unavailable before thread start")
+        time.sleep(1)
+
+
 def _remaining(deadline):
     """Seconds left in one end-to-end tool-call budget."""
     remaining = deadline - time.monotonic()
@@ -498,6 +540,7 @@ def _remaining(deadline):
 def _base_command():
     """Codex launch argv: CODEX_CMD override, else the shared CLI resolution
     (PATH, the desktop app bundles, then the official installer's location)."""
+    from ..codex_cli import release_pinned, resolve_codex
     env = os.environ.get("CODEX_CMD")
     if env:
         # A resolved executable path may contain spaces. Preserve that one
@@ -505,8 +548,10 @@ def _base_command():
         expanded = os.path.expanduser(env)
         if os.path.isfile(expanded):
             return [os.path.abspath(expanded), "app-server"]
-        return env.split() + ["app-server"]
-    from ..codex_cli import resolve_codex
+        # A background Host set up before #3975 still names a release that a Codex
+        # upgrade removed. Look Codex up again; any other override stays the caller's.
+        if not release_pinned(expanded):
+            return env.split() + ["app-server"]
     found = resolve_codex()
     return [found, "app-server"] if found else None
 
@@ -1415,9 +1460,28 @@ class CodexAppServer:
         }, timeout=timeout)
         self._notify("initialized", {})
 
-    def refresh_account(self, timeout=60):
+    def refresh_account(self, timeout=60, *, rem_bot=False):
         """Let Codex refresh its managed auth without exposing credentials."""
-        return self.request("account/read", {"refreshToken": True}, timeout=timeout)
+        # A REM worker may wake before its workspace route is ready. Account
+        # discovery happens before thread/start or resume, so no turn is replayed.
+        retry_discovery = rem_bot or os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
+        delays = iter((2, 6, 15) if retry_discovery else ())
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.request("account/read", {"refreshToken": True}, timeout=timeout)
+            except RuntimeError as error:
+                delay = next(delays, None)
+                if delay is None or not any(message in str(error).lower() for message in (
+                    "workspace routing discovery failed", "workspace routing discovery timed out"
+                )):
+                    raise
+                if self.cancelled() or deadline - time.monotonic() <= delay:
+                    raise
+                time.sleep(delay)
+                if self.cancelled():
+                    raise
+                timeout = _remaining(deadline)
 
     def start_thread(
         self,
@@ -1427,9 +1491,12 @@ class CodexAppServer:
         timeout=60,
         speed="standard",
         config=None,
+        ephemeral=False,
     ):
         params = {"cwd": self.cwd or ".", "sandbox": sandbox,
                   "approvalPolicy": approval_policy, "approvalsReviewer": "user"}
+        if ephemeral:
+            params["ephemeral"] = True
         if model:
             params["model"] = model
         if config:
