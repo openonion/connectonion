@@ -376,3 +376,46 @@ def test_device_metadata_failure_does_not_break_settings(owner, monkeypatch):
     response = ask(owner, "settings")
     assert response["ok"] and response["result"]["devices"] is None
     assert "private location" not in json.dumps(response)
+
+
+def test_budget_miss_uses_only_visible_citations(tmp_path, monkeypatch):
+    from connectonion.rem import reader_api, reader_model
+
+    calls = []
+
+    def resolve(root, records, *, budget, private):
+        calls.append((reader_model._source_ids(records), private))
+        return {"gmail:demo": {"excerpt": "mail"}}
+
+    monkeypatch.setattr(reader_model, "cited_context", resolve)
+    full = {"shared": False, "public_threads_only": True, "as_of": "now", "records": [
+        {"path": "a", "category": "people", "written": False,
+         "text": "- [1] gmail:demo\n- [2] wechat:private\n- [3] outlook:saved\n"}],
+        "source_context": {"outlook:saved": {"excerpt": "snapshot"}}}
+    monkeypatch.setattr(reader_api, "_snapshot", lambda *args, **kwargs: (full, "g", False))
+    monkeypatch.setattr("connectonion.rem.todo.tasks_about", lambda *args: [])
+    full["page_mail"] = reader._remote_page_mail(tmp_path, full)
+    full["page_mail"]["gmail:unrelated"] = {"excerpt": "another page"}
+    page = reader_api.read(tmp_path, "page", {"record": "a"}, remote=True)
+    assert "gmail:unrelated" not in page["source_context"]
+    assert calls == [({"gmail:demo"}, False)]
+    assert page["source_context"]["gmail:demo"]["excerpt"] == "mail"
+    assert page["source_context"]["outlook:saved"]["excerpt"] == "snapshot"
+    assert "gmail:demo" not in full["source_context"]
+    calls.clear()
+    with pytest.raises(reader_api.APIError):
+        reader_api.read(tmp_path, "source", {"record": "a", "id": "gmail:unrelated"}, remote=True)
+    assert not calls
+    full["shared"] = True
+    assert "gmail:demo" not in reader_api.read(tmp_path, "page", {"record": "a"}, remote=True)["source_context"]
+    assert not calls
+
+
+def test_mail_reserve_never_enters_other_resources(tmp_path, monkeypatch):
+    from connectonion.rem import reader_api
+
+    full = {"as_of": "now", "page_mail": {"gmail:a": {"excerpt": "private to page"}}}
+    monkeypatch.setattr(reader_api, "_snapshot", lambda *args, **kwargs: (full, "g", False))
+    monkeypatch.setattr(reader_api, "_project", lambda data, *args: data)
+    assert "page_mail" not in reader_api.read(tmp_path, "details", {}, remote=True)
+    assert "page_mail" in full
