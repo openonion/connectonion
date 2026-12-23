@@ -2190,3 +2190,39 @@ def test_person_append_accepts_existing_duplicate_history(notebook, tmp_path):
     saved = notebook.read(record)
     assert saved.count('## History\n') == 2
     assert saved.index('Avery approved lunch') < saved.rindex('## History\n')
+
+
+def test_rem_workspace_unavailable_names_stage_and_preserves_task(tmp_path, monkeypatch):
+    error = "codex app-server: REM workspace unavailable before thread start"
+    failed = SimpleNamespace(stdout=json.dumps({"error": error, "outcome": "error"}), stderr="", returncode=1)
+    monkeypatch.setattr(runner, 'preflight', lambda: ['co'])
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: failed)
+    with pytest.raises(runner.WorkspaceUnavailable, match="before translate started.*Retry after"):
+        runner.run_task(tmp_path, 'hello', {**default_config(), 'runner': 'codex'}, 'translate')
+
+
+def test_history_retry_trims_only_unused_definitions_and_cannot_change_last_contact():
+    patch = '## History\n- 2026-10-10: Asked for an example [8]\n\n## Sources\n'
+    used = '- [8] wechat:123456abcdef\n'
+    assert runner._history_patch(patch + '- [6] wechat:123456aaaaaa\n' + used) == patch + used
+    with pytest.raises(runner.RemError, match='Last contact'):
+        runner._history_patch('## Facts\n- Last contact: 2026-09-30 [6]')
+
+
+def test_history_repair_names_ambiguous_actor_instead_of_reassigning_actions():
+    patch = "## History\n- Theo said the user's note arrived and he read it [7].\n"
+    with pytest.raises(runner.RemError, match="name the speaker"):
+        runner._history_patch(patch)
+    clear = patch.replace("and he", "and Theo")
+    assert runner._history_patch(clear) == clear
+
+
+def test_history_retry_does_not_instruct_worker_to_retire_claims():
+    from connectonion.rem.page_review import PATCH_NOTE
+    assert runner._patch_note() == PATCH_NOTE
+    token = runner.WECHAT_RETRY.set(runner.WeChatRetry(set(), lambda: None))
+    try:
+        assert "- Superseded:" not in runner._patch_note()
+        assert "edit the unpublished bullet directly" in runner._patch_note()
+    finally:
+        runner.WECHAT_RETRY.reset(token)

@@ -14,7 +14,9 @@ from pathlib import Path
 
 from .files import ALIAS_LABELS, split_handles, state_path
 from .source import SESSION_SOURCE_PATTERN
-from .store_messages import archived_message, has_message_index
+from . import mail_store
+from .mail_archive import mail_metadata
+from .store_messages import archived_message, has_message_index, mail_row, owner_addresses
 from .tags import PRIVATE, privacy_level, page_privacy
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
@@ -497,13 +499,26 @@ def _cited_row(db, source: str):
     if not match:
         return None
     provider, digest = match.groups()
-    # Its archived body, when it has one, is named by the same digest.
-    homes = (f"mail/messages/{provider}/{digest}", f"mail/observed/{provider}/{digest}")
-    rows = [row for row in _digest_index(db, provider).get(digest, [])
-            if row["body_path"] is None or (row["body_path"].startswith(homes) and row["body_path"].endswith(".json"))]
+    rows = _digest_index(db, provider).get(digest, [])
     if len(rows) == 1:
         return rows[0]
     return None
+
+
+def _unindexed_mail(root: Path, source: str, owners: set) -> dict | None:
+    """A saved mail the index has not caught up with, in the index's shape (#2626)."""
+    saved = mail_store.cited(root, source)
+    if saved is None:
+        return None
+    kept = {**saved, "source": saved["provider"]}
+    row = next((row for row in mail_metadata(root) if (row["source"], row["id"]) == (kept["source"], kept["id"])), kept)
+    return mail_row(row, owners)
+
+
+def _direction(message: dict, owners: set) -> str:
+    if not owners or not message.get("sender"):
+        return "unknown"
+    return "outgoing" if message["sender"] in owners else "incoming"
 
 
 def input_scope(saved: dict, message: dict) -> str:
@@ -526,16 +541,35 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     file = state_path(root, "rem.db")
     if not ids or file.is_symlink():
         return {}
+    owners = owner_addresses(root)
     mail_limit = 4_096 if budget >= 500_000 else 32_768
     output: dict[str, dict] = {}
     db = sqlite3.connect(file.absolute().as_uri() + "?mode=ro", uri=True) if has_message_index(file) else None
     if db is not None:
         db.row_factory = sqlite3.Row
     try:
-        for source in _budget_order(records, ids):
+        from .source_messages import retained
+
+        # Keep short chat previews usable even if the mailbox alone fills the snapshot.
+        # Charge only complete quotes against the existing total, leaving long ones in normal order.
+        if private:
+            from .chat import wechat_context
+            allowance = min(128_000, budget // 10)
+            for source in sorted(key for key in ids if key.startswith("wechat:")):
+                if allowance <= 0:
+                    break
+                quote = retained(db, root, source, private=True) or wechat_context(root, source, True)
+                if quote and 0 < len(quote["excerpt"]) <= allowance:
+                    output[source] = quote
+                    allowance -= len(quote["excerpt"])
+                    budget -= len(quote["excerpt"])
+
+        for source in _budget_order(records, ids - output.keys()):
             if budget <= 0:
                 break
             row = _cited_row(db, source) if db is not None else None
+            if row is None and source.startswith(("gmail:", "outlook:")) and source.count(":") == 1:  # not an attachment
+                row = _unindexed_mail(root, source, owners)
             if row is None:
                 from .attachments import attachment_context
                 from .chat import wechat_context
@@ -546,6 +580,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                 context = (local_file_context(root, source, private) or instruction_context(root, source) or skill_record_context(root, source)
                            or repository_context(root, source, private) or retained_session_context(root, source, private)
                            or github_context(root, source) or attachment_context(root, source)
+                           or (source.startswith("wechat:") and retained(db, root, source, private=private))
                            or wechat_context(root, source, private) or research.get(source))
                 if context:
                     output[source] = {**context, 'excerpt': context['excerpt'][:budget],
@@ -577,7 +612,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                               "thread": message.get("thread") or "", "source": message.get("source") or "",
                               "input_scope": input_scope(saved, message)}
             if mail:
-                output[source].update({"body_empty": not excerpt, "subject": saved.get("subject") or "",
+                output[source].update({"direction": _direction(message, owners), "body_empty": not excerpt, "subject": saved.get("subject") or "",
                     "participants": {key: saved.get(key) or ([] if key in ("to", "cc") else "")
                                                         for key in ("from", "to", "cc")},
                     "captured_at": saved.get("fetched_at") or "", "retained_at": saved.get("retained_at") or "",

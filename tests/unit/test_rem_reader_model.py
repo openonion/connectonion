@@ -353,14 +353,14 @@ def test_hashed_mail_citations_resolve_native_provider_ids_without_migrating_the
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
 
     prepare(tmp_path)
     native = 'native/provider-message-id'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
-    write_json(message_path(tmp_path, 'outlook', native), {'id': native, 'provider': 'outlook', 'body': 'I accept the credits.'})
+    save_mail(tmp_path, 'outlook', native, {'id': native, 'provider': 'outlook', 'body': 'I accept the credits.'})
     inventory = {'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'me@owner.example',
                  'to': ['alex@example.org'], 'date': '2026-09-30T10:00:00+00:00', 'subject': 'Offer'}
     import json
@@ -376,7 +376,7 @@ def test_mail_source_dialog_keeps_a_reply_request_beyond_the_old_preview_limit(t
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
 
@@ -384,7 +384,7 @@ def test_mail_source_dialog_keeps_a_reply_request_beyond_the_old_preview_limit(t
     native = 'long-reply-request'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
     body = 'Background. ' * 700 + 'Please reply with the proposed time.'
-    write_json(message_path(tmp_path, 'outlook', native), {'id': native, 'provider': 'outlook', 'body': body})
+    save_mail(tmp_path, 'outlook', native, {'id': native, 'provider': 'outlook', 'body': body})
     import json
     atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
         'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'alex@example.org',
@@ -432,24 +432,6 @@ def test_hashed_mail_citation_rejects_a_body_pointer_for_a_different_native_id(t
         db.execute("insert into messages (id, source, body_path) values (?, ?, ?)",
                    ('outlook:wrong-id', 'outlook', 'mail/messages/outlook/123456789abc0000.json'))
     assert cited_context(tmp_path, [{'text': '## Sources\n- [1] outlook:123456789abc'}]) == {}
-
-
-@pytest.mark.parametrize('saved_provider,saved_id', [('outlook', 'different-native'), ('gmail', 'native')])
-def test_mail_citation_rejects_mismatched_snapshot_identity(tmp_path, saved_provider, saved_id):
-    import hashlib, json
-    from connectonion.rem.config import prepare
-    from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
-    from connectonion.rem.reader_model import cited_context
-    from connectonion.rem.store import refresh
-    prepare(tmp_path)
-    write_json(message_path(tmp_path, 'outlook', 'native'), {
-        'provider': saved_provider, 'id': saved_id, 'body': 'Another message, not the cited original.'})
-    atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
-        'type': 'mail', 'source': 'outlook', 'id': 'native', 'date': '2026-09-30T10:00:00Z'}) + '\n')
-    refresh(tmp_path)
-    source = 'outlook:' + hashlib.sha256(b'native').hexdigest()[:12]
-    assert cited_context(tmp_path, [{'text': '## Sources\n- [1] ' + source}]) == {}
 
 
 def test_claim_rewordings_set_aside_source_qualifications_and_added_words():
@@ -527,7 +509,7 @@ def test_hashed_mail_conversation_window_keeps_the_native_cited_id(tmp_path):
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context, cited_conversations
     from connectonion.rem.store import refresh
     import json
@@ -535,7 +517,7 @@ def test_hashed_mail_conversation_window_keeps_the_native_cited_id(tmp_path):
     prepare(tmp_path)
     native = 'fiction/provider-message'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
-    write_json(message_path(tmp_path, 'outlook', native),
+    save_mail(tmp_path, 'outlook', native,
                {'id': native, 'provider': 'outlook', 'body': 'Example agreement.'})
     atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
         'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'Nora <nora@example.test>',

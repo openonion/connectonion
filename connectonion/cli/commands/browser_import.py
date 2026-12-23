@@ -350,7 +350,8 @@ def _load_and_report(options, target, engine_mode, headless, ready, skipped, exi
               "other cookies the target held for them are still there.")
     print("A site that binds its session to the device may still ask you to sign in.")
     first = sorted(written)[0] if written else (sorted(left_alone) or sorted(ready))[0]
-    print(f"Next: co browser --engine {target} go_to https://{first}")
+    print(f'Next: co browser --engine {target} tab open check --who <your-name> --for "check the {first} login"')
+    print(f"      co browser --engine {target} -t check go_to https://{first}")
     return 0 if any(written.values()) or left_alone else 1
 
 

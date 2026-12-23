@@ -65,8 +65,11 @@ jobs:
           uv lock --check
           uv export --quiet --frozen --all-extras --no-dev --no-emit-project \
             --output-file "$RUNNER_TEMP/connectonion-audit-requirements.txt"
+          # CVE-2026-137940 is filed against pillow 13.0.0, the newest release,
+          # with no fixed version yet. Drop this line once PyPI has one.
           python -m pip_audit \
             --requirement "$RUNNER_TEMP/connectonion-audit-requirements.txt" \
+            --ignore-vuln CVE-2026-137940 \
             --disable-pip --strict --progress-spinner off
 
   # The offline suite is ~9 minutes of tests on one two-worker runner, so each
@@ -502,14 +505,17 @@ jobs:
           Set-Content -Path test.html -Value "<html><body><h1>co-windows-e2e</h1></body></html>"
           $url = "file:///" + ($PWD.Path -replace '\\','/') + "/test.html"
 
-          co browser --headless go_to $url
+          # Every page command names its tab (#2297).
+          co browser --headless tab open e2e --who ci --for "windows e2e"
+          if ($LASTEXITCODE -ne 0) { Write-Error "tab open failed"; exit 1 }
+          co browser --headless -t e2e go_to $url
           if ($LASTEXITCODE -ne 0) { Write-Error "go_to failed - Chrome did not launch/navigate"; exit 1 }
 
           $status = co browser status | Out-String
           Write-Host $status
           if ($status -notmatch "Browser: open") { Write-Error "daemon does not report an open browser"; exit 1 }
 
-          $cur = co browser get_current_url | Out-String
+          $cur = co browser -t e2e get_current_url | Out-String
           Write-Host $cur
           if ($cur -notmatch "test.html") { Write-Error "navigation did not land on the test page"; exit 1 }
 
@@ -543,7 +549,9 @@ jobs:
         run: |
           co browser close
           if ($LASTEXITCODE -ne 0) { Write-Error "first daemon did not close cleanly"; exit 1 }
-          co browser --headless go_to about:blank
+          co browser --headless tab open restart --who ci --for "second daemon"
+          if ($LASTEXITCODE -ne 0) { Write-Error "tab open on the second daemon failed"; exit 1 }
+          co browser --headless -t restart go_to about:blank
           if ($LASTEXITCODE -ne 0) { Write-Error "second daemon cold-start failed"; exit 1 }
           co browser close
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -564,13 +572,14 @@ jobs:
 
           Set-Content -Path fresh.html -Value "<html><body><h1>fresh-laptop</h1></body></html>"
           $url = "file:///" + ($PWD.Path -replace '\\','/') + "/fresh.html"
-          $out = co browser --headless go_to $url 2>&1 | Out-String
+          $out = co browser --headless tab open fresh --who ci --for "fresh laptop" 2>&1 | Out-String
+          $out += co browser --headless -t fresh go_to $url 2>&1 | Out-String
           Write-Host $out
           if ($LASTEXITCODE -ne 0) { Write-Error "auto-install path failed to launch/navigate"; exit 1 }
           if ($out -notmatch "one-time download") { Write-Error "auto-install did not announce itself"; exit 1 }
           if ($out -notmatch "Navigated to") { Write-Error "navigation missing after auto-install"; exit 1 }
 
-          $cur = co browser get_current_url | Out-String
+          $cur = co browser -t fresh get_current_url | Out-String
           if ($cur -notmatch "fresh.html") { Write-Error "wrong page after auto-install launch"; exit 1 }
           co browser close
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -620,7 +629,9 @@ jobs:
           # Real browser with profile + sidecars + authkey all under the CJK home.
           Set-Content -Path page.html -Value "<html><body>cjk-home</body></html>"
           $url = "file:///" + ($PWD.Path -replace '\\','/') + "/page.html"
-          co browser --headless go_to $url
+          co browser --headless tab open cjk --who ci --for "cjk home"
+          if ($LASTEXITCODE -ne 0) { Write-Error "tab open failed with CJK home"; exit 1 }
+          co browser --headless -t cjk go_to $url
           if ($LASTEXITCODE -ne 0) { Write-Error "browser failed with CJK home"; exit 1 }
           co browser close
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -755,12 +766,13 @@ jobs:
           printf '%s\n' '<html><body><h1>co-macos-e2e</h1></body></html>' > "$page"
           url="file://$page"
 
-          co browser --headless go_to "$url"
+          co browser --headless tab open e2e --who ci --for "macos e2e"
+          co browser --headless -t e2e go_to "$url"
           status="$(co browser status)"
           printf '%s\n' "$status"
           [[ "$status" == *"Browser: open"* ]]
 
-          current_url="$(co browser get_current_url)"
+          current_url="$(co browser -t e2e get_current_url)"
           printf '%s\n' "$current_url"
           [[ "$current_url" == *"co-browser-page.html"* ]]
 

@@ -187,6 +187,117 @@ def _read_provision(target: str, agent: str) -> dict:
         return {"schema": 0}
 
 
+# Asks every agent that is serving on the machine who it is. An agent deployed by
+# hand, or under another name or user, is in nobody's /srv/<name>, but it answers
+# /info like any other. Only this name's own directory counts as a redeploy.
+_RUNNING_AGENTS = r"""
+import json, os, re, subprocess, sys, urllib.request
+def out(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+agents, seen = [], set()
+for line in (out("sudo", "-n", "ss", "-ltnpH") or out("ss", "-ltnH")).splitlines():
+    fields = line.split()
+    port = fields[3].rsplit(":", 1)[-1] if len(fields) > 3 else ""
+    if not port.isdigit() or port in seen:
+        continue
+    seen.add(port)
+    found = re.search(r"pid=(\d+)", line)
+    pid = found.group(1) if found else ""
+    where = out("sudo", "-n", "readlink", "/proc/%s/cwd" % pid).strip() if pid else ""
+    if not (FIRST <= int(port) <= LAST or (where and out("sudo", "-n", "ls", "-d", where + "/.co").strip())):
+        continue
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%s/info" % port, timeout=3) as reply:
+            info = json.loads(reply.read(2000000))
+        address, name = str(info["address"]), str(info["name"])
+        skills = sorted(str(item["name"]) for item in info.get("skills") or [])
+    except Exception:
+        continue
+    unit = ""
+    if pid:
+        try:
+            unit = re.search(r"([^/\n]+)\.service", open("/proc/%s/cgroup" % pid).read()).group(1)
+        except (OSError, AttributeError):
+            pass
+    keyed = bool(where and out("sudo", "-n", "ls", where + "/.co/keys/agent.key").strip())
+    agents.append({"port": int(port), "dir": where, "key": keyed, "unit": unit, "name": name, "address": address,
+                   "skills": skills, "user": out("ps", "-o", "user=", "-p", pid).strip() if pid else ""})
+print("AGENTS=" + json.dumps(agents))
+"""
+
+
+def _running_agents(target: str) -> list[dict]:
+    """Every agent serving on this machine: who, where, as which user. [] when it cannot be asked."""
+    script = _RUNNING_AGENTS.replace("FIRST", str(DEFAULT_PORT)).replace("LAST", str(PORT_LIMIT))
+    encoded = base64.b64encode(script.encode()).decode()
+    runner = f"import base64; exec(base64.b64decode('{encoded}'))"
+    result = _ssh(target, f"python3 -c {shlex.quote(runner)}", timeout=120)
+    for line in (result.stdout or "").splitlines():
+        if line.startswith("AGENTS="):
+            return json.loads(line[len("AGENTS="):])
+    return []
+
+
+def _already_there(target: str, agent: str, project_dir: Path, address: Optional[str]) -> Optional[dict]:
+    """This project, already running on the machine from somewhere else.
+
+    A deploy that did not look put a second copy beside it, with a new address and
+    none of its logins, and called that a success (#1505). It is the same agent when
+    it has the same address, the same name, or the same skills (two or more: one
+    skill in common is a coincidence).
+    """
+    from ...useful_plugins.skills import PUBLISHED_SKILL_LOCATIONS, _discover_all_skills
+
+    known = {address} if address else set()
+    from ... import address as address_mod
+    from ...environment import global_config_dir
+    own, operator = address_mod.load(project_dir / ".co"), address_mod.load(global_config_dir())
+    # Projects that share the operator's own key are not one agent for that.
+    if own and not (operator and operator["address"] == own["address"]):
+        known.add(own["address"])
+    skills = sorted(skill.name for skill in _discover_all_skills(project_dir / ".co", project_dir)
+                    if skill.location in PUBLISHED_SKILL_LOCATIONS)
+    for found in _running_agents(target):
+        if found["dir"] == f"{SRV}/{agent}":
+            continue
+        if found["address"] in known or found["name"] == agent:
+            return {**found, "why": "same address" if found["address"] in known else "same name"}
+        if len(skills) > 1 and found["skills"] == skills:
+            return {**found, "why": f"the same {len(skills)} skills"}
+    return None
+
+
+def _say_it_is_already_there(target: str, server: str, agent: str, found: dict) -> None:
+    where = found["dir"] if found["dir"] not in ("", "/") else ""
+    folder = where.removeprefix(f"{SRV}/")
+    console.print(f"\n[red]This agent already runs on {server}, so nothing was deployed.[/red]")
+    console.print(f"  {found['name']} on port {found['port']}"
+                  + (f", in {where}" if where else "") + (f", as user {found['user']}" if found["user"] else "")
+                  + f" ({found['why']})", markup=False, soft_wrap=True)
+    console.print(f"  address {found['address']}", markup=False, soft_wrap=True)
+    console.print("[dim]  A deploy as "
+                  f"{agent} would start a second one with a new address and none of its logins.[/dim]")
+    user = _remote_user(target)
+    if where != f"{SRV}/{folder}" or "/" in folder or found["unit"] != folder or not found["key"]:
+        console.print("[dim]  co cannot update that one in place: that needs a folder "
+                      f"{SRV}/<name> with its own key in .co/ and a service of the same name. "
+                      "Keep updating it the way it was installed.[/dim]")
+    elif found["user"] and found["user"] != user:
+        console.print(f"[dim]  To update it, connect as its own user:[/dim]\n"
+                      f"    co server add {server}-{found['user']} --ssh {found['user']}@{target.split('@')[-1]}\n"
+                      f"[dim]  then set[/dim] name: {folder} [dim]in .co/host.yaml and run[/dim] "
+                      f"co deploy --to {server}-{found['user']}", soft_wrap=True)
+    else:
+        console.print(f"[dim]  To update it, set[/dim] name: {folder} [dim]in .co/host.yaml and run this again. "
+                      "It keeps its address, .co/ and port; other files there that your project "
+                      "does not have are deleted.[/dim]", soft_wrap=True)
+    console.print(f"[dim]  For a second, separate agent:[/dim] co deploy --to {server} --new", soft_wrap=True)
+    console.print()
+
+
 # 8000 is what host() defaults to and what a lone agent keeps; a second agent on
 # the same machine gets the next free port, so the common case reads exactly as
 # it always did.
@@ -217,6 +328,12 @@ def _port_for(target: str, agent: str, wanted: int) -> int:
 
     if wanted != DEFAULT_PORT:
         return wanted
+
+    # An agent installed by hand under this name is running and has no record. Its
+    # own port looks taken, and a new one would leave its clients at a dead address.
+    running = next((found for found in _running_agents(target) if found["dir"] == f"{SRV}/{agent}"), None)
+    if running:
+        return running["port"]
 
     # `ss -ltn` lists listening TCP sockets; the first port in range that none
     # of them holds is ours. Asked once, then written down.
@@ -1234,7 +1351,8 @@ def _mark_provisioned(target: str, agent: str) -> None:
 
 
 def handle_deploy_to(server: str, project_dir: Optional[Path] = None,
-                     own_identity: bool = False, push_trust_lists: bool = False) -> bool:
+                     own_identity: bool = False, push_trust_lists: bool = False,
+                     new: bool = False) -> bool:
     """co deploy --to <server>:  ensure(setup) → sync code → restart."""
     from ...project import project_root
 
@@ -1301,6 +1419,16 @@ def handle_deploy_to(server: str, project_dir: Optional[Path] = None,
     # whatever they intend. `--own-identity` means "mint it on the machine, and
     # I accept that only this machine can ever be it."
     agent_identity = None if own_identity else derived_agent_identity(agent)
+
+    # Only a first deploy under this name can make a second copy, and only before
+    # anything is written is stopping free.
+    if not new and not provision.get("schema"):
+        found = _already_there(target, agent, project_dir,
+                               agent_identity["address"] if agent_identity else None)
+        if found:
+            _say_it_is_already_there(target, server, agent, found)
+            return False
+
     if agent_identity:
         console.print(f"  [dim]identity {agent_identity['address'][:16]}… "
                       f"(derived from your recovery phrase)[/dim]")
