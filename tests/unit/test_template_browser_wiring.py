@@ -37,7 +37,8 @@ def test_prompt_teaches_the_cli():
     text = BROWSER_PROMPT.read_text(encoding="utf-8")
 
     assert "co browser" in text
-    assert "co browser go_to" in text
+    assert "co browser -t mytask go_to" in text
+    assert "co browser tab open mytask --who" in text
 
 
 def test_shell_the_agent_gained_is_gated():

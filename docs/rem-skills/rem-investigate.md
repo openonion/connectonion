@@ -487,7 +487,7 @@ site footer); Handles (company team page, public GitHub).
 ```
 CO_WHO=rem-investigate co browser status
 CO_WHO=rem-investigate co browser tab ls
-CO_WHO=rem-investigate co browser tab open rem-subject --for "co rem subject lookup" --needs 10m
+CO_WHO=rem-investigate co browser tab open rem-subject --who rem-investigate --for "co rem subject lookup" --needs 10m
 CO_WHO=rem-investigate co browser -t rem-subject go_to "https://<domain>"
 CO_WHO=rem-investigate co browser -t rem-subject get_text
 CO_WHO=rem-investigate co browser tab close rem-subject
@@ -495,7 +495,7 @@ CO_WHO=rem-investigate co browser tab close rem-subject
 
 Tab taken → use an unused name. Same `CO_WHO`/`-t` throughout; check each
 result, not the exit code; close only your tab. Run it as a shell
-command, never a computer-use/`cua_repl` plugin; `co browser "<instruction>"` is not needed. One
+command, never a computer-use/`cua_repl` plugin; `co browser -t <tab> "<instruction>"` is not needed. One
 site, one read, one fact; stop by ten loads. **Never open LinkedIn.** Never web-fill
 `Who they are` or `Our relationship`. Cite: `- Phone: +61 2 9385 1000 [W1]`,
 `[W1] unsw.edu.au/contact — observed <date>`. Misses → `Uncertainties`. No guesses.

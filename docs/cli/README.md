@@ -758,10 +758,10 @@ A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 validates the file, and `co schedule run|pause|resume <name>` control one
 entry without editing the file. Full reference: [schedule.md](schedule.md).
 
-#### `co status` - Check Credentials, Account, and Deployments
+#### `co status` - Check Credentials and Account
 
 Shows redacted provider credential availability and source paths, followed by your
-managed-keys balance, usage, and deployed agents. Credential values are hidden by
+managed-keys balance and usage. Credential values are hidden by
 default and shown in full only when you explicitly pass `--reveal`.
 
 **Basic usage:**
@@ -789,12 +789,7 @@ Address:  0x7a9f3b2c8d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a
 Email:    0x7a9f3b2c@mail.openonion.ai
 Balance:  $5.00
 
-Deployed Agents
-┏━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Project     ┃ Status  ┃ Active ┃ Container ┃ URL                                        ┃
-┡━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ co-ai-agent │ running │ yes    │ running   │ https://co-ai-agent-0x....agents.openonion.ai │
-└─────────────┴─────────┴────────┴───────────┴────────────────────────────────────────────┘
+Agents on your servers: co server ls
 ```
 
 **When to use:**
@@ -806,7 +801,6 @@ Deployed Agents
 - Check remaining credits
 - Verify authentication
 - See account details
-- See deployed agents and their URLs
 
 **At a zero balance** `co status` ends with the free ways to keep going:
 
@@ -1138,30 +1132,35 @@ router, your NAS, or anything else on your LAN.
 
 Drive one persistent browser from the shell. Call a browser function directly, or give a quoted task to the AI agent. State persists between commands until you `close`. See [browser.md](browser.md).
 
+Every page command needs `-t <tab>`; open the tab once with `--who` and `--for` (both required). A page command without `-t` stops with exit 2 and prints the command that opens a tab.
+
 **Direct function calls:**
 ```bash
-co browser go_to localhost:3000       # navigate
-co browser take_screenshot shot.png   # screenshot
-co browser get_current_url            # print current URL
-co browser get_links_from_page        # one link per line (pipeable)
-co browser close                      # close browser, stop daemon
+co browser tab open dev --who me --for "check the app"   # your tab for this task
+co browser -t dev go_to localhost:3000       # navigate
+co browser -t dev take_screenshot shot.png   # screenshot
+co browser -t dev get_current_url            # print current URL
+co browser -t dev get_links_from_page        # one link per line (pipeable)
+co browser tab close dev                     # release your tab
+co browser close                             # close browser, stop daemon
 ```
 
 **Natural language (AI agent on the same browser):**
 ```bash
-co browser "click the login button and open the dashboard"
+co browser -t dev "click the login button and open the dashboard"
 ```
 
 **Scripting (clean stdout, exit codes):**
 ```bash
-url=$(co browser get_current_url)
-co browser get_links_from_page | grep github
-co browser --headless go_to "$DEPLOY_URL"   # --headless for CI
+co browser tab open ci --who ci --for "check the deploy"
+url=$(co browser -t ci get_current_url)
+co browser -t ci get_links_from_page | grep github
+co browser --headless -t ci go_to "$DEPLOY_URL"   # --headless for CI
 ```
 
 **When to use:**
 - Scripting exact browser steps (direct calls)
-- Letting the agent handle a quoted task (`co browser "<instruction>"`)
+- Letting the agent handle a quoted task (`co browser -t <tab> "<instruction>"`)
 - Visual verification and debugging
 
 ---
@@ -1186,14 +1185,15 @@ co receive                           # on the receiving machine
 #### `co call <address> <command>` - Run a Command on a Remote Agent
 
 The **remote twin of `co browser`**: run one command on a remote agent and print
-the result — no LLM, no session. What `co browser take_screenshot` does locally,
-`co call <address> co browser take_screenshot` does on a remote agent. See
+the result — no LLM, no session. What `co browser -t shot take_screenshot` does locally,
+`co call <address> co browser -t shot take_screenshot` does on a remote agent. See
 [call.md](call.md).
 
 ```bash
 co call 0x3d40... co status                                   # run co status remotely
-co call 0x3d40... co browser go_to https://example.com        # drive its browser
-co call --out shot.png 0x3d40... co browser take_screenshot   # save its screenshot
+co call 0x3d40... co browser tab open shot --who me --for "screenshot"   # a tab on its browser
+co call 0x3d40... co browser -t shot go_to https://example.com        # drive its browser
+co call --out shot.png 0x3d40... co browser -t shot take_screenshot   # save its screenshot
 co call 0x3d40... uptime                                      # any whitelisted command
 ```
 
@@ -1557,37 +1557,21 @@ co init ./  # Updates .co/docs/ without changing code
 
 ---
 
-#### `co deploy` - Deploy to Cloud
+#### `co deploy --to` - Deploy to Your Own Server
 
-Deploy your agent to ConnectOnion Cloud.
-
-**Basic usage:**
 ```bash
-co deploy
+co server add prod --ssh you@1.2.3.4     # once per server
+co deploy --to prod
 ```
 
 **Requirements:**
-- Git repository with committed code
-- `.co/host.yaml` (created by `co create` or `co init ./`)
-- Authenticated (`co auth`)
+- `.co/host.yaml` and `agent.py` (created by `co create` or `co init ./ --template co-ai`)
+- A server you can ssh into; `co server check prod` names anything it lacks
 
-**Example:**
-```bash
-$ co deploy
-
-Deploying to ConnectOnion Cloud...
-
-  Project: my-agent
-  Env vars: 3 keys
-
-Uploading...
-Building...
-
-Deployed!
-Agent URL: https://my-agent-abc123.agents.openonion.ai
-```
-
-> **Beta**: This feature is in beta. See [Deploy Guide](../network/deploy.md) for details.
+ConnectOnion Cloud, the hosted deploy, was retired on 2026-12-21. `co deploy` without
+`--to` says so and exits 1 before it packages anything. `--template`, `--skills` and
+`--name` belonged to it and no longer do anything; the next major version removes them.
+See the [Deploy Guide](../network/deploy.md).
 
 #### `co server` - Servers You Own
 
@@ -1621,8 +1605,8 @@ See [server.md](server.md).
 | `co setup` | Global identity + skill library | No | ✅ Yes (idempotent) |
 | `co sub` | Subscribe to a publisher's skills | No | ✅ Yes (idempotent) |
 | `co auth` | Get managed keys | No | ✅ Yes |
-| `co status` | Check balance and deployments | No | ✅ Yes |
-| `co deploy` | Deploy to cloud | No | ✅ Yes |
+| `co status` | Check balance and credentials | No | ✅ Yes |
+| `co deploy --to` | Deploy to your own server | No | ✅ Yes |
 | `co server` | Servers you own, and deploy targets | No | ✅ Yes (except `destroy`) |
 | `co reset` | Reset account | Yes | ⚠️ Destructive |
 | `co doctor` | Diagnose issues | No | ✅ Yes |

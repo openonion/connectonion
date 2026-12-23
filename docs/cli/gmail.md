@@ -54,7 +54,15 @@ With no subcommand, prints your most recent emails. Same as `co gmail inbox`.
 co gmail                 # 10 most recent
 co gmail inbox -n 25     # last 25
 co gmail inbox -u        # unread only
+co gmail inbox --since 7d          # everything from the last 7 days
+co gmail inbox --since 7d -n 50    # the newest 50 of them
 ```
+
+With `--since` and no `-n`, the listing is the whole window, not the newest 10.
+`-n` still caps it, keeping the newest. A numbered list holds 500 rows; a
+bigger window is refused with the next step to take. With `--json`, the window
+comes 500 per page: follow `data.next_cursor` with the same `--since` until it
+is empty.
 
 Every listing prints a `Listing:` token. A number requires that token, for
 example `co gmail read 3 --listing <listing-id>`. Full IDs need no token.

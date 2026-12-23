@@ -23,6 +23,15 @@ def resolve_codex(*, path: str | None = None) -> str | None:
     return None
 
 
+def release_pinned(command: str) -> bool:
+    """Whether this path is inside one installed release: the standalone installer's, or Homebrew's.
+
+    An upgrade deletes that directory. The launcher `resolve_codex` finds survives it (#3975).
+    """
+    path = Path(command).expanduser().as_posix()
+    return any(part in path for part in ("/packages/standalone/", "/Caskroom/", "/Cellar/"))
+
+
 def signed_in(command: list[str]) -> bool:
     """Ask the CLI: auth may live in a keychain, and auth.json may be stale."""
     try:

@@ -21,18 +21,20 @@ Designing the *command surface* of a `co <thing>` CLI and its SKILL.md, rather t
 
 Do not add site-specific Python to the core browser tool.
 
-Use generic browser primitives — run each as `co browser <function>`, positional args in order, options as `--flag=value`:
+Use generic browser primitives — run each as `co browser -t <tab> <function>`, positional args in order, options as `--flag=value`. Every page command needs `-t <tab>`, so open the workflow's tab once first and close it when done:
 
 ```bash
-co browser save_page_context <name>
-co browser take_screenshot
-co browser run_page_script <script_path> '<args_json>'
-co browser run_frame_script <script_path> '<args_json>' --frame_url_contains=<substring> --frame_name=<name>
-co browser click_element_by_selector <selector> --index=<n> --text='<visible text>'
-co browser type_text_by_selector <selector> '<text>' --index=<n>
-co browser click_element_near_selector <anchor_selector> <target_selector> --target_text='<text>' --container_selector=<selector>
-co browser upload_file_by_selector <selector> <file_path> --frame_name=<name>
-co browser upload_file_after_click_by_selector <click_selector> <file_path> --text='<button text>' --frame_name=<name>
+co browser tab open <tab> --who <agent> --for '<workflow>'
+co browser -t <tab> save_page_context <name>
+co browser -t <tab> take_screenshot
+co browser -t <tab> run_page_script <script_path> '<args_json>'
+co browser -t <tab> run_frame_script <script_path> '<args_json>' --frame_url_contains=<substring> --frame_name=<name>
+co browser -t <tab> click_element_by_selector <selector> --index=<n> --text='<visible text>'
+co browser -t <tab> type_text_by_selector <selector> '<text>' --index=<n>
+co browser -t <tab> click_element_near_selector <anchor_selector> <target_selector> --target_text='<text>' --container_selector=<selector>
+co browser -t <tab> upload_file_by_selector <selector> <file_path> --frame_name=<name>
+co browser -t <tab> upload_file_after_click_by_selector <click_selector> <file_path> --text='<button text>' --frame_name=<name>
+co browser tab close <tab>
 ```
 
 Put site-specific selectors and DOM logic in the target skill:
@@ -55,7 +57,7 @@ Put site-specific selectors and DOM logic in the target skill:
 2. Start with safe read-only browser analysis:
    - navigate to the target page
    - take a screenshot
-   - run `co browser save_page_context <target>_before`
+   - run `co browser -t <tab> save_page_context <target>_before`
    - inspect saved `page.html`, `styles.css`, and `elements.json`
 3. Identify stable selectors:
    - Prefer semantic selectors: `aria-label`, `role`, `contenteditable`, `placeholder`, `data-testid`, stable text.
@@ -84,7 +86,7 @@ Before writing automation, gather evidence from the real page:
 3. Save context:
 
    ```bash
-   co browser save_page_context <site>_<workflow>_before
+   co browser -t <tab> save_page_context <site>_<workflow>_before
    ```
 
 4. Inspect `elements.json` first for clickable actions, aria labels, positions, text, button order, and the `frame` field.
@@ -114,7 +116,7 @@ Prefer selectors in this order:
 2. `role` plus text or nested semantic structure.
 3. `contenteditable`, `placeholder`, `name`, `type`, `data-testid`.
 4. Stable link URL patterns or form attributes.
-5. Text filter passed separately: `co browser click_element_by_selector <selector> --text='...'`.
+5. Text filter passed separately: `co browser -t <tab> click_element_by_selector <selector> --text='...'`.
 6. Generated classes only as a last resort and only after screenshot/context evidence shows no semantic alternative.
 
 Do not use CSS classes that look generated as the primary selector for social feeds. They usually change between sessions.
@@ -127,13 +129,13 @@ When there are many matching buttons, prefer one of these patterns:
 
 ```bash
 # extract JS returns action_index among all visible matching action buttons
-co browser click_element_by_selector button --index=<action_index> --text='<Action>'
+co browser -t <tab> click_element_by_selector button --index=<action_index> --text='<Action>'
 ```
 
 or:
 
 ```bash
-co browser click_element_near_selector '<editor/input selector>' button \
+co browser -t <tab> click_element_near_selector '<editor/input selector>' button \
   --target_text='<Submit/Post/Comment>' \
   --container_selector='<item/form container selector>'
 ```
@@ -238,9 +240,9 @@ For generated replies/comments, the prompt to the writer skill must receive exac
 After JS verification, use generic browser tools:
 
 ```bash
-co browser click_element_by_selector button --index=<matched_item.action_index> --text=Comment
-co browser type_text_by_selector '<editor selector>' '<generated_content>'
-co browser click_element_near_selector '<editor selector>' button \
+co browser -t <tab> click_element_by_selector button --index=<matched_item.action_index> --text=Comment
+co browser -t <tab> type_text_by_selector '<editor selector>' '<generated_content>'
+co browser -t <tab> click_element_near_selector '<editor selector>' button \
   --target_text='<submit text>' --anchor_index=-1 \
   --container_selector='<item container selector>' \
   --require_anchor_text=true --wait_ms=2500 --verify_anchor_text_cleared=true
@@ -251,14 +253,14 @@ For uploads, use the equivalent stable input/button selectors and keep the same 
 Local file uploads cannot be completed by browser JavaScript alone. Browser-side JS cannot set a real local path on `<input type="file">`. Use generic browser upload primitives:
 
 ```bash
-co browser upload_file_after_click_by_selector '<upload button selector>' '<absolute local file path>' \
+co browser -t <tab> upload_file_after_click_by_selector '<upload button selector>' '<absolute local file path>' \
   --text='<Upload/Add file/Upload from computer>' --frame_name='<optional frame name>'
 ```
 
 or, when a file input is directly available:
 
 ```bash
-co browser upload_file_by_selector 'input[type="file"]' '<absolute local file path>' \
+co browser -t <tab> upload_file_by_selector 'input[type="file"]' '<absolute local file path>' \
   --frame_name='<optional frame name>'
 ```
 
@@ -267,7 +269,7 @@ Wrap uploads with skill-local JS scanners such as `verify-upload-controls.js` an
 For final side-effect actions in frame/shadow UIs, prefer a skill-local JS click script over generic CSS clicking:
 
 ```bash
-co browser run_frame_script .co/skills/<target-skill>/scripts/click-<action>.js \
+co browser -t <tab> run_frame_script .co/skills/<target-skill>/scripts/click-<action>.js \
   '{"expected_text":"...","expected_text_hash":"..."}' --frame_name='<optional frame name>'
 ```
 
@@ -322,13 +324,13 @@ The scripts must be page functions:
 They are run with:
 
 ```bash
-co browser run_page_script .co/skills/<target-skill>/scripts/extract-items.js '{"maxItems":3}'
+co browser -t <tab> run_page_script .co/skills/<target-skill>/scripts/extract-items.js '{"maxItems":3}'
 ```
 
 For frame-aware workflows, run the same script with:
 
 ```bash
-co browser run_frame_script .co/skills/<target-skill>/scripts/verify-item.js \
+co browser -t <tab> run_frame_script .co/skills/<target-skill>/scripts/verify-item.js \
   '{"expected_text_hash":"..."}' --frame_url_contains='' --frame_name=''
 ```
 
@@ -370,7 +372,7 @@ verify-editor.js(args: title, body_text) -> { ok, text_hash, formatting }
 
 If formatting matters, the workflow must report `formatting` counts and use a screenshot to confirm rendered appearance. If visible text matches but formatting counts are zero for a Markdown-rich source, treat it as a draft-quality failure and stop before publishing.
 
-When a screenshot, script result, or human report shows a Markdown render problem, always run `co browser save_page_context <workflow>_markdown_render_problem` while the bad rendering is still visible, then `co browser take_screenshot <workflow>_markdown_render_problem.png`. Do not rely on screenshots alone. The saved context provides `page.html`, `styles.css`, and `elements.json` for frame/shadow/selector analysis before changing fill or verification logic.
+When a screenshot, script result, or human report shows a Markdown render problem, always run `co browser -t <tab> save_page_context <workflow>_markdown_render_problem` while the bad rendering is still visible, then `co browser -t <tab> take_screenshot <workflow>_markdown_render_problem.png`. Do not rely on screenshots alone. The saved context provides `page.html`, `styles.css`, and `elements.json` for frame/shadow/selector analysis before changing fill or verification logic.
 
 ## Run Efficiency
 
@@ -434,7 +436,7 @@ Never skip the safe extraction test. It catches almost all wrong-container and w
 Always save context during skill creation or debugging:
 
 ```bash
-co browser save_page_context <site>_<workflow>_before
+co browser -t <tab> save_page_context <site>_<workflow>_before
 ```
 
 Use saved files this way:

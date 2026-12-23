@@ -22,6 +22,7 @@ from rich.markup import escape
 
 from .. import style
 from .command_tips import print_tip
+from ... import approvals
 from ...environment import global_config_dir
 from ...handoff import bundle as bundles
 from ...handoff import opener, other_agents, private, replies, sealing, sessions, transport
@@ -67,7 +68,12 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Draft {draft_id} was prepared for {bundle['to']}, not {to}. A draft is approved for one recipient.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>"')
     else:
-        bundle = _new_bundle(to, what, from_file, agent, session, since, lang)
+        try:
+            bundle = _new_bundle(to, what, from_file, agent, session, since, lang)
+        except private.CannotRead as error:
+            _fail(f"Nothing was drafted or sent: {error}. A handoff is read and summarised by your own Claude Code or "
+                  "Codex when one is installed and signed in: sign in to it, then run this again.",
+                  f'co handoff send {shlex.quote(who)} "<what to hand off>"')
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -159,7 +165,11 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
         found = sessions.code_with_folders(kind, path, since=talk[0]["at"] if since > 1 and talk else "")
         # Only where the handed-off work happened last travels; a long session also visited a shared
         # checkout with others' changes and a private repository (b24 audit). The rest are listed only.
-        code, patches = [entry for entry, _ in found], [_travelling(*found[0])] + [None] * (len(found) - 1) if found else []
+        code = [entry for entry, _ in found]
+        patches = [None if code[0].get("read_only") else _travelling(*found[0])] + [None] * (len(found) - 1) if found else []
+        if not found:
+            out.print(style.warn("No code goes with it: this session worked in no git repository with a commit. To send "
+                                 "its files, commit them first (git init, git add -A, git commit), then run this again."))
         titles = sessions.titles(kind, path)
     # The local path is printed here and never put in the bundle.
     out.print(style.muted(f"Drafting from {path}: {len(talk)} of your messages go word for word, "
@@ -231,10 +241,9 @@ def _travelling(entry: dict, folder: Path) -> Optional[dict]:
 
 
 def _without_code(bundle: dict) -> dict:
-    """The draft with no code going along: its patches dropped, the record of them too."""
+    """The draft with nothing about code: no patches, and no repository the recipient was not meant to hear of (#2524)."""
     (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
-    code = [{k: v for k, v in entry.items() if k != "patch"} for entry in bundle.get("code") or []]
-    return bundles.seal(dict(bundle, code=code))
+    return bundles.seal(dict(bundle, code=[]))
 
 
 def _draft_code(handoff_id: str) -> list:
@@ -472,16 +481,26 @@ def _code_line(repo: dict, patch: Optional[dict]) -> str:
         parts = [f"{commits} commit{'s' if commits != 1 else ''}"] if commits else []
         parts += ["uncommitted changes"] if patch["changes"] else []
         size = sessions.patch_digest(patch)["bytes"] // 1024
-        files = sorted(set(re.findall(r"^diff --git a/(\S+) b/", patch["commits"] + patch["changes"], re.M)))
+        files = _files_in(patch["commits"] + patch["changes"])
         shown = ", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
         return (f"The code goes with it: {' and '.join(parts)} from {where} ({size} KB, checked for credentials): "
                 f"{shown}. To send no code: --no-code.")
     if (repo.get("patch") or {}).get("too_large"):
         return (f"! The code in {where} is too large to send ({repo['patch']['too_large'] // 1024} KB): push it "
                 "first, or they will ask you to.")
+    if repo.get("read_only"):
+        return f"The session only read {where}: they are told where it is, and nothing in it goes with this."
     if not repo.get("pushed"):
         return f"! The code is not pushed ({where}) and does not go with it: git push first, or they will ask you to."
-    return f"The code is pushed ({where}): they can fetch it."
+    return f"The code is pushed ({where}): they can fetch it if they have access to that repository."
+
+
+def _files_in(diff: str) -> list[str]:
+    """The files a patch touches, by name. Git quotes a name with a space or outside ASCII: "a/\\346\\225\\260.txt"."""
+    names = re.findall(r'^diff --git (?:"a/(.*?)" "?b/|a/(.*) b/)', diff, re.M)
+    plain = [quoted.encode("latin-1", "replace").decode("unicode_escape").encode("latin-1", "replace").decode("utf-8", "replace")
+             if quoted else bare for quoted, bare in names]
+    return sorted(set(plain))
 
 
 def _deliver(bundle: dict, via: str = "auto") -> None:
@@ -528,6 +547,10 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
     path = sent / f"{bundle['id']}.json"
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
+    # In the record like every other act (#2375, #2408): what left, to whom, from which mailbox.
+    approvals.append(global_config_dir(), {
+        "path": "handoff", "subject": f"email:{bundle['to']}", "tool": "co handoff send", "decision": "done",
+        "via": record["via"], "reason": f"handoff {bundle['id']} (content hash {bundle['content_hash']})"})
     if record["via"] == "mcp":
         _print_for_mail_tool(bundle, mail)
     else:

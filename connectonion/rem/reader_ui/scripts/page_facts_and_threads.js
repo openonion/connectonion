@@ -1281,6 +1281,9 @@ function sourceSummary(r, src) {
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
+  // The note beside a message's id can repeat its sender or its words.
+  if (sourceUnnamed(id, context)) return { n: src.n, id, kind: sourceKind(id, context), title: sourceChannel(id.split(":")[0]), who: "", channel: "",
+    day: context?.time ? calendarDay(context.time) : written, unnamed: true };
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
   const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
@@ -1330,10 +1333,10 @@ function sourceRow(r, s) {
   // The title opens the source itself in the side card (#3134: before the band every source did).
   const title = el("button", { type: "button", class: "src-title" + (s.missing ? " src-missing" : ""), text: s.title, title: t("Open the original") });
   title.onclick = () => openEvidence(r, s.n, title, { fromList: true });
-  const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.id || "" }, [chip,
+  const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.unnamed ? "" : s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
   const message = REM.source_context?.[s.id];
-  if (message?.source === "wechat" && message.excerpt) {
+  if (message?.source === "wechat" && message.excerpt && !s.unnamed) {
     li.classList.add("wechat-preview");
     title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
       el("span", { class: "private" }, [
@@ -1341,7 +1344,8 @@ function sourceRow(r, s) {
         el("span", { text: message.excerpt.slice(0, 200) })]));
     li.querySelector(".src-meta").remove();
   }
-  li.search = [s.title, s.who, s.channel, s.id, meta].join(" ").toLowerCase();
+  // An attachment's id ends in its file name.
+  li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
   return li;
 }
 // The page's sources as a full-width band: kind chips, a filter above 20, the first 10 and "Show all N".
@@ -1594,7 +1598,7 @@ function openCell(f) {
     el("span", { class: "txt", text: withoutDateClutter(displayLine(thread.text)) }), f.open.length > 1 ? el("span", { class: "more", text: "+" + (f.open.length - 1) }) : null]);
 }
 function dateCell(day, fromMap=false) { return day ? el("span", { class: "mono", title: fromMap ? t("Last contact in map") : "",
-  text: shortDate(day) }) : el("span", { class: "unk", text: "—" }); }
+  text: shortDate(day) }) : el("span", { class: "unk", text: t("Unknown") }); }
 function privateFallback(node) {
   const visible = node.cloneNode(true);
   visible.querySelectorAll(".private, .cite, .privacy-tag").forEach(span => span.remove());
