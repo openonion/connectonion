@@ -383,8 +383,8 @@ def _changed_since(root: Path, record: str, moment) -> bool:
     from datetime import datetime
     if not moment:
         return False
-    page = Path(root) / record
-    return page.is_file() and page.stat().st_mtime > datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
+    written = Notebook(root).stamp(record)
+    return written is not None and written[0] / 1e9 > datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
 
 
 def _new_sessions(root: Path, record: str) -> int:

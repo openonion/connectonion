@@ -380,15 +380,12 @@ def test_backfill_qualifies_a_named_subject_from_plain_historical_text(tmp_path)
 def test_backfill_verifies_archived_mail_and_summary_sources_without_inventing_page_dates(tmp_path):
     import json
     from connectonion.rem.topic_map import backfill_topics
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     notebook = Notebook(tmp_path)
     for record in ('people/mara.md', 'projects/cove.md'):
         notebook.write(record, '# ' + Path(record).stem.title() + '\nThermal storage is relevant.\n## Sources\n- [1] gmail:a — 2026-01-01\n')
     for i, day in enumerate(('2026-01-01', '2026-01-08')):
-        path = message_path(tmp_path, 'gmail', chr(97 + i))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({'provider': 'gmail', 'id': chr(97+i), 'date': day,
-                                   'subject': 'Thermal storage', 'body': 'We discussed Thermal storage.'}))
+        save_mail(tmp_path, 'gmail', chr(97 + i), date=day, subject='Thermal storage', body='We discussed Thermal storage.')
     notebook.write('sessions/one.md', '# Heat planning\n## Summary\nThermal storage is relevant.\n## Sources\n- [1] codex:s1 — 2026-01-15\n')
     proposed(tmp_path, 'Thermal storage')
     row = next(r for r in backfill_topics(notebook, dry_run=True)['candidates'] if r['name'] == 'Thermal storage')

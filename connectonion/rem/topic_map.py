@@ -392,22 +392,18 @@ def _bounded_files(folder, limit, coverage, key, *, suffixes):
 
 
 def _archived_material(root, coverage):
-    mail = state_path(root, 'mail')
-    paths = []
-    for kind in ('messages', 'observed'):
-        paths += _bounded_files(mail / kind, BACKFILL_MAIL - len(paths), coverage, kind, suffixes={'.json'})
-    coverage['mail'] = len(paths)
-    found = {}
-    for path in paths:
-        value = read_json(path, {})
-        provider, identifier = value.get('provider'), value.get('id')
-        day = str(value.get('date') or '')[:10]
-        if provider not in ('gmail', 'outlook') or not identifier or not _valid_day(day):
-            continue
-        source = f'{provider}:{identifier}'
-        found.setdefault(source, {'source': source, 'date': day, 'speaker': '',
-                                  'sentence': (str(value.get('subject') or '') + '\n' + str(value.get('body') or ''))[:BACKFILL_TEXT]})
-    return [{**item, 'folded': item['sentence'].casefold()} for item in found.values()]
+    from . import mail_store
+    held = sum(mail_store.count(root).values())
+    coverage['mail'] = min(held, BACKFILL_MAIL)
+    coverage['truncated'] = coverage.get('truncated', False) or held > BACKFILL_MAIL
+    found = []
+    for mail in islice(mail_store.listing(root), BACKFILL_MAIL):
+        day = str(mail.get('date') or '')[:10]
+        if _valid_day(day):
+            sentence = (str(mail.get('subject') or '') + '\n' + mail['body'])[:BACKFILL_TEXT]
+            found.append({'source': f"{mail['provider']}:{mail['id']}", 'date': day, 'speaker': '',
+                          'sentence': sentence, 'folded': sentence.casefold()})
+    return found
 
 
 # Choosing what counts as a subject is judgement: counted phrases came back as

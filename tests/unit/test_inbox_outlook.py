@@ -39,6 +39,9 @@ class Credentials:
     def __init__(self, scopes):
         self.scopes = set(scopes)
 
+    def get(self, name):
+        return None  # no signed-in address: every --mailbox is someone else's
+
 
 class FakeGraph:
     """Answers GET requests from a script keyed by path; records every call."""

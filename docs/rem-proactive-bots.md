@@ -54,3 +54,31 @@ Approval is the owner's action, not a device's. The owner can approve on any dev
 ## Review
 
 Look at every card in To Do. Does it need the owner's approval, decision or collaboration right now? If the Bot could finish it alone, it belongs in the Bot's conversation.
+
+### Signed conversation reads
+
+An owner may pass message_cursor on WIKI_READ bot_session. Start with an
+empty string. Only when the supplied cursor identifies an exact prefix of
+the current visible messages for this Bot does the response include after
+and just the suffix. Otherwise replace the full transcript. Events, status
+and other metadata are always current. Omit the field for legacy full reads.
+
+A paged owner read sets message_page to true. The initial response or a
+replacement includes message_start, the absolute index of the first visible
+message returned, and message_count. Pages contain up to 40 messages and
+target 64 KiB of UTF-8 JSON, allowing one larger message intact. When asking
+for older messages, include before equal to the current start. With a valid
+cursor, prepend earlier to the local window and append messages in the same
+operation. An invalidated cursor replaces the window without joining rows.
+
+After a long disconnect, if new messages exceed a page, send a replacement
+recent window. Earlier messages remain available by paging backwards.
+
+## Distinct reply titles in the live task overview
+
+Retain the short revision-bound action when available. When multiple
+non-private replies have identical labels, distinguish them with the
+original message date in Host local time. Include the incoming mail label and time for same-day replies. Use a short sequence for missing
+or equal dates. Keep the same order and task identifiers. Never copy a
+subject, body, address or token to disambiguate a row. Private envelopes
+keep their generic label, even when repeated. Do not edit draft storage.

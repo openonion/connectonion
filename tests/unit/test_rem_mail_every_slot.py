@@ -92,7 +92,7 @@ def test_an_open_page_changed_by_mail_starts_its_investigation_again(notebook, m
     """Mail read under the floor may edit the open page; resuming must not refuse every turn after."""
     held_round(notebook)
     book = Notebook(notebook)
-    book.path("people/fixture-6.md").write_text(book.read("people/fixture-6.md") + "\n- Moved the review to Friday.\n")
+    book.write("people/fixture-6.md", book.read("people/fixture-6.md") + "\n- Moved the review to Friday.\n")
     cursor = read_json(state_path(notebook, "round.json"), {})
     fresh = {"record": "people/fixture-6.md", "number": 1, "page": {"role": "page"}}
     monkeypatch.setattr(native_round, "_prepare_investigation", lambda root, cursor, job, directory: fresh)

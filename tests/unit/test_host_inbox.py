@@ -265,3 +265,19 @@ def test_host_turn_keeps_attachment_references_and_typed_source_identity_without
     assert got['kind']=='file' and got['attachments']==item.attachments
     assert got['sender_ids']==item.sender_ids and 'raw' not in got
     assert turns[0]['requester']=={'address':'feishu:on_client','level':'open'}
+
+
+def test_a_read_only_source_gets_the_whole_record_and_never_a_reply(tmp_path, rig, monkeypatch):
+    # GitHub (#2147): the agent acts on the record, event included; nothing is
+    # posted back, and the message is finished.
+    import json
+    box, provider, turns = rig
+    provider.read_only = True
+    box.deliver(Message(id="github-event", chat="acme/app#1", sender="alice",
+                        text="Fix login", at="2026-12-01T10:00:00Z",
+                        event={"repo": "acme/app", "number": 1}))
+    startup, shutdown = lifespan(tmp_path, provider, monkeypatch)
+    run_until(startup, shutdown, until=lambda: box.completed.exists())
+    assert json.loads(turns[0]["prompt"])["event"] == {"repo": "acme/app", "number": 1}
+    assert provider.sent == []
+    assert "github-event" in box.completed.read_text()

@@ -48,9 +48,23 @@ function mailReview(draft, onSent) {
     form.append(el("label", {}, [el("span", {text:t(label)}), input]));
   }
   const scope = el("strong", {role:"status"});
-  const recipients = () => ["to","cc","bcc"].flatMap(key => fields[key].value.split(",")).filter(s => s.trim());
+  const addresses = [fields.to, fields.cc, fields.bcc];
+  const recipients = () => addresses.flatMap(field => field.value.split(",")).filter(s => s.trim());
+  for (const field of addresses) field.classList.add("mail-address");
+  // Older WebKit needs the actual wrapped height after opening a collapsed draft.
+  if (!globalThis.CSS?.supports("field-sizing", "content") && typeof ResizeObserver !== "undefined") {
+    for (const field of addresses) {
+      const fit = () => {
+        if (!field.clientWidth) return;
+        field.style.height = "auto";
+        field.style.height = (field.scrollHeight + field.offsetHeight - field.clientHeight) + "px";
+      };
+      new ResizeObserver(fit).observe(field);
+      form.addEventListener("input", fit);
+      document.fonts?.ready.then(fit);
+    }
+  }
   function recount() {
-    for (const key of ["to","cc","bcc"]) fields[key].rows = Math.min(6, Math.ceil(fields[key].value.length / 38) || 1);
     scope.textContent = t("{count} recipients", {count:recipients().length});
   }
   const values = () => Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
@@ -77,7 +91,7 @@ function mailReview(draft, onSent) {
   });
   recount();
   const clear = el("button", {type:"button", class:"btn-quiet", text:t("Clear Cc")});
-  clear.onclick = () => { fields.cc.value = ""; form.oninput(); };
+  clear.onclick = () => { fields.cc.value = ""; fields.cc.dispatchEvent(new Event("input", {bubbles:true})); };
   form.append(el("div", {}, [scope, clear]));
   const link = (file, source) => el("a", {target:"_blank", rel:"noopener", text:file.name + " · " + file.size + " B",
     href:"/rem/attachment?id=" + encodeURIComponent(source)});
