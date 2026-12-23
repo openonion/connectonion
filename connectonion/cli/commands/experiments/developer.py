@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 import typer
 
+from ...typer_groups import _OneSuggestion
 from .api import ExperimentError, emit, group, key, mutation, request, segment, text_file
 
 cloudflare_app = group(
@@ -23,10 +24,10 @@ gitlab_app = group(
     "set GITLAB_HOST for a self-hosted instance",
     "mr list my-group/my-project",
 )
-projects_app = typer.Typer(no_args_is_help=True, help="Your GitLab projects. Read-only.", epilog="Example: co gitlab projects list")
-mr_app = typer.Typer(no_args_is_help=True, help="Merge requests: list, read, diff, comments; create and comment only with --yes.", epilog="Example: co gitlab mr list group/project")
-issue_app = typer.Typer(no_args_is_help=True, help="Issues: list and read; create and comment only with --yes.", epilog="Example: co gitlab issue list group/project")
-pipeline_app = typer.Typer(no_args_is_help=True, help="Pipelines: list, one pipeline's jobs, one job's log. Read-only.", epilog="Example: co gitlab pipeline list group/project")
+projects_app = typer.Typer(cls=_OneSuggestion, no_args_is_help=True, help="Your GitLab projects. Read-only.", epilog="Example: co gitlab projects list")
+mr_app = typer.Typer(cls=_OneSuggestion, no_args_is_help=True, help="Merge requests: list, read, diff, comments; create and comment only with --yes.", epilog="Example: co gitlab mr list group/project")
+issue_app = typer.Typer(cls=_OneSuggestion, no_args_is_help=True, help="Issues: list and read; create and comment only with --yes.", epilog="Example: co gitlab issue list group/project")
+pipeline_app = typer.Typer(cls=_OneSuggestion, no_args_is_help=True, help="Pipelines: list, one pipeline's jobs, one job's log. Read-only.", epilog="Example: co gitlab pipeline list group/project")
 for _name, _app in (("projects", projects_app), ("mr", mr_app), ("issue", issue_app), ("pipeline", pipeline_app)):
     gitlab_app.add_typer(_app, name=_name)
 
