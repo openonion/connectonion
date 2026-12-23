@@ -402,9 +402,10 @@ meanwhile.
 recently used one, when more than ten are open) has its page closed to save
 memory, and the browser itself can die (several big pages at once can be too
 much for it). Either way the tab keeps its place on the board, and its next
-command reopens the page at the address it had. (On WTF Browser, which bills per
-session, only a `go_to` starts the browser again; other commands say it is not
-open.) Only the address comes back: whatever was typed into forms, the scroll
+command reopens the page at the address it had. (A tab that was on WTF Browser,
+which bills per session, waits for a `go_to` to start the browser again; other
+commands say it is not open. A tab that was on system Chrome comes back on
+Chrome, for free.) Only the address comes back: whatever was typed into forms, the scroll
 position and the page's script state are gone. That command's reply says so,
 once, with the address:
 

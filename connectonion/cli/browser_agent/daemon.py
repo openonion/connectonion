@@ -1126,12 +1126,14 @@ class BrowserDaemon:
             tabs.append(entry)
         if not tabs:
             return
+        running = getattr(self.browser, "_running_engine", None)
+        engine = running() if callable(running) else None
         path = Path(transport.tabs_path(self.sock_path))
         with contextlib.suppress(OSError):
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"saved_at": time.time(), "tabs": tabs}, handle)
+                json.dump({"saved_at": time.time(), "engine": engine, "tabs": tabs}, handle)
 
     def _adopt_saved_tabs(self) -> None:
         """Take back the tabs a daemon whose browser died left behind (#2884)."""
@@ -1159,7 +1161,8 @@ class BrowserDaemon:
             except (TypeError, ValueError):
                 meta["opened_at"] = datetime.now()
             kept[_key(entry["name"])] = (meta, str(entry.get("url") or ""))
-        adopt(kept)
+        engine = saved.get("engine")
+        adopt(kept, engine if isinstance(engine, str) else None)
 
     def _register_tab(self, key, caller: str) -> dict:
         """Return the tab's board entry, creating the shared main tab's on first use.
