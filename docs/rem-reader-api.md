@@ -161,3 +161,9 @@ A mention only counts in the owner's typed section. Prepare the folded text
 and any dotted or dotless I fallback once per session, independently of the
 number of people and aliases. Confirm matches with the original name pattern
 and return each session once per person in the existing newest-first order.
+### Relationship candidates
+
+When publishing a memory graph, consider only names that can start at a legal
+word boundary in the visible prose. Keep the full name expression as the
+authority. Preserve explicit links, longest-name priority, evidence lines,
+citations and privacy labels. Never use hidden local records to build remote links.

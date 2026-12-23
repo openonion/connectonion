@@ -586,3 +586,45 @@ def test_a_relation_cards_basis_drops_its_citation_with_the_space_before_it():
     card = _relation("people/wren.md", "orgs/fernhill.md", "- Wren runs the venue at [Fernhill](../orgs/fernhill.md) [1] [2].", "linked")
     assert card["basis"] == "Wren runs the venue at Fernhill."
     assert card["sources"] == ["1", "2"]
+
+
+def test_relationship_scan_skips_absent_names_before_literal_search(monkeypatch):
+    from connectonion.rem import reader_model
+
+    scans = []
+
+    class Prose(str):
+        def casefold(self):
+            return Prose(super().casefold())
+
+        def __contains__(self, item):
+            if len(item) >= 4:
+                scans.append(item)
+            return super().__contains__(item)
+
+    sub = reader_model.re.sub
+    def marked(pattern, replacement, text, *args, **kwargs):
+        result = sub(pattern, replacement, text, *args, **kwargs)
+        return Prose(result) if text == 'Only Harbour.' else result
+
+    monkeypatch.setattr(reader_model.re, 'sub', marked)
+    rows = [{'path': f'projects/{n}.md', 'category': 'projects', 'title': f'{n:04d} pilot',
+             'text': '', 'written': False} for n in range(100)]
+    rows += [{'path': 'projects/h.md', 'category': 'projects', 'title': 'Harbour', 'text': ''},
+             {'path': 'sessions/s.md', 'category': 'sessions', 'title': 'Call', 'text': 'Only Harbour.'}]
+    assert relationships(rows)['sessions/s.md'][0]['path'] == 'projects/h.md'
+    assert len(scans) <= 1
+
+
+@pytest.mark.parametrize('name,mention', [
+    ('Ipek Tan', 'İpek Tan'), ('Ipek Tan', 'ıpek tan'), ('Dılara Sen', 'Dilara Sen'),
+    ('STEM Project', 'ſtem project'), ('North.Star', 'NORTH.STAR'), ('蓝色工作计划', '蓝色工作计划'),
+    ('(North)', '(north)'), ('ABCD', 'ABCD'),
+])
+def test_relation_candidates_preserve_visible_evidence(name, mention):
+    rows = [{'path': 'projects/p.md', 'category': 'projects', 'title': name, 'text': ''},
+            {'path': 'sessions/s.md', 'category': 'sessions', 'title': 'Call',
+             'text': f'[external](https://example.org/{name})\n🧅 {mention} [sensitive] [1]'}]
+    link, = relationships(rows)['sessions/s.md']
+    assert link['path'] == 'projects/p.md'
+    assert link['kind'] == 'cited mention' and link['private']
