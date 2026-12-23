@@ -1500,6 +1500,7 @@ def test_a_long_chinese_session_fits_one_argument_on_linux(monkeypatch):
         bundles.Top(title="t", task="t", where_it_stands="w").model_dump_json() if "matching this schema" in prompt
         else '{"private": [], "names": []}'))
     monkeypatch.setattr(private, "reader", lambda agent="": "claude-code")
+    monkeypatch.setattr(private, "_installed", lambda: ["claude-code"])   # CI runners have neither agent
     talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
     private.find({(n, f): e[f] for n, e in enumerate(talk) for f in ("user", "ai")}, agent="claude")
     bundles.draft(talk, "接着做", agent="claude")
