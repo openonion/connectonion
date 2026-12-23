@@ -786,7 +786,7 @@ Inputs:   In a terminal the page opens in your editor (VISUAL or EDITOR, else vi
 Effects:  Writes the page and its file. If the page changed while your editor was open, nothing is
           saved and your text is kept in a file the message names.
           Organisation, skill and other pages are still plain files: edit those directly.
-JSON:     co rem --json edit PAGE --body-file FILE
+JSON:     co rem --json edit PAGE
           Prints one {"ok", "data", "next"} result.
 Next:     co rem show PAGE
 Back:     co rem --help
