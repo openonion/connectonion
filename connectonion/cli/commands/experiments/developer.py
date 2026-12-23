@@ -181,7 +181,7 @@ def mr_comments(project: str = PROJECT, number: int = typer.Argument(..., help="
 @mr_app.command("comment", epilog="Example: co gitlab mr comment my-group/my-project 42 --input-file review.md --yes")
 def mr_comment(project: str = PROJECT, number: int = typer.Argument(..., help="Number after the ! in GitLab"),
                input_file: str = BODY_FILE, yes: bool = typer.Option(False, help="Post the comment; otherwise preview")):
-    """Posts a comment on a merge request only with --yes."""
+    """Writes a comment on a merge request only with --yes."""
     body = {"body": text_file(input_file)}
     if mutation(yes, "Comment on GitLab merge request", body, {"project": project, "merge_request": number}):
         emit(gitlab(_in(project, f"/merge_requests/{number}/notes"), method="POST", body=body))
@@ -237,7 +237,7 @@ def issue_create(
 def issue_comment(project: str = PROJECT, number: int = typer.Argument(..., help="Number after the # in GitLab"),
                   input_file: str = BODY_FILE,
                   yes: bool = typer.Option(False, help="Post the comment; otherwise preview")):
-    """Posts a comment on an issue only with --yes."""
+    """Writes a comment on an issue only with --yes."""
     body = {"body": text_file(input_file)}
     if mutation(yes, "Comment on GitLab issue", body, {"project": project, "issue": number}):
         emit(gitlab(_in(project, f"/issues/{number}/notes"), method="POST", body=body))

@@ -122,7 +122,7 @@ def clickup_comment(
     notify_all: bool = typer.Option(False, "--notify-all", help="Also notify the person posting the comment"),
     yes: bool = typer.Option(False, help="Post the comment; otherwise preview"),
 ):
-    """Posts a comment on a task only with --yes. ClickUp notifies assignees and watchers."""
+    """Writes a comment on a task only with --yes. ClickUp notifies assignees and watchers."""
     body = {"comment_text": text_file(input_file), "notify_all": notify_all}
     if mutation(yes, "Comment on ClickUp task", body, {"task": task}):
         emit(clickup(f"task/{segment(task)}/comment", method="POST", body=body))

@@ -189,7 +189,7 @@ def anki_add(
     tag: Optional[list[str]] = typer.Option(None, help="Tag to add; repeat for more"),
     yes: bool = typer.Option(False, help="Add the note; otherwise preview"),
 ):
-    """Adds one note only with --yes. Anki refuses a duplicate front."""
+    """Creates one note only with --yes. Anki refuses a duplicate front."""
     note = {"deckName": deck, "modelName": model, "fields": {"Front": front, "Back": back}, "tags": tag or []}
     if mutation(yes, "Add Anki note", note):
         emit({"note": anki("addNote", note=note)})
@@ -197,7 +197,7 @@ def anki_add(
 
 @anki_app.command("sync", epilog="Example: co anki sync --yes")
 def anki_sync(yes: bool = typer.Option(False, help="Sync now; otherwise preview")):
-    """Syncs this computer's collection with AnkiWeb only with --yes."""
+    """Changes this computer's collection and AnkiWeb by syncing them, only with --yes."""
     if mutation(yes, "Sync Anki with AnkiWeb", {}):
         emit({"synced": anki("sync") is None})
 
