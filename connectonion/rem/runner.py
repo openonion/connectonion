@@ -409,8 +409,9 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
         raise TimedOut(f"co ai timed out after {timeout}s; source progress was preserved") from error
     except OSError as error:
         raise RunFailed(f"co ai could not start: {error}") from error
-    if "REM thread/archive timed out" in (getattr(completed, "stderr", "") or ""):
-        print("REM thread/archive timed out. The trace may remain in recent history.", file=sys.stderr)
+    from ..useful_tools.codex import ARCHIVE_FAILED
+    if ARCHIVE_FAILED in (getattr(completed, "stderr", "") or ""):
+        print(f"{ARCHIVE_FAILED}. The trace may remain in recent history.", file=sys.stderr)
     envelope = {}
     for line in reversed(completed.stdout.splitlines()):
         try:
@@ -833,7 +834,7 @@ def _promotion_lock(root, candidate, usage, lock_held):
 # A marker with no Sources line is dropped the same way; it cost 1.9.2b1 its
 # busiest project (LayeredVisions) and 1.9.2b3 browser.
 CITATION_ONLY = ("Citation has no identifiable source:", "Unused citation:", "Cited local file needs ",
-                 "Cited file needs ", "Missing or duplicate citation:")
+                 "Cited file needs ", "Cited file is outside this project's folders:", "Missing or duplicate citation:")
 
 
 # A misquote or a claim the audit refuted goes with its line at the end, like a

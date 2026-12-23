@@ -10,6 +10,7 @@ from .project_tree import identity, project_tree
 from .project_issues import retained_issues
 from .project_links import join_obligations
 from .project_pages import CODE_REPO_INVALID, code_cache_path, code_repo_valid, code_utc
+from .source import ABSOLUTE_PATH
 
 LOCAL_PATH = '<local repository>'
 
@@ -144,7 +145,7 @@ def _shared_repository(projection):
     if projection.get('churn'):
         projection = {**projection, 'churn': {k: v for k, v in projection['churn'].items() if k != 'session_links'}}
     paths = {arg for row in projection.get('verification', []) + projection.get('failed_verification', [])
-             for arg in row['command'] if arg.startswith('/')}
+             for arg in row['command'] if re.match(ABSOLUTE_PATH, arg)}
     text = json.dumps(projection)
     for path in sorted(paths, key=len, reverse=True):
         text = text.replace(json.dumps(path)[1:-1], LOCAL_PATH)

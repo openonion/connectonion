@@ -746,7 +746,7 @@ def _reset_attempts(root, cursor):
     from .catchup import key
     day = key(root, service.notebook_today(root))
     if cursor.get("task_day") != day:
-        cursor.update(task_day=day, draft_attempts=[], translation_attempts=[], night_fetches={})
+        cursor.update(task_day=day, draft_attempts=[], translation_attempts=[], translation_retries=[], night_fetches={})
         # A round that crosses midnight reads Today again: yesterday's rows are not today's.
         cursor.pop("shown_today", None)
 
@@ -855,7 +855,8 @@ def prepare_translation(root, cursor, config, directory):
                    if [language, record] not in attempted][:room]
         if records:
             task = translate.prepare_batch(root, records, language, directory=directory)
-            return _task("translate", task, cursor, stage="translate", record=records[0] if len(records) == 1 else "")
+            selected = task["records"]
+            return _task("translate", task, cursor, stage="translate", record=selected[0] if len(selected) == 1 else "")
     return None
 
 
@@ -1289,7 +1290,9 @@ def check_task(root, task, output):
         return {"value": inquiry.check(prepared, output)}
     if handler == "translate" and "pages" in prepared:
         result = translate.check_batch(prepared, output)
-        return {"translated_records": result["translated"], "refused_pages": result["refused"]}
+        partial = [p["record"] for p in prepared["pages"] if p.get("partial") and p["record"] in result["translated"]]
+        return {"translated_records": [key for key in result["translated"] if key not in partial],
+                "partial_records": partial, "refused_pages": result["refused"]}
     if handler == "translate":  # a one-page task prepared before batches (#3099)
         translate.check(prepared, output)
         return {}
@@ -1519,6 +1522,25 @@ def _remember_maintenance(root, task, result):
         remember_no_change(root, task["record"], task["record"] not in result.get("changed", []))
 
 
+def _advance_translation(cursor, task, result):
+    records = task["task"].get("records") or [task["record"]]
+    cursor["translations"] += records
+    # A batch is accepted when one file passes. Give the rejected ones one more turn
+    # tonight, within the same page budget, without redoing the good files (#3980).
+    language = task["task"]["language"]
+    for record in records:
+        if record in result.get("partial_records", []):
+            continue
+        pair = [language, record]
+        if (record in result.get("refused_pages", {})
+                and pair not in cursor.setdefault("translation_retries", [])):
+            cursor["translation_retries"].append(pair)
+        else:
+            cursor.setdefault("translation_attempts", []).append(pair)
+    if not result.get("discarded"):
+        cursor["translated"] += len(result.get("translated_records", records))
+
+
 def advance(root, cursor, task, result):
     from .reviews import ingest
     ingest(root, result.get("review_candidates", []))
@@ -1581,13 +1603,7 @@ def advance(root, cursor, task, result):
     elif operation == "policy":
         cursor["policies"] = cursor.get("policies", 0) + len(result.get("policies", []))
     elif operation == "translate":
-        # A page the batch's review refused is set aside for this round like a parked one-page task;
-        # the backlog offers it again in the next round.
-        records = task["task"].get("records") or [task["record"]]
-        cursor["translations"] += records
-        cursor.setdefault("translation_attempts", []).extend([task["task"]["language"], record] for record in records)
-        if not result.get("discarded"):
-            cursor["translated"] += len(result.get("translated_records", records))
+        _advance_translation(cursor, task, result)
     cursor["pending"] = None
     write_json(state_path(root, "round.json"), cursor)
     # The last call may exhaust tonight's budget. Save the settled cursor
