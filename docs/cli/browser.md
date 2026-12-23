@@ -196,7 +196,8 @@ Any function listed by `co browser help` is callable. The ones you'll reach for 
 
 ```bash
 co browser tab open mytab --who me --for "<task>"   # once per task
-co browser -t mytab go_to <url>                     # navigate
+co browser -t mytab go_to <url>                     # navigate (waits up to 30 s)
+co browser -t mytab go_to <url> --timeout 120       # a big page gets longer
 co browser -t mytab get_current_url                 # print the current URL
 co browser -t mytab get_text                        # print visible page text
 co browser -t mytab take_screenshot /tmp/shot.png [--full-page]
@@ -236,6 +237,15 @@ focus is inside an iframe, the result describes the iframe itself and treats it
 as non-editable; closed shadow roots cannot be inspected. These cases fail safe:
 target the field by selector, or use the explicit override only after verifying
 the frame and intended page-level action.
+
+Commands that wait on the page have their own time limits, in seconds, which
+`--timeout` changes: `go_to` waits 30 seconds for the page to load,
+`run_page_script` 60 seconds for the script to answer, and `set_viewport` 30
+seconds. A page whose main thread is busy (a 20 MB document still laying
+itself out) makes the last two time out with a message that says so, well
+before the daemon's own 120-second limit. A `--timeout` longer than that limit
+raises it to match, plus 15 seconds, so `go_to <url> --timeout 300` really
+gets 300 seconds.
 
 > **Use absolute paths for files the browser reads.** `upload_file_by_selector` and `run_page_script` resolve a relative path against the *daemon's* working directory (where it was first started), not the directory you run each command from. Screenshots are the exception: the image is streamed back and saved by your own command, so its path is relative to where you ran it.
 
@@ -342,6 +352,34 @@ runtime: two operations aimed at `scrape` queue behind each other, while `scrape
 and `inbox` may run at the same time. A registry lock decides claim races before
 either operation touches a page, so concurrency never means two agents silently
 sharing one tab.
+
+One tab never makes another wait. A tab whose page has to come back (see
+below) reopens it under its own lock, so commands on other tabs carry on
+meanwhile.
+
+**When a tab's page comes back.** A tab left unused for an hour (or the least
+recently used one, when more than ten are open) has its page closed to save
+memory, and the browser itself can die (several big pages at once can be too
+much for it). Either way the tab keeps its place on the board, and its next
+command reopens the page at the address it had. (On WTF Browser, which bills per
+session, only a `go_to` starts the browser again; other commands say it is not
+open.) Only the address comes back: whatever was typed into forms, the scroll
+position and the page's script state are gone. That command's reply says so,
+once, with the address:
+
+```
+$ co browser -t scrape get_current_url
+Note: the browser restarted since this tab's last command. Its page was reopened at https://example.com/pricing, by address only: ...
+https://example.com/pricing
+```
+
+The note goes to stderr, so stdout stays the command's result (`run_page_script`
+JSON still parses). Inside a quoted task the agent reads it after the result.
+When the browser died, the daemon stops with it and the next command starts a
+new one; the board is handed over in a file next to the socket
+(`browser.sock.tabs.json`, readable only by you), taken back by the new daemon
+and deleted. A board more than 10 minutes old is not taken back. `co browser
+close` ends every tab and keeps no board.
 
 `--who` on `tab open` is your identity, and it is required; nothing (Claude Code
 sessions included) is identified automatically. Later `co browser -t scrape ...`
