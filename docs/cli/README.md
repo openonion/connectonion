@@ -51,7 +51,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
