@@ -424,6 +424,32 @@ work while you watch the row, Stop and Undo stay one click away, and the result
 opens in place. Replies to people you trust can go on their own through a
 10-minute hold. See [the 1.9.3 notes](docs/releases/1.9.3.md).
 
+## Use with Meta Muse / Muse Code and Manus Cue
+
+These skills require the ConnectOnion CLI (`pip install connectonion`).
+
+**Meta Muse / Muse Code**
+
+Paste a folder link below into Muse chat and ask it to install the skill. Or run the first two commands and the copy command for each skill you want.
+
+```bash
+git clone https://github.com/openonion/connectonion.git
+mkdir -p ~/.muse/skills
+cp -R connectonion/skills/connectonion-cli ~/.muse/skills/
+cp -R connectonion/skills/rem-memory ~/.muse/skills/
+cp -R connectonion/skills/session-handoff ~/.muse/skills/
+cp -R connectonion/skills/wechat-reader ~/.muse/skills/
+```
+
+**Manus Cue**
+
+Go to **Settings → Skills → Add → Import from GitHub** and paste one folder URL at a time. Choose the folder containing `SKILL.md` to avoid “SKILL.md not found in zip file”.
+
+- `connectonion-cli` · <https://github.com/openonion/connectonion/tree/main/skills/connectonion-cli>
+- `rem-memory` · <https://github.com/openonion/connectonion/tree/main/skills/rem-memory>
+- `session-handoff` · <https://github.com/openonion/connectonion/tree/main/skills/session-handoff>
+- `wechat-reader` · <https://github.com/openonion/connectonion/tree/main/skills/wechat-reader>
+
 ## Project
 
 **Stable 1.9.8** is what `pip install connectonion` installs; previews
