@@ -222,8 +222,8 @@ Options:  --investigate     Explicitly request the default investigation.
 Output:   Your page's facts and where it is; one progress line per stage on stderr
           (every step in .state/init-progress.log); pages under ~/.co/rem (or
           --root); private files under .state/: source-inventory.md and .jsonl
-          (what was listed, window by window), and mail/ (one body per message,
-          per-person and per-project indexes). A seven-day window at the
+          (what was listed, window by window), and mail/ (per-person and
+          per-project indexes); one body per message in notebook.db. A seven-day window at the
           200-message listing cap is split until all of it is listed. Mail bodies
           never go into a page and never leave this machine. Re-running keeps
           anything written and reuses saved bodies.
@@ -555,6 +555,8 @@ Example:  co rem open
           the live link with a one-time code, and a QR code to scan. Opening it
           there makes that browser an administrator of this Host. The code
           works once, for 10 minutes; undo with co trust admin remove ADDRESS.
+          The code shows at once. A line under it says when to scan, or why
+          this computer cannot be reached yet.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
@@ -1853,9 +1855,12 @@ Queue the user's own messages from one Codex or Claude Code session file, so
 they survive when the tool compacts or deletes the transcript. Normally run by a
 hook, not by hand. Fast; no model, no sync.
 
-Usage:    co rem capture FILE --source codex|claude-code
+Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
+Hook:     co rem capture --source claude-code   (PreCompact, PostCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
+          the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```
@@ -2246,7 +2251,8 @@ Back:     co rem task --help
 ## co rem task backup
 
 ```
-Write a consistent, checked copy of notebook.db to a new file.
+Write a consistent copy of notebook.db to a new file and check it. A copy
+that does not pass is still saved, and the command says so.
 Usage:    co rem task backup FILE
 Example:  co rem task backup /tmp/rem-tasks-snapshot.db
 Effects:  Writes FILE. Refuses to overwrite an existing path.

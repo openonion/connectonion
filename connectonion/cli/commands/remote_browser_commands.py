@@ -105,6 +105,13 @@ def _print_human(result):
         print(payload["session_id"])
     for session in payload.get("sessions", []):
         print(f"{session['session_id']}\t{session['status']}")
+    # diagnose's whole answer is its checks and warnings; printing neither
+    # left a human with "diagnosis completed" and nothing else (#1536).
+    for name, value in (payload.get("checks") or {}).items():
+        shown = ("yes" if value else "no") if isinstance(value, bool) else value
+        print(f"  {name}: {shown}")
+    for warning in result.get("warnings", []):
+        print(f"Warning: {warning}", file=sys.stderr)
     # The remote already names what to do next; --json callers got it as
     # next_actions, and human callers were the only ones who did not.
     for action in result.get("next_actions", []):

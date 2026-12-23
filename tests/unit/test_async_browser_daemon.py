@@ -60,7 +60,7 @@ def test_daemon_owns_async_core_without_global_browser_executor(tmp_path):
 
 async def open_tab(server: BrowserDaemon, name: str, caller: str) -> None:
     ok, payload = await server.dispatch_async(
-        envelope(f"tab open {name} --who {caller}", caller=caller)
+        envelope(f"tab open {name} --who {caller} --for test", caller=caller)
     )
     assert ok is True, payload
 
@@ -101,12 +101,16 @@ async def test_same_tab_operations_are_serialized(daemon):
 
 
 @pytest.mark.asyncio
-async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
+async def test_two_callers_racing_for_a_lapsed_tab_have_one_auditable_winner(daemon):
+    # Every page command names its tab (#2297), so the race is for a named tab
+    # whose opener's claim has lapsed: exactly one of two named agents takes it.
+    await open_tab(daemon, "work", "gone")
+    daemon.browser._tab_meta["work"]["claim_at"] = time.time() - daemon_module.GUARD_WINDOW - 1
     gate = asyncio.Event()
 
     async def contend(caller: str):
         await gate.wait()
-        return await daemon.dispatch_async(envelope("slow 0.05", caller=caller))
+        return await daemon.dispatch_async(envelope("slow 0.05", caller=caller, tab="work"))
 
     tasks = [
         asyncio.create_task(contend("agent-a")),
@@ -118,7 +122,7 @@ async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
     outcomes = [0 if result[0] is True else result[0] for result in results]
     assert sorted(outcomes) == [0, 4]
     assert len(daemon.browser.intervals) == 1
-    meta = daemon.browser._tab_meta[None]
+    meta = daemon.browser._tab_meta["work"]
     assert meta["caller"] in {"agent-a", "agent-b"}
     assert meta["last_line"] == "slow 0.05"
     assert "active_requests" not in meta
@@ -126,18 +130,19 @@ async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
 
 @pytest.mark.asyncio
 async def test_cancelled_request_clears_only_its_active_lease(daemon):
+    await open_tab(daemon, "work", "owner")
     task = asyncio.create_task(
-        daemon.dispatch_async(envelope("slow 30", caller="owner"))
+        daemon.dispatch_async(envelope("slow 30", caller="owner", tab="work"))
     )
-    await daemon.browser.started.wait()
+    await asyncio.wait_for(daemon.browser.started.wait(), 5)
 
-    meta = daemon.browser._tab_meta[None]
+    meta = daemon.browser._tab_meta["work"]
     assert len(meta["active_requests"]) == 1
     ok, payload = await daemon.dispatch_async(
         envelope("tab ls --json", caller="observer")
     )
     assert ok is True
-    active = json.loads(payload)[0]["active_requests"]
+    active = [e for e in json.loads(payload) if e["tab"] == "work"][0]["active_requests"]
     assert len(active) == 1
     assert active[0]["caller"] == "owner"
     assert active[0]["line"] == "slow 30"
@@ -294,3 +299,86 @@ def test_windows_shutdown_wakes_accept_before_closing_the_listener(
     assert daemon._closing is True
     assert listener.closed is False
     assert submitted == [(pool, daemon._wake_windows_accept)]
+
+
+# --- #2297: every tab has a name, the main tab included ---------------------
+
+
+@pytest.mark.asyncio
+async def test_a_page_command_without_a_tab_stops_and_prints_one_ready_command(daemon):
+    code, payload = await daemon.dispatch_async(envelope("slow 0.01", caller=""))
+
+    assert code == 2
+    assert "co browser tab open my-tab --who <your-name> --for" in payload
+    assert "co browser -t my-tab slow 0.01" in payload
+    assert daemon.browser.intervals == []  # nothing touched a page
+
+
+@pytest.mark.asyncio
+async def test_an_old_client_that_cannot_name_a_tab_is_told_to_upgrade(daemon):
+    code, payload = await daemon.dispatch_async("slow 0.01")  # pre-envelope plain line
+
+    assert code == 2
+    assert "too old to name a tab" in payload
+    assert "pip install -U connectonion" in payload
+
+
+def test_browser_wide_commands_need_no_tab():
+    assert daemon_module._browser_wide("open_browser", ["open_browser"])
+    assert daemon_module._browser_wide("list_pages", ["list_pages"])
+    assert daemon_module._browser_wide("cookies", ["cookies", "ls", "--all"])
+    assert not daemon_module._browser_wide("cookies", ["cookies", "ls"])
+    assert not daemon_module._browser_wide("go_to", ["go_to", "x.com"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("line", ["tab open work", "tab open work --who alice",
+                                  'tab open work --for "read mail"'])
+async def test_tab_open_needs_who_and_for(daemon, line):
+    code, payload = await daemon.dispatch_async(envelope(line, caller=""))
+
+    assert code == 2
+    assert 'co browser tab open work --who <your-name> --for "<what you are doing>"' in payload
+    assert "work" not in daemon.browser._tab_meta
+
+
+@pytest.mark.asyncio
+async def test_who_counts_for_the_guard_and_the_refusal_names_your_own_tab(daemon):
+    ok, _ = await daemon.dispatch_async(
+        envelope('tab open work --who alice --for "read mail"', caller=""))
+    assert ok is True
+
+    code, payload = await daemon.dispatch_async(
+        envelope('tab open work --who bob --for "post"', caller=""))
+
+    assert code == 4
+    assert "in use by alice" in payload
+    assert "co browser tab open work-bob --who bob --for post" in payload
+    assert daemon.browser._tab_meta["work"]["who"] == "alice"
+
+
+@pytest.mark.asyncio
+async def test_commands_on_a_tab_act_for_its_opener_unless_co_who_differs(daemon):
+    await daemon.dispatch_async(envelope('tab open work --who alice --for "read mail"', caller=""))
+
+    ok, payload = await daemon.dispatch_async(envelope("slow 0.01", caller="", tab="work"))
+    assert ok is True, payload
+    assert daemon.browser._tab_meta["work"]["caller"] == "alice"  # the claim was refreshed
+
+    code, payload = await daemon.dispatch_async(envelope("slow 0.01", caller="bob", tab="work"))
+    assert code == 4
+    assert "in use by alice" in payload
+
+    ok, payload = await daemon.dispatch_async(envelope("slow 0.01", caller="alice", tab="work"))
+    assert ok is True, payload
+
+
+@pytest.mark.asyncio
+async def test_the_opener_can_close_its_own_tab_without_co_who(daemon):
+    await daemon.dispatch_async(envelope('tab open work --who alice --for "read mail"', caller=""))
+
+    code, _ = await daemon.dispatch_async(envelope("tab close work", caller="bob"))
+    assert code == 4
+    ok, payload = await daemon.dispatch_async(envelope("tab close work", caller=""))
+    assert ok is True, payload
+    assert "work" not in daemon.browser._tab_meta

@@ -190,7 +190,8 @@ the patchright library/stealth driver; it shows `ok` even when no Chrome exists 
 launch would fail. Prove the real thing by driving a page:
 
 ```bash
-co browser go_to example.com     # navigates → Chrome launched OK. Then: co browser close
+co browser tab open setup --who installer --for "check the browser launches"
+co browser -t setup go_to example.com     # navigates → Chrome launched OK. Then: co browser close
 ```
 
 > **Recovery**
@@ -200,7 +201,7 @@ co browser go_to example.com     # navigates → Chrome launched OK. Then: co br
 >   `%LOCALAPPDATA%`, Linux snap/flatpak) isn't auto-detected — use `patchright install chromium`.
 > - `co doctor` Browser line **missing** → patchright library gone: `PY -m pip install patchright`.
 > - `co doctor` Browser line **broken** (stealth driver) → `PY -m pip install --force-reinstall --no-cache-dir patchright`.
-> - `co browser "…"` says *"requires authentication"* → the natural-language mode uses a
+> - `co browser -t <tab> "…"` says *"requires authentication"* → the natural-language mode uses a
 >   managed model; run `co auth` (Step 3 covers this). Direct verbs like `go_to` don't need it.
 
 ## Step 6: Optional integrations (Gmail / Outlook / Calendar)
@@ -224,7 +225,7 @@ Confirm the things the person will use — not just that files exist. Run what's
 co status                                          # account reachable
 co email inbox --last 5                            # built-in mailbox responds (needs Step 3)
 PY -c "from connectonion import Agent; print(Agent('smoke', max_iterations=2).input('Reply with exactly: OK'))"
-co browser go_to example.com && co browser close   # only if Step 5 done — proves Chrome launches
+co browser tab open setup --who installer --for "check the browser launches" && co browser -t setup go_to example.com && co browser close   # only if Step 5 done — proves Chrome launches
 ```
 
 > **Recovery — read the error and act**
@@ -260,7 +261,7 @@ The payoff. Run `co status`, then translate it — **don't paste the raw panel**
     • co status                      — check your balance any time
     • co email                       — read your agent's inbox
     • co email send <to> <sub> <msg> — send mail from your agent
-    • co browser "…"              — drive a web browser  (if set up)
+    • co browser -t <tab> "…"     — drive a web browser in your tab (if set up)
     • python agent.py                — run your agent
 
   If the balance ever runs low, add more at https://o.openonion.ai/purchase —
@@ -282,7 +283,8 @@ say it's not set up and offer. Keep it to the lines that matter to *this* person
   **`co browser` runs natively on Windows/macOS/Linux from 1.2.1** (Unix sockets on
   POSIX, named pipes on Windows); older versions need WSL on Windows.
 - **`co doctor` does not confirm the browser can launch** — it only checks the patchright
-  library/stealth driver. The real proof is `co browser go_to example.com`.
+  library/stealth driver. The real proof is `co browser tab open setup --who installer --for "check"` then
+  `co browser -t setup go_to example.com`.
 - `--yes` is mandatory for unattended `co create` and `co init ./`; global `co init` never
   prompts, so it has no effect there.
 - Never print, log, or commit keys; templates gitignore `.env` — keep it that way.
