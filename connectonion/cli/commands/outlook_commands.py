@@ -19,7 +19,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
-from .mail_window import parse_since, parse_until, print_json_listing, window_listing
+from .mail_window import NUMBERED_ROWS, numbered_window, parse_since, parse_until, print_json_listing, window_listing
 from .microsoft_errors import microsoft_errors
 from .command_tips import print_tip
 from .gmail_listings import resolve_reference, save_listing
@@ -269,15 +269,20 @@ def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
     outlook = _outlook()
     if mailbox is not None or folder is not None:
         path = "Inbox" if folder is None else folder
-        emails = _folder_messages(outlook, mailbox, path, since, until, unread, last)
+        # A numbered list holds NUMBERED_ROWS; one more is enough to know the
+        # window does not fit, without paging through all of it first.
+        limit = NUMBERED_ROWS + 1 if last is None and not json_output else last
+        emails = _folder_messages(outlook, mailbox, path, since, until, unread, limit)
     elif since:
+        # No -n is the whole window (#4048); -n still caps it.
         try:
-            emails = window_listing(outlook, since, until, last)
+            emails = (window_listing(outlook, since, until, last) if json_output
+                      else numbered_window(outlook, since, until, last))
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
             raise typer.Exit(2) from None
     else:
-        emails = outlook.list_inbox(last=last, unread=unread)
+        emails = outlook.list_inbox(last=10 if last is None else last, unread=unread)
     if json_output:
         # Full ids only: the array has no row numbers, so it freezes no listing
         # and a number typed after it cannot mean one of these rows.
@@ -290,8 +295,8 @@ def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
         console.print(f"\n[cyan]Outlook inbox:[/cyan] no {scope}emails\n")
         print_tip("Next: co outlook inbox -n 25" if unread else "Next: co outlook search <words>")
         return
-    if len(emails) > 500:
-        raise ValueError("More than 500 rows. Use --json for all results or --last 500 for a numbered list.")
+    if len(emails) > NUMBERED_ROWS:
+        raise ValueError(f"More than {NUMBERED_ROWS} rows. Use --json for all results or --last {NUMBERED_ROWS} for a numbered list.")
     account = mailbox or resolve_provider_credentials('microsoft').get('EMAIL') or ''
     _print_listing(outlook, emails, f"📬 Outlook — {account}", mailbox)
 

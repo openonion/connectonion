@@ -818,6 +818,51 @@ def test_json_with_investigate_writes_projects_and_reports_them(projects):
         "projects/alpha.md", "projects/beta.md", "projects/old.md"]
 
 
+def _quota_ends_at(monkeypatch, written, page):
+    from connectonion.rem.runner import RunFailed
+
+    def write_page(root, record, **kw):
+        if record == page:
+            raise RunFailed("co ai did not complete (exit 1): You've hit your usage limit. Try again later.")
+        written.append(record)
+        return {"record": record, "changed": [record]}
+
+    monkeypatch.setattr("connectonion.rem.project_pages.write_page", write_page)
+
+
+def test_a_first_run_out_of_quota_says_how_far_it_came_and_leaves_the_rest_to_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    _quota_ends_at(monkeypatch, written, "projects/old.md")
+    result = init("--yes")
+    text = Text.from_ansi(result.output).plain
+    assert result.exit_code == 0, text
+    said = re.search(r"Not finished: Codex ran out of quota at projects/old\.md\. "
+                     r"(\d+) of (\d+) pages investigated \((\d+)%\)\.", text)
+    done, pages, percent = map(int, said.groups())
+    assert 0 < done < pages and percent == 100 * done // pages
+    assert "The nights go on from there by themselves once there is quota again." in text
+    assert f"To go on yourself when it is back: co rem --root {root} catchup" in text
+    assert "Background upkeep: scheduled" in text and "First run needs attention" not in text
+
+
+def test_a_first_run_out_of_quota_without_upkeep_does_not_promise_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    _quota_ends_at(monkeypatch, written, "projects/old.md")
+    data = json.loads(init("--json", "--yes", "--no-start").stdout)
+    stop = data["data"]["quota_stop"]
+    assert stop["at"] == "projects/old.md" and 0 < stop["written"] < stop["pages"]
+    assert "The nights go on" not in stop["message"] and "background upkeep is off" in stop["message"]
+    assert data["next"] == f"co rem --root {root} catchup"
+
+
+def test_no_quota_at_the_first_page_still_starts_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    monkeypatch.setattr("connectonion.rem.runner.model_access",
+                        lambda root, config: ("You've hit your usage limit.", "codex login"))
+    data = json.loads(init("--json", "--yes").stdout)["data"]
+    assert data["quota_stop"]["written"] == 0 and data["background"]["started"] is True and written == []
+
+
 def test_the_weekly_floor_does_not_stop_init_projects(projects, monkeypatch):
     (root, init, calls), written = projects
     monkeypatch.setattr("connectonion.rem.quota.read", lambda config: {
@@ -875,9 +920,9 @@ def test_init_uses_the_notebooks_workers_for_the_page_queue(people, monkeypatch)
     parallel = rem_commands._in_parallel
     seen = []
 
-    def run(jobs, *, workers, gate, done):
+    def run(jobs, *, workers, **kw):
         seen.append(workers)
-        return parallel(jobs, workers=workers, gate=gate, done=done)
+        return parallel(jobs, workers=workers, **kw)
 
     monkeypatch.setattr(rem_commands, "_in_parallel", run)
     result = init("--no-start")

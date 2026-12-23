@@ -1546,6 +1546,9 @@ def _accept(root, cursor, task, result):
     review = read_json(Path(task["directory"]) / "review.json", {})
     audit = {key: review[key] for key in ("sources_unavailable", "factual_quality")
              if review.get("sources_unavailable")}
+    # Which quotes were corrected or left out, and why (#2836): the task folder is scrubbed, the run stays.
+    if quotes := result.get("quotes") or {key: rows for key, rows in (review.get("quotes") or {}).items() if rows}:
+        audit["quotes"] = quotes
     from .page_runs import added_counts
     before = _before_pages(task["task"])
     changed = result.get("changed", [])

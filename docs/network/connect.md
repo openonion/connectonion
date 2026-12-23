@@ -124,7 +124,8 @@ LLM, no session — and returns the raw output (text or a base64 screenshot):
 ```python
 remote = connect("0x3d40...")
 print(remote.call("bash", command="co status").text)
-shot = remote.call("bash", command="co browser take_screenshot")   # .images extracts base64
+remote.call("bash", command="co browser tab open shot --who caller --for 'screenshot'")
+shot = remote.call("bash", command="co browser -t shot take_screenshot")   # .images extracts base64
 ```
 
 Gated by the host's `.co/host.yaml` whitelist. From the shell it's `co call

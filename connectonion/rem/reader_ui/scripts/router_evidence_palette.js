@@ -429,8 +429,8 @@ function wechatTimeline(record, context, anchor, quote) {
     panel.scrollTop += top - Math.max(76, (panel.clientHeight - selected.offsetHeight) / 2);
   }
   let started = false, pending = false, before = false, after = false;
-  async function load(side = "") {
-    if (!visible() || pending || !verified || !REM.live) return;
+  function load(side = "") {
+    if (!visible() || pending || !verified || !liveHere() || !/^https?:$/.test(location.protocol)) return;
     pending = true;
     const query = new URLSearchParams({ id: anchor, view: "wechat" });
     const initialScroll = panel.scrollTop;
@@ -439,12 +439,20 @@ function wechatTimeline(record, context, anchor, quote) {
       query.set("side", side);
       query.set("cursor", (side === "before" ? first : timeline.lastElementChild).dataset.message);
     }
-    try {
-      const response = await fetch("/rem/source?" + query, { cache: "no-store" });
-      if (!response.ok) return;
-      const page = await response.json();
-      if (!visible() || !page.messages?.length || page.messages.some(m => m.thread !== context.thread)) return;
-      if (!side && !page.messages.some(m => m.id === anchor)) return;
+    // Keep the saved bubbles and use the existing sticky heading while reconnecting.
+    const status = panel.querySelector(".evidence-top span"), heading = status.textContent;
+    status.setAttribute("role", "status");
+    readRetained(status, query, (reply, page) => {
+      if (!reply.ok || !Array.isArray(page?.messages) || !page.messages.length ||
+          page.messages.some(m => m?.thread !== context.thread || typeof m.excerpt !== "string") ||
+          (!side && !page.messages.some(m => m.id === anchor))) {
+        panel.onscroll = null;
+        status.textContent = t([401, 403].includes(reply.status)
+          ? "Access to more messages is restricted." : "More messages are unavailable.");
+        return;
+      }
+      pending = false;
+      status.textContent = heading;
       const rows = page.messages.map(m => bubble(m.id, m));
       if (side !== "after") before = page.before;
       if (side !== "before") after = page.after;
@@ -462,18 +470,19 @@ function wechatTimeline(record, context, anchor, quote) {
         if (same) panel.scrollTop += same.getBoundingClientRect().top - offset;
         else center();
       }
-    } catch {
-      // The cached citation stays readable if the Host goes away.
-    } finally { pending = false; }
+      // A fast swipe can reach the opposite edge while this page is retrying.
+      if (side) checkEdge();
+    }, visible);
+  }
+  function checkEdge() {
+    if (before && panel.scrollTop < 140) load("before");
+    else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
   }
   timeline.activate = () => {
     center();
     if (!visible() || started) return;
     started = true;
-    panel.onscroll = () => {
-      if (before && panel.scrollTop < 140) load("before");
-      else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
-    };
+    panel.onscroll = checkEdge;
     load();
   };
   return timeline;
@@ -631,11 +640,11 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
 }
 // A saved copy and a failed attempt mean different things. Keep recovery scoped
 // to the visible card, even when several citations share one trigger (#3987).
-function readOriginal(status, id, show) {
+function readRetained(status, query, show, visible = () => true) {
   const card = new AbortController(), reader = REM;
   let timer, attempts = 0;
   const current = () => !card.signal.aborted && reader === REM && status.isConnected &&
-    !status.closest("[hidden]") && liveHere();
+    !status.closest("[hidden]") && liveHere() && visible();
   const panel = evidencePanel();
   panel.cancelSourceRead = () => {
     clearTimeout(timer);
@@ -660,7 +669,7 @@ function readOriginal(status, id, show) {
     const timeout = setTimeout(abort, 10000);
     card.signal.addEventListener("abort", abort);
     try {
-      reply = await fetch("/rem/source?id=" + encodeURIComponent(id), { signal: request.signal, cache: "no-store" });
+      reply = await fetch("/rem/source?" + query, { signal: request.signal, cache: "no-store" });
       if (reply.ok && !reply.redirected && reply.headers.get("Content-Type")?.includes("application/json")) data = await reply.json();
     } catch {
       return recover();
@@ -670,12 +679,17 @@ function readOriginal(status, id, show) {
     }
     if (!current()) return;
     if (reply.status >= 500 || [408, 429].includes(reply.status)) return recover(reply.headers.get("Retry-After"));
+    show(reply, data);
+  }
+  queueMicrotask(load);
+}
+function readOriginal(status, id, show) {
+  readRetained(status, "id=" + encodeURIComponent(id), (reply, data) => {
     if (reply.status === 404) return show(null);
     if (reply.ok && typeof data?.excerpt === "string" && data.excerpt) return show(data);
     status.textContent = t([401, 403].includes(reply.status)
       ? "Access to this original is restricted." : "This original is unavailable.");
-  }
-  queueMicrotask(load);
+  });
 }
 function missingOriginal(r, number, trigger, options, id) {
   const parts = [];
