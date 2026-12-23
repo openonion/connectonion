@@ -14,6 +14,9 @@ categories do not show it, the night does not investigate it, and no search inde
 
 ## Try the SQLite Task preview
 
+`notebook.db` may already be there: saved mail is stored in it since 1.9.9. Tasks
+still move only when you run the command below, into the same file.
+
 Start with a copy of your notebook. Preview the import, then move the
 copy's existing Task records to `notebook.db`.
 
@@ -40,6 +43,9 @@ The message names three ways back, whichever apply:
   where `co rem task backup` last wrote one
 - run `co rem task migrate --sqlite --write`, which rebuilds the database from
   the copies in `markdown/tasks/`, never from the older `tasks/` files
+
+Prefer the first two: the database also holds saved mail, which has no copies.
+A rebuild brings back the mail that was there before 1.9.9, from the old files.
 
 Then run `co rem task verify` on the notebook. A folder containing only legacy
 files cannot be distinguished from an unmigrated notebook.

@@ -1,6 +1,5 @@
 """Citations can render a conversation without querying the original provider."""
 
-import json
 import sqlite3
 
 import pytest
@@ -48,32 +47,34 @@ def test_chat_index_retains_only_citations_and_separates_rooms(tmp_path):
 
 
 @pytest.mark.parametrize("provider", ["gmail", "outlook"])
-def test_mail_index_reloads_changed_original(tmp_path, provider):
-    from connectonion.rem.mail_archive import message_path
+def test_a_cited_mail_opens_from_the_notebook_with_or_without_an_index(tmp_path, provider):
+    """#2626: four saved originals could not be opened because the index had no row for them."""
+    import hashlib
 
-    meta = dict(
-        type="mail",
-        source=provider,
-        id="m1",
-        thread="a",
-        date="2026-10-04T12:30:00Z",
-        subject="Plan",
-        to=["you@example.test"],
-        cc=["team@example.test"],
-    )
-    meta["from"] = "Mia <mia@example.test>"
-    path = message_path(tmp_path, provider, "m1")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    state_path(tmp_path, "source-inventory.jsonl").write_text(json.dumps(meta) + "\n")
-    source = f"{provider}:m1"
-    for text in ("Initial", "Corrected time"):
-        write_json(path, {**meta, "provider": provider, "body": text})
-        store.refresh(tmp_path)
-        with sqlite3.connect(store.db_path(tmp_path)) as db:
-            row = db.execute("select body,subject,recipients from source_messages where id=?", (source,)).fetchone()
-        assert row[:2] == (text, "Plan")
-        assert json.loads(row[2])["cc"] == ["team@example.test"]
-        assert cited_context(tmp_path, [_page([source])], private=True)[source]["excerpt"] == text
+    from connectonion.rem import mail_store
+
+    assert mail_store.save(tmp_path, provider, "m1", {
+        "date": "2026-10-04T12:30:00Z", "from": "Mia <mia@example.test>", "to": ["you@example.test"],
+        "cc": ["team@example.test"], "subject": "Plan"}, "Initial", thread="a")["body"] == "Initial"
+    cited = [f"{provider}:m1", f"{provider}:{hashlib.sha256(b'm1').hexdigest()[:12]}"]
+    state_path(tmp_path, "map.json").parent.mkdir(exist_ok=True)
+    write_json(state_path(tmp_path, "map.json"), {"owner": {"addresses": ["you@example.test"]}})
+
+    def check():
+        found = cited_context(tmp_path, [_page(cited)], private=True)
+        for source in cited:
+            assert found[source]["excerpt"] == "Initial" and found[source]["subject"] == "Plan"
+            assert found[source]["thread"] == f"mail:{provider}:a" and found[source]["direction"] == "incoming"
+            assert found[source]["participants"]["cc"] == ["team@example.test"]
+
+    check()  # no index at all
+    store.refresh(tmp_path)
+    check()
+    with sqlite3.connect(store.db_path(tmp_path)) as db:
+        assert db.execute("select id from messages").fetchall() == [(f"{provider}:m1",)]
+        assert db.execute("select count(*) from source_messages").fetchone() == (0,)  # one copy, in the notebook
+        db.execute("delete from messages")
+    check()  # an index that lost the row
 
 
 def test_legacy_chat_does_not_infer_room_or_direction(tmp_path):
@@ -92,29 +93,16 @@ def test_legacy_chat_does_not_infer_room_or_direction(tmp_path):
     assert not cited_context(tmp_path, [_page(ids)])
 
 
-def test_equal_provider_ids_do_not_collide_or_outlive_archive(tmp_path, monkeypatch):
-    from connectonion.rem import store_messages
-    from connectonion.rem.mail_archive import message_path
+def test_equal_provider_ids_do_not_collide(tmp_path):
+    from tests.utils.rem_mail import save_mail
 
-    rows = []
     for provider in ("gmail", "outlook"):
-        rows.append(json.dumps(dict(type="mail", source=provider, id="same", thread="shared")))
-        path = message_path(tmp_path, provider, "same")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(path, dict(id="same", provider=provider, body=provider + " original"))
-    state_path(tmp_path, "source-inventory.jsonl").write_text("\n".join(rows) + "\n")
-    store.refresh(tmp_path)
+        save_mail(tmp_path, provider, "same", body=provider + " original", thread="shared")
     ids = ["gmail:same", "outlook:same"]
-    with monkeypatch.context() as patch:
-        patch.setattr(store_messages, "archived_message", lambda *_: pytest.fail("archive reread"))
-        contexts = cited_context(tmp_path, [_page(ids)], private=True)
-        assert [contexts[key]["excerpt"] for key in ids] == ["gmail original", "outlook original"]
-        assert contexts[ids[0]]["thread"] != contexts[ids[1]]["thread"]
-    write_json(path, dict(id="same", provider="gmail", body="wrong provider"))
-    assert cited_context(tmp_path, [_page(ids)], private=True)[ids[1]]["header_only"]
     store.refresh(tmp_path)
-    with sqlite3.connect(store.db_path(tmp_path)) as db:
-        assert db.execute("select id from source_messages").fetchall() == [(ids[0],)]
+    contexts = cited_context(tmp_path, [_page(ids)], private=True)
+    assert [contexts[key]["excerpt"] for key in ids] == ["gmail original", "outlook original"]
+    assert contexts[ids[0]]["thread"] != contexts[ids[1]]["thread"]
 
 
 def test_wechat_history_pages_from_middle_and_never_crosses_rooms(tmp_path):
@@ -160,16 +148,11 @@ def test_restore_chat_requires_exact_retained_original(tmp_path):
 
 
 def test_small_wechat_quotes_survive_a_full_mail_budget(tmp_path):
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
 
     item = _wechat(1)
     chat.retain_wechat_originals(tmp_path, [item], {item["source"]})
-    path = message_path(tmp_path, "gmail", "large")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    state_path(tmp_path, "source-inventory.jsonl").write_text(
-        json.dumps(dict(type="mail", source="gmail", id="large", thread="t")) + "\n"
-    )
-    write_json(path, dict(provider="gmail", id="large", body="x" * 300))
+    save_mail(tmp_path, "gmail", "large", body="x" * 300, thread="t")
     store.refresh(tmp_path)
     records = [_page(["gmail:large", item["source"]])]
     result = cited_context(tmp_path, records, budget=100, private=True)

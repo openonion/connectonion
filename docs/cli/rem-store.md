@@ -139,8 +139,8 @@ Attachment maps use citation source IDs as keys. Translation maps are
 callers can retain individual dates and select the captures their citations name.
 An explicit empty source/record list returns an empty map.
 
-Full mail and session bodies remain in their original JSON/JSONL files and load
-on demand via `body_path`/`body_line`. All retained evidence and run records stay
+Full mail bodies stay in `notebook.db`, session messages in their JSONL files; both
+load on demand, the sessions via `body_path`/`body_line`. All retained evidence and run records stay
 outside disposable task workspaces.
 
 `tidy` removes finished turn logs after a short grace period, and abandoned turn
