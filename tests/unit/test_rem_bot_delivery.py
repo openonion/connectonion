@@ -170,3 +170,44 @@ def test_temporary_directory_failure_does_not_repeat_or_lose_text(run, monkeypat
     routes = run(lambda folder: None, unavailable=fault == 'create')
     assert calls == [fault]
     assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == 'Ready'
+
+
+def test_progress_is_live_private_and_independent_of_message_cursor(run):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    routes = run(lambda folder: None)
+    bot = "bots/code"
+    io = BotApprovalIO(routes["rem_root"], "bot-code")
+    active = SimpleNamespace(status="running", io=io)
+    routes["bot_registry"]["bot-code"] = active
+    assert io.bot_progress()["phase"] == "working"
+    io.set_bot_phase("connecting")
+    first = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
+    assert first["progress"]["phase"] == "connecting"
+    assert set(first["progress"]) == {"phase","elapsed_seconds"}
+    assert first["progress"]["elapsed_seconds"] >= 0
+    io.set_bot_phase("tool")
+    page = read(routes, op="bot_session", bot=bot, message_cursor=first["message_cursor"])["result"]
+    assert page["messages"] == [] and page["progress"]["phase"] == "tool"
+    io.set_bot_phase("sensitive name")
+    io.approval = {"private":"secret"}
+    assert bot_conversation(routes, bot)["progress"]["phase"] == "approval"
+    io.approval = None
+    assert bot_conversation(routes, bot)["progress"]["phase"] == "tool"
+    assert "progress" not in bot_conversation(routes, "bots/research")
+    assert "result" not in read(routes, address="other", op="bot_session", bot=bot)
+    active.status = "done"
+    assert "progress" not in bot_conversation(routes, bot)
+
+
+def test_bot_progress_crosses_only_a_live_tool_lease(tmp_path):
+    from connectonion.core.interrupt import InterruptibleIO
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    bot = BotApprovalIO(tmp_path, "bot-code")
+    lease = InterruptibleIO(bot)
+    lease.set_bot_phase("connecting")
+    assert bot.bot_progress()["phase"] == "connecting"
+    lease.cancel()
+    lease.set_bot_phase("tool")
+    assert bot.bot_progress()["phase"] == "connecting"

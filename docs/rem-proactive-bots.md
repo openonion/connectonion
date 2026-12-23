@@ -82,3 +82,16 @@ original message date in Host local time. Include the incoming mail label and ti
 or equal dates. Keep the same order and task identifiers. Never copy a
 subject, body, address or token to disambiguate a row. Private envelopes
 keep their generic label, even when repeated. Do not edit draft storage.
+
+A running background Bot may include `progress` in the owner's bot_session response.
+Its `phase` is one of connecting, working, tool or approval. `elapsed_seconds`
+is measured from the Host's monotonic clock for this turn. The value is volatile,
+separate from message cursors, and absent for finished sessions. A consumer must
+not infer delivery from progress or replay a write. Raw provider events, tool
+arguments and approval details never belong in progress.
+
+Before an ephemeral Codex Bot starts a thread, a workspace routing discovery
+failure can be retried once on the same process, then once on a fresh process
+with the same two-probe limit and remaining deadline. Every probe uses the
+managed account refresh. Stop on cancellation, authentication refusal, or
+insufficient time. Never retry a prompt or a thread operation.
