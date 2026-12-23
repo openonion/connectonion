@@ -167,3 +167,10 @@ When publishing a memory graph, consider only names that can start at a legal
 word boundary in the visible prose. Keep the full name expression as the
 authority. Preserve explicit links, longest-name priority, evidence lines,
 citations and privacy labels. Never use hidden local records to build remote links.
+### Building a reader generation
+
+The reader merges topic aliases from the entire notebook before collecting
+evidence for filed topics. Unfiled proposals still participate in alias
+merges. Discovery outside the reader continues to evaluate all candidates.
+One investigation status pass shares a single owner lookup and run history
+across all its pages. Each render still applies its own privacy rules.
