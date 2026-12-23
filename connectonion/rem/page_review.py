@@ -823,7 +823,7 @@ def drop_foreign_identifiers(notebook, record: str, text: str) -> tuple[str, lis
         legal = re.search(r'^- Legal entity: (.*)$', notebook.read(other), re.M)
         if legal:
             foreign.update(re.sub(r'\W', '', m[1]).casefold() for m in ENTITY_IDENTIFIER.finditer(legal[1]))
-    if record.startswith('orgs/') and notebook.path(record).is_file():
+    if record.startswith('orgs/') and notebook.exists(record):
         current = notebook.read(record)
         legal = re.search(r'^- Legal entity: (.*)$', current, re.M)
         if legal and company_owner(notebook, org_domains(current)):

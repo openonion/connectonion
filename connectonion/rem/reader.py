@@ -300,7 +300,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             covered_subjects.add(record)
         levels = page_privacy(record, raw_text, legacy=legacy)
         private_topic = record.startswith("knowledge/") and bool(levels)
-        updated = datetime.fromtimestamp(notebook.path(record).stat().st_mtime, timezone.utc)
+        updated = datetime.fromtimestamp(notebook.stamp(record)[0] / 1e9, timezone.utc)
         mask_no = _masked.number(raw_text) if private_topic else None
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,

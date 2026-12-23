@@ -147,8 +147,7 @@ def _title(page: str) -> str:
 def _record(notebook: Notebook, name: str) -> str:
     """`skills/catalog/<slug>.md`, unless another name already holds that slug."""
     record = f"skills/catalog/{_slug(name)}.md"
-    path = notebook.path(record)
-    if path.is_file() and _title(notebook.read(record)).casefold() != name.casefold():
+    if notebook.exists(record) and _title(notebook.read(record)).casefold() != name.casefold():
         record = f"skills/catalog/{_slug(name)}-{hashlib.sha256(name.encode()).hexdigest()[:8]}.md"
     return record
 
@@ -313,22 +312,18 @@ def map_skills(notebook: Notebook, directories: list[Path] | None = None, *, loc
                          and all(transient(path) or not Path(path).exists()
                                  for path in _listed_files(notebook.read(page)) or ["/tmp/"])]
                 for page in stale:
-                    target = archive_path(notebook.root, page, new=True)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    notebook.path(page).replace(target)
+                    notebook.archive(page)
                     archived.append(page)
                 pages = [page for page in pages if page not in stale]
                 if not pages:
                     continue
             name = rows[0]["name"] if rows else _title(notebook.read(pages[0]))
             record = _record(notebook, name)
-            if not notebook.path(record).is_file():
+            if not notebook.exists(record):
                 base = max(pages, key=lambda page: (weight(notebook.read(page)), page), default=None)
                 if base:  # the page with the most written content becomes the name's page
                     notebook.write(record, notebook.read(base))
-                    target = archive_path(notebook.root, base, new=True)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    notebook.path(base).replace(target)
+                    notebook.archive(base)
                     pages = [page for page in pages if page != base]
                     _alias(notebook, base, record)
                     merged.append({"from": base, "into": record})

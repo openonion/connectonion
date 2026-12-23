@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from yaml import YAMLError
 
-from . import task_records
+from . import page_store, task_records
 from .files import RemError, maintenance_lock, safe_path
 from .notebook_db import APPLICATION_ID, META, NAME, VERSION, holds, path
 
@@ -360,13 +360,14 @@ def migrate(root: Path, *, write=False) -> dict:
     root = Path(root)
     if not write:
         return _migration_report(root)
-    with maintenance_lock(root):
+    with maintenance_lock(root, bring_in=False):
         if not _imports(root):
             report = _migration_report(root)
             with _open(path(root), "rw") as db:
                 db.execute("INSERT OR IGNORE INTO meta SELECT 'markdown:' || id, id FROM tasks")
         else:
             report = {"active": True, "imported": _import(root), "would_import": 0}
+        page_store.bring_in(root)
         pending = _publish(root)
         if pending != 0:
             report["markdown_pending"] = pending

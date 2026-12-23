@@ -85,7 +85,7 @@ def plan(root: Path, progress: dict, *, retry_pages=()) -> tuple[list[dict], lis
         available = []
         for page in _remaining(progress, item):
             try:
-                exists = Notebook(root).path(page).is_file()
+                exists = Notebook(root).exists(page)
             except RemError:
                 exists = False
             held = refused.get(page, {})

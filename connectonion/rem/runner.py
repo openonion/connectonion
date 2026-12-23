@@ -1098,7 +1098,7 @@ def _review_insights(notebook, record, original, candidate, items, config, direc
 
 def _owner_phones(notebook, record) -> list[str]:
     """The phones on the owner's own page, which no one else's page may carry."""
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return []
     line = next((line for line in notebook.read(record).splitlines() if line.startswith("- Phone:")), "")
     return [part for part in re.split(r"[;,]", re.sub(r"\[W?\d+\]", "", line[len("- Phone:"):]))
@@ -1397,7 +1397,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # append to a page already over the limit was refused on every repair). Losses are checked against
     # the page and what moved, so a moved quote or line is kept, not dropped.
     from .page_review import archive_history, archive_record, with_moved
-    archived = notebook.read(archive_record(record)) if notebook.path(archive_record(record)).is_file() else ""
+    archived = notebook.read(archive_record(record)) if notebook.exists(archive_record(record)) else ""
     text, archive_text, moved = archive_history(record, text, archived) if not draft_only else (text, archived, [])
     errors = citation_errors or validate(record, text, review_original, items, owner=record == owner.get("record"),
                                          root=notebook.root, removed_facts=cleared_facts, **({"supplement": True} if preserve else {}), **({"retained": moved} if moved else {}))
@@ -1528,7 +1528,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # Wait for it: at 05:00 on 2026-09-28 a finished project page was dropped
     # because the scheduled sync had just started (#1885).
     with _promotion_lock(notebook.root, candidate, total_usage, lock_held):
-        if not notebook.path(record).is_file() or notebook.read(record) != snapshot:
+        if not notebook.exists(record) or notebook.read(record) != snapshot:
             errors.append("Page changed during investigation; preserve current page and retry")
         for row in earlier.get("quotes_refused", []):
             if row["quote"] not in text and row["quote"] not in {done["quote"] for done in
@@ -2269,7 +2269,7 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
         # No-change accepts an assessment of the original snapshot too.
         # A later writer's page must not become proof for that older turn.
         with _promotion_lock(notebook.root, candidate, result.get("usage"), maintenance_lock_held):
-            if not notebook.path(record).is_file() or notebook.read(record) != before[record]:
+            if not notebook.exists(record) or notebook.read(record) != before[record]:
                 raise RunFailed("Page changed during no-change assessment; preserve current page and pending feedback",
                                 result.get("usage"))
             from .feedback import prepare_promotion
@@ -2414,7 +2414,7 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
     outcome.update(insight_counts)
     if turns:
         outcome["turn_replies"] = turn_replies
-    if record and record in before and notebook.path(record).is_file():
+    if record and record in before and notebook.exists(record):
         # Before and after, so a run that doubles a page shows it (#1956).
         outcome["page_chars"] = [len(before[record]), len(notebook.read(record))]
     return outcome
