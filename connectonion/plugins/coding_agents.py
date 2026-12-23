@@ -422,7 +422,9 @@ class AntigravityPlugin(_CodingAgentPlugin):
             agent,
             prompt,
             lambda: json.dumps(_antigravity_envelope(_run_antigravity(
-                prompt=prompt, cwd=str(working_directory), model=model, timeout=timeout,
+                # Expand only at the CLI boundary so session traces do not duplicate the transcript.
+                prompt=agent.bot_turn_prompt(prompt) if hasattr(agent, 'bot_card') else prompt,
+                cwd=str(working_directory), model=model, timeout=timeout,
                 session_id=session_id, mode=mode, cancelled=stop,
                 on_activity=_work_room_steps(agent, "antigravity"),
             ))),

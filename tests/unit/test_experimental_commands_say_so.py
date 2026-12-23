@@ -27,7 +27,7 @@ def listing():
 
 def test_rem_and_claude_are_marked_experimental_in_the_command_list():
     commands = listing()
-    for name in ("rem", "claude", "discord", "slack", "tiktok"):
+    for name in ("rem", "claude", "discord", "slack", "tiktok", "github", "imessage"):
         assert "Experimental:" in commands[name], commands.get(name)
 
 
@@ -42,7 +42,7 @@ def test_co_commands_and_each_group_help_say_it_too():
     # and from `co discord --help` (found testing 1.8.8b7).
     register = CliRunner().invoke(cli_main.app, ["commands"]).output
     lines = {line.split("  ")[0].strip(): line for line in register.splitlines() if line.startswith("co ")}
-    for name in ("claude", "discord", "slack", "tiktok"):
+    for name in ("claude", "discord", "slack", "tiktok", "github", "imessage"):
         assert "Experimental" in lines[f"co {name}"], lines.get(f"co {name}")
         page = CliRunner().invoke(cli_main.app, [name, "--help"], env={"COLUMNS": "200"}).output
         assert "Experimental" in re.sub(r"\x1b\[[0-9;]*m", "", page)
@@ -61,3 +61,13 @@ def test_the_rem_overview_and_claude_run_pages_say_it_too():
     for args in (["rem"], ["rem", "--help"], ["claude", "run", "--help"]):
         page = CliRunner().invoke(cli_main.app, args, env={"COLUMNS": "200"}).output
         assert "Experimental" in re.sub(r"\x1b\[[0-9;]*m", "", page), args
+
+
+def test_every_experimental_integration_says_so_and_where_to_report():
+    from connectonion.cli.commands.experiments.register import APPS
+
+    commands = listing()
+    for name in APPS:
+        assert "Experimental:" in commands[name], name
+        page = CliRunner().invoke(cli_main.app, [name, "--help"], env={"COLUMNS": "400"}).output
+        assert "github.com/openonion/connectonion/issues" in re.sub(r"\s+", "", re.sub(r"\x1b\[[0-9;]*m", "", page).replace("│", "")), name

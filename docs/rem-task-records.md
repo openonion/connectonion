@@ -14,6 +14,9 @@ categories do not show it, the night does not investigate it, and no search inde
 
 ## Try the SQLite Task preview
 
+`notebook.db` may already be there: saved mail, people pages and project pages are stored in it since 1.9.9. Tasks
+still move only when you run the command below, into the same file.
+
 Start with a copy of your notebook. Preview the import, then move the
 copy's existing Task records to `notebook.db`.
 
@@ -28,7 +31,25 @@ If the copy still holds legacy Open threads, marks or receipts, run
 into the active Task store. Once SQLite is active, Task producers such
 as Gmail device discovery write there too. The original `tasks/*.md`
 files remain as the pre-import snapshot. These commands cover Tasks.
-Pages, the policy store and Today's existing inputs are outside the migration.
+Pages move on their own, one category at a time (people and projects so far). The policy store and
+Today's existing inputs are outside the migration.
+
+Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
+If a transfer leaves out `notebook.db`, REM recognizes the marker or older
+generated Task copies and stops before reading or importing stale history.
+The message names three ways back, whichever apply:
+
+- put the original `notebook.db` back
+- copy the newest backup into place, with the exact command. REM remembers
+  where `co rem task backup` last wrote one
+- run `co rem task migrate --sqlite --write`, which rebuilds the database from
+  the copies in `markdown/tasks/`, never from the older `tasks/` files
+
+Prefer the first two: the database also holds saved mail, which has no copies.
+A rebuild brings back the mail that was there before 1.9.9, from the old files.
+
+Then run `co rem task verify` on the notebook. A folder containing only legacy
+files cannot be distinguished from an unmigrated notebook.
 
 ### Read-only Markdown for people and agents
 
@@ -61,7 +82,11 @@ updates the history, summary and change journal in one transaction.
 Retrying an identical event keeps the original event. Task event input
 changes the local record. Flow execution and delivery use separate entry points.
 
-`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot.
+`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot and
+checks it: the file is intact, and replaying its change journal gives the same
+tasks. If the tasks and the journal disagree, the snapshot is still saved, the
+command says that it did not pass, and `--json` has `"checked": false` with the
+`problem`. Keep the original notebook too, since both have the same problem.
 Use `co rem task export /tmp/rem-tasks-export` to create a fresh Markdown
 tree with `tasks/<id>.md`. To verify the backup, place a copy named
 `notebook.db` in a separate notebook directory and run `co rem task verify`
@@ -190,3 +215,48 @@ Bot session reads include the pending cards for that session. The reader submits
 An email question can use `task_records.ask(root, task_id, "bots/correspondence", "Send this reply?", from_="bot-correspondence", draft_id=draft_id)`. The history carries the draft id and source version. The owner reads the current envelope from the local reader. Sending completes that question after delivery, provided it is still the active question for that Task.
 
 Bot settings are accessible from the gear in chat and from Settings → Bots. Only the local execution Host is selectable. A discovered machine with no execution binding stays disabled.
+
+### Initial personal task delivery (#3924)
+
+For a new personal task assigned to a Bot, the creating Host stores a local
+delivery receipt before committing the task. Its ID is the task ID. Delivery
+requires the matching committed creation event and the original Bot. A peer
+that only imported the Task has no right to start another turn.
+
+A task can be saved while delivery is queued. The existing Host retry clock
+can submit a queued task after checking ownership. An explicit rejection leaves
+it queued. Once the Host crosses the call boundary, an interrupted or ambiguous
+attempt remains uncertain and must never be automatically replayed. Acceptance
+is recorded before projecting the hand event. If maintenance prevents that
+event, the next tick repairs the projection without contacting the Bot again.
+Acceptance does not mean the Bot finished. Legacy tasks without a receipt must
+not start running after upgrade.
+
+The response retains sent for older clients and adds delivery for delegated
+tasks. queued is eligible for retry on the originating Host, uncertain requires
+reconciliation and accepted indicates a received turn. Completing a queued task
+cancels its delegation even if the task later reopens. Recheck the signed
+requester's current admin grant, the original Host and the Bot instance at
+retry. A new Bot with the same name cannot inherit a queued command.
+
+### Switching a Bot's conversation engine
+
+The same owner-controlled Bot file holds one REM session across engine changes.
+A profile edit can select Codex or Antigravity for subsequent turns. It does not
+launch a model or send a message. The next turn uses the destination's own
+local authentication, the Bot instructions and memory, and at most 32 prior
+owner/assistant messages within 24,000 characters. A switch never copies a
+provider thread, login, trace, attachment bytes or tool call to the other engine.
+Existing model settings belong to their engine. Switching back restores them.
+Active Bot turns and restricted Claude Hosts reject engine changes even if the owner opened settings before the turn started.
+
+The optional choice `id` and the delivered conversation message's `reply_to`
+both use the original task and question. The event projection retains a
+committed answer until its matching session message is available. Equal
+answers to different questions stay separate.
+
+A session-backed ordinary choice can advertise can_reply. An owner may
+submit reply and optional files in place of option. Validate revision,
+owner and question before staging files. Only the delivery receipt needs
+the file references. The history shows the reply and filenames. Reject
+mixed fields, old revisions, permissions, mail and non-session targets.

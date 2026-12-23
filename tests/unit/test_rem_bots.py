@@ -3,6 +3,7 @@
 import pytest
 
 from connectonion.rem import bots, task_records
+from connectonion.rem.work import display as display_reply
 from connectonion.rem.files import Notebook, RemError
 
 DEFAULTS = ["context_manager", "correspondence", "research", "product", "code"]
@@ -298,7 +299,7 @@ def test_bot_session_question_answer(root):
     card, = task_questions.pending(root)
     task_questions.answer(root, task_id, card['revision'], 'Noon',
                           bot_turn=lambda *args: calls.append(args))
-    assert calls == [('bot-code', 'Noon')]
+    assert [(sid, display_reply(text)) for sid, text in calls] == [('bot-code', 'Noon')]
     assert not task_questions.pending(root)
 
 
@@ -313,7 +314,7 @@ def test_retry_stopped_todo_answer_returns_to_same_session(root):
     tasks.stop(root, receipt['id'])
     calls = []
     retried = tasks.retry(root, receipt['id'], bot_turn=lambda *args: calls.append(args))
-    assert retried['result'] == 'handed' and calls == [('bot-code', 'Noon')]
+    assert retried['result'] == 'handed' and [(sid, display_reply(text)) for sid, text in calls] == [('bot-code', 'Noon')]
 
 
 def test_bot_turn_requires_admin_and_steers_running_owner(root):
@@ -368,7 +369,8 @@ def test_todo_answer_runs_idle_host_turn_with_owner_and_session_history(root, mo
     registry.get('bot-code').thread.join(10)
     record = storage.get('bot-code')
     assert record.result == 'Booked' and record.expires is None
-    assert {'role': 'user', 'content': 'Noon'} in record.session['messages']
+    reply, = [m['content'] for m in record.session['messages'] if m['role'] == 'user']
+    assert task + '#q1' in reply and 'Book a table' in reply and display_reply(reply) == 'Noon'
     assert record.session['requester']['address'] == 'fern'
     assert not task_questions.pending(root) and not list(root.rglob('messages.jsonl'))
 
@@ -628,7 +630,9 @@ def test_chat_answer_and_done_share_the_handoff_history(root, monkeypatch):
     task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
     with pytest.raises(RemError):
         task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
-    assert turns[1:] == [("bot-research", "Other topic"), ("bot-research", "PC"), ("bot-research", "PC")]
+    assert turns[1:3] == [("bot-research", "Other topic"), ("bot-research", "PC")]
+    assert len(turns) == 4 and turns[-1][0] == "bot-research"
+    assert task + "#q1" in turns[-1][1] and display_reply(turns[-1][1]) == "PC"
     assert not task_questions.pending(root)
     monkeypatch.setattr(threads, "_matching_keys", lambda root, key: [key])
     threads.set_state(root, key, "done")

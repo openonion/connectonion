@@ -38,7 +38,7 @@ def propose(root: Path, kind: str, subjects: list[str], question: str, basis: st
     if len(set(subjects)) != (2 if kind == "link" else 1):
         raise RemError("Link needs two different subjects; question needs one")
     for subject in subjects:
-        if not Notebook(root).path(subject).is_file():
+        if not Notebook(root).exists(subject):
             raise RemError("Review subjects must be existing pages")
     with maintenance_lock(root):
         rows = listing(root)
@@ -93,7 +93,7 @@ def _problem(root: Path, candidate) -> str:
         return 'Invalid number of review subjects'
     if any(not isinstance(candidate[k], str) or not candidate[k].strip() for k in ('question', 'basis')):
         return 'Candidate needs a question and evidence basis'
-    if any(not Notebook(root).path(subject).is_file() for subject in subjects):
+    if any(not Notebook(root).exists(subject) for subject in subjects):
         return 'Candidate points to a missing notebook page'
     return ''
 

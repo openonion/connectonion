@@ -10,10 +10,11 @@ runner = CliRunner()
 
 
 def test_outlook_inbox_forwards_a_window_and_json():
+    """--since with no -n asks for the whole window, so no count is passed (#4048)."""
     with patch("connectonion.cli.commands.outlook_commands.handle_outlook_inbox") as handler:
         result = runner.invoke(app, ["outlook", "inbox", "--since", "30d", "--json"])
     assert result.exit_code == 0
-    handler.assert_called_once_with(last=10, unread=False, since="30d", until=None,
+    handler.assert_called_once_with(last=None, unread=False, since="30d", until=None,
                                     json_output=True)
 
 

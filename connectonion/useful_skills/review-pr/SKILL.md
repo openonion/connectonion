@@ -25,6 +25,26 @@ Review a GitHub pull request for code quality, correctness, and best practices.
    - Distinguish blockers from optional suggestions.
    - Approve only after tests and CI support the conclusion.
 
+## Dev blog review for ConnectOnion contributions
+
+When the repository uses the ConnectOnion blog gate, read each added or
+updated post under `docs/blog/` in the current diff. A maintainer's `no-blog`
+waiver covers trivial changes. Otherwise flag a missing post.
+
+Run `python scripts/blog_audit.py <post>` first; the blog gate runs the same
+script. A ❌ line is AI language that fails the gate; fix it in the post. A ⚠
+line is for you to judge. The script only finds wording; the review below is
+still yours.
+
+For each post, identify the concrete problem, the observation that changed
+the approach, and what the reader learns. Check claims and numbers against
+the diff and actual test results. If the post only lists changes, name one
+specific revision that would make the story clear.
+
+Report the post path, one supporting observation and a **ready** or **revise**
+recommendation in the review. Recheck edited posts. The team decides whether
+to accept the writing. Never claim human sign-off on the team's behalf.
+
 ## Review Checklist
 
 - [ ] Code correctness

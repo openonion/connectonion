@@ -172,12 +172,16 @@ def read(root: Path, task_id: str) -> dict:
     return parse(path.read_text(encoding='utf-8'))
 
 
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
+    """Optionally restrict candidates by the literal prefix of their first source."""
     from . import task_db
     if task_db.active(root):
-        return task_db.listing(root)
+        return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
-    return [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))] if folder.is_dir() else []
+    records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
+    if not source_prefix:
+        return records
+    return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
 
 
 def display(task: dict) -> str:

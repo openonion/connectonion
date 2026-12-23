@@ -1,6 +1,4 @@
 """Nightly translation consent, ordering and the status promise use one queue."""
-import os
-
 import pytest
 
 from connectonion.rem import daily, native_round, service, translate
@@ -23,9 +21,11 @@ def nightly(tmp_path, monkeypatch, rem_clock):
         'people/done.md': '# Done\n\n## Open threads\n- You owe a reply.\n',
         'people/quiet.md': '# Quiet\n\n## Open threads\n- You owe a reply since 2020-01-01.\n',
     }
+    notebook, written = Notebook(tmp_path), {}
     for index, (record, text) in enumerate(pages.items()):
-        Notebook(tmp_path).write(record, text)
-        os.utime(tmp_path / record, (100 + index, 100 + index))
+        notebook.write(record, text)
+        written[record] = (100 + index, 0)
+    monkeypatch.setattr(Notebook, 'stamp', lambda self, record: written[record])
     write_json(state_path(tmp_path, 'threads.json'), {
         'people/done.md\nYou owe a reply.': {'state': 'done'},
     })

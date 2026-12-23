@@ -716,7 +716,8 @@ def test_init_archives_connected_mail_body_for_later_investigation(tmp_path, mon
     data = json.loads(result.stdout)['data']
     assert data['mail_archive']['phase'] == 'complete'
     assert data['mail_archive']['saved'] == 2
-    assert len(list((tmp_path / '.state/mail/messages/gmail').glob('*.json'))) == 2
+    from connectonion.rem.mail_store import count
+    assert count(tmp_path) == {'gmail': 2}
     person = next(row['record'] for row in data['people'] if row.get('address') == 'alice@example.org')
     assert 'The decision' not in (tmp_path / person).read_text()
 

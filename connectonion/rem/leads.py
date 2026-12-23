@@ -54,6 +54,42 @@ def _wechat_handle(item):
     return ""
 
 
+def direct_wechat_ids(record, page, items):
+    """A direct contact owns both sides of chats with its handles, regardless of speaker."""
+    if not record.startswith("people/"):
+        return set()
+    handles = _own_ids(page, handles_only=True)
+    return {item["source"] for item in items if _wechat_handle(item) in handles}
+
+
+def wechat_page_material(record, page, items, originals=None):
+    """A mixed digest cannot be split safely. Give each direct contact its own originals."""
+    from .chat import WECHAT_CITATION, retry_material
+
+    if not record.startswith("people/"):
+        return items
+    expanded = originals or retry_material(items)
+    own = direct_wechat_ids(record, page, expanded)
+    if not own:
+        return items  # A name-only lead can still be mentioned in someone else's chat.
+    scoped = [item for item in expanded if item.get("source") in own
+              or not WECHAT_CITATION.fullmatch(item.get("source") or "")]
+    return scoped if len(scoped) < len(expanded) else items
+
+
+def held_wechat_material(notebook, record, items, *, retry=False):
+    """Scope older mixed ledgers before deciding which sources a retry can clear."""
+    if record.startswith("people/") and any(_wechat_handle(i) for i in items) and notebook.exists(record):
+        page = notebook.read(record)
+        if retry and _own_ids(page, handles_only=True):
+            # A previous retry can leave only foreign DMs. They are still held,
+            # not a fresh name-only lead for this person.
+            own = direct_wechat_ids(record, page, items)
+            return [i for i in items if not _wechat_handle(i) or i["source"] in own]
+        return wechat_page_material(record, page, items)
+    return items
+
+
 def wechat_pages(notebook, items):
     """Resolve direct chats only when exactly one eligible page owns the handle."""
     wanted = {handle for item in items if (handle := _wechat_handle(item))}
