@@ -611,12 +611,13 @@ def test_json_with_investigate_runs_it_and_stays_machine_readable(first_run):
 
 
 def test_a_rerun_does_not_pay_for_a_page_already_written(first_run):
+    from connectonion.rem.files import Notebook
     root, init, calls = first_run
     assert init("--no-investigate", "--days", "5").exit_code == 0
-    page = root / owner_record(root)
+    book = Notebook(root)
     lines = [("Investigation: investigated 2026-09-30" if line.startswith("Investigation:") else line)
-             for line in page.read_text().splitlines()]
-    page.write_text("\n".join(lines) + "\n")
+             for line in book.read(owner_record(root)).splitlines()]
+    book.write(owner_record(root), "\n".join(lines) + "\n")
     result = init("--json", "--days", "5")
     assert result.exit_code == 0, result.output
     assert all(call["record"] != owner_record(root) for call in calls)
@@ -817,6 +818,51 @@ def test_json_with_investigate_writes_projects_and_reports_them(projects):
         "projects/alpha.md", "projects/beta.md", "projects/old.md"]
 
 
+def _quota_ends_at(monkeypatch, written, page):
+    from connectonion.rem.runner import RunFailed
+
+    def write_page(root, record, **kw):
+        if record == page:
+            raise RunFailed("co ai did not complete (exit 1): You've hit your usage limit. Try again later.")
+        written.append(record)
+        return {"record": record, "changed": [record]}
+
+    monkeypatch.setattr("connectonion.rem.project_pages.write_page", write_page)
+
+
+def test_a_first_run_out_of_quota_says_how_far_it_came_and_leaves_the_rest_to_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    _quota_ends_at(monkeypatch, written, "projects/old.md")
+    result = init("--yes")
+    text = Text.from_ansi(result.output).plain
+    assert result.exit_code == 0, text
+    said = re.search(r"Not finished: Codex ran out of quota at projects/old\.md\. "
+                     r"(\d+) of (\d+) pages investigated \((\d+)%\)\.", text)
+    done, pages, percent = map(int, said.groups())
+    assert 0 < done < pages and percent == 100 * done // pages
+    assert "The nights go on from there by themselves once there is quota again." in text
+    assert f"To go on yourself when it is back: co rem --root {root} catchup" in text
+    assert "Background upkeep: scheduled" in text and "First run needs attention" not in text
+
+
+def test_a_first_run_out_of_quota_without_upkeep_does_not_promise_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    _quota_ends_at(monkeypatch, written, "projects/old.md")
+    data = json.loads(init("--json", "--yes", "--no-start").stdout)
+    stop = data["data"]["quota_stop"]
+    assert stop["at"] == "projects/old.md" and 0 < stop["written"] < stop["pages"]
+    assert "The nights go on" not in stop["message"] and "background upkeep is off" in stop["message"]
+    assert data["next"] == f"co rem --root {root} catchup"
+
+
+def test_no_quota_at_the_first_page_still_starts_the_nights(projects, monkeypatch):
+    (root, init, _), written = projects
+    monkeypatch.setattr("connectonion.rem.runner.model_access",
+                        lambda root, config: ("You've hit your usage limit.", "codex login"))
+    data = json.loads(init("--json", "--yes").stdout)["data"]
+    assert data["quota_stop"]["written"] == 0 and data["background"]["started"] is True and written == []
+
+
 def test_the_weekly_floor_does_not_stop_init_projects(projects, monkeypatch):
     (root, init, calls), written = projects
     monkeypatch.setattr("connectonion.rem.quota.read", lambda config: {
@@ -874,9 +920,9 @@ def test_init_uses_the_notebooks_workers_for_the_page_queue(people, monkeypatch)
     parallel = rem_commands._in_parallel
     seen = []
 
-    def run(jobs, *, workers, gate, done):
+    def run(jobs, *, workers, **kw):
         seen.append(workers)
-        return parallel(jobs, workers=workers, gate=gate, done=done)
+        return parallel(jobs, workers=workers, **kw)
 
     monkeypatch.setattr(rem_commands, "_in_parallel", run)
     result = init("--no-start")
@@ -968,6 +1014,27 @@ def test_all_history_estimate_maps_without_model_turns_or_body_archive(first_run
     assert calls == []
     assert not (root / ".state/mail/archive.json").exists()
     assert "all available history since 1970" in (root / ".state/source-inventory.md").read_text()
+
+
+def test_a_connection_lost_in_old_mail_does_not_end_the_first_run(first_run, monkeypatch):
+    """#2298: the years that were read become pages now, and upkeep reads the rest."""
+    root, init, calls = first_run
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    class DropsInOldMail(Mail):
+        def list_between(self, start, end, *args):
+            if start < "2010":
+                raise ConnectionError("connection lost")
+            return super().list_between(start, end, *args)
+
+    monkeypatch.setattr("connectonion.rem.service.mail_client", lambda kind, **kw: DropsInOldMail())
+    result = init("--all-history", "--yes", "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)["data"]
+    assert calls and data["background"]["started"]
+    tip = next(tip for tip in data["tips"] if "is not read yet" in tip)
+    assert tip.startswith("Gmail: mail from 1970-01-01 to 201") and "catchup" in tip
+    assert data["first_run"]["source_coverage"] == "incomplete"
 
 
 def test_all_history_estimate_marks_a_failed_mailbox_as_a_lower_bound(first_run, monkeypatch):

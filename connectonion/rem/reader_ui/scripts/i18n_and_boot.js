@@ -856,6 +856,8 @@ const UI = {
     "Original excerpts are hidden until you show labelled passages.": "原始摘录已隐藏，可选择显示已标记段落。",
     "The original isn't in this snapshot.": "此快照未包含原始内容。",
     "Connection interrupted. Reconnecting…": "连接中断，正在自动重连…",
+    "Access to more messages is restricted.": "当前无权查看更多聊天记录。",
+    "More messages are unavailable.": "暂时无法读取更多聊天记录。",
     "Access to this original is restricted.": "当前无权查看这条原文。",
     "This original is unavailable.": "暂时无法查看这条原文。",
     "Getting the original…": "正在取原文…", "Repository file": "代码仓库文件", "REM kept this link, not a copy of the page.": "REM 只记下了这个链接，没有存网页副本。",
@@ -1397,9 +1399,11 @@ const UI = {
     "Missing section: {detail}": "缺少章节：{detail}",
     "Section must occur once: {detail}": "章节应仅出现一次：{detail}",
     "Duplicate section: {detail}": "重复章节：{detail}",
+    "Repair lost what its source supports: {detail}": "修改时丢掉了来源支持的内容：{detail}",
     "Quote is not in its cited source: {detail}": "引用来源中没有这段原话：{detail}",
     "Fact without a citation: {detail}; cite the message it came from, or write Unknown": "事实缺少引用：{detail}；请引用原消息，或填写 Unknown",
     "Cited file needs a hash or exact Git commit in a mapped repository: {detail}": "引用文件须有哈希值或映射仓库中的确切 Git 提交：{detail}",
+    "Cited file is outside this project's folders: {detail}": "引用的文件不在这个项目的文件夹里：{detail}",
     "No assigned project session inputs: {detail}": "未提供项目会话输入：{detail}",
     "Cited local file needs a file: source ID and SHA-256: {detail}": "引用本地文件须有 file: 来源 ID 与 SHA-256：{detail}",
     "Candidate file inventory is not a citable original: {detail}": "候选文件清单不能作为原始来源：{detail}",
@@ -1531,8 +1535,7 @@ function renderLangProgress() {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.textContent = t(word);
   button.title = t(description);
   button.setAttribute("aria-label", t("Display") + " · " + t(word));

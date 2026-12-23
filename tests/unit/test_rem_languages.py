@@ -12,6 +12,7 @@ from connectonion.cli.main import app
 from connectonion.rem import languages
 from connectonion.rem.config import prepare, read_config, set_config
 from connectonion.rem.files import RemError, read_json, write_json
+from tests.utils.rem_mail import save_mail
 
 OWNER = ["ellis.work@example.org"]
 NOW = datetime.now(timezone.utc)
@@ -25,10 +26,8 @@ def mail(root, rows):
     db.executescript(SCHEMA)
     db.execute("insert into meta (key, value) values ('schema_version', ?)", (SCHEMA_VERSION,))
     for n, (sender, body) in enumerate(rows):
-        path = f"mail/messages/gmail/{n:04d}.json"
-        (root / ".state" / path).parent.mkdir(parents=True, exist_ok=True)
-        (root / ".state" / path).write_text(json.dumps({"body": body}))
-        db.execute("insert into messages values (?, 'gmail', 't', ?, '[]', '', '', ?, null)", (f"gmail:{n}", sender, path))
+        save_mail(root, "gmail", str(n), body=body)
+        db.execute("insert into messages values (?, 'gmail', 't', ?, '[]', '', '', null, null)", (f"gmail:{n}", sender))
     db.commit()
     db.close()
 

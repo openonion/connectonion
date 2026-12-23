@@ -116,7 +116,7 @@ def test_native_submit_hashes_only_its_own_pages(notebook, own_page):
     text = book.read(record).replace("## Who they are\n- Unknown — not investigated yet",
                                     "## Who they are\n- Fern requested a pilot review. [1]")
     Path(task["candidate"]).write_text(text.replace("## Sources\n", f"## Sources\n- [1] reflection:{row['id']}\n"))
-    book.path(record if own_page else other).write_text(book.read(record if own_page else other) + "\nExternal edit.\n")
+    book.write(record if own_page else other, book.read(record if own_page else other) + "\nExternal edit.\n")
     if own_page:
         with pytest.raises(RemError, match="Task input changed"):
             native.submit(notebook, task["id"])
@@ -298,7 +298,7 @@ def test_legacy_project_completion_never_marks_unchanged_inputs_read(notebook, m
     old, new = '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'
     mark_written(notebook, record, old)
     if changed:
-        book.path(record).write_text(before + '\nA previously audited update.\n')
+        book.write(record, before + '\nA previously audited update.\n')
     items = [{'role': 'user', 'timestamp': new, 'source': 'codex:fern:2', 'text': 'Please review.'}]
     monkeypatch.setattr(project_pages, 'pending', lambda *a: (items, 'update'))
     cursor = {'project_quote': {'before': {record: before}, 'items': items, 'through': new}, 'job_index': 0}

@@ -1047,3 +1047,31 @@ def test_code_evidence_backfills_recent_sessions_without_a_full_reimport(noteboo
     files = read_json(state_path(root, "sessions.json"), {})["files"]
     assert "code_evidence" in files[str(recent)]
     assert "code_evidence" not in files[str(old)]
+
+
+def test_mention_fallback_checks_scale_with_sessions_not_contacts(monkeypatch):
+    from connectonion.rem import sessions
+
+    scans = []
+
+    class Typed(str):
+        def casefold(self):
+            return Typed(super().casefold())
+
+        def __contains__(self, part):
+            if part in ('ı', 'i\u0307'):
+                scans.append(part)
+            return super().__contains__(part)
+
+    people = [{'path': str(i), 'title': f'Person {i}', 'text': ''} for i in range(24)]
+    monkeypatch.setattr(sessions, '_section', lambda text, section: Typed(text))
+    assert mentions(people, [{'path': 'a', 'text': 'Ask Person 15'}]) == {'15': ['a']}
+    assert len(scans) <= 2
+
+
+def test_mention_prefilter_keeps_unicode_and_unique_sessions():
+    people = [{'path': 'a', 'title': 'Ipek Tan', 'text': '- Also known as: 小雨, İpek Tan'},
+              {'path': 'b', 'title': 'Dılara Sen', 'text': ''}]
+    rows = [{'path': str(i), 'text': f'## What you typed\n> {text}\n## Final reply\n> Ipek Tan'}
+            for i, text in enumerate(['İpek Tan 和小雨', 'ıpek tan', 'Dilara Sen', '', 'xIpek Tan2'])]
+    assert mentions(people, rows) == {'a': ['0', '1'], 'b': ['2']}

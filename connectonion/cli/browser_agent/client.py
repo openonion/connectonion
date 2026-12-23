@@ -10,6 +10,7 @@ LLM-Note:
 """
 
 import ast
+import contextlib
 import errno
 import functools
 import inspect
@@ -512,14 +513,12 @@ def _spawn_daemon(
 def _caller() -> str:
     """Stable-per-agent identity so the daemon can say WHO occupies a tab.
 
-    CO_WHO wins (set it to name yourself); a Claude Code session is identified by
-    its job dir; otherwise anonymous — anonymous callers get no contention guard,
-    so concurrent agents should set CO_WHO or use named tabs.
+    CO_WHO when set; otherwise none. Each agent names itself when it opens its
+    tab (`tab open NAME --who W --for P`), and every command after that names
+    the tab, so the tab name is enough (#2297). No session id stands in for a
+    name: an agent that never opened a tab has none.
     """
-    who = os.environ.get("CO_WHO")
-    if not who:
-        job = os.environ.get("CLAUDE_JOB_DIR")
-        who = f"claude-{Path(job).name}" if job else ""
+    who = os.environ.get("CO_WHO") or ""
     # Only trim surrounding whitespace — the JSON envelope carries any inner character
     # safely, so distinct names like "agent 1"/"agent-1" must stay distinct.
     return who.strip()
@@ -630,6 +629,20 @@ def _oip_command(line: str, *, caller: str, account: str, tab, engine: str):
     )
 
 
+def _says_no_browser(payload: str) -> bool:
+    """Whether a warm daemon's answer means no browser is on disk.
+
+    A launch failure reaches the client in two shapes: the launcher's own
+    advice ("No browser is installed for this user") and, when the launch
+    happens inside a tab that `tab open` already made, the page error
+    ("go_to failed in the page: Executable doesn't exist at ...").
+    Since every page command now needs `tab open` first, the first page
+    command on a fresh machine meets a warm daemon, so both have to count.
+    """
+    return ("No browser is installed for this user" in payload
+            or "xecutable doesn't exist" in payload)
+
+
 def _ensure_browser_ready(line: str) -> bool:
     """First-run auto-install: if this command will drive a page and no browser
     exists, install one NOW — the user just runs `co browser ...` and it works.
@@ -704,6 +717,11 @@ def _request_with_identity(
     pinned_pid = int(pin) if pin is not None else None
     owner_pid = None
     closing = tab is None and line.split() == ["close"]
+    if closing:
+        # A close ends every tab, including any a daemon whose browser died
+        # kept for the next one (#2884): the next daemon starts with none.
+        with contextlib.suppress(OSError):
+            os.unlink(transport.tabs_path(sock_path))
     watched = []
     spawned = False
     reply_deadline = _reply_deadline(list(request_frame.command.argv))
@@ -807,15 +825,19 @@ def _request_with_identity(
                     return 0, "No browser is open — nothing to close."
                 if "--json" in words:
                     return 0, "[]"
-                return 0, "No tabs: no browser is open. Next: co browser go_to <url>"
+                return 0, ('No tabs: no browser is open. Next: '
+                           'co browser tab open my-tab --who <your-name> --for "<what you are doing>"')
             verb = words[:1]
-            if target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path):
+            # Tabs saved by a daemon whose browser died are the exception: the new
+            # one opens them again, so the read has a page to answer from (#2884).
+            if (target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path)
+                    and not os.path.exists(transport.tabs_path(sock_path))):
                 # With no daemon there is no browser, and the answer is the one
                 # the daemon would give. Starting a daemon to give it also
                 # fixed its window mode: `get_current_url` started a headed
                 # one, and the `--headless go_to` after it opened a window.
-                flag = "" if tab is None else f" -t {shlex.quote(tab)}"
-                return 3, f"the browser is not open. Next: co browser{flag} go_to <url>"
+                return 3, (f"the browser is not open. Next: co browser -t {shlex.quote(tab or 'my-tab')} "
+                           f"go_to <url>")
             if effective_engine == "system":
                 # `auto` opens the WTF Browser first. If it falls back and this
                 # machine has no Chrome either, the retry below installs one.
@@ -995,7 +1017,7 @@ def _request_with_identity(
     if (
         pinned_pid is None
         and effective_engine != "onion"
-        and "No browser is installed for this user" in payload
+        and _says_no_browser(payload)
         and not _provisioned
     ):
         if _ensure_browser_ready(line):
@@ -1095,13 +1117,14 @@ def request_as(
     blocked = _remote_artifact_unavailable(line)
     if blocked is not None:
         return blocked
-    return _request_with_identity(
+    code, payload = _request_with_identity(
         line,
         caller=caller,
         account=account,
         headless=headless,
         tab=tab,
     )
+    return code, transport.note_inline(payload)
 
 
 def request_target_as(
@@ -1119,7 +1142,7 @@ def request_target_as(
     blocked = _remote_artifact_unavailable(line)
     if blocked is not None:
         return blocked
-    return _request_with_identity(
+    code, payload = _request_with_identity(
         line,
         caller=caller,
         account=account,
@@ -1127,6 +1150,7 @@ def request_target_as(
         tab=tab,
         target=target,
     )
+    return code, transport.note_inline(payload)
 
 
 def _tool_line(name: str, args: tuple, kwargs: dict) -> str:
@@ -1161,6 +1185,8 @@ class DaemonBrowserProxy:
         if self._engine_mode != "auto":
             request_kwargs["engine_mode"] = self._engine_mode
         code, payload = _request(_tool_line(name, args, kwargs), **request_kwargs)
+        # The agent reads the note (a reopened page) with the result.
+        payload = transport.note_inline(payload)
         if code:
             raise RuntimeError(payload)
         return payload
@@ -1208,7 +1234,7 @@ def _run_instruction(line: str, headless: bool, tab: str, engine_mode: str = "au
         )
     tokens = shlex.split(line)
     if len(tokens) != 1 or not tokens[0].strip():
-        return 2, 'usage: co browser "<instruction>"'
+        return 2, 'usage: co browser -t <tab> "<instruction>"'
     command = tokens[0]
 
     from .agent import build_browser_agent, resolve_api_key
@@ -1257,7 +1283,14 @@ def send(line: str, headless: bool = False, tab: str = None,
         return 2
 
     if tokens[:1] == ["do"]:
-        code, payload = 2, 'The do verb was removed. Run: co browser "<instruction>"'
+        code, payload = 2, 'The do verb was removed. Run: co browser -t <tab> "<instruction>"'
+    elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]) and tab is None:
+        # Refuse before the model starts, so an unnamed task costs nothing (#2297).
+        code, payload = 2, (
+            "Name your tab first: a task runs in a tab of its own, the main tab included.\n"
+            '  1. co browser tab open my-tab --who <your-name> --for "<what you are doing>"\n'
+            f"  2. co browser -t my-tab {shlex.quote(tokens[0])}"
+        )
     elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]):
         code, payload = (
             _run_instruction(line, headless, tab)
@@ -1273,6 +1306,10 @@ def send(line: str, headless: bool = False, tab: str = None,
         if engine_mode != "auto":
             request_kwargs["engine_mode"] = engine_mode
         code, payload = _request(line, **request_kwargs)
+    note, payload = transport.split_note(payload)
+    if note:
+        # stdout stays the result alone: scripts parse it.
+        print(note, file=sys.stderr)
     if payload:
         print(payload, file=sys.stderr if code else sys.stdout)
     return code

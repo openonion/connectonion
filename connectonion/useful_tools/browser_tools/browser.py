@@ -20,9 +20,10 @@ instance (both use ~/.co/browser_profile, so only one can run at a time):
      the shared 'main' tab.
   2. DAEMON — `co browser <verb>` talks to a persistent background daemon
      (cli/browser_agent/daemon.py) that owns ONE BrowserAutomation and arbitrates
-     tabs/ownership/lifecycle itself (`-t <tab>` targets a tab; bare = 'main').
-     This is the path for remote control: RemoteAgent.call("bash",
-     command="co browser take_screenshot"). See docs/network/remote-call.md.
+     tabs/ownership/lifecycle itself (every page command needs `-t <tab>`, opened
+     first with `tab open <tab> --who --for`). This is the path for remote control:
+     RemoteAgent.call("bash", command="co browser -t <tab> take_screenshot").
+     See docs/network/remote-call.md.
 
 This module provides a browser automation agent that understands natural language
 requests for browser operations via the ConnectOnion CLI.
@@ -295,7 +296,7 @@ def headless_without_a_display(headless: bool) -> bool:
         launch(headless=True)  -> ok
 
     The headed message names nothing actionable, and the documented remote
-    browser path (`co call <address> co browser take_screenshot`) goes straight
+    browser path (`co call <address> co browser -t <tab> take_screenshot`) goes straight
     through it, so it was unusable on every deployed agent.
 
     Applied here, where headless becomes effective, rather than in the CLI: the
@@ -921,8 +922,18 @@ class BrowserAutomation:
             f"keep it secret, add it to .gitignore, and never commit or bake it into an image."
         )
 
-    def go_to(self, url: str, purpose: str = "", who: str = "", hours: float = 0.0) -> str:
+    def go_to(
+        self,
+        url: str,
+        purpose: str = "",
+        who: str = "",
+        hours: float = 0.0,
+        timeout: float = 30.0,
+    ) -> str:
         """Navigate to a URL.
+
+        timeout is how many seconds to wait for the page (default 30); a big
+        page can be given longer, e.g. --timeout 120.
 
         The FIRST navigation on an unoccupied tab must say who it's for and why:
         pass --purpose and --who (and optional --hours). Once a tab is occupied,
@@ -949,7 +960,7 @@ class BrowserAutomation:
         if not url.startswith(('http://', 'https://', 'file://', 'about:', 'data:', 'chrome://')):
             url = f'https://{url}' if '.' in url else f'http://{url}'
 
-        self.page.goto(url, wait_until='domcontentloaded', timeout=30000)
+        self.page.goto(url, wait_until='domcontentloaded', timeout=timeout * 1000)
         self.page.wait_for_timeout(2000)
         self.current_url = self.page.url
 
@@ -1376,12 +1387,13 @@ class BrowserAutomation:
         script = path.read_text(encoding="utf-8")
         return script, args, None
 
-    def run_page_script(self, script_path: str, args_json: str = "{}") -> str:
+    def run_page_script(self, script_path: str, args_json: str = "{}", timeout: float = 60.0) -> str:
         """Run a local JavaScript file in the main page and return JSON.
 
         The script should evaluate to a function, for example `(args) => ({ ok: true })`.
         Use this for skill-owned DOM extraction or verification while sharing the
-        current browser page, cookies, and login context.
+        current browser page, cookies, and login context. A page that does not
+        answer within timeout seconds (default 60) is reported as timed out.
 
         For pages that render important UI in iframes, use `run_frame_script(...)`.
         """
@@ -1392,6 +1404,8 @@ class BrowserAutomation:
         if error:
             return error
 
+        # Sync Playwright cannot bound evaluate; the async core that serves
+        # BrowserAutomation and the daemon enforces `timeout` (#2884).
         result = self.page.evaluate(script, args)
         return json.dumps(result, indent=2, ensure_ascii=False)
 
@@ -1859,6 +1873,15 @@ class BrowserAutomation:
         if not self.page:
             return "Browser not open"
 
+        focused = self._focused_element()
+        if not focused.get("is_editable", False):
+            return (
+                "Refused to type: the focused element is not editable, so the text would go "
+                "nowhere or somewhere unintended. Click the field you mean, then type; or use "
+                "type_text_by_selector, which clicks and types in one step.\n"
+                + json.dumps(focused, ensure_ascii=False, sort_keys=True)
+            )
+
         humanize.type_text(self.page, text, human)
 
         return f"""Typed: '{text}'
@@ -2140,8 +2163,8 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
 
         return f"data:{mime};base64,{screenshot_base64}"
 
-    def set_viewport(self, width: int, height: int) -> str:
-        """Set the browser viewport size."""
+    def set_viewport(self, width: int, height: int, timeout: float = 30.0) -> str:
+        """Set the browser viewport size (gives up after timeout seconds, default 30)."""
         if not self.page:
             return "Browser not open"
         self.page.set_viewport_size({"width": width, "height": height})

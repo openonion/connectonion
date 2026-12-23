@@ -58,7 +58,7 @@ def test_the_first_time_says_the_price_before_anything_is_sent(machine, capsys, 
     monkeypatch.setattr(browser_commands, "send",
                         lambda *a, **k: said_before_send.append(capsys.readouterr().err) or real(*a, **k))
 
-    assert browser_commands.handle_browser(["go_to", "example.com"]) == 0
+    assert browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"]) == 0
 
     notice = said_before_send[0]
     assert engine.price_line() in notice
@@ -69,12 +69,12 @@ def test_the_first_time_says_the_price_before_anything_is_sent(machine, capsys, 
 
 
 def test_the_second_time_is_one_line(machine, capsys):
-    browser_commands.handle_browser(["go_to", "example.com"])
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
     machine.open_now = None
     machine.events.clear()
     capsys.readouterr()
 
-    browser_commands.handle_browser(["go_to", "example.com"])
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
 
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
     assert [event[0] for event in machine.events] == ["send"], "nothing to prepare again"
@@ -82,14 +82,20 @@ def test_the_second_time_is_one_line(machine, capsys):
 
 def test_a_command_on_an_open_browser_says_nothing(machine, capsys):
     machine.open_now = PAID
-    browser_commands.handle_browser(["go_to", "example.com"])
-    browser_commands.handle_browser(["get_text"])
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
+    browser_commands.handle_browser(["-t", "mytab", "get_text"])
     assert capsys.readouterr().err == ""
+
+
+def test_a_command_that_will_be_refused_for_no_tab_prepares_nothing(machine, capsys):
+    browser_commands.handle_browser(["go_to", "example.com"])
+    browser_commands.handle_browser(["log in and read my messages"])
+    assert [event[0] for event in machine.events] == ["send", "send"]
 
 
 def test_no_balance_opens_chrome_and_says_why(machine, capsys):
     machine.ready, machine.opened = "system", CHROME
-    assert browser_commands.handle_browser(["go_to", "example.com"]) == 0
+    assert browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"]) == 0
     said = capsys.readouterr().err
     assert "installed Chrome, free" in said
     assert "Add enough balance" in said
@@ -100,7 +106,7 @@ def test_no_account_neither_installs_nor_prepares(machine, monkeypatch):
     monkeypatch.delenv("OPENONION_API_KEY")
     monkeypatch.setattr(browser_commands, "_ensure_paid_client", lambda: pytest.fail("installed"))
     machine.opened = CHROME
-    browser_commands.handle_browser(["go_to", "example.com"])
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
     assert [event[0] for event in machine.events] == ["send"]
 
 
@@ -108,13 +114,13 @@ def test_a_failed_install_does_not_stop_the_command(machine, monkeypatch, capsys
     monkeypatch.setattr(browser_commands, "_ensure_paid_client",
                         lambda: "Could not install Onionwright: no network\n\npip said: ...")
     machine.opened = CHROME
-    assert browser_commands.handle_browser(["go_to", "example.com"]) == 0
+    assert browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"]) == 0
     assert "pip said" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("mode", ["system", "wtf"])
 def test_a_named_engine_is_not_the_default_path(machine, mode, capsys):
-    browser_commands.handle_browser(["go_to", "example.com"], engine_mode=mode)
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"], engine_mode=mode)
     assert ("prepare", "auto") not in machine.events
     assert "Opened" not in capsys.readouterr().err
 

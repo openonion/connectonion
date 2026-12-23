@@ -105,8 +105,8 @@ Most promising first: what could change the lead, Open threads or Facts.
   <date read>`). Note what it says about the subject, never what it implies.
   A quote from a web page is one run of its text as written; never join two
   fields or labels into one quote.
-- Search the archives (`rg -il`, `co rem search`) for every name, number and
-  subject line; read matches whole.
+- Search the archives (`rg -il`, `co rem search`, `co rem search TEXT --mail`)
+  for every name, number and subject line; read matches whole.
 - Read unread attachments; cite their ids.
 - Stop a lead when it is empty or turns out to be about someone else; record it
   as followed so the next run does not repeat it.

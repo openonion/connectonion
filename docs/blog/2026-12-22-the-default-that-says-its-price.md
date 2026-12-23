@@ -10,7 +10,7 @@ So the default is the WTF Browser again. What was wrong in September was not the
 
 **It is small.** $0.005 for 15 minutes until June 2027, a fifth of the list price. Lowering it turned out to be the hard part. The amount is part of what the client signs before each interval, and every released client and every browser build checks that it is exactly $0.025, so that a server cannot quietly raise it. That check also refuses a lower number. A new price would have stopped every installed browser at its next renewal. The server now charges the signed amount and gives $0.02 back in the same transaction, and nothing installed has to change.
 
-**It gives way.** No account, no balance, no build for your computer, no network: the same command opens your installed Chrome and says which of those it was. Only `--engine wtf`, typed by name, treats that as an error.
+**It gives way.** It may lack an account, a balance, a network or a build for your computer. Then the same command opens your installed Chrome and says which of those it was. Only `--engine wtf`, typed by name, treats that as an error.
 
 Some people keep what they had. A default saved with `co browser config` stays, and `auto`, which we once described as "never a paid session unless one is asked for", still means that where it was saved. CI jobs stay on Chrome, where nobody would read the notice. So does `BrowserAutomation()` in your own code, which has no place to print one.
 

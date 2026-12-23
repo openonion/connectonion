@@ -73,3 +73,25 @@ operation. An invalidated cursor replaces the window without joining rows.
 
 After a long disconnect, if new messages exceed a page, send a replacement
 recent window. Earlier messages remain available by paging backwards.
+
+## Distinct reply titles in the live task overview
+
+Retain the short revision-bound action when available. When multiple
+non-private replies have identical labels, distinguish them with the
+original message date in Host local time. Include the incoming mail label and time for same-day replies. Use a short sequence for missing
+or equal dates. Keep the same order and task identifiers. Never copy a
+subject, body, address or token to disambiguate a row. Private envelopes
+keep their generic label, even when repeated. Do not edit draft storage.
+
+A running background Bot may include `progress` in the owner's bot_session response.
+Its `phase` is one of connecting, working, tool or approval. `elapsed_seconds`
+is measured from the Host's monotonic clock for this turn. The value is volatile,
+separate from message cursors, and absent for finished sessions. A consumer must
+not infer delivery from progress or replay a write. Raw provider events, tool
+arguments and approval details never belong in progress.
+
+Before an ephemeral Codex Bot starts a thread, a workspace routing discovery
+failure can be retried once on the same process, then once on a fresh process
+with the same two-probe limit and remaining deadline. Every probe uses the
+managed account refresh. Stop on cancellation, authentication refusal, or
+insufficient time. Never retry a prompt or a thread operation.

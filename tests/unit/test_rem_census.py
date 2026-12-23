@@ -35,6 +35,19 @@ def test_one_census_counts_written_pages_and_leaves_services_out(tmp_path):
     assert found["projects/atlas.md"]["last"] == "2026-08-02"
 
 
+def test_the_day_rem_worked_on_a_page_is_not_a_contact_date(tmp_path):
+    """#2629: a person nobody was seen writing to read "Last contact" on the night REM tidied the page."""
+    from connectonion.rem.census import pages
+    notebook = _notebook(tmp_path)
+    notebook.write("people/gret.md", notebook.read("people/gret.md").replace("not investigated yet", "investigated 2026-09-27"))
+    notebook.write("orgs/fern.md", "# Fern\n\nA lab. [1]\n\nInvestigation: mapped 2026-09-01 · investigated 2026-09-27\n")
+    notebook.write("knowledge/tides.md", "# Tides\n\nTwice a day. [1]\n\nInvestigation: written 2026-09-27\n")
+    found = pages(tmp_path)
+    assert found["people/gret.md"]["last"] == "" and found["orgs/fern.md"]["last"] == ""
+    assert found["people/corin.md"]["last"] == "2026-09-20"
+    assert found["knowledge/tides.md"]["last"] == "2026-09-27"  # not a contact column: still dated for its list
+
+
 def test_the_reader_and_status_share_the_census(tmp_path):
     from connectonion.cli.commands.rem_status import notebook
     from connectonion.rem.reader import snapshot

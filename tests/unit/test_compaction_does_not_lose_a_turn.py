@@ -81,6 +81,7 @@ class TestAnAppendDuringCompactionSurvives:
 
         for i in range(5):
             storage.save(_session(f"old-{i}", time.time()))
+        storage.save(_session("old-0", time.time()))  # superseded, so there is something to drop
 
         original_replace = Path.replace
         writer_done = threading.Event()

@@ -14,7 +14,9 @@ from pathlib import Path
 
 from .files import ALIAS_LABELS, split_handles, state_path
 from .source import SESSION_SOURCE_PATTERN
-from .store_messages import archived_message, has_message_index
+from . import mail_store
+from .mail_archive import mail_metadata
+from .store_messages import archived_message, has_message_index, mail_row, owner_addresses
 from .tags import PRIVATE, privacy_level, page_privacy
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
@@ -221,7 +223,31 @@ def _level(text: str) -> str:
     return privacy_level(text)
 
 
-def _forward_relations(origin: str, text: str, paths: dict, names: list[tuple[re.Pattern[str], str, str]]) -> dict:
+class _MentionIndex:
+    """Shortlist names by the first four characters at each legal start in the original prose."""
+
+    def __init__(self, names):
+        self.names = names
+        self.prefixes = {}
+        self.exceptions = set()
+        for index, (_, _, name) in enumerate(names):
+            if "i\u0307" in name or "\u0131" in name:
+                self.exceptions.add(index)
+            else:
+                self.prefixes.setdefault(name[:4], []).append(index)
+
+    def candidates(self, prose):
+        # IGNORECASE equates dotted and dotless I even when casefold differs.
+        if "\u0130" in prose or "\u0131" in prose:
+            return self.names
+        hits = self.exceptions.copy()
+        for match in re.finditer(r"(?<!\w)(?=(.{4}))", prose, re.S):
+            hits.update(self.prefixes.get(match[1].casefold()[:4], ()))
+        # Keep the original longest-name-first order, even for overlapping matches.
+        return [self.names[index] for index in sorted(hits)]
+
+
+def _forward_relations(origin: str, text: str, paths: dict, names: _MentionIndex | None) -> dict:
     body = _not_sources(text)
     found = {}
     # An exact notebook path does not depend on its label or the target's title.
@@ -232,8 +258,10 @@ def _forward_relations(origin: str, text: str, paths: dict, names: list[tuple[re
     # Match visible prose once per name, never Markdown URLs. Replacing link
     # markup preserves line boundaries, citation numbers and privacy markers.
     prose = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)
-    folded = prose.casefold() if names else ""
-    for pattern, target, name in names:
+    if names is None:
+        return found
+    folded = prose.casefold()
+    for pattern, target, name in names.candidates(prose):
         if target == origin or target in found:
             continue
         # A literal check avoids running hundreds of regexes against each
@@ -290,7 +318,8 @@ def relationships(records: list[dict]) -> dict[str, list[dict]]:
               if len(set(rows)) == 1 and name not in ambiguous]
     # Mapped stubs have no investigated prose to infer relationships from.
     # Keep their explicit links, but avoid scanning every name in every stub.
-    forward = {path: _forward_relations(path, row["text"], paths, unique if row.get("written", True) else [])
+    index = _MentionIndex(unique)
+    forward = {path: _forward_relations(path, row["text"], paths, index if row.get("written", True) else None)
                for path, row in paths.items()}
     page_levels = {path: page_privacy(path, row["text"]) for path, row in paths.items()}
     for origin, rows in forward.items():
@@ -470,13 +499,26 @@ def _cited_row(db, source: str):
     if not match:
         return None
     provider, digest = match.groups()
-    # Its archived body, when it has one, is named by the same digest.
-    homes = (f"mail/messages/{provider}/{digest}", f"mail/observed/{provider}/{digest}")
-    rows = [row for row in _digest_index(db, provider).get(digest, [])
-            if row["body_path"] is None or (row["body_path"].startswith(homes) and row["body_path"].endswith(".json"))]
+    rows = _digest_index(db, provider).get(digest, [])
     if len(rows) == 1:
         return rows[0]
     return None
+
+
+def _unindexed_mail(root: Path, source: str, owners: set) -> dict | None:
+    """A saved mail the index has not caught up with, in the index's shape (#2626)."""
+    saved = mail_store.cited(root, source)
+    if saved is None:
+        return None
+    kept = {**saved, "source": saved["provider"]}
+    row = next((row for row in mail_metadata(root) if (row["source"], row["id"]) == (kept["source"], kept["id"])), kept)
+    return mail_row(row, owners)
+
+
+def _direction(message: dict, owners: set) -> str:
+    if not owners or not message.get("sender"):
+        return "unknown"
+    return "outgoing" if message["sender"] in owners else "incoming"
 
 
 def input_scope(saved: dict, message: dict) -> str:
@@ -499,6 +541,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     file = state_path(root, "rem.db")
     if not ids or file.is_symlink():
         return {}
+    owners = owner_addresses(root)
     mail_limit = 4_096 if budget >= 500_000 else 32_768
     output: dict[str, dict] = {}
     db = sqlite3.connect(file.absolute().as_uri() + "?mode=ro", uri=True) if has_message_index(file) else None
@@ -525,6 +568,8 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
             if budget <= 0:
                 break
             row = _cited_row(db, source) if db is not None else None
+            if row is None and source.startswith(("gmail:", "outlook:")) and source.count(":") == 1:  # not an attachment
+                row = _unindexed_mail(root, source, owners)
             if row is None:
                 from .attachments import attachment_context
                 from .chat import wechat_context
@@ -543,10 +588,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                     budget -= len(output[source]['excerpt'])
                 continue
             message = dict(row)
-            projected = (retained(db, root, message["id"], private=private)
-                         if message.get("id") and message.get("body_path")
-                         and message.get("source") in ("gmail", "outlook") else None)
-            saved = projected or archived_message(root, message) or {}
+            saved = archived_message(root, message) or {}
             raw = saved.get("text" if message.get("body_line") else "body")
             mail = message.get("source") in ("gmail", "outlook") and not message.get("body_line")
             if not isinstance(raw, str) and mail and private:
@@ -570,7 +612,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                               "thread": message.get("thread") or "", "source": message.get("source") or "",
                               "input_scope": input_scope(saved, message)}
             if mail:
-                output[source].update({"direction": saved.get("direction", "unknown"), "body_empty": not excerpt, "subject": saved.get("subject") or "",
+                output[source].update({"direction": _direction(message, owners), "body_empty": not excerpt, "subject": saved.get("subject") or "",
                     "participants": {key: saved.get(key) or ([] if key in ("to", "cc") else "")
                                                         for key in ("from", "to", "cc")},
                     "captured_at": saved.get("fetched_at") or "", "retained_at": saved.get("retained_at") or "",

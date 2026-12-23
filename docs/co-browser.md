@@ -5,10 +5,12 @@ Drive **one persistent, logged-in browser from the shell** — and let several A
 ## Quick Start (60 seconds)
 
 ```bash
-co browser go_to https://news.ycombinator.com   # opens a real browser, navigates
-co browser get_text                              # dumps the page text
-co browser "click the top story and summarize it"   # let the AI agent do it
-co browser close                                 # shut the browser down
+co browser tab open hn --who me --for "read Hacker News"   # your tab for this task
+co browser -t hn go_to https://news.ycombinator.com   # opens a real browser, navigates
+co browser -t hn get_text                              # dumps the page text
+co browser -t hn "click the top story and summarize it"   # let the AI agent do it
+co browser tab close hn                                # release your tab
+co browser close                                       # shut the browser down
 ```
 
 The browser stays open between commands — one shared session — so cookies and
@@ -46,14 +48,9 @@ browser alive** behind a small daemon, so:
 
 The browser has **tabs**, and the rule is simple: **one task uses one tab.**
 
-Solo use needs no ceremony at all — bare commands run on the shared **`main`** tab:
-
-```bash
-co browser go_to example.com     # runs on 'main'
-co browser get_text              # still 'main'
-```
-
-Running a distinct task (or a second agent)? Give it its own tab:
+That holds when you work alone too: every page command names its tab with `-t`.
+A page command without `-t` (including a quoted task) stops with exit 2 and
+prints the command that opens a tab. `tab open` needs `--who` and `--for`:
 
 ```bash
 NAME=$(co browser tab open --who alice --for "scrape pricing")   # prints the tab name
@@ -62,24 +59,29 @@ co browser -t "$NAME" "extract every plan and its monthly price"
 co browser tab close "$NAME"                                     # release it when done
 ```
 
-`-t <tab>` uses the exact same grammar for direct functions **and** quoted tasks. A bare
-command (no `-t`) always means the `main` tab.
+In the window, the tabs one agent opened with the same `--for` sit in one tab group
+named by that purpose. `co browser tab close --for "scrape pricing"` closes them all.
+
+`-t <tab>` uses the exact same grammar for direct functions **and** quoted tasks.
+Only commands on the browser as a whole run without `-t`: `status`, `tab open|ls|close`,
+`help`, `close`, `open_browser`, `list_pages`, `cookies ... --all`, `import`,
+`history`, `config`.
 
 ## Several Agents, One Browser (contention)
 
 When two agents share the browser, the daemon makes sure they never silently drive
-the **same page**. If a second agent runs a bare command while another is mid-task
-on `main`, it fails loudly and is told exactly what to do instead:
+the **same page**. If a second agent opens a tab name that another agent's `--who`
+holds, it fails loudly (exit 4) and is handed a ready command for a tab of its own:
 
 ```
-$ co browser go_to other.com
-tab 'main' is in use by alice — last: go_to example.com · 4s ago
+$ co browser tab open scrape --who bob --for "check stock"
+tab 'scrape' is in use by alice — last: go_to example.com · 4s ago
 
 You are a second agent on this browser. Two agents cannot share one tab.
 Run your task in your own tab — three commands:
-  1. co browser tab open <name> --who <your-name> --for "<what you are doing>"
-  2. co browser -t <name> <verb> [args]      # add -t <name> to EVERY command, including quoted tasks
-  3. co browser tab close <name>             # when your task is done
+  1. co browser tab open scrape-bob --who bob --for 'check stock'
+  2. co browser -t scrape-bob <verb> [args]      # add -t scrape-bob to EVERY command, including quoted tasks
+  3. co browser tab close scrape-bob             # when your task is done
 
 see who owns what:  co browser tab ls
 ```
@@ -102,7 +104,7 @@ co browser tab ls
 
 ```
 Tabs (2):
-  *[main]   https://example.com          who=alice   purpose='shared main tab'
+   [hn]     https://example.com          who=alice   purpose='read Hacker News'
             last: get_text · 3s ago
    [scrape] (reserved — no page yet)     who=bob     purpose='scrape pricing'
 ```
@@ -113,15 +115,16 @@ Tabs (2):
 
 The daemon needs to know **who** you are to attribute tabs and enforce the guard:
 
-- Set `CO_WHO=<name>` to name yourself (recommended for scripts).
-- Claude Code sessions are identified automatically.
-- An anonymous caller (no `CO_WHO`) can still use the browser, but gets no
-  contention protection — so concurrent agents should always set `CO_WHO` or use
-  named tabs.
+- `--who <name>` on `tab open` names you; it is required. Nothing identifies you
+  automatically (Claude Code sessions included).
+- Later `co browser -t <name> …` commands act for whoever opened that tab, so they
+  need no environment variable.
+- `CO_WHO=<name>` still works as a name if you set it; a `-t` command whose
+  `CO_WHO` differs from the tab's opener is refused.
 
 ```bash
-export CO_WHO=alice        # once per shell/script — every command now carries it
-co browser go_to example.com
+co browser tab open pricing --who alice --for "scrape pricing"
+co browser -t pricing go_to example.com      # acts for alice
 ```
 
 Names may contain any character (spaces, quotes) — identity travels in a
@@ -136,9 +139,9 @@ parsing prose:
 |------|---------|
 | `0`  | success |
 | `1`  | the action failed (e.g. a selector matched nothing, a file to upload is missing, `run_page_script` found no script, `switch_page` has no such page), the command ran out of its 120-second deadline, the daemon is not answering, or it is busy at connection capacity |
-| `2`  | usage error (bad flags, empty `-t`, `tab` misuse, wrong arguments for a function — the message shows its signature — or a `go_to` address that is not a web URL) |
+| `2`  | usage error (bad flags, empty or missing `-t` on a page command, `tab open` without `--who`/`--for`, `tab` misuse, wrong arguments for a function — the message shows its signature — or a `go_to` address that is not a web URL) |
 | `3`  | nothing to act on: unknown tab (`-t` names a tab that was never `tab open`ed), or no browser is open yet — the message names the `go_to` that opens one |
-| `4`  | tab busy (another agent is mid-task on that tab, or an earlier command on it is still running past this one's deadline) |
+| `4`  | tab busy (another agent is mid-task on that tab or holds its name on `tab open`, or an earlier command on it is still running past this one's deadline) |
 | `5`  | A quoted task cannot tell which account pays for its model, or has no credentials — run `co auth` |
 | `6`  | the running daemon is pinned to a different engine than the one asked for — the message names the commands that work |
 
@@ -159,16 +162,17 @@ name (`"not a url"`). A bare host still gets a scheme, as always:
 ## Command Reference
 
 ```
-co browser [-t TAB] <function> [args]    run a browser function (bare = the shared 'main' tab)
-co browser [-t TAB] "<instruction>"   let the AI agent do it — same targeting grammar
-co browser tab open [NAME] [--who <agent>] [--for "<purpose>"] [--needs 10m]   register a tab; prints its name
+co browser -t TAB <function> [args]      run a browser function in your tab (-t is required)
+co browser -t TAB "<instruction>"        let the AI agent do it — same targeting grammar
+co browser tab open [NAME] --who <agent> --for "<purpose>" [--needs 10m]   register a tab; prints its name
 co browser tab ls [--json]               the board: every tab, who runs it, last command
 co browser tab close <NAME>              release your tab when the task is done
+co browser tab close --for "<purpose>"   close every tab you opened for one task
 co browser status                        browser state, stealth-driver health, last command, the board
 co browser close                         close the browser and stop the daemon
 co browser import [--domain SITE] [--dry-run]   carry Chrome's logins (cookies) into this browser
 co browser help                          list every browser function
-co browser --headless <function>         run without a visible window (first command decides — see below)
+co browser --headless -t TAB <function>  run without a visible window (first command decides — see below)
 ```
 
 ### Everyday functions
@@ -176,14 +180,15 @@ co browser --headless <function>         run without a visible window (first com
 `co browser help` prints the live list; these cover most sessions:
 
 ```bash
-co browser go_to https://example.com/login       # navigate (https:// is assumed if omitted)
-co browser get_text                              # the page's visible text
-co browser get_links_from_page                   # every link, one per line
-co browser take_screenshot                       # saves a PNG, prints its path
-co browser click_element_by_selector "#submit"   # deterministic click by CSS selector
-co browser type_text_by_selector "#email" "ellis@example.com"
-co browser fill_text_by_selector "#invite" --stdin < invite.txt  # controlled input; keep secrets out of argv
-co browser save_state auth.json                  # export cookies/localStorage (keep it secret!)
+co browser tab open shop --who me --for "check out"   # once per task
+co browser -t shop go_to https://example.com/login       # navigate (https:// is assumed if omitted)
+co browser -t shop get_text                              # the page's visible text
+co browser -t shop get_links_from_page                   # every link, one per line
+co browser -t shop take_screenshot                       # saves a PNG, prints its path
+co browser -t shop click_element_by_selector "#submit"   # deterministic click by CSS selector
+co browser -t shop type_text_by_selector "#email" "ellis@example.com"
+co browser -t shop fill_text_by_selector "#invite" --stdin < invite.txt  # controlled input; keep secrets out of argv
+co browser -t shop save_state auth.json                  # export cookies/localStorage (keep it secret!)
 ```
 
 Function arguments follow the shell: positional args in order, options as
@@ -308,7 +313,8 @@ browser profile instead:
 ```bash
 co browser import --profile "Profile 1" --domain linkedin.com --dry-run   # sites and counts, nothing written
 co browser import --profile "Profile 1" --domain linkedin.com             # asks once, then imports
-co browser --engine wtf go_to https://www.linkedin.com/feed/              # check it landed signed in
+co browser --engine wtf tab open li --who me --for "check the LinkedIn login"
+co browser --engine wtf -t li go_to https://www.linkedin.com/feed/        # check it landed signed in
 ```
 
 - `--profile` takes Chrome's folder name (`Default`, `Profile 1`) or the name
@@ -353,7 +359,7 @@ Limits of this first version:
   choose Allow. Deny, and nothing is imported.
 - **Device-bound sessions.** A site that ties its session to the device
   (Google, some banks) may still ask you to sign in. Verify with
-  `co browser --engine wtf go_to https://<site>`.
+  `co browser --engine wtf -t <tab> go_to https://<site>` (after `tab open`).
 - Playwright cannot create host-only cookies, so a cookie Chrome held for one
   exact host is set as a domain cookie for that host; a `__Host-` cookie may be
   rejected for the same reason and is reported as such.
@@ -365,7 +371,7 @@ the steps itself — clicking, typing, scrolling, reading — until your instruc
 is done:
 
 ```bash
-co browser "log into github with the saved credentials and open my notifications"
+co browser -t gh "log into github with the saved credentials and open my notifications"
 co browser -t scrape "collect every plan name and monthly price into a list"
 ```
 
@@ -378,12 +384,12 @@ exits 4, preserving ownership instead of interleaving two tasks on one page.
 
 ## Visible or Headless
 
-**The default is a visible window** — `co browser go_to example.com` opens real
+**The default is a visible window** — `co browser -t mytab go_to example.com` opens real
 Chrome on your screen, which is what you want for logging in once or watching an
 agent work. Add `--headless` to run without a window:
 
 ```bash
-co browser --headless go_to example.com
+co browser --headless -t mytab go_to example.com
 ```
 
 The choice is made by whichever command **starts the daemon** and sticks for the
@@ -397,20 +403,20 @@ once, so they cannot fix the mode before the `go_to` that was meant to.
 
 ## Best Practices
 
-- **Solo work:** just use bare commands. Don't reach for `-t` until a second agent
-  or a second concurrent task actually exists.
+- **Every task, solo or not:** `tab open <name> --who <you> --for "<task>"` once,
+  `-t <name>` on every page command, `tab close <name>` at the end.
 - **Say how long you need it:** `tab open ... --needs 10m` (`30s`/`10m`/`2h`).
   Other agents leave your tab alone until then, and the board shows them when
   you expect to be done. Without it, two minutes of silence is enough for
   someone else to take the tab — wrong when you are waiting on a slow page or
   a human.
-- **Concurrent agents:** each `tab open`s once, adds `-t <name>` to **every**
-  command (including a quoted task), and `tab close`s when finished. Set `CO_WHO`.
-- **On an exit-4:** don't retry the same bare command — open your own tab (the error
-  tells you how). Two agents on one page corrupt each other's navigation.
+- **Concurrent agents:** each `tab open`s its own name once, adds `-t <name>` to
+  **every** command (including a quoted task), and `tab close`s when finished.
+- **On an exit-4:** don't retry the same command — open your own tab (the error
+  prints the ready command). Two agents on one page corrupt each other's navigation.
 - **On an exit-3:** `tab open` the name first, then target it — a tab must be
   registered before `-t` can drive it.
-- **Scripting:** `TAB=$(co browser tab open --for "job")` captures the tab name
+- **Scripting:** `TAB=$(co browser tab open --who ci --for "job")` captures the tab name
   (that's the only thing `tab open` prints to stdout); branch on the exit code, and
   read `tab ls --json` to see the shared state. Its `active_requests` entries carry
   request id, caller, command, and start time while work is in flight; they disappear
@@ -480,7 +486,7 @@ loser exits and its command is served by the winner.
 ### Restart the daemon after an upgrade or downgrade
 
 Installing a new ConnectOnion package does not replace a browser daemon that is
-already running. Before the first `co browser "<instruction>"` on the new version, stop the
+already running. Before the first `co browser -t <tab> "<instruction>"` on the new version, stop the
 old process cleanly:
 
 ```bash
@@ -565,14 +571,16 @@ Everything here runs the browser on **this** machine. To drive the browser on a
 **remote** agent, prefix the same command with `co call <address>`:
 
 ```bash
-co browser take_screenshot                          # local
-co call 0x3d40... co browser take_screenshot        # remote (same verb)
+co browser tab open shot --who me --for "screenshot"                 # local
+co browser -t shot take_screenshot
+co call 0x3d40... co browser tab open shot --who me --for "screenshot"   # remote (same verbs)
+co call 0x3d40... co browser -t shot take_screenshot
 ```
 
 `co call` sends the command to the remote agent over an authenticated WebSocket;
 it runs there against the remote's own browser daemon and the result (text or a
 saved screenshot) comes back. Gated by the remote's `.co/host.yaml` whitelist —
-`co browser <verb>` is allowed by default. See [cli/call.md](cli/call.md).
+`co browser -t <tab> <verb>` is allowed by default. See [cli/call.md](cli/call.md).
 
 ## See Also
 
