@@ -736,15 +736,18 @@ def usable_uvicorn_options(workers, reload) -> tuple:
 def _port_in_use(port: int) -> bool:
     """Whether uvicorn's bind on 0.0.0.0:<port> would fail.
 
-    Binds the way uvicorn does (SO_REUSEADDR, all interfaces) and lets go, so a
-    port in TIME_WAIT from the last run is not reported as taken. There is a
-    window between this and uvicorn's bind; losing that race still ends in
-    uvicorn's own error, which is what happened every time before.
+    Binds the way uvicorn's asyncio server does (all interfaces, SO_REUSEADDR
+    only on POSIX) and lets go, so a port in TIME_WAIT from the last run is not
+    reported as taken. On Windows SO_REUSEADDR binds over a live listener, so
+    setting it there reported a held port as free and uvicorn failed after the
+    banner. There is a window between this and uvicorn's bind; losing that race
+    still ends in uvicorn's own error.
     """
     import socket
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name == "posix":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
         except OSError:
@@ -765,8 +768,15 @@ def _config_whereabouts(config_file: Path) -> str:
     return (f"none (defaults) — create {config_file} to change them")
 
 
-def _port_taken_message(port: int, co_dir: Path) -> str:
-    """Name the port and both ways to move it: host.yaml for good, AGENT_PORT for once."""
+def _port_taken_message(port: int, co_dir: Path, command: str = "co host") -> str:
+    """Name the port and how to move it: host.yaml for good, a flag for once.
+
+    `co ai` passes its own port, so host.yaml cannot move that one; it gets the flag.
+    """
+    if command == "co ai":
+        return (f"[host] Port {port} is already in use — an earlier `co ai` still running, "
+                f"or another program?\n"
+                f"       Close it, or use another port: co ai --port {port + 1}")
     config_file = co_dir / "host.yaml"
     where = (f"Change `port:` in {config_file}" if config_file.exists()
              else f"Put `port: {port + 1}` in {config_file} (it does not exist yet: create it)")
@@ -1425,7 +1435,7 @@ def host(
     # already in use" told the user their agent was up at an address it would
     # never serve.
     if _port_in_use(port):
-        raise SystemExit(_port_taken_message(port, co_dir))
+        raise SystemExit(_port_taken_message(port, co_dir, getattr(create_agent, 'started_by', 'co host')))
 
     if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
         create_agent.rem_root = _rem_root(rem_root, config)
