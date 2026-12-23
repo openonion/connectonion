@@ -156,8 +156,9 @@ def _prompt(receipt):
             f"Write the report in the notebook owner's language: {native_name(language)} ({language}). "
             'Start with a one-line summary, then the full report. '
             'Put any proposed reply in a fenced block marked reply (```reply\n...\n```). '
-            f'For browser work, first run co browser tab open {tab}; use -t {tab} on every browser command. '
-            f'At the end, close your tab with co browser tab close {tab}. Never use the default shared tab. '
+            f'For browser work, first run co browser tab open {tab} --who rem-{receipt.get("agent", "codex")} '
+            f'--for "rem task {receipt["id"]}"; use -t {tab} on every browser command. '
+            f'At the end, close your tab with co browser tab close {tab}. '
             'Never push, merge, send mail or post: those stay the owner\'s click. '
             'do not send anything to anyone; write the result and stop')
 
