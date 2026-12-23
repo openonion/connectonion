@@ -1,3 +1,5 @@
+"""Review citations on supported Python versions without deprecated source splitting."""
+
 import json
 import os
 import re
@@ -11,6 +13,8 @@ from connectonion.rem.config import default_config, prepare
 from connectonion.rem.files import Notebook, RemError
 from connectonion.rem.page_review import normalize, normalize_numbered_sources, repair_project_overview, validate
 from connectonion.rem.runner import RunFailed, run_stage, task_prompt
+
+pytestmark = pytest.mark.filterwarnings("error:.*maxsplit.*:DeprecationWarning:connectonion.rem.page_review")
 
 
 def test_numbered_card_source_is_defined_and_survives_page_review():
