@@ -27,7 +27,7 @@ from .files import DOMAIN_HANDLE, WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemE
 from .refusals import forget_refusal, refused_for, remember_refusal
 from .mail import _address, _list_all, correspondent, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
 from .mail import MissingMail, SERVER_ERRORS, error_status, read_mail
-from .source import KINDS, collect, parse_session_source, timestamp, with_local_times
+from .source import ABSOLUTE_PATH, KINDS, collect, local_path, parse_session_source, timestamp, with_local_times
 from .scan import is_repository
 
 MAIL_KINDS = ("outlook", "gmail")
@@ -366,10 +366,15 @@ def page_handles(notebook: Notebook, record: str, handle=()) -> tuple[str, list[
 
 
 def _listed_path(line: str) -> str:
-    quoted = re.match(r"^- `(/[^`]+)`(?:\s|$)", line)
+    if not line.startswith("- "):
+        return ""
+    value = line[2:].strip()
+    quoted = re.match(r"`([^`]+)`(?:\s|$)", value)
     if quoted:
-        return quoted[1]
-    return re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", line[2:].strip().split(" — ", 1)[0]) if line.startswith("- /") else ""
+        value = quoted[1]
+    else:
+        value = re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", value).split(" — ", 1)[0].strip()
+    return local_path(value) if re.match(ABSOLUTE_PATH, value) else ""
 
 
 def collapse_worktree_paths(page: str) -> str:
@@ -727,12 +732,10 @@ def _patient(call, *args, attempts: int = 5):
 def _mail_body(client, message_id: str, kind: str = "", root: Path | None = None) -> str:
     if root is not None:
         # Already kept (the first-run archive, or a background backfill): read
-        # it from disk instead of asking the provider again.
-        from .mail_archive import message_path, observed_message_path
-        for path in (message_path(root, kind, message_id), observed_message_path(root, kind, message_id)):
-            body = read_json(path, {}).get("body") if path.is_file() else None
-            if isinstance(body, str):
-                return body
+        # it here instead of asking the provider again.
+        from . import mail_store
+        if saved := mail_store.find(root, kind, message_id):
+            return saved["body"]
     with _fetch_slot(kind):
         return read_mail(partial(_patient, client.get_email_body), message_id, provider=kind, root=root)
 
@@ -1708,7 +1711,7 @@ REPAIR_NOTE = ("Repair round: put each dropped quote below back word for word, w
 # A person page's editor shapes the lead and who owes whom; a project's keeps its own shape.
 PERSON_SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read in earlier rounds; nothing new "
                   "is supplied. Edit the page whole into one account, as an editor would, starting from what the "
-                  "user sees first. The lead's three sentences say who they are to the user, what is live (who "
+                  "user sees first. In up to three sentences say who they are to the user, what is live (who "
                   "owes whom, the ask quoted, its date and any due date) and the user's next step. Open threads "
                   "keeps only what is still owed, each line starting with who owes whom, the user's debts first; "
                   "a thread moves to History only on evidence of an answer, delivery, cancellation or withdrawal "
@@ -1764,14 +1767,16 @@ APPEND_NOTE = ("This page was last investigated {last}. Read the new material an
                "when it answers an older thread. " + PATCH_NOTE + "\n"
                "Date the new finding. Quote the speaker's exact words for an ask, offer, term, refusal or decision.\n"
                "- Older threads and attachments the new material continues are in the notebook's own archive: "
-               "mail under {archive}/mail/messages (search with rg -il for the subject line, the thread or the "
-               "sender) and attachments under {archive}/attachments. Read what the new mail points to there "
+               "mail with `{search}` (words from the subject, the body or the sender; `show` with the source it "
+               "prints gives the whole mail) and attachments under {archive}/attachments. Read what the new mail points to there "
                "before writing that a thread has no earlier ask or no reply.\n"
                "- If nothing in the new material changes the page, answer NO CHANGE.")
 
 
 def append_note(root: Path, last) -> str:
-    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state")
+    from .mail_store import search_command
+    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state",
+                              search=search_command(root))
 
 
 def _quote_counts(page: str) -> tuple[int, int]:

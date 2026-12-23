@@ -102,12 +102,9 @@ def summary(root):
 def _promise(root, row):
     if not row['reply'].get('last_word_yours'):
         return ''
-    from .mail_archive import message_path, observed_message_path
+    from .mail_store import find
     provider, _, identity = row['reply']['source'].partition(':')
-    path = message_path(root, provider, identity)
-    if not path.is_file():
-        path = observed_message_path(root, provider, identity)
-    return today._owner_words(read_json(path, {}).get('body', ''))
+    return today._owner_words((find(root, provider, identity) or {}).get('body', ''))
 
 
 def _task(root, row, *, words=None):

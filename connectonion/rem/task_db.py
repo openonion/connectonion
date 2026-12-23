@@ -1,10 +1,13 @@
 """Opt-in Task storage in the authoritative notebook database (#3662)."""
 
 from contextlib import closing, contextmanager
+from datetime import datetime
 import hashlib
 import json
 import logging
 import os
+import re
+import shlex
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -14,12 +17,10 @@ from yaml import YAMLError
 
 from . import task_records
 from .files import RemError, maintenance_lock, safe_path
+from .notebook_db import APPLICATION_ID, META, NAME, VERSION, holds, path
 
-NAME = "notebook.db"
-APPLICATION_ID = int.from_bytes(b"core", "big")
-VERSION = 1
-SCHEMA = """
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+MARKER = ".tasks-sqlite"
+SCHEMA = META + """;
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('open', 'done', 'ignored')),
@@ -44,13 +45,61 @@ CREATE TABLE changes (
 """
 
 
-def path(root: Path) -> Path:
-    return Path(root) / NAME
-
-
 def active(root: Path) -> bool:
-    file = path(root)
-    return file.exists() or file.is_symlink()
+    """Whether Tasks have moved. The file can be there without them: saved mail lives in it too.
+    A lost database stops here, before anyone reads the old files (#4026)."""
+    if holds(root, "tasks"):
+        return True
+    marker = Path(root) / MARKER
+    # Notebooks that moved before the marker existed still have their generated copies.
+    if marker.exists() or marker.is_symlink() or _has_copies(root):
+        raise RemError(_how_to_restore(root))
+    return False
+
+
+def _has_copies(root: Path) -> bool:
+    folder = Path(root) / "markdown" / "tasks"
+    if folder.parent.is_symlink() or folder.is_symlink() or not folder.is_dir():
+        return False
+    return any(re.fullmatch(r"t-[0-9A-Z]{26}\.md", item.name) for item in folder.iterdir())
+
+
+def _mark_sqlite(root: Path) -> Path:
+    marker = Path(root) / MARKER
+    try:
+        marker.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        if marker.is_symlink() or not marker.is_file():
+            raise RemError(f"Expected a regular {MARKER} file inside the notebook.") from None
+    return marker
+
+
+def _last_backup(root):
+    """The newest backup taken of this notebook, if it is still where it was written."""
+    marker = Path(root) / MARKER
+    name = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not marker.is_symlink() else ""
+    if not name or not Path(name).is_file():
+        return None
+    with open(name, "rb") as file:
+        head = file.read(72)
+    return Path(name) if head.startswith(b"SQLite format 3") and head[68:] == b"core" else None
+
+
+def _how_to_restore(root):
+    root, saved = Path(root).resolve(), _last_backup(root)
+    lines = [f"{NAME} is missing from {root}. REM stopped here because the old files in tasks/ are out of date "
+             f"and would bring finished tasks back. Put the original {NAME} back if you have it."]
+    if saved:
+        copy, quote = ("copy", '"{}"'.format) if os.name == "nt" else ("cp", shlex.quote)
+        day = datetime.fromtimestamp(saved.stat().st_mtime).date()
+        lines.append(f"Or restore the newest backup, from {day}: {copy} {quote(str(saved))} {quote(str(path(root)))}")
+    if _has_copies(root):
+        lines.append("Or rebuild it from the read-only copies in markdown/tasks, which are usually the most recent: "
+                     "`co rem task migrate --sqlite` shows how many tasks come back, and --write does it. "
+                     "Mail REM saved since 1.9.9 is only in the original and in backups.")
+    elif not saved:
+        lines.append(f"With no backup, delete {MARKER} in that folder to start again from the old files.")
+    return "\n".join(lines)
 
 
 def _json(value) -> str:
@@ -60,6 +109,7 @@ def _json(value) -> str:
 @contextmanager
 def _open(file: Path, mode: str = "ro"):
     if file.is_symlink() or not file.is_file():
+        active(file.parent)  # a lost database says how to get it back
         raise RemError(f"Expected a regular {NAME}. Run `co rem task migrate --sqlite` to check the notebook.")
     try:
         db = sqlite3.connect(f"{file.resolve().as_uri()}?mode={mode}", uri=True, timeout=10)
@@ -68,6 +118,8 @@ def _open(file: Path, mode: str = "ro"):
             if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
                     or db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
                 raise RemError(f"{NAME} has an unsupported schema. Keep the database and check the installed version.")
+            if mode == "rw":
+                _mark_sqlite(file.parent)
             yield db
     except sqlite3.DatabaseError as error:
         raise RemError(f"{NAME} could not safely complete the operation ({type(error).__name__}).") from None
@@ -75,7 +127,8 @@ def _open(file: Path, mode: str = "ro"):
 
 def _initialize(db, origin):
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(f"PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
+    # The script leaves its transaction open: the tables and what is imported into them appear together.
+    db.executescript(f"BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
     db.execute("INSERT INTO meta VALUES ('origin', ?)", (origin,))
 
 
@@ -115,15 +168,33 @@ def read(root: Path, task_id: str) -> dict:
     return task
 
 
-def _listing(db):
-    rows = db.execute("SELECT id, projection FROM tasks ORDER BY id").fetchall()
-    return [_task(db, task_id, projection) for task_id, projection in rows]
-
-
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
+    """Load tasks and their two independent child collections in one snapshot."""
     with _open(path(root)) as db:
         db.execute("BEGIN")
-        return _listing(db)
+        query = "SELECT id, projection FROM tasks"
+        if source_prefix:
+            query += " WHERE instr(json_extract(projection, '$.source[0]'), ?) = 1"
+        rows = db.execute(query + " ORDER BY id", (source_prefix,) if source_prefix else ())
+        tasks = {key: {"id": key, **json.loads(data), "context": [], "history": []}
+                 for key, data in rows}
+        if not tasks:
+            return []
+        # A single JSON parameter avoids the SQLite variable limit for large selections.
+        where = " WHERE task IN (SELECT value FROM json_each(?))" if source_prefix else ""
+        params = (_json(list(tasks)),) if source_prefix else ()
+        contexts = "SELECT task, data FROM task_contexts" + where + " ORDER BY task, position"
+        for key, data in db.execute(contexts, params):
+            if key not in tasks:
+                raise RemError("Orphan task context in notebook.db")
+            tasks[key]["context"].append(json.loads(data))
+        for key, line in db.execute("SELECT task, line FROM task_events" + where, params):
+            if key not in tasks:
+                raise RemError("Orphan task event in notebook.db")
+            tasks[key]["history"].append(task_records._parse_line(line))
+        for task in tasks.values():
+            task["history"].sort(key=task_records._order)
+        return list(tasks.values())
 
 
 def _ensure_task(db, task_id):
@@ -221,7 +292,8 @@ def save_many(root: Path, tasks) -> None:
 
 
 def _file_tasks(root):
-    directory = Path(root) / "tasks"
+    # Copies exist only once Tasks have moved, and they are newer than the files the move left behind.
+    directory = Path(root) / ("markdown/tasks" if _has_copies(root) else "tasks")
     if directory.is_symlink():
         raise RemError("The tasks folder must be inside the notebook before it can be migrated.")
     for record in sorted(directory.glob("t-*.md")):
@@ -244,25 +316,40 @@ def _file_tasks(root):
 
 
 def _import(root):
+    file = path(root)
+    if file.is_file():  # saved mail got here first
+        count = _import_into(root, file)
+        _mark_sqlite(root)
+        return count
     with TemporaryDirectory(prefix=".task-import-", dir=root) as folder:
         staged = Path(folder) / NAME
         staged.touch(mode=0o600)
-        try:
-            with closing(sqlite3.connect(staged)) as db, db:
-                # This origin belongs to the local notebook preview. Replication will bind origins to devices.
-                origin = f"notebook:{uuid4().hex}"
-                _initialize(db, origin)
-                for task in _file_tasks(root):
-                    _save(db, origin, task)
-                count = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
-        except sqlite3.DatabaseError as error:
-            raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
-        os.link(staged, path(root))
+        count = _import_into(root, staged)
+        os.link(staged, file)
+    _mark_sqlite(root)
     return count
 
 
+def _import_into(root, file):
+    try:
+        with closing(sqlite3.connect(file)) as db, db:
+            # This origin belongs to the local notebook preview. Replication will bind origins to devices.
+            origin = f"notebook:{uuid4().hex}"
+            _initialize(db, origin)
+            for task in _file_tasks(root):
+                _save(db, origin, task)
+            return db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
+
+
+def _imports(root):
+    """Tasks are in no database, and importing is right: a first move, or a rebuild from the copies."""
+    return not holds(root, "tasks") and (_has_copies(root) or not active(root))
+
+
 def _migration_report(root):
-    if active(root):
+    if not _imports(root):
         with _open(path(root)) as db:
             db.execute("SELECT 1 FROM tasks LIMIT 1")
         return {"active": True, "imported": 0, "would_import": 0}
@@ -274,7 +361,7 @@ def migrate(root: Path, *, write=False) -> dict:
     if not write:
         return _migration_report(root)
     with maintenance_lock(root):
-        if active(root):
+        if not _imports(root):
             report = _migration_report(root)
             with _open(path(root), "rw") as db:
                 db.execute("INSERT OR IGNORE INTO meta SELECT 'markdown:' || id, id FROM tasks")
@@ -340,6 +427,7 @@ def export(root: Path, destination: Path) -> dict:
 
 
 def backup(root: Path, destination: Path) -> dict:
+    """Copy the database, then compare the copy's tasks with its journal. A mismatch is reported and still saved."""
     destination = _new_path(destination)
     with TemporaryDirectory(prefix=".task-backup-", dir=destination.parent) as folder:
         staged = Path(folder) / NAME
@@ -347,5 +435,12 @@ def backup(root: Path, destination: Path) -> dict:
         with _open(path(root)) as db, closing(sqlite3.connect(staged)) as copy:
             db.backup(copy)
             _check(copy)
+        report = {"backup": str(destination), "checked": True}
+        try:
+            verify(Path(folder))  # the copy itself: the live journal can move on meanwhile
+        except RemError as error:
+            report.update(checked=False, problem=str(error))
         os.link(staged, destination)
-    return {"backup": str(destination)}
+    if report["checked"]:  # only a backup that matches its journal is named for a restore
+        _mark_sqlite(root).write_text(f"{destination}\n", encoding="utf-8")
+    return report

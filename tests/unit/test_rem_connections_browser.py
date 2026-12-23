@@ -67,7 +67,7 @@ def test_live_and_remote_waiting_counts_and_recovery_match_cli(tmp_path, monkeyp
         assert 'class="bau-dir-n">2<' in todo
         for view in (home, todo):
             assert view.index('source-quiet-line') < view.index('<li>Thread')
-            assert 'Reconnect Gmail' in view and 'co auth' not in view
+            assert ('Reconnect Gmail' if live else 'Gmail · Expired') in view and 'co auth' not in view
             assert ('<button class="link-btn source-quiet-fix">' in view) == live
-            assert ('Use the live reader to fix this.' in view) != live
+            assert ('View connection' in view) != live
         assert ('This is a snapshot' in todo) != live

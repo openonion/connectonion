@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 from datetime import timedelta
 from pathlib import Path
 
@@ -116,6 +117,28 @@ def test_two_nights_reuse_exec_reset_abstract_and_print_lines(book, model, monke
     assert 'Night 2: 0 mail read · 0 sessions read · 20 pages written (20 of them decisions) · 0 pages translated' in result.output
     assert 'Done: 2 nights · 40 pages written (40 of them decisions) · 0 pages translated' in result.output
     assert result.output.rstrip().endswith(f'Next: co rem --root {book.root} open')
+
+
+def test_catchup_says_each_task_as_it_starts_and_ends_and_names_a_long_one(book, model, monkeypatch):
+    """#3893: an hour and a half passed with no new line while tasks were finishing."""
+    from connectonion.rem import round_voice
+    backlog(book, 20)
+    monkeypatch.setattr(round_voice, 'SILENCE_SECONDS', 0.05)
+    run_task, waited = runner.run_task, threading.Event()
+
+    def slow(*args, **options):
+        waited.wait(0.5)  # longer than the silence allowed
+        return run_task(*args, **options)
+
+    monkeypatch.setattr(runner, 'run_task', slow)
+    result = invoke(book, json_out=True)
+    assert result.exit_code == 0, result.output
+    said = result.stderr
+    assert 'abstract…' in said and 'Still working after 1 min: abstract' in said
+    assert re.search(r'Updated decisions/choice-\d+\.md and 19 more pages \(abstract\)', said)
+    # At this short a silence it may also speak before the task starts; the line that names the task comes after.
+    assert said.index('abstract…') < said.index('Still working after 1 min: abstract') < said.index('Updated decisions/')
+    assert json.loads(result.stdout)['data']['written'] == 20  # the lines are on standard error, never in the JSON
 
 
 def test_each_night_runs_exec_then_the_default_logged_deepen_slot(book, model, monkeypatch):
@@ -919,3 +942,339 @@ def test_scheduled_turn_says_another_run_holds_the_notebook_and_exits_zero(book,
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert codex_exec.fire(book.root) == 0
     assert 'Another REM run holds this notebook' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_recovered_mailbox_is_tried_on_the_next_catchup_night(book, model, monkeypatch, json_out):
+    """One CLI process gets three chances to list mail while unrelated work continues."""
+    from requests.exceptions import SSLError
+    from connectonion.rem import catchup
+
+    backlog(book, 60)
+    calls = []
+
+    class Gmail:
+        def list_between(self, start, end, limit):
+            night = catchup.number(book.root)
+            calls.append(night)
+            if night == 1:
+                raise SSLError('unexpected EOF')
+            return []
+
+    monkeypatch.setattr(daily, '_clients', lambda sources: {'gmail': Gmail()})
+    result = invoke(book, '--nights', '3', json_out=json_out)
+    assert result.exit_code == 0, result.exception or result.output
+    assert calls == [1, 2, 3]
+    if json_out:
+        nights = json.loads(result.stdout)['data']['nights']
+        assert [row['written'] for row in nights] == [20, 20, 20]
+        assert [row['mailboxes_deferred'] for row in nights] == [{'gmail': 'network'}, {}, {}]
+    else:
+        lines = [line for line in result.stdout.splitlines() if line.startswith('Night ')]
+        assert ['Gmail deferred (network error)' in line for line in lines] == [True, False, False]
+
+
+def wechat_backlog(book, monkeypatch):
+    from connectonion.rem import chat
+
+    record = 'people/mara.md'
+    book.stub_person(record, 'Mara', ['wxid_mara'])
+    rows = [{'id': str(n), 'chat': 'wxid_mara', 'sender': 'wxid_mara', 'sender_name': 'Mara',
+             'at': f'2026-09-06T0{n}:00:00Z', 'kind': 'text', 'text': f'Message {n}'} for n in (1, 2, 3)]
+    monkeypatch.setattr(chat, '_wechat_streams', lambda: (('other', rows),))
+    sources = {'wechat': {'kind': 'wechat', 'enabled': True, 'consented': True, 'chats': ['*'],
+                          'since': '2026-01-01T00:00:00Z'}}
+    monkeypatch.setattr(service, '_selected_sources', lambda *args: sources)
+    return record
+
+
+@pytest.mark.parametrize("state", ["settled", "pending", "abandoned", "empty_digest", "already_saved", "unrelated"])
+def test_new_night_only_checkpoints_a_fully_served_batch(book, monkeypatch, state):
+    from connectonion.rem import catchup
+
+    record = wechat_backlog(book, monkeypatch)
+    config = read_config(book.root)
+    config['limits']['extract_items_per_batch'] = 1
+    # Simulate an interruption after persisting the last task and before
+    # checkpointing the batch, as well as older cursors left in this state.
+    with catchup.scope(book.root, 1), monkeypatch.context() as interrupted:
+        interrupted.setattr(native_round, '_finish_batch', lambda root, cursor: False)
+        cursor = native_round.prepare(book.root, config, scheduled=False)
+        batch = cursor['batch']
+        assert batch['leads'] == [record]
+        if state == 'empty_digest':
+            batch['record']['extracted'] = True
+            native_round.advance(book.root, cursor, {'operation': 'batch', 'handler': 'extract', 'record': None},
+                                 {'notes': native_round.extract.NOTHING})
+        elif state != 'pending':
+            task = native_round.prepare_batch(book.root, cursor, config, book.root / 'task')
+            result = {'discarded': 'cancelled'} if state == 'abandoned' else {'changed': [record]}
+            native_round.advance(book.root, cursor, task, result)
+        cursor = read_json(state_path(book.root, 'round.json'), {})
+        progress = state_path(book.root, 'progress.json')
+        if state == 'already_saved':
+            write_json(progress, batch['updated'])
+            interrupted.undo()
+            assert native_round.prepare_batch(book.root, cursor, config, book.root / 'retry') is None
+        if state == 'unrelated':
+            interrupted.undo()
+            write_json(progress, {'unrelated': True})
+            with pytest.raises(native_round.RemError, match='Source progress changed'):
+                native_round.prepare_batch(book.root, cursor, config, book.root / 'retry')
+            assert read_json(progress, {}) == {'unrelated': True}
+            return
+    with catchup.scope(book.root, 2):
+        new = native_round.prepare(book.root, config, scheduled=False, carry=cursor)
+    assert new['batch']['items'][0]['text'] == ('Message 1' if state in ('pending', 'abandoned') else 'Message 2')
+
+
+@pytest.mark.parametrize('json_out', [True, False])
+def test_catchup_continues_on_new_wechat_checkpoints_only(book, monkeypatch, json_out):
+    """Count newly saved IDs even without a page rewrite. Rereads must not keep a loop alive."""
+    write_json(state_path(book.root, 'subscriptions.json'),
+               {'wechat': {'kind': 'wechat', 'enabled': True, 'consented': True, 'chats': ['*']}})
+    progress = state_path(book.root, 'progress.json')
+    seen = ['wechat:000000000001']
+    write_json(progress, {'rem_seen_source_ids': seen})
+    batches = iter([['wechat:000000000002', 'wechat:000000000003'], ['wechat:000000000004'],
+                    ['wechat:000000000004', 'gmail:other']])
+
+    def execute(root, **options):
+        seen.extend(next(batches))
+        write_json(progress, {'rem_seen_source_ids': sorted(set(seen))})
+        return {'outcome': 'done', 'reason': 'round done'}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, '--nights', '5', json_out=json_out)
+    assert result.exit_code == 0, result.exception or result.output
+    if json_out:
+        data = json.loads(result.stdout)['data']
+        assert [row['wechat'] for row in data['nights']] == [2, 1, 0]
+        assert data['wechat'] == 3
+    else:
+        assert '0 new WeChat messages' in result.stdout
+        assert '2 new WeChat messages' in result.stdout
+        assert '1 new WeChat message' in result.stdout
+        assert '3 new WeChat messages' in result.stdout
+        assert 'night 3 produced nothing' in result.stdout
+
+
+def test_last_call_of_each_night_saves_its_wechat_batch(book, monkeypatch):
+    wechat_backlog(book, monkeypatch)
+    set_config(book.root, ['limits.runner_calls_per_day', '1', 'limits.extract_items_per_batch', '1'])
+    monkeypatch.setattr(runner, 'run_task', lambda *a, **kw: {'result': 'No change', 'usage': {'input_tokens': 10}})
+    result = invoke(book, '--nights', '3', json_out=True)
+    assert result.exit_code == 0, result.output
+    assert [row['wechat'] for row in json.loads(result.stdout)['data']['nights']] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_wechat_reviews_show_why_a_page_was_held(book, monkeypatch, json_out):
+    from connectonion.rem import catchup
+
+    def execute(root, **options):
+        review = {"verdict": "fail", "supplied": 3, "unavailable": 1, "unsupported": 2}
+        write_json(state_path(root, 'runs/run_wechat.json'),
+                   {"id": "run_wechat", "started_at": service.now().isoformat(), "phase": "sync",
+                    "catchup_night": catchup.number(root), "outcome": "refused", "wechat_review": review})
+        return {"outcome": "done", "reason": "round done"}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, json_out=json_out)
+    assert result.exit_code == 0, result.output
+    if json_out:
+        summary = json.loads(result.stdout)["data"]["nights"][0]["wechat_reviews"]
+        assert summary["unavailable"] == 1 and summary["unsupported"] == 2
+    else:
+        assert "Pages with WeChat evidence 0 of 1 passed" in result.stdout
+        assert "1 missing original" in result.stdout and "2 unsupported claims" in result.stdout
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_next_night_takes_the_review_that_hit_the_call_cap(book, monkeypatch, json_out):
+    from connectonion.rem import catchup
+
+    calls = []
+
+    def execute(root, **options):
+        night = catchup.number(root)
+        calls.append(night)
+        if night == 1:
+            write_json(state_path(root, 'runs/run_pending.json'),
+                       {"id": "run_pending", "started_at": service.now().isoformat(), "phase": "sync",
+                        "catchup_night": night, "outcome": "pending", "pending_review": True})
+            return {"outcome": "done", "reason": "daily cap reached"}
+        return {"outcome": "done", "reason": "round done"}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, '--nights', '3', json_out=json_out)
+    assert result.exit_code == 0, result.output
+    assert calls == [1, 2]
+    if json_out:
+        nights = json.loads(result.stdout)['data']['nights']
+        assert nights[0]['review_waiting'] and not nights[1].get('review_waiting')
+    else:
+        assert 'draft awaiting citation review' in result.stdout
+        assert 'night 2 produced nothing' in result.stdout
+
+
+def test_resumed_review_spends_last_call_before_next_source_batch(book, monkeypatch):
+    from connectonion.rem import catchup
+
+    set_config(book.root, ['limits.runner_calls_per_day', '2'])
+    write_json(state_path(book.root, 'runs/run_review.json'),
+               {'id': 'run_review', 'started_at': service.now().isoformat(), 'phase': 'sync',
+                'catchup_night': 2, 'outcome': 'completed', 'runner_attempts': 2})
+    cursor = {'catchup_night': 1, 'batch': {'done': True}, 'phase': 'daily-update'}
+    reads = []
+
+    def prepare(root, config, **kwargs):
+        reads.append(catchup.number(root))
+        return {'reason': 'round done'}
+
+    monkeypatch.setattr(native_round, 'prepare', prepare)
+    monkeypatch.setattr(native_round, 'cheap_waiting', lambda root: False)
+    with catchup.scope(book.root, 2):
+        result = native._next_round(book.root, cursor, scheduled=False, notices=[])
+        assert result['reason'] == 'daily cap reached'
+        assert not reads
+    with catchup.scope(book.root, 3):
+        native._next_round(book.root, cursor, scheduled=False, notices=[])
+        assert reads == [3]
+
+
+def test_retry_one_wechat_page_preserves_pending_round_and_other_sources(book, monkeypatch):
+    from connectonion.rem import chat, refusals
+    record = 'people/mara.md'
+    book.write(record, '# Mara\n')
+    item = {'role': 'other', 'source': 'wechat:123456abcdef', 'text': 'new',
+            'timestamp': '2026-09-01T12:00:00+00:00'}
+    mail = {'role': 'other', 'source': 'gmail:old', 'text': 'keep'}
+    refusals.remember_refusal(book.root, record, [item['source'], mail['source']], 'held',
+                              stage='maintain', material=[mail, item], parked=True)
+    cursor = {'pending': 'unrelated'}
+    write_json(state_path(book.root, 'round.json'), cursor)
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [])
+    assert invoke(book, '--retry-wechat', record).exit_code == 1
+    assert len(refusals.refused_pages(book.root)[record]['material']) == 2
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [item])
+    def update(root, items, config, kind, leads):
+        assert items == [item] and kind == 'wechat' and leads == [record]
+        book.write(record, '# Mara\n\nNew [1]\n\n## Sources\n- [1] wechat:123456abcdef\n')
+        return {'changed': leads, 'refused': 0, 'usage': {}}
+    monkeypatch.setattr(service, '_maintain_pages', update)
+    result = invoke(book, '--retry-wechat', record, json_out=True)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)['data']['cited'] == 1
+    assert refusals.refused_pages(book.root)[record]['material'] == [mail]
+    assert read_json(state_path(book.root, 'round.json'), {}) == cursor
+
+
+def test_wechat_retry_requires_new_evidence_before_promotion():
+    from connectonion.rem.catchup import _new_wechat_citations
+    old = '# A\n\n## History\n- Prior [1]\n\n## Sources\n- [1] wechat:123456abcdef\n'
+    extra = '- [2] wechat:123456aaaaaa\n'
+    wanted = {'wechat:123456abcdef', 'wechat:123456aaaaaa'}
+    assert not _new_wechat_citations(old, old + extra, wanted)
+    assert _new_wechat_citations(old, old.replace('- Prior', '- Update [2]\n- Prior') + extra, wanted) == {'wechat:123456aaaaaa'}
+
+
+def test_wechat_retry_stops_before_audit_at_daily_cap(book):
+    from connectonion.rem.catchup import _retry_budget
+    from connectonion.rem.files import RemError
+    path = book.root / "attempts.json"
+    log = {"runner_attempts": 0}
+    charge = _retry_budget(1, log, path)
+    charge()
+    with pytest.raises(RemError, match="daily limit"):
+        charge()
+    assert read_json(path, {})["runner_attempts"] == 1
+
+
+@pytest.mark.parametrize("draft", [
+    "",
+    "## Facts\n- Last contact: 2025-01-01 [2]\n## Sources\n- [2] wechat:123456aaaaaa\n",
+    "## History\n- 2026-09-01 More old news [1]\n",
+])
+def test_retry_keeps_original_and_ledger_without_new_wechat_history(book, monkeypatch, draft):
+    from connectonion.rem import chat, refusals
+    record = 'people/mara.md'
+    before = '# Mara\n\n## History\n- Prior [1]\n\n## Sources\n- [1] wechat:123456abcdef\n'
+    book.write(record, before)
+    rows = [{'role': 'other', 'source': 'wechat:' + key, 'text': 'hi',
+             'timestamp': '2026-09-01T12:00:00+00:00'} for key in ('123456abcdef', '123456aaaaaa')]
+    refusals.remember_refusal(book.root, record, [m['source'] for m in rows], 'held',
+                              stage='maintain', material=rows, parked=True)
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: rows)
+    def write(workdir, *args, **kwargs):
+        next(workdir.glob('maintain-*/candidate.md')).write_text(draft)
+        return {'result': 'NO CHANGE' if not draft else 'done', 'usage': {}}
+    monkeypatch.setattr(runner, 'run_task', write)
+    monkeypatch.setattr(runner, 'run_claim_task', lambda *a: pytest.fail("Unexpected audit"))
+    result = invoke(book, '--retry-wechat', record)
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.output
+    assert book.read(record) == before
+    assert refusals.refused_pages(book.root)[record]['material'] == rows
+
+
+def test_wechat_history_audit_is_scoped_like_scheduled_supplements(book, monkeypatch):
+    from connectonion.rem import project_claim_review as review
+
+    original = '# Mara\n\n## History\n- Old invitation [1]\n\n## Sources\n- [1] gmail:old\n'
+    updated = original.replace('- Old', '- Asked about a pilot [2]\n- Old') + '- [2] wechat:123456abcdef\n'
+    packets = []
+    def packet(notebook, candidate, *args):
+        packets.append(candidate)
+        return {'sources': [], 'unretained_citations': [], 'unavailable_originals': []}, []
+    monkeypatch.setattr(review, 'packet', packet)
+    token = runner.WECHAT_RETRY.set(runner.WeChatRetry({'wechat:123456abcdef'}, lambda: None))
+    try:
+        review.prepare(book, updated, carried=original)
+    finally:
+        runner.WECHAT_RETRY.reset(token)
+    review.prepare(book, updated, carried=original, native=True)
+    assert packets[0] == packets[1]
+    assert "Old invitation" not in packets[0] and "gmail:old" not in packets[0]
+    assert "Asked about a pilot [2]" in packets[0] and "wechat:123456abcdef" in packets[0]
+
+
+def test_retry_scopes_legacy_mixed_wechat_before_counting_and_clearing(book, monkeypatch):
+    from connectonion.rem import chat, daily, refusals
+    from connectonion.rem.config import default_config
+    record = 'people/mara.md'
+    book.stub_person(record, 'Mara', ['wxid_mara'])
+    own = {'source': 'wechat:123456abcdef', 'correspondent': 'wxid_mara', 'role': 'other', 'text': 'Hi'}
+    other = {**own, 'source': 'wechat:abcdef123456', 'correspondent': 'wxid_ren'}
+    mail = {'source': 'gmail:old', 'text': 'Earlier mail'}
+    material = [mail, other, own]
+    refusals.remember_refusal(book.root, record, refusals.material_sources(material), 'held',
+                              stage='maintain', material=material)
+    entry = refusals.refused_for(book.root, record)
+    retry = daily.prepare_retry(book.root, record, entry, default_config())
+    assert retry['material'] == [mail, own]
+    assert other['source'] not in retry['accepted_sources']
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [other, own])
+
+    def update(root, items, config, kind, leads):
+        assert items == [own]
+        book.write(record, book.read(record).replace('## Sources', 'New [1]\n\n## Sources\n- [1] wechat:123456abcdef'))
+        return {'changed': leads, 'refused': 0, 'usage': {}}
+
+    monkeypatch.setattr(service, '_maintain_pages', update)
+    result = invoke(book, '--retry-wechat', record, json_out=True)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)['data']['messages'] == 1
+    assert refusals.refused_for(book.root, record)['material'] == [mail, other]
+    again = invoke(book, '--retry-wechat', record)
+    assert again.exit_code == 1 and 'matches' in again.output
+    assert refusals.refused_for(book.root, record)['material'] == [mail, other]
+    remaining = refusals.refused_for(book.root, record)
+    retry = daily.prepare_retry(book.root, record, remaining, default_config())
+    assert retry['material'] == [mail] and retry['accepted_sources'] == ['gmail:old']
+    refusals.forget_refusal(book.root, record, retry['accepted_sources'])
+    remaining = refusals.refused_for(book.root, record)
+    assert daily.prepare_retry(book.root, record, remaining, default_config()) is None
+    assert refusals.refused_for(book.root, record)['material'] == [other]

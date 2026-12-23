@@ -443,6 +443,58 @@ def _held_by_other(meta, caller: str) -> bool:
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
 
 
+# What _parse_envelope reports as the tab of a plain-line (pre-envelope) client.
+_OLD_CLIENT_TAB = object()
+
+# Commands that act on the browser as a whole, not on one tab's page. Every
+# other command names its tab with -t (#2297): with several agents on one
+# browser, an unnamed command cannot be told apart from anyone else's.
+_BROWSER_WIDE_VERBS = frozenset({"open_browser", "list_pages", "help"})
+
+
+def _browser_wide(verb: str, tokens) -> bool:
+    """True when this command needs no tab: it acts on the browser as a whole."""
+    if verb in _BROWSER_WIDE_VERBS:
+        return True
+    return verb == "cookies" and "--all" in tokens
+
+
+def _owner_of(meta) -> str:
+    """Who opened (or has since taken over) this tab: its identity for the guard."""
+    return meta.get("caller") or meta.get("opened_by") or ""
+
+
+def _acting_as(meta, caller: str) -> str:
+    """The identity a command on this tab acts as (#2297).
+
+    Each `co browser` call is its own process and carries a name only when
+    CO_WHO is set. The tab name is what an agent repeats on every command, so
+    a command with -t X and no name acts for X's opener; a command that does
+    carry a name keeps it, and a name other than the opener's is refused.
+    """
+    return caller or _owner_of(meta)
+
+
+def _name_your_tab(verb: str, tokens) -> str:
+    """The refusal for a page command with no -t: one ready command, then the retry."""
+    rest = shlex.join(tokens)
+    return (
+        "Name your tab first: every agent on this browser works in a tab of its own,\n"
+        "the main tab included, so two agents never drive one page.\n"
+        "  1. co browser tab open my-tab --who <your-name> --for \"<what you are doing>\"\n"
+        f"  2. co browser -t my-tab {rest}\n"
+        "Add -t my-tab to every command, including quoted tasks; close it when done:\n"
+        "  co browser tab close my-tab"
+    )
+
+
+_OLD_CLIENT = (
+    "This co is too old to name a tab, and every page command now needs one (#2297).\n"
+    "Upgrade co, then run the command again:\n"
+    "  pip install -U connectonion"
+)
+
+
 def _macos_session() -> str:
     """launchd's name for this shell's session: Aqua for a logged-in window session, else e.g. Background."""
     try:
@@ -585,7 +637,8 @@ class BrowserDaemon:
         (a caller or tab name can hold any character without breaking shlex). A plain
         line (old client) is accepted as an anonymous request for the main tab."""
         if not raw.startswith("{"):
-            return "", "", None, raw, False, self.engine_mode
+            # An old client: it cannot send a tab name, so it gets no tab.
+            return "", "", _OLD_CLIENT_TAB, raw, False, self.engine_mode
         req = json.loads(raw)
         tab = req.get("tab")
         return (
@@ -891,6 +944,9 @@ class BrowserDaemon:
         ):
             return False, "EGRESS_GATEWAY_UNAVAILABLE"
         verb = tokens[0]
+        old_client = tab is _OLD_CLIENT_TAB
+        if old_client:
+            tab = None
         if not _engine_agnostic(verb, tokens):
             conflict = await self._engine_conflict(requested_engine)
             if conflict is not None:
@@ -938,14 +994,18 @@ class BrowserDaemon:
         # unknown verb BEFORE the claim, or a typo would hold the tab for GUARD_WINDOW.
         if verb == "do":
             return 2, (
-                'The do verb was removed. Upgrade this client and run: co browser "<instruction>"'
+                'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
         if not _is_verb(self.browser, verb):
             return False, (
                 f"unknown command: {verb}\n"
                 f"Run 'co browser help' to list functions, or "
-                f"'co browser \"<instruction>\"' for natural language."
+                f"'co browser -t <tab> \"<instruction>\"' for natural language."
             )
+
+        # A page command must name its tab (#2297): the main tab is no exception.
+        if session is None and not _browser_wide(verb, tokens):
+            return 2, (_OLD_CLIENT if old_client else _name_your_tab(verb, tokens))
 
         # Every page-driving command (and a targeted close) claims its tab: a DIFFERENT
         # agent mid-task there fails loudly (exit 4) and is taught the tab lifecycle —
@@ -955,9 +1015,16 @@ class BrowserDaemon:
         request_id = request_id or uuid.uuid4().hex
         async with self._registry_lock:
             meta = self._register_tab(session, caller)
-            if _held_by_other(meta, caller):
-                return 4, self._tab_busy(session, meta)
-            self._stamp_claim(meta, caller, line)
+            if session is not None:
+                caller = _acting_as(meta, caller)
+                if _held_by_other(meta, caller):
+                    return 4, self._tab_busy(session, meta)
+                self._stamp_claim(meta, caller, line)
+            else:
+                # Only a browser-wide command gets here without a tab (#2297). It
+                # drives no page, so it claims nothing: a second agent's
+                # `list_pages` is not "tab 'main' is in use".
+                meta["last_line"], meta["last_at"] = line, time.time()
             meta.setdefault("active_requests", {})[request_id] = {
                 "caller": caller,
                 "line": line,
@@ -1206,7 +1273,7 @@ class BrowserDaemon:
         else:
             open_state = "open" if alive else "not open"
         headless = str(getattr(self.browser, "_headless", False)).lower()
-        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab>; bare = main)"]
+        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab> on every page command)"]
         stale = _stale_daemon_note()
         lines.append(f"Daemon: pid {os.getpid()} · co {DAEMON_CO_VERSION}"
                      + ("" if stale is None else f"\n⚠ {stale}"))
@@ -1383,27 +1450,43 @@ class BrowserDaemon:
             elif not tok.startswith("-") and not name:
                 name = tok
             i += 1
+        if not who.strip() or not purpose.strip():
+            # Both are required (#2297): --who is how other agents see whose tab
+            # it is, and the guard keeps them out of it; --for says what it is for.
+            shown = name or "my-tab"
+            return 2, (
+                "tab open needs --who and --for, so other agents on this browser see\n"
+                "whose tab it is and what it is for:\n"
+                f"  co browser tab open {shown} --who <your-name> --for \"<what you are doing>\""
+            )
+        # The opener's identity for the guard: the CO_WHO it sent, else --who.
+        opener = caller or who.strip()
         if not name:  # auto-name only when none given; guarantee it is fresh
             while f"t-{self._next_tab}" in self.browser._tab_meta:
                 self._next_tab += 1
             name = f"t-{self._next_tab}"
             self._next_tab += 1
         if _key(name) is None:
-            return 2, "'main' is the shared default tab — it always exists; just run commands without -t."
+            return 2, (
+                "'main' is not a tab you can open: every agent names a tab of its own.\n"
+                f"  co browser tab open my-tab --who {who.strip()} --for {shlex.quote(purpose.strip())}"
+            )
         existing = self.browser._tab_meta.get(name)
         if existing is not None:
-            if not _held_by_other(existing, caller):
+            if not _held_by_other(existing, opener):
                 # yours, or the previous owner's claim has expired → (re)claim the name
-                existing.update(who=who or caller or name, purpose=purpose or existing.get("purpose") or name,
-                                caller=caller, claim_at=time.time() if caller else 0,
+                existing.update(who=who, purpose=purpose,
+                                caller=opener, claim_at=time.time(),
                                 needs_until=time.time() + _parse_duration(needs) if needs else 0)
+                if existing.get("opened_by") != opener:
+                    existing["opened_by"] = opener
                 return True, name
             # A DIFFERENT agent is mid-task under this name: sharing would collide.
-            return 4, self._tab_busy(name, existing) + "\n\nor pick a different name for your own tab."
+            return 4, self._tab_busy(name, existing, who=who, purpose=purpose)
         self.browser._tab_meta[name] = {
-            "who": who or caller or name, "purpose": purpose or name,
-            "opened_by": caller or "",
-            "opened_at": datetime.now(), "caller": caller, "claim_at": time.time() if caller else 0,
+            "who": who, "purpose": purpose,
+            "opened_by": opener,
+            "opened_at": datetime.now(), "caller": opener, "claim_at": time.time(),
             # How long the opener says it needs the tab. Other agents leave it
             # alone until then, and may clean it up afterwards.
             "needs_until": time.time() + _parse_duration(needs) if needs else 0,
@@ -1423,9 +1506,9 @@ class BrowserDaemon:
             "Without it, 120s of silence is enough for another agent to take the tab."
         )
 
-    def _tab_busy(self, key, meta) -> str:
+    def _tab_busy(self, key, meta, who: str = "", purpose: str = "") -> str:
         """Error-as-documentation: another agent owns this tab right now — get your own."""
-        who = meta.get("who") or meta.get("caller") or "someone"
+        holder = meta.get("who") or meta.get("caller") or "someone"
         ago = _ago(time.time() - (meta.get("claim_at") or meta.get("last_at") or time.time()))
         left = _declared_hold(meta)
         window = (f" · declared for {_fmt_duration(left)} more" if left
@@ -1434,15 +1517,26 @@ class BrowserDaemon:
         # made `"go_to 'data:…'"`, and a tab opened but not yet used showed `last: ""`.
         last = _short_line(meta.get("last_line") or "")
         doing = f"last: {last} · {ago}" if last else f"claimed {ago}, no command yet"
+        mine = self._free_name(f"{_tab_label(key)}-{who}" if who else "my-tab")
+        who_arg = shlex.quote(who) if who else "<your-name>"
+        for_arg = shlex.quote(purpose) if purpose else '"<what you are doing>"'
         return (
-            f"tab '{_tab_label(key)}' is in use by {who} — {doing}{window}\n\n"
+            f"tab '{_tab_label(key)}' is in use by {holder} — {doing}{window}\n\n"
             f"You are a second agent on this browser. Two agents cannot share one tab.\n"
             f"Run your task in your own tab — three commands:\n"
-            f"  1. co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n"
-            f"  2. co browser -t <name> <verb> [args]      # add -t <name> to EVERY command, including quoted tasks\n"
-            f"  3. co browser tab close <name>             # when your task is done\n\n"
+            f"  1. co browser tab open {mine} --who {who_arg} --for {for_arg}\n"
+            f"  2. co browser -t {mine} <verb> [args]      # add -t {mine} to EVERY command, including quoted tasks\n"
+            f"  3. co browser tab close {mine}             # when your task is done\n\n"
             f"see who owns what:  co browser tab ls"
         )
+
+    def _free_name(self, base: str) -> str:
+        """A tab name nobody holds, for a ready-to-run command."""
+        base = re.sub(r"[^A-Za-z0-9_.-]+", "-", base).strip("-") or "my-tab"
+        name, n = base, 2
+        while name in self.browser._tab_meta:
+            name, n = f"{base}-{n}", n + 1
+        return name
 
     async def _reap_abandoned_tabs(self) -> None:
         """Close tabs whose opener never came back. Runs before tab listings.
@@ -1554,10 +1648,43 @@ class BrowserDaemon:
             return asyncio.run(self._closetab_async(args, caller))
         raise RuntimeError("await _closetab_async() inside an event loop")
 
+    async def _close_task_async(self, args, caller: str) -> tuple:
+        """`tab close --for "<purpose>" [--who <agent>]`: every tab one agent opened for one task."""
+        flags = {"--for": "", "--who": ""}
+        words = iter(args)
+        for word in words:
+            flag, given, value = word.partition("=")
+            if flag not in flags:
+                return 2, ('usage: co browser tab close <tab>\n'
+                           '   or: co browser tab close --for "<purpose>" [--who <agent>]   every tab of one task')
+            flags[flag] = value if given else next(words, "")
+        purpose, who = flags["--for"], flags["--who"] or caller
+        tabs = {key: meta for key, meta in self.browser._tab_meta.items()
+                if key is not None and meta.get("purpose") == purpose
+                and (not who or who in (meta.get("opened_by"), meta.get("who")))}
+        if not tabs:
+            return 3, (f"{who or 'nobody'} has no tab open for {purpose!r} — nothing to close.\n"
+                       f"Next: co browser tab ls   (who has which tab, and for what)")
+        owners = sorted({meta.get("who") for meta in tabs.values()})
+        if len(owners) > 1:
+            # Two agents can be on the same task. Each closes its own half.
+            return 2, (f"{', '.join(owners)} each have tabs for {purpose!r}. Say whose to close:\n"
+                       f"  co browser tab close --for {shlex.quote(purpose)} --who {shlex.quote(owners[0])}")
+        for name, meta in tabs.items():
+            # --who names the opener, so it acts for them where CO_WHO is not set.
+            # A tab another agent has since taken over is still refused.
+            acting = caller or (who and meta.get("opened_by") or "")
+            ok, message = await self._closetab_async([name], acting)
+            if ok is not True:
+                return ok, message
+        return True, f"Closed {len(tabs)} tab(s) for {purpose!r}: {', '.join(tabs)}"
+
     async def _closetab_async(self, args, caller: str = "") -> tuple:
         """Close one tab atomically with respect to claim admission."""
         if not args:
             return 2, "usage: co browser tab close <tab>   (a name from `co browser tab ls`)"
+        if args[0].startswith("--"):
+            return await self._close_task_async(args, caller)
         target = args[0]
         key = _key(target)
         async with self._registry_lock:
@@ -1573,6 +1700,8 @@ class BrowserDaemon:
             # passed — every agent here is cooperative, and a declaration that
             # elapsed with the tab still open means its owner is gone, not busy.
             # Before that, refuse: 120s of silence is not evidence a task ended.
+            if meta and key is not None:
+                caller = _acting_as(meta, caller)
             if meta and _held_by_other(meta, caller):
                 return 4, self._tab_busy(key, meta)
             # What the person typed, not the legacy verb it is routed through.
