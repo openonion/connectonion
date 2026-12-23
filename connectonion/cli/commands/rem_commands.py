@@ -1398,7 +1398,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 from ...rem.files import read_json, write_json
                 from ...rem.mail_archive import archive_init
                 previous = read_json(state_path(root, "mail/archive.json"), {})
-                incomplete_scan = any(row.get("source") in ("gmail", "outlook")
+                incomplete_scan = any(row.get("source") in ("gmail", "outlook") and not row.get("later")
                                       for row in result.get("errors", []))
                 if previous and (not clients or incomplete_scan):
                     body_report = {"phase": "previous_preserved", "started": previous.get("started"),
@@ -1411,7 +1411,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 write_json(state_path(root, "map.json"), result)
         finally:
             progress.close()
-        unread = {row.get("source") for row in result.get("errors") or []}
+        # A mailbox whose oldest years are left for the nights is a working mailbox (#2298).
+        failures = [row for row in result.get("errors") or [] if not row.get("later")]
+        unread = {row.get("source") for row in failures}
         subscribe_read_mail(root, [kind for kind in clients if kind not in unread])
         tips = []
         waiting = [name for name, source in sources.items()
@@ -1419,6 +1421,11 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         if waiting:
             tips.append("Skipped " + ", ".join(waiting) + ": waiting for approval; not scanned. Approve with "
                         + _next(ctx, ["init", *init_window, "--yes"]) + ".")
+        from ...rem.mail_history import left_in_words
+        for kind in sorted({row["source"] for row in result.get("errors") or [] if row.get("later")}):
+            why = next(row["error"] for row in result["errors"] if row.get("later") and row["source"] == kind)
+            tips.append(f"{kind.title()}: mail from {left_in_words(root, kind)} is not read yet ({why}). What was read is "
+                        "kept. Nightly upkeep reads on from there; to go on now: " + _next(ctx, ["catchup"]) + ".")
         unsaved = (result.get("mail_archive") or {}).get("failed")
         if unsaved:
             # A cache miss, not a mailbox problem: a real first run lost every
@@ -1465,7 +1472,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         result["translation"] = {"started": False, "reason": translation_skip or
                                  ("Estimate only; no translations started." if estimate_only else
                                   "First run has not reached translation yet.")}
-        if result.get("errors"):
+        if failures:
             retry = ["init", *init_window]
             if mail:
                 retry += [part for kind in mail for part in ("--mail", kind)]

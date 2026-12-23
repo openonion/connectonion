@@ -357,11 +357,65 @@ def _new_pages(root: Path, state: dict, listings: dict, own: set) -> None:
     write_json(state_path(root, "map.json"), state)
 
 
+def _note_activity(root: Path, state: dict, rows: list[dict], own: set) -> set:
+    """Move each mapped person's last activity up to these mails; the records they name."""
+    from .mail import _address, _addresses
+    from .merge import resolve
+    by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
+                  for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
+    activity, found = _activity(root), set()
+    for row in rows:
+        when = _stamp(row.get("date"))
+        involved = {_address(row.get("from", ""))} | set(_addresses(row.get("to"))) | set(_addresses(row.get("cc")))
+        for address in involved:
+            record = by_address.get(address)
+            if record and when:
+                found.add(record)
+                old = _stamp(activity.get(record))
+                activity[record] = max(when, old).isoformat() if old else when.isoformat()
+    write_json(state_path(root, "people/activity.json"), activity)
+    return found
+
+
+# What a round may spend on years an all-history first run could not read (#2298). Preparing a round has ten
+# minutes in all (native.NEXT_DEADLINE_SECONDS), and each month read is kept, so the next round goes on.
+OLDER_MAIL_SECONDS = 120
+
+
+def _read_older_mail(root: Path, state: dict, kind: str, client, own: set) -> None:
+    """Go on with the part of this mailbox's history a first run left unread; most notebooks have none.
+
+    A failure here never stops the round: the part stays unread and is asked for again next time, behind
+    any that was tried less often."""
+    from time import monotonic
+
+    from .mail import _list_all
+    from .mail_history import MailHistory
+    history, stop_at, days = MailHistory(root), monotonic() + OLDER_MAIL_SECONDS, 31
+    for oldest, until, _ in history.unread(kind):
+        while oldest < until:
+            if monotonic() >= stop_at:
+                return
+            since, failed = max(oldest, until - timedelta(days=days)), []
+            history.tried(kind, since, until)
+            try:
+                rows = _list_all(client, since, until,
+                                 on_error=lambda first, last, error: failed.append((first, last)))
+            except Exception:  # noqa: BLE001 -- the mailbox answered for new mail a moment ago; its past waits
+                return
+            if rows:
+                _new_pages(root, state, {kind: rows}, own)
+                _note_activity(root, state, rows, own)
+            history.read(kind, since, until, rows, failed)
+            # A month at a time where there is mail; years without any go by quickly.
+            days = min(366, days * 2) if len(rows) < 100 else 31
+            until = since
+
+
 def correspondents_since(root: Path, clients: dict, *, since: datetime, now: datetime | None = None,
                          lock_held=False) -> dict:
     """Admit qualifying correspondents and record activity from one listing per mailbox."""
-    from .mail import _address, _addresses, _list_all
-    from .merge import resolve
+    from .mail import _list_all
     now = now or datetime.now(timezone.utc)
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         state = _map(root)
@@ -387,20 +441,10 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
             seen[kind] = [row["id"] for row in rows if timestamp(row["date"]) >= now - OVERLAP]
             cursor[kind] = now.isoformat()
             _new_pages(root, state, {kind: fresh}, own)
-            by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
-                          for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
-            activity = _activity(root)
-            for row in rows:
-                when = _stamp(row.get("date"))
-                involved = {_address(row.get("from", ""))} | set(_addresses(row.get("to"))) | set(_addresses(row.get("cc")))
-                for address in involved:
-                    record = by_address.get(address)
-                    if record and when:
-                        found.add(record)
-                        old = _stamp(activity.get(record))
-                        activity[record] = max(when, old).isoformat() if old else when.isoformat()
-            write_json(folder / "activity.json", activity)
+            found |= _note_activity(root, state, rows, own)
             write_json(folder / "refresh.json", cursor)
+        for kind, client in clients.items():
+            _read_older_mail(root, state, kind, client, own)
     return {"records": sorted(found), "listed": {kind: len(rows) for kind, rows in listings.items()}}
 
 

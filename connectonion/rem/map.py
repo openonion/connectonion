@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import MAP_DAYS, Notebook, archive_path, atomic_write, maintenance_lock, read_json, state_path
+from .mail_history import MailHistory
 from .scan import (scan_people, scan_projects, canonical_origin, is_repository, main_checkout, not_a_project,
                    institutional_name, AUTOMATED_HINT, SHORT_SESSION, ONE_OFF_TASK)
 from .skill_map import map_skills
@@ -20,7 +21,7 @@ def _record(category: str, name: str, identity: str) -> str:
 
 
 def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, progress=None,
-               inventory=None, own_names=None, *, all_history: bool = False) -> tuple[list[dict], set]:
+               inventory=None, own_names=None, *, all_history: bool = False, history=None) -> tuple[list[dict], set]:
     own, available, merged = set(mine), {}, {}
     for kind, client in clients.items():
         try:
@@ -39,6 +40,7 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
         except Exception as error:  # Provider failures must not block other maps.
             coverage.append(f'{kind}: unavailable ({type(error).__name__}); not searched')
             if errors is not None: errors.append({'source': kind, 'stage': 'account', 'error': type(error).__name__})
+    unscanned = set(clients) - set(available)
     for kind, client in available.items():
         if progress:
             progress(f"scanning {kind} mail metadata")
@@ -54,11 +56,18 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
                                on_row=inventory.mail if inventory else None,
                                on_window=inventory.window if inventory else None, own_names=own_names,
                                all_history=all_history, on_error=window_error if all_history else None,
-                               own_addresses_complete=True)
+                               own_addresses_complete=True, history=history)
         except Exception as error:
             coverage.append(f'{kind}: metadata scan failed ({type(error).__name__}); incomplete')
             if errors is not None: errors.append({'source': kind, 'stage': 'metadata', 'error': type(error).__name__})
+            unscanned.add(kind)
             continue
+        if incomplete and errors is not None and history is not None and next(history.kept(kind), None):
+            # Part of this mailbox is on the map, and the rest is recorded: the nights read on from there
+            # (people_pages._read_older_mail), so this is not a mailbox to repair before going on (#2298).
+            for error in errors:
+                if error.get('source') == kind and error['stage'] == 'metadata-window':
+                    error['later'] = True
         # Scanned and found nothing is not the same answer as never scanned, and
         # the count is what tells them apart. Without it an unauthorized mailbox
         # and an empty one read identically, which is the state the init contract
@@ -82,6 +91,8 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
                 row['name'] = row['name'] or old['name']
                 row['one_way'] = row['sent'] == 0 or row['received'] == 0
             merged[row['address']] = row
+    if history is not None and not unscanned:
+        history.finish()
     return sorted(merged.values(), key=lambda row: (-row['mails'], row['address'])), own
 
 
@@ -970,12 +981,14 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
         inventory.save(report)
     save()
     sent_names = {"addressed": collections.Counter(), "sent": collections.Counter()}
+    history = MailHistory(root) if all_history else None
     if inventory:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
-                                 inventory=inventory, own_names=sent_names, all_history=all_history)
+                                 inventory=inventory, own_names=sent_names, all_history=all_history,
+                                 history=history)
     else:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
-                                 own_names=sent_names, all_history=all_history)
+                                 own_names=sent_names, all_history=all_history, history=history)
     # Chat sources seed people too: a WeChat contact who never emailed still becomes a person, and one who
     # also emails merges by name (#3279). Only when the owner turned the source on; the id is the handle.
     people += _chat_people_rows(subscriptions)

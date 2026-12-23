@@ -1069,11 +1069,14 @@ def runs_today(logs: list[dict], zone) -> tuple:
 
 
 def _mailbox_lines(root: Path) -> dict:
+    from .mail_history import left_in_words
     sources = subscriptions(root)
     lines = {}
     for kind in MAIL_KINDS:
         state, fix = mailbox_state(kind, sources.get(kind, {}), root=root)
         lines[kind] = f"{state}: {fix}" if fix else state
+        if left := left_in_words(root, kind):
+            lines[kind] += f". Old mail still unread: {left}; each night reads on, co rem catchup does it now"
     return lines
 
 

@@ -1015,6 +1015,27 @@ def test_all_history_estimate_maps_without_model_turns_or_body_archive(first_run
     assert "all available history since 1970" in (root / ".state/source-inventory.md").read_text()
 
 
+def test_a_connection_lost_in_old_mail_does_not_end_the_first_run(first_run, monkeypatch):
+    """#2298: the years that were read become pages now, and upkeep reads the rest."""
+    root, init, calls = first_run
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    class DropsInOldMail(Mail):
+        def list_between(self, start, end, *args):
+            if start < "2010":
+                raise ConnectionError("connection lost")
+            return super().list_between(start, end, *args)
+
+    monkeypatch.setattr("connectonion.rem.service.mail_client", lambda kind, **kw: DropsInOldMail())
+    result = init("--all-history", "--yes", "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)["data"]
+    assert calls and data["background"]["started"]
+    tip = next(tip for tip in data["tips"] if "is not read yet" in tip)
+    assert tip.startswith("Gmail: mail from 1970-01-01 to 201") and "catchup" in tip
+    assert data["first_run"]["source_coverage"] == "incomplete"
+
+
 def test_all_history_estimate_marks_a_failed_mailbox_as_a_lower_bound(first_run, monkeypatch):
     root, init, calls = first_run
     monkeypatch.setattr("time.sleep", lambda seconds: None)
