@@ -20,6 +20,8 @@ confuse installing this Skill with starting collection or approving source acces
 | Browse one category | `co rem list people` |
 | Read a result | `co rem show people/alice.md` |
 | Find one person's page and contact facts (email, phone) by name, alias or address | `co rem show "Alice Chen"` — several matches are listed with their emails and none is shown; pick by address. Every contact as data: `co rem --json list people --table` |
+| Correct a person's or project's page when the user asks | copy `people/alice.md` from the notebook folder, change the copy, then `co rem edit people/alice.md --body-file COPY` — the file in the folder is a read-only copy; `--undo` takes it back |
+| Remove a person's or project's page when the user asks | `co rem delete people/alice.md` — `--undo` puts it back |
 | Inspect an earlier run | `co rem logs` |
 | Where the tokens went (by stage, model, source; per item and per 1k chars) | `co rem logs --usage` / `co rem logs --usage --days 7` |
 | Show the user the whole notebook in their browser | `co rem open` (a fresh local snapshot that works offline; `--live` opens O Chat's view when the `co ai` Host is online, else falls back) |

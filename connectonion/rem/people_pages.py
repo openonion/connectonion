@@ -327,6 +327,7 @@ def _count_correspondents(state: dict, listings: dict, own: set) -> dict:
 
 def _new_pages(root: Path, state: dict, listings: dict, own: set) -> None:
     """Apply the map's person rule and stub qualifying pages before building the queue."""
+    from . import page_edit
     from .map import _notice, _record, _service, looks_own, owner_tokens, spells_owner, worth_a_page
     from .scan import AUTOMATED_HINT
     waiting, notebook = _count_correspondents(state, listings, own), Notebook(root)
@@ -334,8 +335,9 @@ def _new_pages(root: Path, state: dict, listings: dict, own: set) -> None:
     owner_name = notebook.read(owner).splitlines()[0].lstrip("# ") if owner and notebook.exists(owner) else ""
     tokens = owner_tokens(own, owner_name)
     possible = {row["address"] for row in state.get("possible_own_addresses", [])}
+    kept_out = page_edit.kept_out(root, "people")
     for address, row in list(waiting.items()):
-        if (not worth_a_page(row["sent"], row["received"]) or AUTOMATED_HINT.search(address)
+        if (address.casefold() in kept_out or not worth_a_page(row["sent"], row["received"]) or AUTOMATED_HINT.search(address)
                 or _notice(row) or _service([row])):
             continue
         suspect = (looks_own([row], tokens) if tokens else []) or spells_owner(address, owner_name)

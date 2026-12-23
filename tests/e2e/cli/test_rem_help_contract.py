@@ -20,7 +20,7 @@ from connectonion.cli.main import app
 runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "collect", "investigate", "deepen", "enrich", "muse", "abstract", "decisions", "translate", "tag", "catchup",
-                 "open", "list", "show", "search", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
+                 "open", "list", "show", "search", "edit", "delete", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
                  "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet", "devices"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "headlines", "privacy-migrate", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
             "projects"]

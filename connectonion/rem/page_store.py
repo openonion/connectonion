@@ -27,6 +27,8 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS pages (
 )"""
 # A page whose file is not up to date yet. It is set in the transaction that changes the page.
 WAITING = "page-file:"
+# A page the owner deleted, with what a map would find it by. It goes when a page of that name is saved again.
+DELETED = "page-deleted:"
 # Notebooks this process has seen a category moved in.
 _MOVED: set[tuple[Path, str]] = set()
 
@@ -135,6 +137,20 @@ def _put(db, record: str, body: str, written: int) -> None:
     db.execute("INSERT INTO pages VALUES (?, ?, ?) ON CONFLICT(record) DO UPDATE SET body=excluded.body, "
                "written=max(excluded.written, pages.written + 1)", (record, body, written))
     db.execute("INSERT OR IGNORE INTO meta VALUES (?, '')", (WAITING + record,))
+    db.execute("DELETE FROM meta WHERE key=?", (DELETED + record,))
+
+
+def mark_deleted(root: Path, record: str, mark: str) -> None:
+    with _open(root, write=True) as db:
+        db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (DELETED + record, mark))
+
+
+def deleted(root: Path) -> dict[str, str]:
+    if not any(stored(root, category) for category in CATEGORIES):
+        return {}
+    with _open(root) as db:
+        rows = db.execute("SELECT key, value FROM meta WHERE key GLOB ?", (DELETED + "*",)).fetchall()
+    return {key.removeprefix(DELETED): mark for key, mark in rows}
 
 
 # ---- the Markdown files -----------------------------------------------------------------------------------
@@ -206,6 +222,7 @@ def _take(root: Path, category: str, files: dict[str, str], gone: list[str]) -> 
                 continue  # the same page spelled another way, on a disk that does not tell them apart
             file = root / record
             db.execute("INSERT INTO pages VALUES (?, ?, ?)", (record, text, file.stat().st_mtime_ns))
+            db.execute("DELETE FROM meta WHERE key=?", (DELETED + record,))
             if db.execute("SELECT body FROM pages WHERE record=?", (record,)).fetchone()[0].encode("utf-8") != file.read_bytes():
                 raise RemError(f"{record} was not moved: its copy differs from the file. Nothing was changed.")
         db.executemany("INSERT OR IGNORE INTO meta VALUES (?, '')", [(WAITING + record,) for record in gone])
