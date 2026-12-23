@@ -52,8 +52,8 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co clickup`, `co servicenow`, `co salesforce`
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Chat bots:** `co line`, `co qq`
-- **Personal:** `co ticktick`, `co anki`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself)
+- **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
