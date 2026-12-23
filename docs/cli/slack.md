@@ -162,7 +162,8 @@ equivalent). If a reply times out after Slack accepted it, retrying it posts it
 a second time; look at the thread first.
 
 `co slack edit`, `delete` and `react` exist so the verbs match every other
-provider, and say plainly that they are not wired up for Slack yet.
+provider; they check support before requiring credentials, exit `1` with
+`co slack <verb> is not implemented. WhatsApp is the only provider with it so far; ... Next: co slack send`.
 
 ## Reading the workspace
 

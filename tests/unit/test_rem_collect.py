@@ -87,3 +87,13 @@ def test_sync_still_uses_daily_round_and_scheduled_deepen(rem, monkeypatch):
     assert calls == ['daily']
     assert invoke(root, 'sync', '--scheduled').exit_code == 0
     assert calls == ['daily', 'daily', 'deepen']
+
+
+def test_dry_run_names_the_listed_mail_queue(rem, monkeypatch):
+    root, _ = rem
+    monkeypatch.setattr(service, 'run_sync', lambda *a, **k: {
+        'dry_run': True, 'sources': {'wechat': {'collected_messages': 21}}})
+    result = invoke(root, 'collect', '--source', 'wechat', '--dry-run')
+    assert result.exit_code == 0
+    assert 'Collected messages: 21' in result.output
+    assert 'Listed mail:' in result.output

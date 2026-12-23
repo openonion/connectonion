@@ -54,7 +54,7 @@ def test_every_settings_row_is_there_and_the_sheet_is_readable(page_file, tmp_pa
         page, errors = _open(browser, page_file)
         try:
             labels = [text.strip() for text in page.eval_on_selector_all("#foot .set-row .set-k", "els => els.map(e => e.textContent)")]
-            assert labels[:4] == ["Interface language", "Skin", "Theme", "Reduce motion"], labels
+            assert labels[:3] == ["Connections", "Interface language", "Theme"], labels
             # The sheet is not a see-through overlay when it settles.
             colour = page.evaluate("() => getComputedStyle(document.querySelector('#foot .set-k')).color")
             assert colour == "rgb(13, 19, 21)", colour
@@ -87,6 +87,7 @@ def test_every_skin_reaches_the_document(page_file, tmp_path):
         page, _ = _open(browser, page_file)
         try:
             # The selected skin's button also says "Selected", so a button is known by its accessible name.
+            page.click(".settings-advanced > summary")
             names = page.eval_on_selector_all("#foot .skin-switch .theme-btn", "els => els.map(e => e.getAttribute('aria-label'))")
             assert len(names) >= 4, names
             for name in names:
@@ -105,9 +106,9 @@ def test_interface_language_switches_the_sheets_own_labels(page_file, tmp_path):
         page, _ = _open(browser, page_file)
         try:
             page.click("#foot .language-switch button[lang='zh']")
-            page.wait_for_function("() => document.querySelector('#foot .set-row .set-k').textContent.trim() === '界面语言'")
+            page.wait_for_function("() => document.querySelector('#foot .set-row .set-k').textContent.trim() === '连接'")
             labels = [text.strip() for text in page.eval_on_selector_all("#foot .set-row .set-k", "els => els.map(e => e.textContent)")]
-            assert labels[:4] == ["界面语言", "皮肤", "主题", "减少动态效果"], labels
+            assert labels[:3] == ["连接", "界面语言", "主题"], labels
             page.screenshot(path=str(tmp_path / "settings-zh.png"))
         finally:
             browser.close()
@@ -119,6 +120,7 @@ def test_reduce_motion_is_a_switch_and_escape_closes_the_sheet(page_file):
         page, _ = _open(browser, page_file)
         try:
             assert page.evaluate("() => document.documentElement.classList.contains('calm')") is False
+            page.click(".settings-advanced > summary")
             page.click("#calm-toggle")
             assert page.evaluate("() => [document.documentElement.classList.contains('calm'), "
                                  "document.getElementById('calm-toggle').getAttribute('aria-checked')]") == [True, "true"]
@@ -134,6 +136,8 @@ def test_a_models_section_lists_five_levels_and_stays_read_only(page_file):
         browser = pw.chromium.launch()
         page, _ = _open(browser, page_file)
         try:
+            assert not page.locator(".settings-models").is_visible()
+            page.click(".settings-advanced > summary")
             body = page.inner_text("#foot")
             # The section only exists on a branch that carries it; its five levels and their pickers are
             # covered in detail by test_rem_models_sheet.py, this only checks the sheet renders it read-only.

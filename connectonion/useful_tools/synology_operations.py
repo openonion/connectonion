@@ -89,7 +89,7 @@ class OperationMixin:
                     return self._save_operation(identifier,record)
                 time.sleep(min(.3,self._remaining()))
             except SynologyError as error:
-                if error.code in {'timeout','network_error','http_error'}:
+                if error.code in {'timeout','network_error','local_network_blocked','http_error'}:
                     record['status']='operation_pending'
                     record['error']={'code':error.code,'message':'Task status was not confirmed; inspect this operation ID again.'}
                 else:

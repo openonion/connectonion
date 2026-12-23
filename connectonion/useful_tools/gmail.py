@@ -936,6 +936,17 @@ class Gmail(GmailMailbox):
         Raises:
             FileNotFoundError: naming the attachment that does not exist
         """
+        raw_message = self.compose_raw(to, subject, body, cc=cc, bcc=bcc,
+                                       attachments=attachments, html=html)
+        return f"Email sent successfully to {to}. Message ID: {self.send_raw(raw_message)}"
+
+    def compose_raw(self, to: str, subject: str, body: str, cc: str = None,
+                    bcc: str = None, attachments: list = None, html: str = None) -> str:
+        """The exact message `send` would send, base64url-encoded, without sending it.
+
+        A scheduled send (#934) stores this and hands it to send_raw when it is
+        due, so it goes through the same attachment and size checks as a send now.
+        """
         from contextlib import ExitStack
         from email.mime.text import MIMEText
 
@@ -962,20 +973,19 @@ class Gmail(GmailMailbox):
         if bcc:
             message['Bcc'] = bcc
 
-        # Encode message
-        raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+        return base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
 
-        # Send via Gmail API
-        service = self._get_service()
-        sent_message = service.users().messages().send(
+    def send_raw(self, raw_message: str) -> str:
+        """Send a message built by compose_raw; return its Gmail message ID."""
+        sent_message = self._get_service().users().messages().send(
             userId='me',
             body={'raw': raw_message}
         ).execute()
-
-        return f"Email sent successfully to {to}. Message ID: {sent_message['id']}"
+        return sent_message['id']
 
     def reply(self, email_id: str, body: str, cc: str = None, bcc: str = None,
-              attachments: list = None, reply_all: bool = False, draft: bool = False) -> str | dict:
+              attachments: list = None, reply_all: bool = False, draft: bool = False, *,
+              to: str = None, subject: str = None) -> str | dict:
         """Reply to an email in its thread, optionally with CC, BCC, files, everyone, or as a draft.
 
         Args:
@@ -993,7 +1003,8 @@ class Gmail(GmailMailbox):
         from contextlib import ExitStack
         from email.mime.text import MIMEText
 
-        recipient, subject, cc, threading, thread_id = self._reply_envelope(email_id, cc, reply_all)
+        recipient, original_subject, cc, threading, thread_id = self._reply_envelope(email_id, cc, reply_all)
+        recipient, subject = to or recipient, subject or original_subject
         if draft:
             self._require_draft_write_scope()
             message = self._reply_draft_message(body, attachments or [])

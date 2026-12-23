@@ -25,8 +25,8 @@ def _build_regression_notebook(root: Path) -> None:
     # Private topic (#3387) linked from Mara's Insight
     book.write(
         "knowledge/secret-health-check.md",
-        "# Secret clinic appointment [personal]\n\n"
-        "Private note on the clinic checkup [personal] [1].\n\n"
+        "# Secret clinic appointment [sensitive]\n\n"
+        "Private note on the clinic checkup [sensitive] [1].\n\n"
         "## Sources\n"
         "1. gmail:priv-1\n",
     )
@@ -224,12 +224,13 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert "Secret clinic appointment" not in cover_text
         assert "Personal item" in cover_text
 
-        # Search also masks private title at Cover sensitive
+        # Search omits sensitive records entirely at Cover sensitive
         page.evaluate("() => { location.hash = '#q=checkup'; }", isolated_context=False)
         page.wait_for_timeout(150)
         search_cover = page.locator("#main").inner_text()
         assert "Secret clinic appointment" not in search_cover
-        assert "Personal item" in search_cover
+        assert "clinic checkup" not in search_cover
+        assert "Personal item" not in search_cover
 
         # At Show all: real title shows and 0 curtains remain
         page.goto(html_path.as_uri() + "#r=people%2Fmara-ostrowski.md")

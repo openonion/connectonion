@@ -1,0 +1,150 @@
+# REM Reader API v1
+
+The Host serves owner data over the existing loopback HTTP and signed OIP transports. The OO relay forwards messages by session. It needs no REM endpoints, local files or browser cookies. A relay sees the forwarded JSON. A signature authenticates the command and does not encrypt its contents.
+
+## Connect
+
+For a local owner session, use `GET /rem/api/v1/openapi.json` for the OpenAPI 3.1 contract and `GET /rem/api/v1/{resource}` for reads. The existing local Host and origin checks and HttpOnly co_rem cookie apply. Do not send a loopback cookie to a phone. Replies use no-store.
+
+On a paired device use the OO relay at `wss://oo.openonion.ai/ws/input`, send the usual signed OIP CONNECT to your Host, and wait for CONNECTED. Send a signed WIKI_READ command. This example shows its logical payload before adding the recipient, fresh nonce, timestamp and signature.
+
+```json
+{"type":"WIKI_READ","request_id":"demo-1","op":"reader","version":1,"resource":"projects","params":{"limit":20,"offset":0}}
+```
+
+Match WIKI_RESULT by request_id. On success, result contains the same object as the HTTP response. On a reader error, ok is false with code and error. Authentication and owner checks run first. A session-sync connection cannot read REM. Omit op only for legacy HTML clients.
+
+## Read
+
+| Resource | Inputs and result |
+| --- | --- |
+| capabilities | API version, supported resources and read_only |
+| today | today_queue, thread_counts, connection tasks and pending decisions. Use bucket mine and theirs for the two queues. Preserve closed, quiet and backlog distinctions. |
+| bots | Bot metadata and active_bots |
+| memory | Category counts over the generation, categories and reader totals |
+| projects | Project metadata and inferred_projects. The client draws timeline, list and board. |
+| records, people | Page metadata, paged. records accepts category including orgs, skills and sessions. |
+| search | Required query, optional category. Case-insensitive substring over visible title and text. |
+| page | Required record path from a list. Returns record, cited source_context, and tasks: the Tasks about that page as `{id, title, status, asking, reason}`, open or closed. |
+| todo | What waits on the owner, read live (no generation): `cards`, each `{id, kind, title, question, options, reason, bot, task, revision, asked_at, message}`. `kind` is approval, decision or collaboration; an approval of a night draft adds `draft: {id, version, revision, to, cc, subject, body}`, the words that will go out. Their generation is a token of the answer, not a snapshot to pin. Nothing else is a To Do card: progress and handled threads are not. |
+| history | What the owner answered, newest first, read live: `items`, each `{card, kind, title, answer, answered_by, device, answered_at, task, message}`. Optional before (an answered_at) and limit 1–200. |
+| source | Required record and id. Only an excerpt cited on that page and retained in this generation is available. |
+| graph, changes, agenda, settings | Graph, recent changes, calendar and tasks, or saved preferences. Local-only fields may be absent or null remotely. |
+| shell, details | Existing reader's initial data and deferred metadata as JSON. Merge records by path and load full bodies with page. |
+
+Listings accept limit 1–200 (default 50), offset, query and tag. Responses include items and total. Every data read returns as_of and generation. Send that opaque generation on follow-up reads to prevent mixing editions. On stale (409) reload the first screen. On preparing (503) back off and retry. Invalid input (400), missing content (404) and the OIP size limit (size) require a different request. A cold reader can serve capabilities before its generation exists.
+
+The local session reads data.json. Remote reads only use the Host's remote-data.json and retain its redaction rules. Treat both as private owner data. Requests cannot select a more privileged projection. Edits made outside REM are detected on the scheduled reader tree check. A corrupt generation schedules a rebuild. Sending, approving, changing credentials and running Bots remain outside the reader API.
+
+## Approve a night draft
+
+Approving is the owner's act, not a device's: any device he paired, Mac or phone, may send these two signed frames over the same owner session. A Bot or any other peer is not the owner and is refused with `Owner required`.
+
+| Frame | Fields | Result |
+| --- | --- | --- |
+| REM_DRAFT_APPROVE | request_id, card, draft_id, version, revision, idempotency_key, device (optional label) | `{card, status, release_at, message}`: the reply is held for ten minutes with Undo, as on Today |
+| REM_DRAFT_UNDO | request_id, card, idempotency_key, device | `{card, status: cancelled}`; the card is back on To Do |
+
+The answer comes as `REM_DRAFT_RESULT` with `ok`, and `result` or `error`. Take card, draft_id, version and revision from a `todo` card. A changed draft answers `error: "stale"`: read todo again. A repeated idempotency_key returns the first result and sends nothing twice, so a client may retry a frame it is unsure of with the same key. Both are recorded on the card's Task and appear in history with the device label.
+
+## Verification
+
+Run from the ConnectOnion checkout with the dev dependencies installed.
+
+```sh
+python -m pytest -q tests/unit/test_rem_{reader_api,live_reader,remote_pages,oip,store_api_and_security,live_attachment_preview}.py
+```
+
+Cross-repository coverage lives in rem-apple/tests/test_reader_relay.py. It uses synthetic notebook data, ephemeral Ed25519 keys, an already registered in-memory Host socket and OO's actual input and announce handlers. It checks reply routing, replay rejection and remote redaction without contacting production.
+
+### Apple first screen
+
+The signed inbox resource returns at most 24 active Waiting on you rows, their record identities and display metadata, counts and language preferences. It carries no page body, graph, project index, source context, or HTML. Supply the last inbox generation as known to validate a protected disk cache. A matching generation returns unchanged without the rows. Other screens request their own generation-pinned projection on navigation. Owners on a stale generation must refresh.
+
+During a rebuild, inbox and pinned follow-ups may use the most recent published generation for less than 15 minutes from publication. Authenticated loopback reads stay on the local generation. Remote reads use only the separate remote generation. Unpinned detail requests wait for the rebuild. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+
+### Inbox revalidation during a rebuild
+
+A recent authorized publication served during a rebuild or scheduled file check carries
+`refresh_pending: true` on the inbox, including an `unchanged` reply. The
+generation still identifies the data on screen. Keep that page and retry
+the small inbox read with `known` in the foreground. An absent flag means
+no pending replacement was signalled. Do not repeat a write. This hint
+does not permit a cross-scope read or extend the 900-second fallback.
+
+### Recover a lost owner task response
+
+An owner task created with a valid 32-character lowercase hexadecimal request key
+returns that same value as `request_key` in its work response and the personal
+rows of the authenticated To Do view. Compare the original key, title and
+assigned Bot before removing the local copy. Never match by title alone.
+Older Hosts can omit this field. The key grants no permission to act.
+
+
+### Review delegated personal work (#3894)
+
+Use the owner-only work command with action `review` and `task` to read
+the response bound to that handoff. The Host returns a reason when busy,
+unresolved or unverified. An eligible response has a revision and one action
+(`finish` or `reopen`). Send that action with the exact task and revision.
+The Host rechecks eligibility under the notebook lock. This transition
+only appends owner task history. It never answers a question, approves
+external work or submits a Bot turn. Plain chat text cannot finish a task.
+
+Only the original prompt, matching structured answers and explicit follow-up
+turns are included. The owner say transport carries a task reply as
+`REM followup <task> · <bot>` followed by a newline and `Reply: <text>`.
+This is a display association only. It cannot authorize any task transition.
+Unrelated conversation is excluded even if two tasks share an assignee.
+
+Clients send task changes as an owner-only work command with action
+`followup`, task, revision and text. The Host constructs the display marker
+after verifying the owner review, and rechecks at receiver admission before
+calling the existing Bot session. An unresolved send blocks reuse of the
+same review revision. Never retry a follow-up automatically.
+
+### Concurrent installations
+
+A CLI upgrade may prewarm a notebook while a separate Mac Host continues
+to serve it. Each installation now scopes Reader manifests, generation
+files, build coordination and failure state by the resolved notebook and
+Python environment prefix. Older installations can keep using the original
+cache during a rolling upgrade. Release and template checks still apply in
+each environment. The stable file URL, Bot Host discovery and owner edit
+signal remain shared per notebook. This does not duplicate the database or
+change device trust. Each installation builds its own first snapshot.
+
+## Reading a citation during a connection interruption
+
+The live HTTP reader can ask its existing local Host for a retained excerpt with
+`GET /rem/source?id=…`. It reuses a successful answer in the current reader.
+Temporary failures back off while the card is open. Closing the panel or selecting
+a different source cancels the outstanding read. A denied read does not trigger a
+retry. A missing copy remains unavailable for that opening. Reopening can pick up
+a newly retained original.
+
+The file reader and Apple private URL scheme rely on the excerpts supplied in
+the payload. This change adds no paired-device permissions or new endpoints.
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.
+
+### Paired device names
+
+After authentication, signature and owner checks, OIP reader v1 `settings` adds
+`devices` with a `primary` display name and an `others` array of names backed
+by verified owner edges. Names are labels, never stable identities or evidence
+of reachability. SSH discovery does not establish ownership. An absent field
+(older Host) or null (metadata unavailable) should preserve cached pairing.
+The field is omitted from the general reader and shared snapshots.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.

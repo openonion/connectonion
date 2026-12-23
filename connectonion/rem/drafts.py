@@ -1,5 +1,9 @@
 """One local, unsent reply per mail thread waiting on the notebook owner."""
 
+from .tags import PRIVATE
+
+import base64
+import mimetypes
 import hashlib
 import json
 import re
@@ -21,7 +25,7 @@ CHANNELS = ('mail', 'lark', 'whatsapp')
 
 
 def path(root, draft_id):
-    if not re.fullmatch(r'[0-9a-f]{32}', draft_id):
+    if not isinstance(draft_id, str) or not re.fullmatch(r'[0-9a-f]{32}', draft_id):
         raise RemError('Invalid reply draft id')
     return state_path(root, f'drafts/{draft_id}.json')
 
@@ -91,8 +95,8 @@ def candidates(root, *, refresh_index=True, records=None):
                 'in_reply_to': latest['id'].partition(':')[2], 'version': latest['id'],
                 'time': latest['time'], 'material': material, 'obligations': []})
             entry['obligations'].extend(obligations)
-            entry['private'] = entry.get('private', False) or bool(re.search(
-                r'[\[［](?:personal|sensitive)[\]］]', json.dumps([material, obligations], ensure_ascii=False), re.I))
+            entry['private'] = entry.get('private', False) or bool(PRIVATE.search(
+                json.dumps([material, obligations], ensure_ascii=False)))
     return sorted(found.values(), key=lambda row: row['time'], reverse=True)
 
 
@@ -276,6 +280,9 @@ def prepare(root, row, config, *, directory):
               + f'The material is {material}; the owner reads {native_name(language)} ({language}): write gist, why '
               'and every 【需要你：…】 slot in it, even when the thread and the body are in another language; '
               'the body follows the skill\'s language rule (the thread\'s language unless the table says otherwise). '
+              'Include overview_title in the owner language, a short action for the To Do list. '
+              'Name the decision and person or topic, e.g. “Confirm Tuesday with Sarah”. '
+              'Use at most 18 Chinese characters or 40 Latin characters. No addresses, subject prefixes or reasons. '
               + today_note(root) + ' '
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
@@ -425,7 +432,7 @@ def check(task, output):
     his_choice = (named.get('topic') in task.get('auto_topics', []) and verdict == 'reply'
                   and '【需要你' not in body and not needs_owner)
     send = 'now' if his_choice else _check_send(task, value, body, needs_owner)
-    notes = {key: value[key].strip() for key in ('gist', 'why') if isinstance(value.get(key), str) and value[key].strip()}
+    notes = {key: value[key].strip() for key in ('gist', 'why', 'overview_title') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {
         'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes | named
 
@@ -529,14 +536,41 @@ def _phone(person):
     return re.sub(r'\D', '', match.group(1)) if match else ''
 
 
-def _lark_open_id(found):
+def _lark_users(found):
+    """Every user record in a lark-cli search result: the dicts that carry an open_id."""
     if isinstance(found, dict):
-        if isinstance(found.get('open_id'), str):
-            return found['open_id']
-        return next((hit for value in found.values() if (hit := _lark_open_id(value))), '')
+        if isinstance(found.get('open_id'), str) and found['open_id']:
+            return [found]
+        return [user for value in found.values() for user in _lark_users(value)]
     if isinstance(found, list):
-        return next((hit for value in found if (hit := _lark_open_id(value))), '')
-    return ''
+        return [user for value in found for user in _lark_users(value)]
+    return []
+
+
+def _lark_emails(user):
+    return {str(user.get(key, '')).strip().casefold() for key in ('email', 'enterprise_email')} - {''}
+
+
+def _lark_open_id(found, to):
+    """The one Lark user this reply is for, or a RemError saying why there is none (#3566).
+
+    The search used to send to its first hit, so a keyword that matched a
+    colleague first, or two people with one name, sent the reply to the wrong
+    person. One hit is the person searched for; several are narrowed to the
+    one whose email is the draft's address, and are refused when that does
+    not leave exactly one.
+    """
+    users = list({user['open_id']: user for user in _lark_users(found)}.values())
+    if not users:
+        raise RemError(f'{to} was not found in Lark')
+    if len(users) == 1:
+        return users[0]['open_id']
+    matching = [user for user in users if to.strip().casefold() in _lark_emails(user)]
+    if len(matching) == 1:
+        return matching[0]['open_id']
+    raise RemError(f'Lark has {len(users)} people matching {to} and none of them, or more than one, '
+                   f'has that email, so the reply was not sent to any of them. Send it from Lark yourself, '
+                   f'or as mail')
 
 
 def _cli(command):
@@ -548,27 +582,118 @@ def _cli(command):
 
 def _send_chat(saved, text):
     if saved['channel'] == 'lark':
-        open_id = _lark_open_id(_cli(['lark-cli', 'contact', '+search-user', '--as', 'user', '--keyword', saved['to'], '--json']))
-        if not open_id:
-            raise RemError(f'{saved["to"]} was not found in Lark')
+        found = _cli(['lark-cli', 'contact', '+search-user', '--as', 'user', '--keyword', saved['to'], '--json'])
+        open_id = _lark_open_id(found, saved['to'])
         return _cli(['lark-cli', 'im', '+messages-send', '--as', 'user', '--user-id', open_id, '--text', text, '--json'])
     if not saved.get('phone'):
         raise RemError('The notebook has no phone number for this person, so there is no WhatsApp chat to send to')
     return _cli(['co', 'whatsapp', '--json', 'send', saved['phone'] + '@s.whatsapp.net', text])
 
 
-def send(root, draft_id, body=None):
+def mail_revision(saved):
+    keys = ("id", "version", "provider", "thread", "from", "to", "cc", "bcc", "subject", "body", "files")
+    data = json.dumps([saved.get(k) for k in keys], sort_keys=True)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def _file_path(root, draft_id, file):
+    name, digest = file["name"], file["id"]
+    if (not re.fullmatch(r"[a-f0-9]{64}", digest) or not re.fullmatch(r"[^\x00-\x1f/\\]{1,180}", name)
+            or name.startswith(".")):
+        raise RemError("Invalid attachment")
+    folder = path(root, draft_id).parent / "files" / draft_id / digest
+    target = folder / name
+    if target.resolve() != state_path(root, "drafts").resolve() / "files" / draft_id / digest / name:
+        raise RemError("Invalid attachment path")
+    return target
+
+
+def outgoing_file(root, draft_id, file):
+    target = _file_path(root, draft_id, file)
+    if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != file["id"]:
+        raise RemError("Attachment unavailable. Remove it or attach again.")
+    return target
+
+
+def _review_files(root, saved, files):
+    if not isinstance(files, list) or any(not isinstance(f, dict) or not isinstance(f.get("name"), str)
+            or not isinstance(f.get("data", ""), str) or not isinstance(f.get("id", ""), str) for f in files):
+        raise RemError("Invalid attachment list")
+    retained = {(f["id"], f["name"]): f for f in saved.get("files", [])}
+    result = []
+    for item in files:
+        if "data" not in item:
+            old = retained.get((item.get("id"), item.get("name")))
+            if not old:
+                raise RemError("Unknown attachment")
+            outgoing_file(root, saved["id"], old)
+            result.append(old)
+            continue
+        raw = base64.b64decode(item["data"], validate=True)
+        file = {"name": item["name"], "id": hashlib.sha256(raw).hexdigest(), "size": len(raw),
+                "type": mimetypes.guess_type(item["name"])[0] or "application/octet-stream"}
+        target = _file_path(root, saved["id"], file)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not target.exists():
+            with target.open("xb") as output:
+                output.write(raw)
+        outgoing_file(root, saved["id"], file)
+        result.append(file)
+    if sum(f["size"] for f in result) > 3_000_000:
+        raise RemError("Attachments exceed the reader's 3 MB limit")
+    return result
+
+
+def save_mail(root, draft_id, edit, *, check=None):
+    """Only the owner can change an envelope. Provider, sender and thread stay bound to the account."""
+    from .files import maintenance_lock
+    with maintenance_lock(root):
+        if check:
+            check()
+        saved = _current(root, draft_id)
+        if (saved.get("status") != "prepared" or saved.get("channel", "mail") != "mail"
+                or edit.get("revision") != mail_revision(saved)):
+            raise RemError("The draft changed. Reload before reviewing or sending.")
+        if not all(isinstance(edit.get(key, ""), str) for key in ("to", "cc", "bcc", "subject", "body")):
+            raise RemError("Invalid email fields")
+        saved.setdefault("original_to", saved["to"])
+        saved.setdefault("prepared_body", saved["body"])
+        for key in ("to", "cc", "bcc"):
+            addresses = [s.strip() for s in edit.get(key, "").split(",") if s.strip()]
+            if (key == "to" and not addresses) or any(
+                    not re.fullmatch(r"[^@,;<>\s]+@[^@,;<>\s]+", address) for address in addresses):
+                raise RemError("Use comma-separated email addresses")
+            saved[key] = ",".join(addresses)
+        if not re.fullmatch(r"[^\r\n]+", edit.get("subject", "")) or not edit.get("body", "").strip():
+            raise RemError("Enter a subject and a message")
+        saved.pop("overview_title", None)  # The writer described the previous envelope.
+        saved.update(subject=edit["subject"], body=edit["body"], files=_review_files(root, saved, edit.get("files", [])),
+                     send="owner", reviewed=True)
+        write_json(path(root, draft_id), saved)
+        return {**saved, "revision": mail_revision(saved)}
+
+
+def envelope(root, saved):
+    if not saved.get("reviewed"):
+        return {"cc": saved.get("cc") or None} if saved["provider"] == "outlook" else {}
+    return dict(to=saved["to"], subject=saved["subject"], cc=saved.get("cc") or None, bcc=saved.get("bcc") or None,
+                attachments=[str(outgoing_file(root, saved["id"], f)) for f in saved.get("files", [])])
+
+
+def send(root, draft_id, body=None, *, revision=None):
     """Send the prepared reply in its own thread; the click in the reader is the approval.
     An edited body replaces the prepared one and is kept with the receipt."""
     from .files import maintenance_lock
     if body is not None and not body.strip():
         raise RemError('The reply body is empty')
     with maintenance_lock(root):
-        return _send_locked(root, draft_id, body)
+        return _send_locked(root, draft_id, body, revision=revision)
 
 
-def _send_locked(root, draft_id, body=None, *, held=False):
+def _send_locked(root, draft_id, body=None, *, held=False, revision=None):
     saved = _current(root, draft_id)
+    if not held and (revision or saved.get("reviewed")) and revision != mail_revision(saved):
+        raise RemError("The draft changed. Reload before sending.")
     if saved.get('status') == 'held' and not held:
         raise RemError('This reply is held; Undo it before sending again')
     if saved.get('status') in ('skipped', 'discarded'):
@@ -591,12 +716,14 @@ def _send_locked(root, draft_id, body=None, *, held=False):
         _reachable_or_refuse(root, row, saved, saved['channel'])
         receipt = _send_chat(saved, text)
     else:
-        client = mail_client(saved['provider'])
-        receipt = (client.reply(saved['in_reply_to'], text, cc=saved['cc'] or None) if saved['provider'] == 'outlook'
-                   else client.reply(saved['in_reply_to'], text))
+        fields = envelope(root, saved)
+        client = mail_client(saved['provider'], attachments=True) if fields.get("attachments") else mail_client(saved['provider'])
+        receipt = client.reply(saved['in_reply_to'], text, **fields)
     # What REM prepared, kept when the owner changed it: the night learns his voice from the difference (#3174).
     prepared = {'prepared_body': saved['body']} if text != saved['body'] and 'prepared_body' not in saved else {}
     write_json(path(root, draft_id), {**saved, **prepared, 'body': text, 'status': 'sent', 'sent_at': now().isoformat(), 'sent_receipt': receipt})
+    from .task_questions import sent_draft
+    sent_draft(root, saved)
     if not held:
         # His own click: his row in the flow record, the kind an `open` entry may cite. A held reply is
         # recorded by the outbox when it is released, with who approved it.

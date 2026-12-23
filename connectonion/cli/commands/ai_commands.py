@@ -61,12 +61,12 @@ def handle_ai(
         invite_code: In-memory invite code for this web-server run
         invite_code_file: File containing this web-server run's invite code
         listen: Channels to answer, overriding .co/host.yaml; [] answers none
-        harness: Which agent loop runs the task: ours, codex, or claude-code
+        harness: Which agent loop runs the task: ours, codex, claude-code, or antigravity
         sandbox: What a delegated Codex run may write: read-only,
             workspace-write (cwd + TMPDIR), or danger-full-access
         permission_mode: Claude Code's headless permission mode; default is manual
         speed: Codex tier: fast selects priority; standard leaves the user's default
-        effort: Codex reasoning effort for this run; None keeps the user's own setting
+        effort: Codex's reasoning effort, or agy's --effort, for this run; None keeps the user's own setting
 
     Examples:
         co ai                                    # Start web server
@@ -102,7 +102,7 @@ def handle_ai(
         raise typer.Exit(2)
 
     if permission_mode != "default":
-        console.print("[red]--permission-mode applies only to --harness claude-code.[/red]")
+        console.print("[red]--permission-mode applies only to --harness claude-code or antigravity.[/red]")
         raise typer.Exit(2)
 
     model = model or DEFAULT_MODEL

@@ -356,13 +356,13 @@ def test_explicit_build_requests_waiting_behind_another_build_are_not_lost(noteb
         builds.append(build)
         if len(builds) == 1:
             assert reader._spawn_refresh(root, [requested])
-        texts = {"file.html": "offline"} if build == "full" else {"live.html": "live", "data.json": "{}"}
+        texts = {"data.json": "{}"} if build == "full" else {"live.html": "live"}
         return texts, as_of, 0
     monkeypatch.setattr(reader, "_render", render)
     assert reader.refresh(notebook, [active])
     assert builds == [active, requested]
     assert reader._pending_builds(notebook) == []
-    assert reader.page_path(notebook, "file.html") is not None
+    assert reader.page_path(notebook, "data.json") is not None
     assert reader.page_path(notebook, "live.html") is not None
 
 

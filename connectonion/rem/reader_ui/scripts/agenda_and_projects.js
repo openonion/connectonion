@@ -485,14 +485,9 @@ function todayCalendar() {
   if (REM.shared) return null;
   const entries = agendaEntries();
   agListen();
-  const button = (text, act, attrs = {}) => { const b = el("button", { type: "button", class: "chip ghost tcal-toggle", ...attrs, text }); b.onclick = act; return b; };
-  const open = view => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); };
-  const controls = todayCal.expanded
-    ? [button(t("Back to the day"), () => { todayCal.expanded = false; overview(); })]
-    : [button(t("Show the week"), () => open("week")), button(t("This month"), () => open("month"))];
-  return el("section", { class: "today-cal" + (todayCal.expanded ? " expanded" : ""), id: "today-calendar", "aria-label": t("Schedule") }, [
-    el("div", { class: "tcal-head" }, [el("h2", { text: t("Schedule") }), el("div", { class: "tcal-controls" }, controls)]),
-    agendaNote(), ...(todayCal.expanded ? [agendaBlock(entries)] : [el("div", { class: "tcal-frame reader-sheet" }, [tcalWeek(entries), tcalDay(entries)])])]);
+  return el("section", { class: "today-cal expanded", id: "today-calendar", "aria-label": t("Schedule") }, [
+    agendaNote(), agendaBlock(entries)]);
+
 }
 function tcalWeek(entries) {
   const today = agToday(), sel = todayCal.day || today, days = Array.from({ length: 7 }, (_, i) => agDay(today, i));

@@ -56,6 +56,9 @@ def for_runner(config: dict, *, reading: dict | None = None) -> dict:
     if runner == "codex":
         return _plan("your Codex plan", reading, "Codex reports its rate limits when it can be started outside "
                                                  "the sandbox; no current reading was available")
+    if runner == "antigravity":
+        return _plan("your Antigravity plan", None,
+                     "Antigravity runs on your own Google account and publishes no per-session balance")
     if runner.startswith("claude"):
         return _plan("your Claude Code plan", None,
                      "Claude Code runs on your own subscription and publishes no per-session balance")

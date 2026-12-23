@@ -323,7 +323,7 @@ def test_native_abstract_submit_promotes_a_batch_and_leaves_other_pages_alone(no
     task = native.next_task(notebook)
     assert task['outcome'] == 'task' and task['stage'] == 'abstract'
     output = Notebook(Path(task['candidate']))
-    output.write('decisions/existing.md', choice.replace('Inspection.', 'Inspection and portability.'))
+    output.write('decisions/existing.md', '## Why\n- The team can inspect the Markdown directly. [1]\n')
     output.write('decisions/new.md', choice)
     result = native.submit(notebook, task['id'])
     assert result['outcome'] == 'accepted', result

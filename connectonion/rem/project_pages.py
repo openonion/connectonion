@@ -248,25 +248,33 @@ DATED_SOURCE = re.compile(r"^[ \t]*- \[(\d+)\][ \t]+([a-z][\w-]*:\S+) — (\d{4}
 LAST_ACTIVITY = re.compile(r"^- Last activity:[ \t]*(.*)$", re.M)
 
 
+def last_activity(text):
+    """Return the newest dated source on a project page as a cited Facts value."""
+    from .project_obligations import iso_day
+    sources = text.partition("\n## Sources\n")[2]
+    dated = [(day, number) for number, source, day in DATED_SOURCE.findall(sources) if iso_day(day)]
+    if dated:
+        day, number = max(dated)
+        return f"{day} [{number}]"
+    return ""
+
+
 def settle_last_activity(root: Path, text: str, items=()) -> str:
     """Compute Last activity from the newest dated source, independent of the model."""
     from .facts import _bounds
-    from .project_obligations import iso_day
     span = _bounds(text, "Facts")
     line = LAST_ACTIVITY.search(text, *span) if span else None
-    if not line:
+    value = last_activity(text) if line else ""
+    if not value:
         return text
-    sources = text.partition("\n## Sources\n")[2]
-    dated = [(day, number) for number, source, day in DATED_SOURCE.findall(sources) if iso_day(day)]
-    if not dated:
-        return text
-    day, number = max(dated)
-    after = text[:line.start()] + f"- Last activity: {day} [{number}]" + text[line.end():]
+    day = value.split()[0]
+    from .tags import keep_privacy
+    after = text[:line.start()] + keep_privacy(line[0], f"- Last activity: {value}") + text[line.end():]
     # A model's old "quiet since" claim contradicts newer evidence; do not infer
     # another status from a date alone. Only touch this narrowly dated claim.
     span = _bounds(after, "Facts")
     body = re.sub(r"(?m)^- Status: quiet since (\d{4}-\d{2}-\d{2})[^\n]*$",
-                  lambda match: "- Status: Unknown" if match[1] < day else match[0], after[span[0]:span[1]])
+                  lambda match: keep_privacy(match[0], "- Status: Unknown") if match[1] < day else match[0], after[span[0]:span[1]])
     return after[:span[0]] + body + after[span[1]:]
 
 
@@ -330,10 +338,11 @@ def live_file_snapshot(page: str, source: str) -> dict | None:
     """Read a hash-pinned file cited under a mapped project repository."""
     from .investigate import project_paths
     from .reader_model import PRIVATE
-    match = re.fullmatch(r"file:(/.+)@([0-9a-f]{64})", source)
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.fullmatch(rf"file:({ABSOLUTE_PATH}.+)@([0-9a-f]{{64}})", source)
     if not match:
         return None
-    path = Path(match[1])
+    path = Path(local_path(match[1]))
     roots = [Path(root).resolve() for root in project_paths(page)]
     if (path.is_symlink() or not path.is_file() or path.stat().st_size > FILE_SNAPSHOT_CHARS
             or not any(root in path.resolve().parents for root in roots)):
@@ -354,10 +363,11 @@ def live_git_snapshot(page: str, source: str) -> dict | None:
     """Read a file at an exact commit in a mapped repository."""
     from .investigate import project_paths
     from .reader_model import PRIVATE
-    match = re.fullmatch(r"git:(/.+):([0-9a-f]{40,64}):(.+)", source)
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.fullmatch(rf"git:({ABSOLUTE_PATH}.+):([0-9a-f]{{40,64}}):(.+)", source)
     if not match or Path(match[3]).is_absolute() or ".." in Path(match[3]).parts:
         return None
-    repo = Path(match[1]).resolve()
+    repo = Path(local_path(match[1])).resolve()
     target = repo / match[3]
     if not any(root == target or root in target.parents
                for root in (Path(path).resolve() for path in project_paths(page))):
@@ -376,6 +386,16 @@ def live_git_snapshot(page: str, source: str) -> dict | None:
     return {"id": source, "text": text, "sha256": hashlib.sha256(content.stdout).hexdigest(),
             "commit": match[2], "commit_at": date.stdout.strip(),
             "captured_at": datetime.now(timezone.utc).isoformat()}
+
+
+def outside_project(page: str, source: str) -> bool:
+    """Whether a cited file is there, in none of the folders the page lists."""
+    from .investigate import project_paths
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.match(rf"file:({ABSOLUTE_PATH}[^@#]+)", source)
+    path = Path(local_path(match[1])).resolve() if match else None
+    return path is not None and path.is_file() and not any(
+        Path(root).resolve() in path.parents for root in project_paths(page))
 
 
 def live_source_snapshot(page: str, source: str) -> dict | None:
@@ -744,8 +764,7 @@ def prepare_quotes(notebook, record, items, counts, *, directory, config, native
 
 def _project_quote_turn(notebook, record, page, items, counts, config, run, workdir, turn, progress):
     """Edit the saved page with at most one repair, then remove the task's private material."""
-    from .investigate import _keep_unless_lost
-    from .page_review import quotes, restore_dropped
+    from .page_review import dropped, shrinkage
     from .runner import language_note, promote_with_repairs, scrub_task, today_note
     directory = Path(tempfile.mkdtemp(prefix="projects-quotes-", dir=workdir))
     try:
@@ -758,13 +777,8 @@ def _project_quote_turn(notebook, record, page, items, counts, config, run, work
         turn.update(run(workdir, text, config, "investigate"))
         promote_with_repairs(notebook, record, candidate, page, quote_items, directory, turn,
                              workdir=workdir, config=config, stage="investigate", run=run, repairs=1)
-        # A quote the edit dropped is put back beside its rewrite, as upkeep does;
-        # discarding the whole edit threw away four of six (2026-10-20).
-        edited = restore_dropped(page, notebook.read(record))
-        notebook.write(record, edited)
-        reason, _ = _keep_unless_lost(notebook, record, page)
-        # A quote edit must keep even the small losses the general maintenance guard tolerates.
-        lost = bool(reason or quotes(page) - quotes(notebook.read(record)))
+        edited = notebook.read(record)
+        lost = dropped(page, edited, claims=True) or shrinkage(page, edited)
         if lost:
             notebook.write(record, page)
         write_json(directory / "result.json", {"stage": "projects-quotes", "record": record,

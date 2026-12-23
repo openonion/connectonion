@@ -1,0 +1,23 @@
+version: v1.9.8a16
+images:
+- file: rail-before.webp
+  alt: The reader with a rail of Home, Bots and Memory under the logo
+  caption: Before, the rail was Home, Bots and Memory, and the logo also opened Home.
+  scenario: Fixture notebook (tests/fixtures/rem_reader_notebook.py) with the five default Bots, Home, desktop width.
+  viewport: 1440x900@1x
+  commit: bc0872b54
+  source_run: connectonion#3713 fixture screenshots, issue 3712
+- file: rail-home.webp
+  alt: Home with the logo marked current and a rail of To-do, Bots and Memory
+  caption: Now the logo is Home and the rail starts with To-do.
+  scenario: Same fixture notebook, Home, desktop width.
+  viewport: 1440x900@1x
+  commit: e916f13e6
+  source_run: connectonion#3713 fixture screenshots, issue 3712
+- file: rail-todo.webp
+  alt: The To-do list with Waiting on you, Waiting on others and Other open context
+  caption: To-do opens every open thread and task and carries the count of what waits on you.
+  scenario: Same fixture notebook, To-do, desktop width.
+  viewport: 1440x900@1x
+  commit: e916f13e6
+  source_run: connectonion#3713 fixture screenshots, issue 3712

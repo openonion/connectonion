@@ -152,10 +152,10 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     boxes = """nodes => nodes.filter(n => n.getClientRects().length).map(n => { const b = n.getBoundingClientRect();
       return [b.top, b.bottom, b.width, n.getAttribute('href')]; })"""
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
-    assert len(every) == 10 and not page.locator('.nav.more').is_visible()  # room for all of them: no 更多 (no Agenda, #3152)
+    # #3669: three places at most (this notebook has no bot), no 更多, no Agenda (#3152).
+    assert every == ['#', '#view=memory'] and not page.locator('.nav.more').is_visible()
     for height in (700, 540):
         page.set_viewport_size({'width': 960, 'height': height})
-        page.wait_for_function("document.getElementById('nav').scrollHeight > document.getElementById('nav').clientHeight")
         cells = page.locator('#nav > a.nav').evaluate_all(boxes)
         assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost
         assert all(width == 56 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
@@ -165,22 +165,21 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
         assert page.locator('.rail').evaluate('rail => [rail.scrollHeight, rail.clientHeight, rail.getBoundingClientRect().width]') == [height, height, 72]
     assert page.evaluate('scrollY') == 0
     # Each place is named under its picture without a hover; the full name is the link's accessible name.
-    people = page.locator('#nav a[href="#c=people"]')
-    assert people.get_attribute('aria-label') == 'People' and people.locator('.w').inner_text() == 'People'
+    memory = page.locator('#nav a[href="#view=memory"]')
+    assert memory.get_attribute('aria-label') == 'Memory' and memory.locator('.w').inner_text() == 'Memory'
     assert page.locator('.rail .tip').count() == 0
     words = page.locator('.rail .nav .w').evaluate_all("""words => words.map(w => { const s = getComputedStyle(w), b = w.getBoundingClientRect(),
       cell = w.parentElement.getBoundingClientRect(), picture = w.parentElement.querySelector('.ic').getBoundingClientRect();
       return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: b.height,
         inside: b.left >= cell.left && b.right <= cell.right && b.bottom <= cell.bottom, under: b.top >= picture.bottom}; })""")
     words = [w for w in words if w['height']]
-    assert [w['word'] for w in words][:3] == ['Today', 'Waiting', 'People'] and [w['word'] for w in words][-1] == 'Settings'  # no Agenda (#3152), no More (#3604)
+    assert [w['word'] for w in words] == ['Home', 'Memory', 'Settings']  # #3669; no Agenda (#3152), no More (#3604)
     expected = {'shown': True, 'size': '11px', 'height': 14, 'inside': True, 'under': True}
     failures = [{'word': w['word'], **{key: w[key] for key, value in expected.items() if w[key] != value}}
                 for w in words if any(w[key] != value for key, value in expected.items())]
     assert not failures, failures
-    changes = page.locator('#nav a[href="#view=changes"]')
-    changes.scroll_into_view_if_needed()
-    assert changes.is_visible()  # raw material is in the rail itself, one scroll away
+    memory.click()  # raw material closes Memory (#3669)
+    assert page.locator('#main .hub a[href="#view=changes"]').is_visible()
     page.locator('.settings-open').click()
     assert page.locator('#settings').evaluate('d => d.open') and 'Updated ' in page.locator('#foot').inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -1329,7 +1328,7 @@ def test_changes_and_open_threads_are_actionable_destinations(reader):
     page.locator(".claim-card a").first.click()
     page.get_by_role("heading", name="Mara Ostrowski", exact=True).wait_for()
     page.goto(uri + "#view=open")
-    assert page.get_by_role("heading", name="Open threads").is_visible()
+    assert page.get_by_role("heading", name="To-do").is_visible()
     assert page.locator(".task-band .thread").count() >= 2
     assert page.locator(".task-band a[href*='people']").count() >= 1
 
@@ -1364,7 +1363,7 @@ def test_empty_and_partial_waiting_states_show_only_open_counts(reader, mine, th
         page.locator('.others .waiting-more').click()
     else:
         page.evaluate("location.hash = 'view=open'", isolated_context=False)
-    page.get_by_role('heading', name='Open threads', exact=True).wait_for()
+    page.get_by_role('heading', name='To-do', exact=True).wait_for()
     assert 'Nothing here.' not in page.locator('#main').inner_text()
     assert '0 waiting' not in page.locator('#main').inner_text()
     assert page.locator('.task-band').count() == bool(mine) + bool(theirs)
@@ -2209,16 +2208,15 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     rows = page.locator('#nav > a')
     names = rows.evaluate_all("rows => rows.map(row => row.getAttribute('aria-label'))")
     # #2961: each name starts with the word you see (Orgs · Organisations)
-    assert names == ['Today', 'Waiting on you', 'People', 'Orgs · Organisations', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills',
-                     'Changes · Memory changes']
-    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == [
-        'Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills', 'Changes']
+    # #3669: the places are Home, Bots and Memory (this notebook has no bot yet).
+    assert names == ['Home', 'Memory']
+    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == ['Home', 'Memory']
     more = [text.strip() for text in page.locator('#rail-more a').all_inner_texts()]
     assert more == [] and not page.locator('.nav.more').is_visible()  # the rail is filled before anything folds
     assert not {'Graph', 'Activity', 'Questions & connections'} & set(names + more)  # D-02, D-03
-    # Only Waiting on you carries a number; a category's size is not a task.
+    # Only what waits on you carries a number, on Home (#3669); a category's size is not a task.
     counted = page.locator('#nav a').evaluate_all("rows => rows.filter(row => row.querySelector('.n')).map(row => row.getAttribute('href'))")
-    assert counted == ['#view=open']
+    assert counted == ['#']
     assert int(page.locator('#nav a[href="#view=open"] .n.waiting').inner_text()) > 0
     style = rows.evaluate_all("""rows => rows.map(row => {
       const s = getComputedStyle(row);
@@ -2252,7 +2250,7 @@ def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
     foot.locator('.language-switch').get_by_role('button', name='中文', exact=True).click()
     page.wait_for_function('document.documentElement.lang === "zh"')
     assert page.locator('#foot .version').inner_text() == 'co ' + __version__  # en and zh the same
-    assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('等你处理')
+    assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('待办')
     page.locator('#foot .language-switch').get_by_role('button', name='EN', exact=True).click()
     page.wait_for_function('document.documentElement.lang === "en"')
     # Privacy is the top bar's control now (#2840), not a settings switch: one control, not two.
@@ -2598,13 +2596,13 @@ def test_shared_thread_appears_once_on_home_and_open_with_also_on(reader, tmp_pa
     page.screenshot(path=str(tmp_path / 'deduped-home.png'), full_page=True)
     # Hash navigation preserves the injected notebook records.
     page.evaluate("location.hash = 'view=open'", isolated_context=False)
-    page.get_by_role('heading', name='Open threads', exact=True).wait_for()
+    page.get_by_role('heading', name='To-do', exact=True).wait_for()
     rows = page.locator('.task-band .thread.mine')
     shared = rows.filter(has_text='Letter of Support draft')
     assert shared.count() == 1
     assert shared.locator('.who a').inner_text() == 'Mara Ostrowski'
     assert shared.locator('.also-on').inner_text() == 'Also on Tomás Reyes'
-    assert page.locator('#nav a[href="#view=open"] .n.waiting').inner_text() == str(rows.count())
+    assert page.locator('#nav a[href="#view=open"] .n.waiting').inner_text() == str(rows.count())  # on To-do (#3712)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=str(tmp_path / 'deduped-open.png'), full_page=True)
     shared.locator('.also-on a').click()
@@ -3513,7 +3511,7 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
     page.wait_for_function(r'document.documentElement.lang === "zh"')
     if width < 600:
         page.locator('.nav-toggle').click()  # N3: the phone's 更多 tab opens every place
-    assert page.locator('#nav a[href="#c=people"]').get_attribute('aria-label') == '人物'
+    assert page.locator('#nav a[href="#view=memory"]').get_attribute('aria-label') == '记忆'  # People lives in Memory (#3669)
     prose = r'''node => {
       const copy = node.cloneNode(true); copy.querySelectorAll('.cite').forEach(n => n.remove());
       return copy.textContent;
@@ -3524,7 +3522,7 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
     page.locator('.settings-open').click()
     page.locator('.language-switch').get_by_role('button', name='EN', exact=True).click()
     page.keyboard.press('Escape')
-    assert page.locator('#nav a[href="#c=people"]').get_attribute('aria-label') == 'People'
+    assert page.locator('#nav a[href="#view=memory"]').get_attribute('aria-label') == 'Memory'
     page.locator('details.deep-note').evaluate('d => d.open = true')
     assert page.locator('.deep-note .note > p').first.inner_text() != ''
     page.locator('details.deep-note').evaluate('d => d.open = true')
@@ -3539,7 +3537,8 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     if width < 600:
         page.locator('.nav-toggle').click()
-    page.locator('#nav a[href="#c=people"]').click()
+    page.locator('#nav a[href="#view=memory"]').click()
+    page.locator('#main .hub a[href="#c=people"]').click()
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     # Avoid sharing this deliberate preference with another file:// fixture test.
     page.evaluate(r'''() => localStorage.removeItem('co-rem-ui-language')''')
@@ -3775,7 +3774,7 @@ def test_audited_lists_keep_chrome_concise_and_prose_as_written(reader, width, l
     if language == 'zh':
         assert '等你处理' in page.locator('.lede').inner_text()
         assert 'Newest' not in page.locator('.lede').inner_text()
-        assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('等你处理')
+        assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('待办')  # what waits on you is To-do's (#3712)
     # The date sits beside the body on a desktop; on a phone it goes under the title so the body
     # keeps the full width (polish, 1.9.3).
     assert page.locator('.task-band .thread').first.evaluate(r'''(node, wide) => {
@@ -5412,7 +5411,7 @@ def test_project_directory_has_one_typeface_no_green_and_no_overflow(reader, vie
     total = page.evaluate("inCategory('projects').length", isolated_context=False)
     expect(page.locator(".pd-count")).to_have_text(str(total))  # sub-projects count
     # Owner, 2026-11-09 (sidebar in Fuse): the rail carries no category counts; the title is the count's home.
-    expect(page.locator('#nav a[href="#c=projects"] .n')).to_have_count(0)
+    expect(page.locator('#nav a[href="#view=memory"] .n')).to_have_count(0)  # Projects lives in Memory (#3669)
     expect(page.locator(".pd-views [aria-current='page']")).to_have_text({"timeline": "Timeline", "list": "List", "board": "Board"}[view])
     if view == "board":
         expect(page.locator(".pd-colm h2 > span")).to_have_text(["Active", "Waiting", "Quiet", "Done"])
@@ -6142,15 +6141,16 @@ def test_today_says_what_rem_did_overnight_beside_who_is_waiting(reader, width):
     page.evaluate("""() => {
       const people = REM.records.filter(r => r.category === 'people' && r.path !== REM.owner).slice(0, 2);
       const o = (kind, r, n) => ({key: r.path + n, record: r.path, title: r.title, kind});
+      REM.night_counts = {prepared: 2, no_reply: 1};
       REM.night_outcomes = [o('prepared', people[0], 1), o('prepared', people[0], 1), o('prepared', people[1], 2), o('no_reply', people[1], 3)];
       render();
     }""", isolated_context=False)
     done = page.locator("#night-sheet .night-done")
     # In the night block on a wide screen since sprint T3; on a phone it follows the queue, so Send stays in reach (D-10).
     line = page.locator(".night-card .closed, .side .closed").first
-    assert line.inner_text().startswith("REM handled 3 things overnight")
+    assert line.inner_text().startswith("REM handled 3 things")
     line.locator(".link-btn").click()
-    assert page.locator("#night-title").inner_text() == "What REM did overnight"
+    assert page.locator("#night-title").inner_text() == "What REM handled"
     # Each line counts items, so the lines add up to the side line's number (sprint 13); the people are named.
     assert done.locator("li b").all_inner_texts() == ["2 things have a reply drafted", "1 thing needs no reply"]
     assert done.locator("li").first.locator("a").count() == 2

@@ -32,6 +32,21 @@ Usage:
 import httpx
 
 
+def _hostname(href: str) -> str:
+    """Return the lowercase host of a link, or "" for a relative or malformed one.
+
+    Matching the whole href made every URL that merely mentions a platform count
+    as one: https://notwitter.com/... was reported as a Twitter link, and a
+    relative path like /twitter.com/about matched too.
+    """
+    from urllib.parse import urlparse
+
+    try:
+        return (urlparse(href).hostname or '').lower()
+    except ValueError:
+        return ''
+
+
 class WebFetch:
     """Web fetching tool with single-responsibility functions."""
 
@@ -168,9 +183,11 @@ class WebFetch:
 
         social = {}
         for link in links:
-            href = link['href'].lower()
-            for platform, patterns in social_patterns.items():
-                if any(p in href for p in patterns):
+            host = _hostname(link['href'])
+            if not host:
+                continue
+            for platform, domains in social_patterns.items():
+                if any(host == domain or host.endswith('.' + domain) for domain in domains):
                     social[platform] = link['href']
                     break
         return social

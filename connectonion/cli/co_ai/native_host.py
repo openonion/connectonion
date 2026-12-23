@@ -1,10 +1,12 @@
-"""A hosted Codex or Claude Code turn uses the native plugin directly, never an outer model.
+"""A hosted Codex, Claude Code or Antigravity turn uses the native plugin directly, never an outer model.
 
 `model:` in .co/host.yaml picks what a Host serves (#3170):
 
     model: codex                  native Codex, the account you are logged into
     model: claude-code            native Claude Code, the account you are logged into
     model: claude-code/<model>    native Claude Code on that model (codex/<model> too)
+    model: antigravity            native Antigravity (agy), the Google account you are signed into
+    model: antigravity/<model>    native Antigravity on that model (`agy models`)
     model: co/gemini-4-hydrogen   the co-ai agent on that model (the default)
 
 A `restricted:` block beside `model: claude-code/<model>` makes that Claude Code
@@ -24,7 +26,7 @@ import yaml
 from ...core.agent import Agent
 from ...core.llm import LLM
 from ...core.usage import DEFAULT_MODEL
-from ...plugins.coding_agents import ClaudeCodePlugin, CodexPlugin
+from ...plugins.coding_agents import AntigravityPlugin, ClaudeCodePlugin, CodexPlugin
 from ...useful_tools.claude_code import ClaudeRestriction
 
 
@@ -51,6 +53,8 @@ class _NativeHostAgent(Agent):
     provider = ''
     tool = ''
     login_command = ''
+    # How the provider says its owner is signed out.
+    login_words = ('not logged in',)
 
     def __init__(self, name: str, plugin, *, co_dir: Path, model: str, label: str):
         self.native_model = model
@@ -63,40 +67,125 @@ class _NativeHostAgent(Agent):
             raise ValueError(f'{self.name} currently accepts text tasks; transcribe selected audio first')
         return super().input(prompt, **kwargs)
 
+    def _runtime_prompt(self, thread, prompt=None):
+        if prompt is None:
+            prompt = self.current_session['user_prompt']
+        if not hasattr(self, 'bot_card'):
+            return prompt
+        body, revision, session_id, root = self.bot_card
+        if thread and self.current_session.get('bot_card_rev') == revision:
+            return prompt
+        return (f"{body}\nWhen a Task needs the owner's decision, call connectonion.rem.task_records.ask "
+                f"with notebook root {root}, the Task id, who='bots/{session_id[4:]}', the question and "
+                f"from_='{session_id}'.\n\n{prompt}")
+
     def _run_iteration_loop(self, max_iterations):
         self.current_session['iteration'] = 1
         self._invoke_events('before_iteration')
+        thread = self._native_thread()
+        steerable = self.provider == 'codex' and hasattr(self, 'bot_card') and self.io is not None
+        if steerable:
+            self.io.open_runtime_inputs()
+        text = self._run_native(self.current_session['user_prompt'], thread)
+        while steerable and (pending := self.io.finish_runtime_inputs()):
+            for message in pending:
+                self.record_bot_input(message)
+                thread = self._native_thread()
+                text = self._run_native(message['prompt'], thread)
+        self._invoke_events('after_iteration')
+        return text, 'natural'
+
+    def record_bot_input(self, message):
+        self.current_session['messages'].append({'role': 'user', 'content': message['prompt']})
+        self._record_trace({'type': 'user_input', 'id': message['id'], 'content': message['prompt'],
+                            'runtime_input': True, 'turn': self.current_session['turn']})
+
+    def _run_native(self, prompt, thread):
+        from ...rem.bot_files import output_folder
+        with output_folder(hasattr(self, 'bot_card')) as folder:
+            if folder:
+                prompt = (f'REM output folder: {json.dumps(str(folder))}\n'
+                          'Only when returning files, write final copies directly there for this reply. '
+                          'No links or subfolders. Up to 5 files and 3 MB total. Mention file names only, '
+                          'never the temporary path. Do not send externally.\n\n' + prompt)
+            elif hasattr(self, 'bot_card'):
+                prompt = 'File delivery unavailable this turn. Reply in text only.\n\n' + prompt
+            return self._finish_native(self._runtime_prompt(thread, prompt), thread, folder)
+
+    def _finish_native(self, prompt, thread, folder):
+        from ...rem.bot_files import capture
+        from ...rem.files import RemError
+        files = []
         result = self.execute_tool(self.tool, {
-            'prompt': self.current_session['user_prompt'], 'model': self.native_model,
-            'session_id': self._native_thread(),
+            'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })
         if result['status'] != 'success':
             text = self._failure_reply(_provider_error(result['result']))
         else:
-            text = self._completed_text(result['result'])
-        self.current_session['messages'].append({'role': 'assistant', 'content': text, 'id': self._next_trace_id()})
-        self._invoke_events('after_iteration')
-        return text, 'natural'
+            text = self._completed_text(result['result'], allow_blank=folder is not None)
+            if hasattr(self, 'bot_card'):
+                self.current_session['bot_card_rev'] = self.bot_card[1]
+            if folder:
+                text = text.replace(str(folder), '[REM]')
+                try:
+                    files = capture(self.bot_card[3], folder)
+                except (RemError, OSError):
+                    text += '\n\nREM could not attach these files. Retry with up to 5 regular files (3 MB total).'
+        if not text:
+            if not files:
+                raise RuntimeError(f'{self.name} did not return a completed text answer')
+            text = '📎 ' + ', '.join(item['name'] for item in files)
+        message = {'role': 'assistant', 'content': text, 'id': self._next_trace_id()}
+        if files:
+            message['rem_files'] = files
+        self.current_session['messages'].append(message)
+        return text
 
-    def _completed_text(self, raw) -> str:
+    def _completed_text(self, raw, *, allow_blank=False) -> str:
         try:
             answer = json.loads(raw)
         except (ValueError, TypeError):
             raise RuntimeError(f'{self.name} returned an invalid result') from None
         text = self._answer_text(answer) if isinstance(answer, dict) else None
-        if not text:
+        if text is None or (not text and not allow_blank):
             raise RuntimeError(f'{self.name} did not return a completed text answer')
         return text
 
     def _failure_reply(self, error: str) -> str:
         """A missing login is the owner's to fix, so it is the reply; anything else is a failed turn (#3215)."""
-        if self.login_command and 'not logged in' in error.lower():
+        if self.login_command and any(words in error.lower() for words in self.login_words):
             return (f'{self.name} is not logged in for this user. '
                     f'Next: run `{self.login_command}` on this computer, then send your message again.')
         raise RuntimeError(f'{self.name} task did not complete: {error or "inspect the provider result"}')
 
     def _answer_text(self, answer: dict) -> str | None:
         raise NotImplementedError
+
+    def bot_turn_prompt(self, prompt: str) -> str:
+        # The current owner message is already in prompt. Only carry visible
+        # prior messages, never tool traces or hidden system reminders.
+        from ...rem.work import MARK, display
+
+        history = []
+        remaining = 24000
+        messages = self.current_session.get('messages', [])
+        for index in range(len(messages) - 2, -1, -1):
+            item = messages[index]
+            text = item.get('content')
+            if (item.get('internal') or item.get('role') not in ('user', 'assistant')
+                    or not isinstance(text, str) or not text.strip()):
+                continue
+            if item['role'] == 'user' and MARK in text:
+                text = display(text)
+            history.append({'role': item['role'], 'text': text[-remaining:]})
+            remaining -= len(text)
+            if remaining <= 0 or len(history) >= 32:
+                break
+        if not history:
+            return prompt
+        transcript = json.dumps(history[::-1], ensure_ascii=False)
+        return ("Previous REM messages for context only. Do not repeat prior actions.\n"
+                f"{transcript}\n\nCurrent Bot instructions and owner request:\n{prompt}")
 
     def _native_thread(self):
         for event in reversed(self.current_session.get('trace', [])):
@@ -126,13 +215,22 @@ class NativeCodexHostAgent(_NativeHostAgent):
     provider = 'codex'
     tool = 'codex'
 
-    def __init__(self, workspace: Path, *, co_dir: Path, model: str = ''):
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = ''):
+        self.token_provider = provider
         super().__init__('Mac Codex', CodexPlugin(workspace=workspace, use_host_permissions=True),
                          co_dir=co_dir, model=model, label=_label('codex', model))
 
+    @property
+    def ephemeral_codex(self) -> bool:
+        return hasattr(self, 'bot_card')
+
+    def _native_thread(self):
+        return '' if self.ephemeral_codex else super()._native_thread()
+
     def _answer_text(self, answer: dict) -> str | None:
         if (answer.get('error') or answer.get('exit_code') not in (None, 0)
-                or answer.get('status') == 'cancelled' or not isinstance(answer.get('last_message'), str)):
+                or answer.get('status') not in (None, '', 'completed', 'success', 'ok')
+                or not isinstance(answer.get('last_message'), str)):
             return None
         return answer['last_message'].strip() and answer['last_message']
 
@@ -142,8 +240,9 @@ class NativeClaudeHostAgent(_NativeHostAgent):
     tool = 'claude_code'
     login_command = 'claude auth login'
 
-    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '',
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = '',
                  restriction: ClaudeRestriction | None = None):
+        self.token_provider = provider
         plugin = ClaudeCodePlugin(workspace=workspace, use_host_permissions=True, restriction=restriction)
         super().__init__('Claude Code', plugin, co_dir=co_dir, model=model, label=_label('claude-code', model))
         # What the Control Center lists under Capabilities: these skills are the
@@ -156,7 +255,36 @@ class NativeClaudeHostAgent(_NativeHostAgent):
         return answer['result'].strip() and answer['result']
 
 
-NATIVE_MODELS = {'codex': NativeCodexHostAgent, 'claude-code': NativeClaudeHostAgent}
+class NativeAntigravityHostAgent(_NativeHostAgent):
+    provider = 'antigravity'
+    tool = 'antigravity'
+    login_command = 'agy login'
+    login_words = ('not logged in', 'not signed in', 'authentication required')
+
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = ''):
+        # agy signs in with one Google account; there is no other provider to pick.
+        self.token_provider = provider
+        super().__init__('Antigravity', AntigravityPlugin(workspace=workspace, use_host_permissions=True),
+                         co_dir=co_dir, model=model, label=_label('antigravity', model))
+
+    def _failure_reply(self, error: str) -> str:
+        if 'authentication failed or timed out' in error.lower():
+            return ('Antigravity could not verify your account. On the Host, run '
+                    '`agy login --status` and sign in with `agy login` if needed. Then retry your message.')
+        return super()._failure_reply(error)
+
+    def _native_thread(self):
+        # A prior agy thread misses intervening turns served by another engine.
+        return '' if hasattr(self, 'bot_card') else super()._native_thread()
+
+    def _answer_text(self, answer: dict) -> str | None:
+        if answer.get('error') or answer.get('status') != 'completed' or not isinstance(answer.get('result'), str):
+            return None
+        return answer['result'].strip() and answer['result']
+
+
+NATIVE_MODELS = {'codex': NativeCodexHostAgent, 'claude-code': NativeClaudeHostAgent,
+                 'antigravity': NativeAntigravityHostAgent}
 
 
 def _host_config(co_dir: Path) -> dict:
@@ -172,12 +300,15 @@ def configured_model(co_dir: Path) -> str:
     if model is None:
         return DEFAULT_MODEL
     if not isinstance(model, str) or not model.strip():
-        raise ValueError(f"model in {path} must be a model name, codex or claude-code")
+        raise ValueError(f"model in {path} must be a model name, codex, claude-code or antigravity")
     return model.strip()
 
 
 def native_provider(model: str) -> tuple[str, str] | None:
-    """`claude-code/claude-sonnet-4-5` -> ('claude-code', 'claude-sonnet-4-5'); None for a non-native model."""
+    """`claude-code/claude-sonnet-4-5` -> ('claude-code', 'claude-sonnet-4-5'); None for a non-native model.
+
+    `antigravity/gemini-4-hydrogen-medium` is ('antigravity', 'gemini-4-hydrogen-medium').
+    """
     provider, _, native_model = model.partition('/')
     if provider not in NATIVE_MODELS:
         return None
@@ -240,18 +371,36 @@ def _text(block: dict, key: str) -> str:
     return value.strip()
 
 
-def host_agent_factory(project: Path, co_dir: Path, model: str | None = None):
+def host_agent_factory(project: Path, co_dir: Path, model: str | None = None, *, rem_root=None):
     """The per-conversation agent factory for a Host whose model is one config line."""
     model = model or configured_model(co_dir)
     native = native_provider(model)
     restriction = configured_restriction(co_dir)
     if restriction is not None and (not native or native[0] != 'claude-code' or not native[1]):
         raise ValueError(f'restricted: needs model: claude-code/<model> in host.yaml, not {model}')
-    if restriction is not None:
-        return lambda: NativeClaudeHostAgent(Path(project), co_dir=Path(co_dir), model=native[1],
-                                             restriction=restriction)
-    if native:
-        provider, native_model = native
-        return lambda: NATIVE_MODELS[provider](Path(project), co_dir=Path(co_dir), model=native_model)
-    from .agent import create_agent
-    return lambda: create_agent(model=model, co_dir=Path(co_dir), role='coding')
+    def factory(session_id=None):
+        if isinstance(session_id, str) and session_id.startswith('bot-'):
+            from ...rem.bots import session_card
+            root = factory.rem_root
+            if root is None:
+                raise ValueError('Bot sessions require a REM notebook.')
+            fields, body, revision = session_card(root, session_id)
+            harness = fields.get('harness', 'codex')
+            harness = 'claude-code' if harness == 'claude' else harness
+            if restriction and harness != 'claude-code':
+                raise ValueError("Restricted Claude Host requires a Claude Code Bot.")
+            options = {'restriction': restriction} if restriction else {}
+            agent = NATIVE_MODELS[harness](Path(project), co_dir=Path(co_dir), model=fields.get('model', ''),
+                                           provider=fields.get('provider', ''), **options)
+            agent.bot_card = body, revision, session_id, root
+            return agent
+        if native:
+            options = {'restriction': restriction} if restriction else {}
+            return NATIVE_MODELS[native[0]](Path(project), co_dir=Path(co_dir), model=native[1], **options)
+        from .agent import create_agent
+        return create_agent(model=model, co_dir=Path(co_dir), role='coding')
+
+    factory.rem_root = rem_root or Path(co_dir) / 'rem'
+    factory.bot_engine_restricted = restriction is not None
+    factory.per_session = True
+    return factory

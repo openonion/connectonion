@@ -196,3 +196,55 @@ def test_an_unreadable_source_is_recorded_not_fatal(tmp_path, monkeypatch):
     monkeypatch.setattr("connectonion.rem.chat.wechat_people", broken)
     assert onboard.run_due(tmp_path, SUBS, night=True) == []
     assert "not readable" in onboard.summary(tmp_path, "wechat")["error"]
+
+
+def test_late_synced_wechat_reaches_the_nightly_queue_after_the_last_round(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from connectonion.rem import native_round, people_pages, service
+    from connectonion.rem.files import Notebook
+
+    _notebook(tmp_path)
+    book = Notebook(tmp_path)
+    record = "people/late-chat.md"
+    book.stub_person(record, "Late Chat", ["wxid_late"])
+    today = datetime.now(timezone.utc)
+    book.write(record, "# Late Chat\n\nA previous update. [1]\n\n- Also known as: wxid_late\n\n"
+               f"Investigation: investigated {(today - timedelta(days=5)).date()}\n\n"
+               "## Sources\n- [1] gmail:deadbeef0000\n")
+    monkeypatch.setattr(service, "now", lambda: today - timedelta(days=6))
+    onboard.queue_first(tmp_path, "wechat", [record])
+    people_pages.mark_investigated(tmp_path, record, today - timedelta(days=5))
+    onboard.record_activity(tmp_path, [{"address": "wxid_late", "last": (today - timedelta(days=2)).isoformat(),
+                                        "sent": 2, "received": 3}])
+    monkeypatch.setattr(native_round, "_admit_correspondents", lambda *args: None)
+    monkeypatch.setattr(service, "now", lambda: today)
+    log = {"phase": "daily-update", "started_at": (today - timedelta(days=1)).isoformat()}
+    job = next(row for row in native_round._jobs(tmp_path, False, [log], {}) if row["record"] == record)
+    assert job["mode"] == "update" and job["mails"] == 5
+
+
+def test_unreadable_wechat_backfill_leaves_the_reader_available(tmp_path, monkeypatch):
+    from connectonion.rem import service
+    from connectonion.rem.files import Notebook
+
+    Notebook(tmp_path).stub_person("people/mara.md", "Mara", ["wxid_mara"])
+    monkeypatch.setattr(service, "subscriptions", lambda root: SUBS)
+
+    def unreadable(*args, **kwargs):
+        raise RemError("Contact database unavailable")
+
+    monkeypatch.setattr("connectonion.rem.chat.wechat_people", unreadable)
+    assert onboard.backfill(tmp_path) == []
+    assert "Contact database unavailable" in onboard.summary(tmp_path, "wechat")["error"]
+
+
+def test_ambiguous_wechat_names_never_share_a_page(tmp_path, monkeypatch):
+    _notebook(tmp_path)
+    namesakes = [{**CONTACTS[0], "address": address} for address in ("wxid_first", "wxid_second")]
+    monkeypatch.setattr("connectonion.rem.chat.wechat_people", lambda **kwargs: namesakes)
+    created = onboard.run_due(tmp_path, SUBS, night=True)
+    assert len(created) == 2
+    pages = {person["path"]: person["aliases"] for person in Notebook(tmp_path).people()}
+    assert {tuple(pages[record]) for record in created} == {("wxid_first",), ("wxid_second",)}
+    assert not ({"wxid_first", "wxid_second"} & set(pages[MAIL_PERSON]))
+    assert onboard.run_due(tmp_path, SUBS, night=True) == []

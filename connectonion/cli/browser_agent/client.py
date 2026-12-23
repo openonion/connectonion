@@ -9,6 +9,7 @@ LLM-Note:
   Errors: _connect() retries transient refusal/backpressure and never unlinks an endpoint whose recorded owner is alive; only a truly stale POSIX socket is removed | missing endpoint → spawn daemon and wait until ready or timeout | setup RuntimeErrors become one clean stderr line, never a traceback containing HMAC-path locals | daemon death, overload shedding, or disconnect mid-request becomes a clean exit 1
 """
 
+import errno
 import functools
 import inspect
 import os
@@ -183,6 +184,26 @@ CONNECT_DEADLINE = 10
 
 class _DaemonNotAnswering(RuntimeError):
     """The daemon's process is alive but it does not accept or answer."""
+
+
+def _connect_denied(sock_path: str, exc: OSError) -> str:
+    """Say that this process may not open the daemon's socket, and why that is not "busy".
+
+    A process sandbox (Codex's workspace-write, macOS seatbelt) refuses the
+    connect with EPERM/EACCES. That was reported as "connection capacity" after
+    a 15 s spawn wait, so agents asked someone to free a browser nobody was
+    using (#3790).
+    """
+    pid = _owner_pid(sock_path)
+    who = f"The browser daemon (pid {pid})" if pid else "The browser daemon"
+    return (
+        f"{who} is running, but this process may not connect to its socket "
+        f"({sock_path}): {exc.strerror or exc}.\n"
+        "This is usually a sandbox around the calling program (for example Codex's "
+        "workspace-write sandbox), not a busy browser.\n"
+        "Next: allow this command to reach that socket (run it outside the sandbox, "
+        "or allow local socket access in the sandbox settings), then run it again"
+    )
 
 
 class _Proc:
@@ -397,8 +418,12 @@ def _connect_posix(sock_path: str):
             if not _owner_alive(sock_path):
                 return None  # stale socket, nobody home — don't burn the retry window
             time.sleep(0.1)
-        except OSError:
+        except OSError as exc:
             conn.close()
+            if exc.errno in (errno.EACCES, errno.EPERM) and _owner_alive(sock_path):
+                # Not "nobody home" and not "busy": this process is not allowed
+                # to connect. Spawning another daemon cannot change that.
+                raise RuntimeError(_connect_denied(sock_path, exc)) from None
             # ConnectionRefused (handled above) is the only error that means
             # "nobody is listening". Any other OSError — EACCES from a process
             # sandbox, EMFILE, ENOBUFS — says nothing about whether the daemon
@@ -486,14 +511,12 @@ def _spawn_daemon(
 def _caller() -> str:
     """Stable-per-agent identity so the daemon can say WHO occupies a tab.
 
-    CO_WHO wins (set it to name yourself); a Claude Code session is identified by
-    its job dir; otherwise anonymous — anonymous callers get no contention guard,
-    so concurrent agents should set CO_WHO or use named tabs.
+    CO_WHO when set; otherwise none. Each agent names itself when it opens its
+    tab (`tab open NAME --who W --for P`), and every command after that names
+    the tab, so the tab name is enough (#2297). No session id stands in for a
+    name: an agent that never opened a tab has none.
     """
-    who = os.environ.get("CO_WHO")
-    if not who:
-        job = os.environ.get("CLAUDE_JOB_DIR")
-        who = f"claude-{Path(job).name}" if job else ""
+    who = os.environ.get("CO_WHO") or ""
     # Only trim surrounding whitespace — the JSON envelope carries any inner character
     # safely, so distinct names like "agent 1"/"agent-1" must stay distinct.
     return who.strip()
@@ -602,6 +625,20 @@ def _oip_command(line: str, *, caller: str, account: str, tab, engine: str):
         ),
         destination,
     )
+
+
+def _says_no_browser(payload: str) -> bool:
+    """Whether a warm daemon's answer means no browser is on disk.
+
+    A launch failure reaches the client in two shapes: the launcher's own
+    advice ("No browser is installed for this user") and, when the launch
+    happens inside a tab that `tab open` already made, the page error
+    ("go_to failed in the page: Executable doesn't exist at ...").
+    Since every page command now needs `tab open` first, the first page
+    command on a fresh machine meets a warm daemon, so both have to count.
+    """
+    return ("No browser is installed for this user" in payload
+            or "xecutable doesn't exist" in payload)
 
 
 def _ensure_browser_ready(line: str) -> bool:
@@ -781,15 +818,16 @@ def _request_with_identity(
                     return 0, "No browser is open — nothing to close."
                 if "--json" in words:
                     return 0, "[]"
-                return 0, "No tabs: no browser is open. Next: co browser go_to <url>"
+                return 0, ('No tabs: no browser is open. Next: '
+                           'co browser tab open my-tab --who <your-name> --for "<what you are doing>"')
             verb = words[:1]
             if target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path):
                 # With no daemon there is no browser, and the answer is the one
                 # the daemon would give. Starting a daemon to give it also
                 # fixed its window mode: `get_current_url` started a headed
                 # one, and the `--headless go_to` after it opened a window.
-                flag = "" if tab is None else f" -t {shlex.quote(tab)}"
-                return 3, f"the browser is not open. Next: co browser{flag} go_to <url>"
+                return 3, (f"the browser is not open. Next: co browser -t {shlex.quote(tab or 'my-tab')} "
+                           f"go_to <url>")
             if effective_engine != "onion":
                 _ensure_browser_ready(line)  # system or auto fallback needs this
             spawned = True
@@ -958,7 +996,7 @@ def _request_with_identity(
                 "Browser closed, but its daemon did not stop within 15 seconds — "
                 "try again"
             )
-        return 0, payload
+        return 0, _with_older_daemon_note(line, 0, payload)
     # A warm daemon reached the launcher and found no browser. The cold-start
     # provisioning above was skipped because the connect succeeded, so without
     # this every page command on this box fails identically forever. The daemon's
@@ -967,7 +1005,7 @@ def _request_with_identity(
     if (
         pinned_pid is None
         and effective_engine != "onion"
-        and "No browser is installed for this user" in payload
+        and _says_no_browser(payload)
         and not _provisioned
     ):
         if _ensure_browser_ready(line):
@@ -985,6 +1023,21 @@ def _request_with_identity(
             )
 
     return code, payload
+
+
+def _with_older_daemon_note(line: str, code: int, payload):
+    """Say so when `status` came from a daemon older than its own staleness check.
+
+    A daemon started before 1.9.9a1 prints no `Daemon:` line, no profile
+    directory and no PID, and cannot say it is out of date; `status` then
+    looked like #3622 was never fixed, from a daemon that had run for five days.
+    """
+    if code != 0 or not isinstance(payload, str) or line.split()[:1] != ["status"] or "Daemon: pid" in payload:
+        return payload
+    return (payload.rstrip("\n") + "\n\nThis browser daemon predates ConnectOnion 1.9.9a1, so this "
+            "status leaves out its version, profile directory and PID.\n"
+            "Next: co browser close when nobody is using it   (the next command starts one on the installed co; "
+            "logins are kept in the profile)")
 
 
 def _answer_while_alive(receive, conn, deadline: float, *, alive):
@@ -1165,7 +1218,7 @@ def _run_instruction(line: str, headless: bool, tab: str, engine_mode: str = "au
         )
     tokens = shlex.split(line)
     if len(tokens) != 1 or not tokens[0].strip():
-        return 2, 'usage: co browser "<instruction>"'
+        return 2, 'usage: co browser -t <tab> "<instruction>"'
     command = tokens[0]
 
     from .agent import build_browser_agent, resolve_api_key
@@ -1194,7 +1247,14 @@ def send(line: str, headless: bool = False, tab: str = None,
         return 2
 
     if tokens[:1] == ["do"]:
-        code, payload = 2, 'The do verb was removed. Run: co browser "<instruction>"'
+        code, payload = 2, 'The do verb was removed. Run: co browser -t <tab> "<instruction>"'
+    elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]) and tab is None:
+        # Refuse before the model starts, so an unnamed task costs nothing (#2297).
+        code, payload = 2, (
+            "Name your tab first: a task runs in a tab of its own, the main tab included.\n"
+            '  1. co browser tab open my-tab --who <your-name> --for "<what you are doing>"\n'
+            f"  2. co browser -t my-tab {shlex.quote(tokens[0])}"
+        )
     elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]):
         code, payload = (
             _run_instruction(line, headless, tab)

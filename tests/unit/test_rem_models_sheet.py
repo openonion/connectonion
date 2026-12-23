@@ -19,9 +19,9 @@ def _source():
     """The sheet's functions, and the zh block this round wrote (`t()` falls back to the English key)."""
     page = (Path(__file__).resolve().parents[2] / "connectonion/rem/reader_ui/scripts/rail_and_settings.js").read_text()
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0) for name in NAMES)
-    blocks = re.findall(r"Object\.assign\(UI\.zh, (\{[\s\S]*?\n\})\);", page)
-    assert len(blocks) == 1
-    return functions, blocks[0]
+    blocks = re.findall(r"Object\.assign\(UI\.zh, (\{[\s\S]*?\})\);", page)
+    translations = {key: value for block in blocks for key, value in json.loads(block).items()}
+    return functions, json.dumps(translations, ensure_ascii=False)
 
 
 def _run(body, *, data, live, language="en"):

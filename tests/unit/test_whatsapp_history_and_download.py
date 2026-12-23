@@ -191,6 +191,30 @@ def stored(inbox, **record):
                                  **record}) + "\n")
 
 
+class FakeStream:
+    """httpx.stream's response, in chunks, for the streamed download (#3079)."""
+
+    def __init__(self, blob=b"", status=200, chunk=7):
+        self.blob, self.status_code, self.chunk = blob, status, chunk
+        self.headers = {"content-length": str(len(blob))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_bytes(self, size):
+        for at in range(0, len(self.blob), self.chunk):
+            yield self.blob[at:at + self.chunk]
+
+
+def serve(monkeypatch, blob=b"", status=200):
+    import httpx
+
+    monkeypatch.setattr(httpx, "stream", lambda *a, **k: FakeStream(blob, status))
+
+
 def run_download(*args):
     try:
         whatsapp_commands.handle_download(*args)
@@ -204,7 +228,7 @@ def test_download_fetches_a_stored_document_with_its_extension(tmp_path, monkeyp
     variant.fileName = "rates.pdf"
     inbox = Inbox("whatsapp")
     stored(inbox, id="3EB0D1", kind="document", attachments=[media.reference(variant, "document")])
-    monkeypatch.setattr(media, "fetch", lambda ref: blob)
+    serve(monkeypatch, blob)
 
     assert run_download("3EB0D1", str(tmp_path / "out")) == 0
     saved = tmp_path / "out" / "3EB0D1.pdf"
@@ -218,10 +242,7 @@ def test_download_says_which_failure_it_is(monkeypatch, capsys):
     stored(inbox, id="3EB0OLD", kind="image")
     stored(inbox, id="3EB0GONE", kind="image", attachments=[media.reference(variant, "image")])
 
-    def gone(ref):
-        raise media.MediaGone("WhatsApp no longer has this file")
-
-    monkeypatch.setattr(media, "fetch", gone)
+    serve(monkeypatch, status=404)
     assert run_download("3EB0T") == 1
     assert run_download("3EB0OLD") == 1
     assert run_download("3EB0GONE") == whatsapp_commands.EXIT_GONE == 4
@@ -311,3 +332,59 @@ def test_the_sdk_pieces_used_are_the_sdks():
     )
     result = subprocess.run([sys.executable, "-c", check], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_large_document_streams_to_disk_and_every_hash_is_checked(tmp_path, monkeypatch, capsys):
+    plain = os.urandom(300_001)    # not a multiple of the block size; split across many chunks
+    blob, variant = encrypt(plain, "WhatsApp Document Keys")
+    variant.fileName = "original.mov"
+    stored(Inbox("whatsapp"), id="3EB0BIG", kind="document", attachments=[media.reference(variant, "document")])
+    serve(monkeypatch, blob)
+
+    assert run_download("3EB0BIG", str(tmp_path / "out")) == 0
+    saved = tmp_path / "out" / "3EB0BIG.mov"
+    assert saved.read_bytes() == plain
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["3EB0BIG.mov"]   # no .part left behind
+
+
+def test_a_tampered_stream_leaves_no_file(tmp_path, monkeypatch, capsys):
+    blob, variant = encrypt(b"%PDF fictional", "WhatsApp Document Keys")
+    variant.fileName = "rates.pdf"
+    ref = {**media.reference(variant, "document"), "file_enc_sha256": ""}
+    stored(Inbox("whatsapp"), id="3EB0BAD", kind="document", attachments=[ref])
+    serve(monkeypatch, blob[:-1] + bytes([blob[-1] ^ 1]))
+
+    assert run_download("3EB0BAD", str(tmp_path / "out")) != 0
+    assert list((tmp_path / "out").iterdir()) == []
+    assert "MAC" in capsys.readouterr().err
+
+
+def test_max_size_refuses_before_writing(tmp_path, monkeypatch, capsys):
+    blob, variant = encrypt(b"x" * 5000, "WhatsApp Document Keys")
+    stored(Inbox("whatsapp"), id="3EB0CAP", kind="document", attachments=[media.reference(variant, "document")])
+    serve(monkeypatch, blob)
+
+    assert run_download("3EB0CAP", str(tmp_path / "out"), "1K") != 0
+    assert list((tmp_path / "out").iterdir()) == []
+    assert "--max-size" in capsys.readouterr().err
+    assert whatsapp_commands.parse_size("2G") == 2 * 1024 ** 3
+
+
+def test_media_over_the_arrival_limit_is_skipped_with_the_command_that_fetches_it(tmp_path):
+    _, variant = encrypt(b"x", "WhatsApp Document Keys")
+    variant.fileLength = wa.MEDIA_MAX_BYTES + 1
+    variant.fileName = "original.mov"
+    descriptor = SimpleNamespace(name="documentMessage", type=11, label=1, is_repeated=False,
+                                 TYPE_MESSAGE=11, LABEL_REPEATED=3)
+    event = SimpleNamespace(Message=SimpleNamespace(ListFields=lambda: [(descriptor, variant)]))
+    message = Message(id="3EB0HUGE", chat=GROUP, sender=ADDER, text="", at="", kind="document")
+
+    class NeverCalled:
+        def download_any(self, message, path=None):
+            raise AssertionError("a file over the limit must not be fetched on arrival")
+
+    wa.WhatsApp().fetch_media(Inbox("whatsapp", tmp_path), message, event, NeverCalled())
+
+    assert message.media["skipped"] and message.media["size"] == wa.MEDIA_MAX_BYTES + 1
+    assert message.media["next"] == "co whatsapp download 3EB0HUGE"
+    assert message.attachments[0]["direct_path"] == variant.directPath

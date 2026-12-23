@@ -73,3 +73,23 @@ def test_scoring_after_the_work_is_also_not_fatal():
     with patch.object(eval_plugin, "llm_do",
                       side_effect=RuntimeError("Insufficient ConnectOnion Credits")):
         eval_plugin.evaluate_completion(agent)    # must not raise
+
+
+def test_a_refused_fallback_expectation_does_not_fail_the_finished_turn():
+    """With no expectation stored, on_complete asks for one itself; that call
+    used to sit outside any try, so a refusal raised out of agent.input()."""
+    agent = make_agent()
+    agent.current_session.update({"mode": "normal", "trace": [], "messages": []})
+
+    def refuse_expectation(prompt, **kwargs):
+        if "output" not in kwargs:
+            raise RuntimeError("Unsupported value: 'temperature'")
+        return "scored"
+
+    with patch.object(eval_plugin, "llm_do", side_effect=refuse_expectation) as called:
+        eval_plugin.evaluate_completion(agent)    # must not raise
+
+    assert agent.current_session["expected"] == ""
+    # Scoring still ran, just without an expectation to compare against.
+    assert "output" in called.call_args.kwargs
+    assert agent.current_session["evaluation"] == "scored"

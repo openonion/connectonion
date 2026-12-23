@@ -39,6 +39,7 @@ Keep it current
   stop          Turn the schedule off. Pages and approvals stay.
   status        Show coverage, upkeep, and each stage's waiting count and last run.
   task          Run, inspect or stop work owed by the owner.
+  bots          Your Bots: list them, see the role packs, create the default ones.
 Background machinery
   exec          Run the configured background upkeep round, including its deepen slot.
   next          Prepare the next task for this session, without calling a model.
@@ -74,7 +75,8 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy)
+              reflections, propose, review, capture, projects, policy, headlines,
+              privacy-migrate)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -86,7 +88,11 @@ Compatibility: sync — Collect, then investigate what is unfinished; use co rem
 
 ```
 Do the night's work, including its one deepen slot.
-Usage:    co rem catchup [--nights N]
+Usage:    co rem catchup [--nights N] | co rem catchup --retry-wechat people/NAME.md
+Options:  --retry-wechat PAGE   Retry only this person's held WeChat messages now.
+          Reopen authorized originals and check citations without advancing the nightly queue.
+          Add only cited History entries to an existing cited page. Uses today's limits.
+          Missing originals or no new citations leave the retry pending.
 Example:  co rem catchup  |  co rem catchup --nights 5
 Each night is one co rem exec round: Collect, then Investigate in portions of 2 turns. Between portions come one session summary, one Abstract round, one Tag turn and Translate's share. After the queue the round finishes the cheap stages: up to limits.summaries_per_round session summaries, default 40, every page waiting for translation up to limits.translations_per_round, default 400, eight pages a turn with each page checked and kept on its own, then every page waiting for tags up to limits.tags_per_round, default 400. The night's one deepen slot runs after the first portion. A night that is cut short has still abstracted, deepened and translated.
 A night investigates up to limits.investigations_per_night pages (default 12) and limits.skill_pages_per_night skill pages (default 3), then finishes the other stages. The pages that did not fit wait for later nights; none are dropped.
@@ -216,8 +222,8 @@ Options:  --investigate     Explicitly request the default investigation.
 Output:   Your page's facts and where it is; one progress line per stage on stderr
           (every step in .state/init-progress.log); pages under ~/.co/rem (or
           --root); private files under .state/: source-inventory.md and .jsonl
-          (what was listed, window by window), and mail/ (one body per message,
-          per-person and per-project indexes). A seven-day window at the
+          (what was listed, window by window), and mail/ (per-person and
+          per-project indexes); one body per message in notebook.db. A seven-day window at the
           200-message listing cap is split until all of it is listed. Mail bodies
           never go into a page and never leave this machine. Re-running keeps
           anything written and reuses saved bodies.
@@ -249,7 +255,7 @@ Words:
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
 
-Name the kind, then the page: co rem investigate person "Jalaj Jain". A plural kind (people, tags) means every page of that kind that is due.
+Name the kind, then the page: co rem investigate person "Mara Ostrowski". A plural kind (people, tags) means every page of that kind that is due.
 
 Use only the supplied sources. Before replacing a page, check that citations
 point to those sources and quotes match them word for word. For people,
@@ -316,7 +322,7 @@ Usage:
 
 Examples:
   co rem investigate
-  co rem investigate person "Jalaj Jain"
+  co rem investigate person "Mara Ostrowski"
   co rem investigate org UNSW --enrich
   co rem investigate project connectonion
   co rem investigate tag "AI Agent"
@@ -449,8 +455,8 @@ after two rounds that each add at most 1 in total across quotes, sources and
 insights, with a size change under 600 characters. Count from the last round.
 
 Selection details:
-  value = mail count for people, session count for projects, or the total mail
-          count of an organisation's mapped people.
+  value = mail and WeChat message counts for people, session count for projects,
+          or the total mail count of an organisation's mapped people.
   recent = 2 for activity within 30 days, otherwise 1.
   thin = 1 / (1 + quotes/3 + sources/10).
   priority = log2(2 + value) ** 2 * recent * thin / (1 + rounds).
@@ -531,7 +537,7 @@ Back:     co rem --help
 ```
 Open the notebook in your web browser to read it. Read-only: pages do not change.
 
-Usage:    co rem open [--local | --live | --morning] [--no-launch]
+Usage:    co rem open [--local | --live [--pair] | --morning] [--no-launch]
 Example:  co rem open
           Opens a current view on this computer. Its language menu can translate
           a page. Starts co ai in the background on a stable local port (default
@@ -544,12 +550,20 @@ Example:  co rem open
           Works offline and starts nothing; run it again to see newer pages.
           co rem open --live
           Opens the live view in O Chat, for reading from another device.
+          co rem open --live --pair
+          For a phone or browser that says "Not allowed on this Host": prints
+          the live link with a one-time code, and a QR code to scan. Opening it
+          there makes that browser an administrator of this Host. The code
+          works once, for 10 minutes; undo with co trust admin remove ADDRESS.
+          The code shows at once. A line under it says when to scan, or why
+          this computer cannot be reached yet.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
           opening a second tab when a reader tab is already active.
           --no-launch prints the link without opening a browser.
-Effects:  Reads pages and changes none. May start a background server using your
+Effects:  Reads pages and changes none; --pair writes only the code's hash
+          (.state/remote-pair.json). May start a background server using your
           co ai identity. Its log (rem-live-host.log) and access token
           (rem-reader-token) are in the selected .co identity folder.
           Its link includes that token. After an upgrade, replaces the server
@@ -560,6 +574,20 @@ Effects:  Reads pages and changes none. May start a background server using your
           version. Only the default notebook has a live reader. Message
           listeners stay off; no extra chat tab opens.
 Next:     co rem show PAGE   (to read one page in the terminal)
+Back:     co rem --help
+```
+
+## co rem headlines
+
+```
+Preview missing obligation headlines in your reading language.
+
+Usage:    co rem headlines [--write]
+Example:  co rem headlines
+          co rem headlines --write
+Options:  --write  Generate missing headlines and Bot roles in batches of 16 on the
+                   notebook's translation model. Completed batches survive a retry.
+          Without --write, count rows needing a headline or role without a model call.
 Back:     co rem --help
 ```
 
@@ -604,6 +632,19 @@ Next:     co rem open
 Back:     co rem --help
 ```
 
+## co rem privacy-migrate
+
+```
+Move legacy privacy labels into page tags. The night runs this once.
+
+Usage:    co rem privacy-migrate [--undo]
+Example:  co rem privacy-migrate --undo
+
+Options:
+  --undo    Restore the original pages when they still match the migration.
+Back:     co rem advanced
+```
+
 ## co rem tag
 
 ```
@@ -616,7 +657,7 @@ Words:
   entity           Not used in REM. It means any page in the knowledge graph.
 
 Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
-Name the kind, then the page, to tag one: co rem tag person "Jalaj Jain". A page
+Name the kind, then the page, to tag one: co rem tag person "Mara Ostrowski". A page
 waits when it was never tagged or its text changed since. A tag that names a
 page (by its title, an alias or its file name) is a link to that page. A tag no
 page is named for, shared by two or more pages, gets a tag page: co rem
@@ -624,7 +665,7 @@ investigate tag NAME writes it. Reads pages, never mail or sessions.
 
 Usage:    co rem tag [KIND NAME] [--pages N] [--dry-run]
 Example:  co rem tag
-          co rem tag person "Jalaj Jain"
+          co rem tag person "Mara Ostrowski"
           co rem tag --dry-run
 Options:  KIND NAME   Tag this one page, waiting or not. KIND is person, org, project,
                       skill, decision or principle; NAME is its title or an alias.
@@ -695,13 +736,14 @@ Back:     co rem --help
 ## co rem show
 
 ```
-Print one page as Markdown. Read-only.
+Print one page as Markdown, or one saved mail. Read-only.
 
-Usage:    co rem show PAGE | NAME
+Usage:    co rem show PAGE | NAME | MAIL
 Example:  co rem show people/greta-holloway-324b6af6e8.md
           co rem show me   (your own page)
           co rem show "Greta Holloway"   (a person's name, alias or email)
           co rem show harbour   (a project folder name or page title)
+          co rem show gmail:0f9be4c12a55   (a mail as a page cites it)
 Inputs:   PAGE comes from list, search, or the Next line of investigate.
           An exact page path wins. NAME matches titles and page stems across
           people, projects, orgs and skills, and project folder names, ignoring case.
@@ -716,9 +758,10 @@ Back:     co rem --help
 ```
 Find text across pages, case-insensitive. Exact text, not meaning. No model.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills]
+Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
 Example:  co rem search "term sheet" --in people
-Next:     co rem show PAGE
+          co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
 
@@ -1008,7 +1051,7 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          the stages on each level. A notebook on another runner keeps
                                          its one model on every level; the old names model (level3 and
                                          investigate) and models.summary (level1) still work
-          runner                         codex (default; claude-code when Codex cannot run) | claude-code | coai
+          runner                         codex (default; claude-code, then antigravity, when Codex cannot run) | claude-code | antigravity | coai
           speed                          standard (default) | fast: Codex's Fast (priority) tier, faster
                                          and dearer; unattended nights default to standard (#3099)
           language                       en (default) | zh | zh-TW | ja ...: what page prose is written in;
@@ -1208,6 +1251,8 @@ Build by hand
   import        Write one page per Codex / Claude Code session you typed in. No model.
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
+  headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
@@ -1249,6 +1294,7 @@ Read
   list          Every node with a policy file: level, open and never counts, and what the last compile refused.
   show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
   flows         Rows of the flow record; the ids are what an open entry cites.
+  migrate       Check policy files and flows against a candidate SQLite import.
 The night's verbs
   write         Write a node's body, and identities and relations seen, each recorded as unverified.
   open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
@@ -1342,6 +1388,24 @@ Example: co rem policy flows --owner --to people/mira-osei
          co rem policy flows --pending
          co rem policy flows --last 20
 Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Back: co rem policy --help
+```
+
+
+## co rem policy migrate
+
+```
+co rem policy migrate — Preflight the SQLite policy migration on an existing notebook.
+
+Usage:   co rem policy migrate --dry-run
+Example: co rem policy migrate --dry-run
+
+  --dry-run      Round-trip policy files and flow rows in memory and print counts.
+
+Counts distinguish exact owner choices, observed flow history, unbound open rules,
+and never terms carried only by the current compiled index.
+
+Writes: no files, changes no flow decisions.
 Back: co rem policy --help
 ```
 
@@ -1791,9 +1855,12 @@ Queue the user's own messages from one Codex or Claude Code session file, so
 they survive when the tool compacts or deletes the transcript. Normally run by a
 hook, not by hand. Fast; no model, no sync.
 
-Usage:    co rem capture FILE --source codex|claude-code
+Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
+Hook:     co rem capture --source claude-code   (PreCompact, PostCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
+          the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```
@@ -1850,6 +1917,147 @@ Requires: co rem init.
 Output:   One line per page: accepted, refused (and why) or failed; pages left.
 Next:     co rem show PAGE
 Back:     co rem projects --help
+```
+
+
+## co rem bots
+
+```
+Your Bots: one Bot, one session, one chat, one file each in bots/<slug>.json.
+No model. Nothing is sent.
+
+Words:
+  Bot           One conversation you have with it, its memory, its job and its runtime
+                (Codex or Claude Code), all in its file. It runs as a native session of
+                that runtime and resumes it each time you write.
+  role pack     The template a new Bot is made from. Seven ship with REM: five are created
+                for you on the first pass (工作总管, 往来管家, 深度研究员, 产品大师, 代码高手);
+                营销策划 and 自媒体主编 wait until you ask for them.
+
+Usage: co rem [--root DIR] [--json] bots [COMMAND]
+
+Commands:
+  list          Every Bot with its role, status and pack version.
+  packs         Every role pack: what it does, and whether it is a default.
+  provision     Create the default Bots that are missing, and any pack you name.
+  memory        What one Bot remembers, numbered.
+  remember      Add one thing to a Bot's memory.
+  forget        Drop one thing from a Bot's memory, by its number.
+
+With no command: list.
+
+Example: co rem bots
+         co rem bots packs
+         co rem bots provision --role marketing
+Back: co rem --help
+```
+
+
+## co rem bots list
+
+```
+Every Bot with its role, status and pack version. No model.
+
+Usage: co rem [--root DIR] [--json] bots list
+
+Output:   One line a Bot: bots/SLUG.md  name  role  status. --json returns {"bots": [...]}.
+Effects:  Reads bots/. Writes nothing.
+
+Example: co rem bots list
+         co rem --root /tmp/mara-rem --json bots list
+Next: co rem show bots/SLUG.md
+Back: co rem bots --help
+```
+
+
+## co rem bots packs
+
+```
+Every role pack shipped with REM, defaults first: its role key, name, and what it does. No model.
+
+Usage: co rem [--root DIR] [--json] bots packs
+
+Output:   One line a pack: ROLE  name · title  default|optional, then what it does.
+          --json returns {"packs": [...]} with each pack's skills, automations and first useful result.
+Effects:  Reads the packs inside the installed package. Writes nothing.
+
+Example: co rem bots packs
+Next: co rem bots provision --role ROLE
+Back: co rem bots --help
+```
+
+
+## co rem bots provision
+
+```
+Create the Bots that are missing: the five default packs, plus any pack named with --role.
+No model. Nothing is sent, and nothing starts working.
+
+Usage: co rem [--root DIR] [--json] bots provision [--role ROLE ...] [--only]
+
+Options:
+  --role        A role key from co rem bots packs; repeat for more.
+  --only        Create only the --role packs, not the defaults.
+
+Output:   Created: the new Bots. Kept: the Bots that were already there.
+Effects:  Writes bots/SLUG.json for each Bot that is missing. A Bot that exists is never
+          rewritten. An older card (bots/SLUG.md) becomes its file once, with its notes as
+          memory; the card stays beside it as SLUG.md.migrated. The night does the same once,
+          when a notebook has no Bot yet, so you never have to.
+Undo:     Delete the Bot's file (rm ~/.co/rem/bots/SLUG.json).
+
+Example: co rem bots provision
+         co rem bots provision --role creator_ops --only
+         co rem --root /tmp/mara-rem bots provision
+Next: co rem bots list
+Back: co rem bots --help
+```
+
+## co rem bots memory
+
+```
+What one Bot remembers: its rules, your preferences, facts and its work log, numbered.
+No model. Nothing is sent.
+
+Usage: co rem [--root DIR] [--json] bots memory SLUG
+
+Example: co rem bots memory correspondence
+Next: co rem bots forget SLUG N
+Back: co rem bots --help
+```
+
+## co rem bots remember
+
+```
+Add one thing to a Bot's memory. The Bot reads its memory each time a new native session
+starts, and runs this itself when you tell it to remember something.
+
+Usage: co rem [--root DIR] [--json] bots remember SLUG TEXT [--kind KIND]
+
+Options:
+  --kind        rule, preference, fact or log (default rule).
+
+Effects:  Adds one line to bots/SLUG.json. Nothing else changes.
+Undo:     co rem bots forget SLUG N
+
+Example: co rem bots remember correspondence "Write to Mara in English"
+Next: co rem bots memory SLUG
+Back: co rem bots --help
+```
+
+## co rem bots forget
+
+```
+Drop one thing from a Bot's memory, by its number in co rem bots memory.
+
+Usage: co rem [--root DIR] [--json] bots forget SLUG N
+
+Effects:  Removes that one line from bots/SLUG.json.
+Undo:     co rem bots remember SLUG TEXT
+
+Example: co rem bots forget correspondence 2
+Next: co rem bots memory SLUG
+Back: co rem bots --help
 ```
 
 
@@ -1975,7 +2183,8 @@ Start with a copy of the notebook. Without --sqlite, imports Open threads,
 marks, approvals and receipts into the Task store this notebook uses.
 With --sqlite, imports existing Task Markdown and keeps those files as a
 snapshot. Policy, other pages and the Today view keep their existing stores.
-Effects:  --write changes the Task store only. A second SQLite import adds no rows.
+Effects:  --sqlite --write publishes read-only copies in markdown/tasks/.
+          Repeat it to rebuild copies from SQLite without reimporting files.
 Undo:     Keep the original notebook when trying the preview on a copy.
           To take SQLite Task edits back to Markdown, use co rem task export DIR.
 Example:  co rem task migrate --sqlite --dry-run
@@ -2042,7 +2251,8 @@ Back:     co rem task --help
 ## co rem task backup
 
 ```
-Write a consistent, checked copy of notebook.db to a new file.
+Write a consistent copy of notebook.db to a new file and check it. A copy
+that does not pass is still saved, and the command says so.
 Usage:    co rem task backup FILE
 Example:  co rem task backup /tmp/rem-tasks-snapshot.db
 Effects:  Writes FILE. Refuses to overwrite an existing path.
@@ -2255,18 +2465,77 @@ Back:     co rem fleet
 ## co rem devices
 
 ```
-Find candidate devices through your connected Gmail account.
-Usage:    co rem devices scan
-Example:  co rem devices scan
-Next:     co rem devices scan --help
+Discover devices and verify selected peers now or overnight.
+Usage:    co rem devices COMMAND
+
+Commands:
+  scan     Publish a signed Gmail card and find other devices.
+  verify   Check both device keys over an existing SSH connection.
+  nightly  Inspect, run or disable recurring checks.
+  respond  Answer one check over SSH. Called by verify.
+
+Effects:  Only --nightly schedules checks. No command grants admin access.
+Example:  co rem devices scan --nightly
+Next:     co rem devices nightly --help
 Back:     co rem --help
+```
+
+## co rem devices respond
+
+```
+Answer a single device check on the authenticated SSH connection.
+Usage:    co rem devices respond ADDRESS [--ssh-only]
+Example:  co rem devices respond <caller-address> --ssh-only
+Input:    Protocol frames on standard input. The initiating CLI runs this command.
+Effects:  Answer and initiate a sealed ping. No trust or schedule changes.
+Next:     co rem devices verify --help
+Back:     co rem devices --help
+```
+
+## co rem devices nightly
+
+```
+Run the device checks you selected, or see the latest result.
+Usage:    co rem devices nightly [status|run|disable]
+Example:  co rem devices scan --nightly
+          co rem devices verify <address> --ssh <host> --ssh-only --nightly
+          co rem devices nightly run
+Schedule: Daily at local upgrade time + 15 minutes (normally 01:15), even
+          without an upgrade. Separate from model turns. Uses the default notebook.
+Effects:  Only scan --nightly enables Gmail discovery. Only verify --nightly
+          saves a successful route for repeat checks. Drafts never supply routes.
+          SSH-only skips Google. A new key still needs your decision in Today.
+          The latest report replaces the previous one in ~/.co/device-last.json.
+Undo:     co rem devices nightly disable removes the job and clears all routes.
+          It keeps existing drafts, tasks and the last report.
+Back:     co rem devices --help
+```
+
+## co rem devices verify
+
+```
+Verify two live device keys and the same Google account over existing SSH access.
+Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
+Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
+Use --ssh-only for two signed, encrypted pings without Gmail. This checks control
+of both keys through SSH and leaves ownership unverified. For Gmail verification,
+run co rem devices scan in the home directory on both machines first. Gmail cards must be
+under 36 hours old. For nightly Gmail checks, enable scan --nightly on both.
+Both modes need this version of co and distinct identities.
+Use a trusted SSH alias or user@host with a known host key and noninteractive login.
+For an isolated install, pass --remote-co /absolute/path/to/co.
+Add --nightly to repeat this route daily after the first successful check.
+Undo:     co rem devices nightly disable clears all nightly device checks.
+The remote co runs from home. Each device initiates a sealed ping. It does not
+establish permanent ownership, resolve a task or grant call or file access.
+Back:     co rem devices --help
 ```
 
 ## co rem devices scan
 
 ```
 Publish this device's card and look for other devices in your Gmail drafts.
-Usage:    co rem devices scan
+Usage:    co rem devices scan [--nightly]
 Example:  co rem devices scan
           co rem --json devices scan
 Run it on two distinct devices after connecting the same Gmail account with co auth google.
@@ -2277,7 +2546,8 @@ Effects:  Writes one signed card without recipients into Gmail Drafts and one
           pending local Task per device. No email is sent. Discovery grants no access.
 Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
           in Gmail. Match the address in its body to “Your Gmail device card” above.
-          The preview runs only when you invoke it. Local Tasks remain.
+          Local Tasks remain. Add --nightly to repeat discovery daily.
+          Stop all recurring device checks with co rem devices nightly disable.
 Next:     co rem devices scan
 Back:     co rem devices --help
 ```

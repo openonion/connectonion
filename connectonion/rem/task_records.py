@@ -16,11 +16,12 @@ import os
 import re
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
 
-from .files import Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
+from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
 from .service import now
 
 VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen')
@@ -88,7 +89,7 @@ def _parse_line(text: str) -> dict:
 
 def _order(line: dict) -> tuple:
     """By time; at the same moment a task is created before anything happens to it."""
-    return line['at'], line['verb'] != 'create', line['text']
+    return line['at'], {'create': 0, 'hand': 1, 'ask': 2, 'answer': 3}.get(line['verb'], 4), line['text']
 
 
 def _block_text(block: dict) -> str:
@@ -171,12 +172,16 @@ def read(root: Path, task_id: str) -> dict:
     return parse(path.read_text(encoding='utf-8'))
 
 
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
+    """Optionally restrict candidates by the literal prefix of their first source."""
     from . import task_db
     if task_db.active(root):
-        return task_db.listing(root)
+        return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
-    return [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))] if folder.is_dir() else []
+    records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
+    if not source_prefix:
+        return records
+    return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
 
 
 def display(task: dict) -> str:
@@ -211,6 +216,15 @@ def create(root: Path, title: str, *, about=(), source=(), who='owner', at=None)
     return read(root, task['id'])
 
 
+def _question_record(title, question, source, evidence, options):
+    at, who = _at(), 'device-scan'
+    return {'id': _new_id(), 'context': [], 'history': [
+        _history_line(at, who, 'create', {'title': title, 'source': [source, evidence]}),
+        _history_line(at, who, 'ask', {'q': 'q1', 'text': question,
+                                      'options': json.dumps(list(options), ensure_ascii=False)}),
+    ]}
+
+
 def ensure_question(root: Path, title: str, question: str, *, source: str, evidence: str,
                     options: tuple[str, ...]) -> dict:
     """Create one scan question per source, with its first ask in the same write."""
@@ -218,12 +232,7 @@ def ensure_question(root: Path, title: str, question: str, *, source: str, evide
         for task in listing(root):
             if source in task['source']:
                 return task
-        at, who = _at(), 'device-scan'
-        task = {'id': _new_id(), 'context': [], 'history': [
-            _history_line(at, who, 'create', {'title': title, 'source': [source, evidence]}),
-            _history_line(at, who, 'ask', {'q': 'q1', 'text': question,
-                                          'options': json.dumps(list(options), ensure_ascii=False)}),
-        ]}
+        task = _question_record(title, question, source, evidence, options)
         _save(root, task)
         return read(root, task['id'])
 
@@ -243,7 +252,7 @@ def _next_q(history: list[dict]) -> str:
     return f'q{1 + max(numbers, default=0)}'
 
 
-def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str = '', at=None) -> str:
+def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str = '', at=None, draft_id=None) -> str:
     """Put one question to the owner, stored once in this task; returns its id, `t-…#q<n>`.
 
     `from_` is where the answer goes back to: the asking session's address. The session keeps no copy of the
@@ -252,7 +261,14 @@ def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str
     with maintenance_lock(root):
         task = read(root, task_id)
         q = _next_q(task['history'])
-        task['history'].append(_history_line(at, who, 'ask', {
+        draft = {}
+        if draft_id:
+            from . import drafts
+            saved = drafts._current(root, draft_id)
+            if saved.get('channel', 'mail') != 'mail' or saved.get('status') != 'prepared':
+                raise RemError('This email is not ready for review.')
+            draft = {'draft_id': draft_id, 'version': saved['version']}
+        task['history'].append(_history_line(at, who, 'ask', {**draft,
             'q': q, 'from': from_ or None, 'text': text, 'options': json.dumps(list(options), ensure_ascii=False)}))
         _save(root, task)
     return f'{task_id}#{q}'
@@ -430,6 +446,52 @@ def _policy_asks(root: Path, plan: _Plan, lines: dict) -> int:
     return len(flow.pending(root))
 
 
+def _add_hand(root, plan, lines, key, receipt):
+    bot = receipt.get('bot') or (f"bots/{receipt['agent']}" if receipt.get('agent') else None)
+    fields = {'headline': receipt.get('headline'), 'key': key} if receipt.get('bot') else {'result': receipt.get('result')}
+    if receipt.get('bot'):
+        fields['attempt'] = receipt.get('attempt')
+        fields['session'] = receipt.get('bot_session')
+        task_id = plan.task(key if key.startswith('message:') else _line_source(receipt['record'], receipt['text']),
+                            receipt.get('headline') or receipt['text'], [receipt['record']] if receipt['record'] else [])
+    else:
+        task_id = _for_key(plan, lines, key)
+    plan.add(task_id, receipt.get('by') or 'owner', 'hand',
+             _when(root, 'tasks', receipt, 'queued_at', 'started_at'), bot=bot, receipt=receipt.get('id'), **fields)
+    return task_id
+
+
+def sync_thread(root, keys, state):
+    """While holding the thread maintenance lock, project the owner's mark onto linked Tasks."""
+    from .tasks import directory, identity
+    verb = {"open": "reopen", "done": "done", "ignored": "ignore"}.get(state)
+    if not verb:
+        return
+    linked = {read_json(directory(root, identity(key)) / "receipt.json", {}).get("decision_task")
+              for key in keys}
+    for task_id in linked - {None}:
+        task = read(root, task_id)
+        if task["status"] == state:
+            continue
+        history = task["history"]
+        # Answers can have a logical timestamp ahead of wall time.
+        stamp = max(datetime.now(timezone.utc), datetime.fromisoformat(history[-1]["at"]) + timedelta(seconds=1))
+        history.append(_history_line(stamp.strftime("%Y-%m-%dT%H:%M:%SZ"), "owner", verb, {"via": "thread"}))
+        _save(root, task)
+
+
+def record_hand(root, receipt):
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        plan = _Plan(root)
+        key = receipt['key']
+        task_id = _add_hand(root, plan, {}, key, receipt)
+        plan.finish()
+        entry = plan.tasks[task_id]
+        if entry['lines']:
+            _save(root, {**entry['task'], 'history': entry['task']['history'] + entry['lines']})
+        return task_id
+
+
 def _plan(root: Path) -> tuple:
     plan, lines = _Plan(root), _open_thread_lines(root)
     counts = dict.fromkeys(('open_threads', 'marks', 'approvals', 'receipts', 'questions'), 0)
@@ -455,13 +517,10 @@ def _plan(root: Path) -> tuple:
             plan.add(_for_key(plan, lines, key), approval.get('by') or 'owner', verb, at, **keys)
         counts['approvals'] += 1
     for receipt in receipts:
-        for key in receipt.get('keys') or [receipt.get('key')]:
+        for key in ([receipt.get('key')] if receipt.get('bot') else receipt.get('keys') or [receipt.get('key')]):
             if key:
-                # A receipt names its runner (codex, claude); as a Bot that is bots/<runner>, a stable slug.
-                bot = f"bots/{receipt['agent']}" if receipt.get('agent') else None
-                plan.add(_for_key(plan, lines, key), receipt.get('by') or 'owner', 'hand',
-                         _when(root, 'tasks', receipt, 'queued_at', 'started_at'), bot=bot, receipt=receipt.get('id'),
-                         result=receipt.get('result'))
+                if not key.startswith(('message:', 'answer:')):
+                    _add_hand(root, plan, lines, key, receipt)
         counts['receipts'] += 1
     reviews = read_json(state_path(root, 'reviews.json'), [])
     for review in reviews if isinstance(reviews, list) else []:

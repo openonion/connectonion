@@ -124,18 +124,20 @@ function threads(r) {
 // One merged row set for home, Open threads and the rail.
 function threadEntries() {
   const hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
-  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
+  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, typeof privacyLevel === "string" ? privacyLevel : hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
   if (threadEntries.cached && threadEntries.cachedKey === cacheKey) return threadEntries.cached;
   if (REM.today_queue) {
     const records = new Map(listedRecords().map(r => [r.path, r]));
     const entries = new Map([...records.values()].flatMap(r => threads(r).items.map(t => [doneKey({r, t}), {r, t}])));
     const rows = REM.today_queue.map(row => {
-      const chosen = entries.get(row.key);
+      const record = records.get(row.record);
+      if (record?.privacy_tags?.length && pageCovered(record)) return null;
+      const chosen = entries.get(row.key) || (record && {r: record, t: {text: row.text, originalText: row.text}});
       // A sender ignored since this page was built leaves at once; the next build leaves it out (today.py).
       if (!chosen || row.sender && REM.ignored_senders?.[row.sender]) return null;
       const members = row.keys.map(key => entries.get(key)).filter(Boolean);
       const also = [...new Map(members.filter(entry => entry.r.path !== chosen.r.path).map(entry => [entry.r.path, entry.r])).values()];
-      return {...chosen, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
+      return {...chosen, row, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
     }).filter(Boolean);
     if (threadEntries.cacheEnabled) { threadEntries.cached = rows; threadEntries.cachedKey = cacheKey; }
     return rows;
@@ -231,7 +233,7 @@ function threadStorageKey() {
   return "co-rem-threads:" + shortHash(REM.root || "");
 }
 function isDone(entry) {
-  return closedMark(threadStates[doneKey(entry)]);
+  return REM.shared ? !!entry.row?.closed : closedMark(threadStates[doneKey(entry)]);
 }
 // The reader's clock, in one place: a put-off's choices, when it is over, and what "today" a finished item belongs to.
 function clockNow() { return Date.now(); }
@@ -243,7 +245,8 @@ function closedMark(value) {
   return ["done", "skipped", "ignored"].includes(value?.state) && !value.returned_at && !putOffOver(value);
 }
 // What the owner did, in his words: 忽略 is its own state (ignored), so an ignored ad never reads 已完成.
-function stateWord(state) {
+function stateWord(state, device) {
+  if (state === "done" && device === "REM") return t("Marked done by REM");
   return t(state === "skipped" ? "Not now" : state === "ignored" ? "Ignored" : "Marked done");
 }
 // A closed list's summary says what is inside it: "Marked done · Ignored (3)", only the states it holds.
@@ -583,9 +586,9 @@ function threadActions(entry, onPage = false, strip = false) {
   }
   const primary = undo || draft?.status === "no_reply" ? null : primaryAction(entry, !strip);
   return el("div", { class: "thread-actions" }, [
-    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state)
+    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state, threadStates[doneKey(entry)]?.device)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
-    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
+    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done, entry.r?.text ? threadTagEditor(entry) : null]);
 }
 // Full-screen writing: the letter on the left, editable; on the right what the
 // owner needs to remember, the Chinese reading, and the cited messages.
@@ -969,6 +972,8 @@ function remDid(draft) {
     : t("REM drafted this reply from the thread.");
 }
 function replyDraftCard(draft, onSent, person, extra = {}) {
+  if (editableMail(draft) && !draft.slots?.length) return el("div", {}, [
+    extra.ask ? el("p", {text:extra.ask}) : null, mailReview(draft, onSent), extra.triage || null]);
   const parts = draft.body.split(/(\[[^\]]*(?:\]|$)|［[^］]*(?:］|$)|【[^】]*(?:】|$))/g);
   const fills = {}, filled = () => parts.every((part, i) => !/^(?:\[|［|【)/.test(part) || fills[i])
     ? parts.map((part, i) => fills[i] ?? part).join("") : null;
@@ -1154,7 +1159,7 @@ function threadDecisionHistory(r) {
       const undo = el("button", { type: "button", class: "btn-quiet", text: t("Undo"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
       undo.onclick = () => setDone(entry, false);
       return el("li", {}, [privateFallback(el("span", { text: entry.t.text })), " · ",
-        el("span", { class: "done-tag reader-status", text: stateWord(value.state)
+        el("span", { class: "done-tag reader-status", text: stateWord(value.state, value.device)
           + " · " + fmtDate(calendarDay(value.at || REM.as_of)) }), undo]);
     }))]);
 }
@@ -1186,26 +1191,26 @@ function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.
 // holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
 // finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry)
-    && !(typeof agentBusy === "function" && agentBusy(entry));
+  const row = todayRow(entry);
+  return row?.bucket === "mine" && (privacyLevel !== "public" || row.public)
+    && !answered(entry) && !agentBusy(entry);
 }
 function threadCounts() {
-  const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
-  const rows = { mine: [], theirs: [], other: [] };
-  // At Public only a labelled item is not on the list, so it is not in the badge either (#3586).
-  const shown = entry => !(privacyLevel === "public" && typeof entryPrivacyLevel === "function" && entryPrivacyLevel(entry));
-  for (const entry of threadEntries().filter(entry => !isDone(entry) && shown(entry))) {
-    const t = entry.t;
-    // A stale promise is counted with the quiet ones, never as waiting (staleEntry).
-    if (t.quiet || staleEntry(entry)) counts.quiet++;
-    else if (t.dir === "mine") { if (waitingOnYou(entry)) rows.mine.push(entry); }
-    else rows[t.dir === "plain" ? "other" : t.dir].push(entry);
+  const limited = REM.public_threads_only || privacyLevel === "public";
+  const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
+  // Connection tasks are the owner's own machinery: never counted on a shared or public view, where they do not show.
+  const tasks = REM.shared || limited ? 0 : (REM.connections || []).filter(row => row.task).length;
+  counts.mine += tasks;
+  counts.open += tasks;
+  // Apply only changes made since this build (Done, Undo, or a handoff on this tab).
+  for (const entry of threadEntries()) {
+    const row = entry.row;
+    if (!row || limited && !row.public || !["mine", "theirs", "other"].includes(row.bucket)) continue;
+    const closed = isDone(entry) || (row.bucket === "mine" && (answered(entry) || agentBusy(entry)));
+    const delta = Number(row.closed) - Number(closed);
+    counts[row.bucket] += delta;
+    counts.open += delta;
   }
-  // One count for the badge, the rail and every list: duplicates are merged the way each list merges them, or the
-  // side said 61 while the Waiting tab that opens it said 60 (owner, 2026-11-29: 跨页计数必须同源).
-  const merge = typeof dedupOpenEntries === "function" ? dedupOpenEntries : list => list;
-  for (const key of ["mine", "theirs", "other"]) counts[key] = merge(rows[key]).length;
-  counts.open = counts.mine + counts.theirs + counts.other;
   return counts;
 }
 function historyItems(text) {
@@ -1276,9 +1281,12 @@ function sourceSummary(r, src) {
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
+  // The note beside a message's id can repeat its sender or its words.
+  if (sourceUnnamed(id, context)) return { n: src.n, id, kind: sourceKind(id, context), title: sourceChannel(id.split(":")[0]), who: "", channel: "",
+    day: context?.time ? calendarDay(context.time) : written, unnamed: true };
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
-  const note = rest.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
+  const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "").replace(/\s*([;·,])(?:\s*[;·,])+/g, "$1").replace(/^[\s;·,.—–-]+|[\s;·,.—–-]+$/g, "");
   const kind = id ? sourceKind(id, context) : "other", parts = id.split(":"), scheme = parts[0].toLowerCase();
   let title = "", who = context ? sourceIdentity(context) : "", day = context?.time ? calendarDay(context.time) : written;
@@ -1325,9 +1333,19 @@ function sourceRow(r, s) {
   // The title opens the source itself in the side card (#3134: before the band every source did).
   const title = el("button", { type: "button", class: "src-title" + (s.missing ? " src-missing" : ""), text: s.title, title: t("Open the original") });
   title.onclick = () => openEvidence(r, s.n, title, { fromList: true });
-  const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.id || "" }, [chip,
+  const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.unnamed ? "" : s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
-  li.search = [s.title, s.who, s.channel, s.id, meta].join(" ").toLowerCase();
+  const message = REM.source_context?.[s.id];
+  if (message?.source === "wechat" && message.excerpt && !s.unnamed) {
+    li.classList.add("wechat-preview");
+    title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
+      el("span", { class: "private" }, [
+        el("small", { text: [sourceChannel("wechat"), sourceSender(message), message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }),
+        el("span", { text: message.excerpt.slice(0, 200) })]));
+    li.querySelector(".src-meta").remove();
+  }
+  // An attachment's id ends in its file name.
+  li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
   return li;
 }
 // The page's sources as a full-width band: kind chips, a filter above 20, the first 10 and "Show all N".
@@ -1372,7 +1390,7 @@ function sourcesBlock(r) {
     for (const s of sortSources(summaries, tally)) {
       const li = rows.get(s.n), button = li.querySelector(".src-cited");
       list.appendChild(li);
-      if (!tally[s.n]) continue;
+      if (!tally[s.n] || li.classList.contains("wechat-preview")) continue;
       button.hidden = false;
       button.textContent = t("Cited {n}×", { n: tally[s.n] });
       button.title = t("Jump to the lines that cite it");
@@ -1580,7 +1598,7 @@ function openCell(f) {
     el("span", { class: "txt", text: withoutDateClutter(displayLine(thread.text)) }), f.open.length > 1 ? el("span", { class: "more", text: "+" + (f.open.length - 1) }) : null]);
 }
 function dateCell(day, fromMap=false) { return day ? el("span", { class: "mono", title: fromMap ? t("Last contact in map") : "",
-  text: shortDate(day) }) : el("span", { class: "unk", text: "—" }); }
+  text: shortDate(day) }) : el("span", { class: "unk", text: t("Unknown") }); }
 function privateFallback(node) {
   const visible = node.cloneNode(true);
   visible.querySelectorAll(".private, .cite, .privacy-tag").forEach(span => span.remove());
@@ -1799,16 +1817,18 @@ function changedValue(node, r, label) {
 }
 function weekChanges() {
   const asOf = new Date(REM.as_of).getTime() || Date.now(), since = asOf - 7 * DAY_MS, seen = new Map();
-  for (const run of REM.logs || REM.brief_logs || []) {
-    if (!(runTime(run) >= since)) continue;
-    const day = new Date(runTime(run)).toISOString().slice(0, 10);
-    for (const path of run.changed || []) { const r = byPath(path); if (r && (!seen.has(path) || seen.get(path).day < day)) seen.set(path, { r, day }); }
+  const visible = new Map(listedRecords().map(r => [r.path, r]));
+  for (const run of REM.week_additions || REM.logs || REM.brief_logs || []) {
+    const time = runTime(run);
+    if (!(time >= since && time < asOf + 1000)) continue;
+    const day = calendarDay(time);
+    for (const [path, count] of Object.entries(run.added_lines || {})) {
+      if (!visible.has(path) || !Number.isInteger(count) || count <= 0) continue;
+      const prior = seen.get(path);
+      seen.set(path, { r: visible.get(path), count: count + (prior?.count || 0), day: prior && prior.day > day ? prior.day : day });
+    }
   }
-  for (const r of listedRecords()) {
-    const m = /\b(?:investigated|updated|written)\s+(\d{4}-\d{2}-\d{2})/.exec((STAMP.exec(r.text) || [""])[0]);
-    if (m && new Date(m[1] + "T00:00:00").getTime() >= since && (!seen.has(r.path) || seen.get(r.path).day < m[1])) seen.set(r.path, { r, day: m[1] });
-  }
-  return [...seen.values()].filter(x => !x.r.catalog_parent && x.r.path !== "skills/catalog/index.md").sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
+  return [...seen.values()].sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
 }
 function listWords(words) {
   if (uiLanguage === "zh") return words.join("、");

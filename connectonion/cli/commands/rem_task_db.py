@@ -45,13 +45,19 @@ def sqlite_migrate(ctx, handle, write):
         if ctx.obj["default_root"] and not root.exists() and migrate.old_root().is_dir():
             raise RemError("Found an older co wiki notebook. Copy it and specify the copy with --root.")
         report = task_db.migrate(root, write=write)
+        if "markdown_pending" in report:
+            return report, [*MIGRATE, "--write"]
         return report, VERIFY if report["active"] else [*MIGRATE, "--write"]
 
     def draw(report):
         if not report["active"]:
             return f"Task records to import: {report['would_import']}. No files written."
+        if "markdown_pending" in report:
+            return "Tasks are in notebook.db. Markdown refresh incomplete. Retry on this notebook with --write."
         if report["imported"]:
             return f"Imported Task records: {report['imported']}. notebook.db now stores Tasks."
+        if write:
+            return "Task SQLite storage is active. Refreshed read-only copies in markdown/tasks/."
         return "Task SQLite storage is active. No new Task records were imported."
 
     handle(ctx, operation, ["task", "migrate", "--help"], draw=draw)
@@ -100,5 +106,9 @@ def add_task_db_commands(app, handle):
     def backup(ctx: typer.Context, file: Path):
         from ...rem import task_db
 
-        handle(ctx, lambda root: (task_db.backup(root, file), VERIFY), VERIFY,
-               draw=lambda report: escape(f"Wrote a checked SQLite snapshot to {report['backup']}."))
+        def draw(report):
+            if report["checked"]:
+                return escape(f"Wrote a checked SQLite snapshot to {report['backup']}.")
+            return escape(f"Saved a SQLite snapshot to {report['backup']}, but it did not pass the check. "
+                          f"{report['problem']} The snapshot has the same problem as the original.")
+        handle(ctx, lambda root: (task_db.backup(root, file), VERIFY), VERIFY, draw=draw)

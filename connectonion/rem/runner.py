@@ -11,10 +11,10 @@ import sys
 import tempfile
 import threading
 import time
-from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 from ..codex_cli import INSTALL_COMMAND
 from ..skills_catalog import useful_skills_dir
@@ -29,6 +29,10 @@ class RunFailed(RemError):
         self.changed = sorted(changed)
         self.refusals = list(refusals)
         self.report = report
+
+
+class WorkspaceUnavailable(RunFailed):
+    """No Codex turn began. Keep the current task and its sources pending."""
 
 
 class TimedOut(RunFailed):
@@ -208,11 +212,13 @@ def check_skill(root: Path, stage: str) -> None:
 
 
 INSTALL = {"codex": INSTALL_COMMAND,
-           "claude-code": "npm install -g @anthropic-ai/claude-code"}
+           "claude-code": "npm install -g @anthropic-ai/claude-code",
+           "antigravity": "curl -fsSL https://antigravity.google/cli/install.sh | bash"}
 
 # Whose money a run spends, said before init starts the owner's page (#1943).
 PLAN = {"codex": "on your own Codex plan (your ChatGPT sign-in), not ConnectOnion credits",
         "claude-code": "on your own Claude Code plan, not ConnectOnion credits",
+        "antigravity": "on your own Antigravity plan (your Google sign-in), not ConnectOnion credits",
         "coai": "on your ConnectOnion credits"}
 
 
@@ -240,6 +246,12 @@ def ready(config: dict) -> tuple[str, str]:
         from ..useful_tools.claude_code import _base_command
         if not _base_command():
             return "Claude Code is not installed", INSTALL["claude-code"]
+    elif runner == "antigravity":
+        from ..useful_tools import antigravity
+        # Like Claude Code, only the binary: a signed-out agy is caught by
+        # model_access's first turn ("authentication required" -> agy login).
+        if not antigravity.installed():
+            return "Antigravity is not installed", INSTALL["antigravity"]
     return "", ""
 
 
@@ -248,6 +260,7 @@ def ready(config: dict) -> tuple[str, str]:
 CONFINEMENT = {
     "codex": "Investigation and init use --sandbox danger-full-access for local repository and mail archive research; other stages use --sandbox workspace-write",
     "claude-code": "Investigation and init use --permission-mode bypassPermissions for local repository and mail archive research; other stages use --permission-mode acceptEdits",
+    "antigravity": "Investigation and init use agy --mode auto for local repository and mail archive research; other stages use --mode accept-edits",
     "coai": "ConnectOnion's own loop runs in its default Auto approval mode; that is an approval "
             "policy, not an OS sandbox",
 }
@@ -274,7 +287,11 @@ def worker_effort(config: dict) -> str:
 
     2026-11-17: nothing was passed, so a Codex worker ran at the owner's own
     ~/.codex/config.toml setting: 81 turns of one night at max while config.yaml
-    said medium. Claude Code and co's own loop have no such setting to pass."""
+    said medium. agy takes --effort too, from low up, so minimal is its low.
+    Claude Code and co's own loop have no such setting to pass."""
+    if config["runner"] == "antigravity":
+        from ..useful_tools.antigravity import effort_for
+        return effort_for(config["effort"])
     return config["effort"] if config["runner"] == "codex" else ""
 
 
@@ -290,8 +307,11 @@ def harness_flags(config: dict, stage: str) -> list[str]:
     if harness == "codex":
         flags += ["--sandbox", "danger-full-access" if investigating else "workspace-write"]
         flags += ["--speed", config["speed"], "--effort", worker_effort(config)]
-    elif harness == "claude-code":
+    elif harness in ("claude-code", "antigravity"):
+        # co ai turns these into agy's auto and accept-edits (harness.ANTIGRAVITY_MODES).
         flags += ["--permission-mode", "bypassPermissions" if investigating else "acceptEdits"]
+        if harness == "antigravity":
+            flags += ["--effort", worker_effort(config)]
     if config["model"] != "default":
         flags += ["--model", config["model"]]
     if harness != "ours":
@@ -305,11 +325,24 @@ _THREADS = contextvars.ContextVar("rem_turn_threads", default=None)
 # The tier check fills a fixture page to see what a model can do; auditing its
 # made-up claims would cost a model call and measure nothing (tier.attempt).
 AUDIT = contextvars.ContextVar("rem_claim_audit", default=True)
-# Set by a native submit whose refusal would park the page for nothing but lost quotes and
-# sources: the review then puts those lines back itself (`restore_dropped`) and keeps the page.
-RESTORE_DROPS = contextvars.ContextVar("rem_restore_drops", default=False)
 
 
+class WeChatRetry(NamedTuple):
+    sources: set[str]
+    charge: Callable[[], None]
+
+
+WECHAT_RETRY = contextvars.ContextVar("rem_wechat_retry", default=None)
+RETRY_HISTORY = (
+    "\nThis task recovers historical messages only. Write a section patch containing only ## History "
+    "and ## Sources. Summarize the main exchanges as dated, individually cited bullets in History. "
+    "Select a few clear exchanges that explain what was asked and what was agreed. "
+    "Skip generic greetings, name introductions and media placeholders. Do not infer deadlines. "
+    "Outside direct quotes, name the speaker instead of writing he or she after mentioning the user. "
+    "Use exact quotes with their own message IDs. Do not update Facts, Last contact, the lead or open "
+    "threads. Never retire an old line. A later date on the saved page can be outside this batch. "
+    "Follow this narrower scope even if the general page instructions describe other sections.\n"
+)
 # Seconds the co ai child has after its own deadline to stop its delegate and answer.
 ADAPTER_CLEANUP_S = 30
 
@@ -327,12 +360,35 @@ NO_DISCOVERY_NOTE = ("This task packet contains everything the task needs, inclu
 ARGV_PROMPT_LIMIT = 30000  # characters; Windows refuses a whole command line over 32,767
 
 
+def _patch_note():
+    from .page_review import PATCH_NOTE
+    if WECHAT_RETRY.get():
+        return (RETRY_HISTORY + "Read the existing candidate. To correct a mistake, edit the unpublished bullet directly. "
+                "Remove any Superseded entry. Keep other supported bullets. Use '- [n] wechat:<exact ID>' "
+                "for each new citation. If the evidence adds nothing, report NO CHANGE with a reason. ")
+    return PATCH_NOTE
+
+
+def _history_patch(patch):
+    """Trim only unused definitions from the new patch, never the saved page."""
+    from .page_review import drop_uncited_sources, owner_pronouns
+    if owner_pronouns(patch)[1]:
+        raise RemError("Ambiguous pronoun after the user. Outside quotes, name the speaker explicitly "
+                       "so the action stays with the right person. Keep the cited exchange.")
+    for line in map(str.strip, patch.splitlines()):
+        if line.startswith("- Superseded:") or line.startswith("#") and line not in ("## History", "## Sources"):
+            raise RemError(RETRY_HISTORY.strip())
+    return drop_uncited_sources(patch)
+
+
 def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: str = "") -> dict:
     """Run every co rem model turn from its stable task workspace."""
     # Model/page text carried NULs into argv, which cannot hold them (2026-10-16 trial).
     prompt = prompt.replace("\0", "")
     if NO_DISCOVERY_NOTE not in prompt:
         prompt = prompt.rstrip("\n") + "\n\n" + NO_DISCOVERY_NOTE
+    if retry := WECHAT_RETRY.get():
+        retry.charge()
     timeout = config["limits"]["timeout_seconds"]
     # Let the shared native adapter time out and close its subprocesses first.
     # Killing the co parent before its own deadline bypasses that cleanup: the Codex
@@ -353,6 +409,9 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
         raise TimedOut(f"co ai timed out after {timeout}s; source progress was preserved") from error
     except OSError as error:
         raise RunFailed(f"co ai could not start: {error}") from error
+    from ..useful_tools.codex import ARCHIVE_FAILED
+    if ARCHIVE_FAILED in (getattr(completed, "stderr", "") or ""):
+        print(f"{ARCHIVE_FAILED}. The trace may remain in recent history.", file=sys.stderr)
     envelope = {}
     for line in reversed(completed.stdout.splitlines()):
         try:
@@ -374,6 +433,11 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
             for value in usage.values())):
         raise RunFailed("co ai returned invalid usage")
     detail = str(envelope.get('error') or completed.stderr[-300:])
+    if config["runner"] == "codex" and detail == "codex app-server: REM workspace unavailable before thread start":
+        from datetime import timedelta
+        retry = datetime.now().astimezone() + timedelta(minutes=5)
+        raise WorkspaceUnavailable(f"Codex workspace unavailable before {stage} started. "
+                                   f"Task pending. Retry after {retry.isoformat(timespec='minutes')}.")
     if "not supported when using Codex with a ChatGPT account" in detail:
         # Codex accepts the name and refuses it at the first turn. Say which model and
         # what to run, rather than relaying the provider's JSON.
@@ -399,7 +463,8 @@ def model_access(root: Path, config: dict) -> tuple[str, str]:
     try:
         run_task(workspace, "Reply READY only. Do not use tools or read files.", config, "abstract")
     except RunFailed as error:
-        login = {"claude-code": "claude auth login", "codex": "codex login"}.get(config["runner"])
+        login = {"claude-code": "claude auth login", "codex": "codex login",
+                 "antigravity": "agy login"}.get(config["runner"])
         return str(error), (login or "co auth status")
     return "", ""
 
@@ -409,6 +474,19 @@ def model_denial(error: Exception) -> bool:
     detail = str(error).lower()
     return any(marker in detail for marker in ("403", "401", "authentication_failed",
                                                 "permission_denied", "not supported when using codex"))
+
+
+QUOTA_SPENT = re.compile(r"usage limit|\b(?:hit|reached|exceeded) (?:your|the) (?:[\w-]+ )?(?:limit|quota)\b|"
+                         r"insufficient_quota|quota exceeded|out of (?:quota|credits)", re.I)
+
+
+def quota_spent(error: Exception, config: dict) -> str:
+    """Who has no quota left, or "". The next page would fail the same way, and quota comes back by itself.
+
+    An audit's failure says only "exit 1", so Codex's own meter is asked as well; that starts no model turn."""
+    from . import quota
+    name = {"codex": "Codex", "claude-code": "Claude Code"}.get(config["runner"], "The model provider")
+    return name if QUOTA_SPENT.search(str(error)) or quota.read(config).get("used_percent", 0) >= 100 else ""
 
 
 def run_claim_task(workspace: Path, prompt: str, config: dict, stage: str) -> dict:
@@ -430,6 +508,8 @@ def run_claim_task(workspace: Path, prompt: str, config: dict, stage: str) -> di
     answer = workspace / f"{prefix}-answer.json"
     schema.write_text(json.dumps({"insight-critic": CRITIC_SCHEMA, "same-person": SAME_PERSON_SCHEMA}.get(stage, SCHEMA)),
                       encoding="utf-8")
+    if retry := WECHAT_RETRY.get():
+        retry.charge()
     command = [*binary[:-1], "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
                "--json", "--output-schema", str(schema), "-o", str(answer),
                "-c", f"model_reasoning_effort={worker_effort(config)}"]
@@ -506,8 +586,46 @@ def page_kind_of(record: str) -> str:
     return PAGE_KINDS.get(record.split("/")[0], "")
 
 
+def _has_wechat_evidence(items: list[dict]) -> bool:
+    from .reader_model import _source_ids
+
+    sources = {source for item in items for source in (item.get("source", ""), *item.get("sources", []))}
+    sources.update(_source_ids([item for item in items if item.get("role") == "page" and "text" in item]))
+    return any(isinstance(source, str) and source.startswith("wechat:") for source in sources)
+
+
+def _wechat_citation_hints(items):
+    """Give each supplied message a stable label, including short replies and media."""
+    from .chat import WECHAT_CITATION
+    from .reader_model import CITATION, SOURCE
+
+    page = next((item.get("text") or "" for item in items if item.get("role") == "page"), "")
+    labels = {source: number for number, source in SOURCE.findall(page.partition("\n## Sources\n")[2])}
+    used = set(CITATION.findall(page))
+    free = (str(n) for n in range(1, 1000) if str(n) not in used)
+
+    def hint(source):
+        if not isinstance(source, str) or not WECHAT_CITATION.fullmatch(source):
+            return None
+        if source not in labels:
+            labels[source] = next(free, None)
+        return f"[{labels[source]}]" if labels[source] else None
+
+    for item in items:
+        if label := hint(item.get("source")):
+            item = {**item, "citation_hint": label}
+        elif item.get("role") == "extract":
+            hints = {key: label for key in item.get("sources", []) if (label := hint(key))}
+            if hints:
+                item = {**item, "citation_hints": hints}
+        yield item
+
+
 def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", *, native=False) -> str:
     """Let co ai load the stage Skill once; supply only its composed additions."""
+    from .chat import citable_chat_item
+
+    items = [citable_chat_item(item) for item in items]
     record = next((i.get("record", "") for i in items if i.get("role") == "page"), "")
     page_kind = page_kind_of(record)
     if stage == "maintain" and any(item.get("role") == "extract" for item in items):
@@ -517,7 +635,28 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
         kind = ""
     one_page = stage in ONE_PAGE_STAGES or (stage == "maintain" and any(item.get("one_page") for item in items))
     owner = any(i.get("role") == "page" and i.get("owner") for i in items)
+    # A WeChat digest still carries its originals into the page task.
+    wechat = one_page and _has_wechat_evidence(items)
+    if wechat and not kind:
+        kind = "wechat"
     text = instructions(stage, kind, page_kind=page_kind if one_page and record else "", owner=owner)
+    if wechat and kind != "wechat":
+        text += "\n\n---\n\n" + (useful_skills_dir() / "rem-source-wechat/SKILL.md").read_text(encoding="utf-8")
+    if stage == "maintain" and wechat:
+        items = list(_wechat_citation_hints(items))
+        text += ("\nCheck each WeChat claim against the exact message beside it. Cite both sides separately. "
+                 "For direct contacts, match the conversation to Handles before attributing an event or date. "
+                 "A friend acceptance in a different chat says nothing about this contact. "
+                 "Use each citation_hint with its exact source ID in Sources when citing that message. "
+                 "Check that the number beside each quote resolves to the right speaker and text. "
+                 "A call entry alone cannot establish that the call connected. Check later messages, "
+                 "including media, before assigning any next action. "
+                 "Only say overdue when an explicit deadline in the evidence has passed. "
+                 "The message date alone is never a deadline. "
+                 "For a new lead about this exchange, quote one unambiguous question or answer with its citation. "
+                 "If the first message is a fragment, prefer a later complete sentence. If none is available, "
+                 "state one directly supported fact or leave the page unchanged. "
+                 "Do not combine the fragment with a later noun to invent a product or service.\n")
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
     core = (useful_skills_dir() / f"rem-{stage}/SKILL.md").read_text(encoding="utf-8")
@@ -708,33 +847,20 @@ def _promotion_lock(root, candidate, usage, lock_held):
 # A marker with no Sources line is dropped the same way; it cost 1.9.2b1 its
 # busiest project (LayeredVisions) and 1.9.2b3 browser.
 CITATION_ONLY = ("Citation has no identifiable source:", "Unused citation:", "Cited local file needs ",
-                 "Cited file needs ", "Missing or duplicate citation:")
+                 "Cited file needs ", "Cited file is outside this project's folders:", "Missing or duplicate citation:")
 
 
 # A misquote or a claim the audit refuted goes with its line at the end, like a
 # citation that traces nowhere: the rest of a paid-for page is still sound.
-SALVAGEABLE = (*CITATION_ONLY, "Quote is not in its cited source:", "Cited-claim audit did not pass",
+SALVAGEABLE = (*CITATION_ONLY, "Quote is not in its cited source:", "Repair lost what its source supports:", "Cited-claim audit did not pass",
                "Key decision without the owner's words:",
                "Open thread rests only on coding sessions:",
-               "Finding has unresolved citations", "Dropped quote the page had:", "Dropped source id the page had:",
-               "Dropped claim line the page had:")
-MISQUOTE = "Quote is not in its cited source:"
-
-
-def restorable(errors: list[str]) -> bool:
-    """Lost quotes and sources, with at most misquotes beside them: what a native last resort settles.
-
-    It puts the lost lines back and drops each misquoted line with its claim. #3083, rc20
-    night: 4 dropped quotes plus 4 misquotes parked a page because the restore asked that
-    every error be a drop."""
-    return (bool(errors) and all(error.startswith(("Dropped ", MISQUOTE)) for error in errors)
-            and any(error.startswith("Dropped ") for error in errors))
+               "Finding has unresolved citations")
 
 
 MAX_REPAIRS = 2
 # 2026-10-20 notebook trial: review, claim audit and repairs took 580–990 s of
-# 40–55 min enrich/muse stages. Last resort restores drops and removes refuted
-# claims mechanically, so a second deepening repair buys little.
+# 40–55 min enrich/muse stages, leaving time for one deepening repair.
 DEEPEN_REPAIRS = 1
 # Skill pages describe installed files and their runs, read from code; the
 # pages about people and work are where a wrong claim is acted on.
@@ -828,9 +954,10 @@ def repair_instruction(record: str, errors: list[str], directory: Path, workdir:
     text = (f"Review refused the page: {findings}. {originals}Fix each named problem in the "
             "existing candidate: for an unresolved citation, copy the exact source ids of the originals "
             "that support the claim; a quote must be copied character for character from the message its "
-            "line cites, in its original language, or the line rewritten without quotation marks; a "
+            "line cites, in its original language, or the line rewritten without quotation marks, keeping its "
+            "dates, amounts and names that the original supports; a "
             "claim states only what its original proves, or goes. Keep supported detail. "
-            "Keep at most sixteen dated History lines. ")
+            "On whole-page candidates, keep at most sixteen dated History lines. ")
     text += (REPAIR_SUBMITS if native else "Save the same file and stop.")
     if "Cited-claim audit did not pass; see claim-review.json" in errors:
         text += (f" Read {directory / 'claim-review.json'}. Fix every audit finding and check the cited "
@@ -850,9 +977,8 @@ def repair_instruction(record: str, errors: list[str], directory: Path, workdir:
                  "unchanged, unless an original contradicts it. A Sources entry that no sentence cites is "
                  "removed again, so adding the id to Sources alone is refused for the same reason.")
     if any(error.startswith("Dropped claim line") for error in errors):
-        # #3105: an append removes nothing; a line the new material contradicts is corrected in place.
-        text += (" For each named claim line, put the line back with its citation; if a newer original "
-                 "contradicts it, correct it in place and keep the old value: '<new> (was <old> until <date>)'.")
+        text += (" Keep the named line with its citation. To retire it, include "
+                 "'- Superseded: <line key> — <reason> [n]' under its heading.")
     if record.startswith("projects/"):
         text += (" Replace invented `git:` or `file:` citations with supplied source ids, or with pinned ones: "
                  "a `file:` id needs a file under mapped Paths and its current SHA-256, a `git:` id a full "
@@ -863,7 +989,7 @@ def repair_instruction(record: str, errors: list[str], directory: Path, workdir:
 
 def promote_with_repairs(notebook, record, candidate, original, items, directory, result, *, workdir, config,
                          stage, investigation=True, lock_held=False, run=None, repairs=MAX_REPAIRS,
-                         stage_progress=None, native=False, draft_only=False):
+                         stage_progress=None, native=False, draft_only=False, patch_base=None):
     """Review the page; let its writer fix what review names; then keep what is sound.
 
     Only project pages had repair turns, so a person page refused for one
@@ -885,6 +1011,7 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
         try:
             usage = _promote_candidate(notebook, record, candidate, original, items, directory, result.get("usage"),
                                        lock_held=lock_held, investigation=investigation, claim_config=config,
+                                       **({"patch_base": patch_base} if patch_base is not None else {}),
                                        carried=carried, ask_quotes=attempt < repairs and stage == "investigate",
                                        report=str(result.get("result") or ""),
                                        stage_progress=stage_progress,
@@ -893,6 +1020,8 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                 return usage
             result["usage"] = _add_usage(result.get("usage"), usage)
             return
+        except WorkspaceUnavailable:
+            raise
         except RunFailed as rejected:
             refused = rejected
             result["usage"] = rejected.usage or result.get("usage")
@@ -910,7 +1039,10 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                 if stage_progress:
                     stage_progress(f"repair {result['repairs']}")
                 repair = run(workdir, f"Edit the existing page at {candidate}. "
-                             + repair_instruction(record, errors, directory, workdir), config, stage)
+                             + repair_instruction(record, errors, directory, workdir)
+                             + ("\n" + _patch_note() if patch_base is not None else ""), config, stage)
+            except WorkspaceUnavailable:
+                raise
             except RunFailed as error:
                 # A repair turn that fails is still paid for.
                 result["repair_usage"] = _add_usage(result["repair_usage"], error.usage) or {}
@@ -918,13 +1050,11 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
             result["repair_usage"] = _add_usage(result["repair_usage"], repair.get("usage")) or {}
             result["usage"] = _add_usage(result.get("usage"), repair.get("usage"))
             result["result"] = str(result.get("result") or "") + '\n' + str(repair.get("result") or "")
-    # A native page has its repair turns between submits, so its last resort is submit's to
-    # ask for (RESTORE_DROPS), and only for what restoring settles: lost quotes and sources.
-    salvage = restorable(errors) if native else bool(errors) and all(error.startswith(SALVAGEABLE) for error in errors)
-    if (native and not RESTORE_DROPS.get()) or not salvage:
+    if native or patch_base is not None or not errors or any(not error.startswith(SALVAGEABLE) for error in errors):
         raise refused
     _promote_candidate(notebook, record, candidate, original, items, directory, result.get("usage"),
                        lock_held=lock_held, investigation=investigation, last_resort=True, carried=carried,
+                       claim_config=config,
                        report=str(result.get("result") or ""),
                        stage_progress=stage_progress,
                        **({"native": True, "draft_only": draft_only} if native else {}))
@@ -1042,6 +1172,9 @@ def _captures(root, directory, items, candidate, usage) -> list[dict]:
         raise RunFailed(f"Candidate rejected, kept at {candidate}: {error}", usage) from error
 
 
+SUPPLEMENT_KINDS = ("knowledge/", "skills/", "principles/", "decisions/")
+
+
 def appending(items) -> bool:
     """Is this turn an append to a page investigated before, or an enrich (#3105)? Its page item says so."""
     return any(item.get("role") == "page" and item.get("append") for item in items)
@@ -1049,7 +1182,7 @@ def appending(items) -> bool:
 
 def _promote_candidate(notebook, record, candidate, original, items, directory, usage, lock_held=False,
                        investigation=True, claim_config=None, last_resort=False, carried="", ask_quotes=False,
-                       stage_progress=None, native=False, report="", draft_only=False):
+                       stage_progress=None, native=False, report="", draft_only=False, patch_base=None):
     from .page_review import (add_missing_sections, clear_placeholders, compact_page, drop_empty_owner_section,
                               drop_owner_addresses, drop_foreign_identifiers, drop_tool_text, drop_uncited_sources, drop_unresolved,
                               company_from_domain,
@@ -1057,7 +1190,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
                               sources_before_footer, merge_duplicate_definitions, agent_threads, move_agent_threads, lead_without_last_contact,
                               repair_project_overview, repair_run_citations, resolve_sources, restore_missing_facts, restore_runner_fields,
                               single_title, subject_scope_changed, unresolved_findings, validate, verify_contacts,
-                              restore_dropped, dropped as dropped_content, unverified_quotes,
+                              merge_patch, missing_cited_facts, dropped as dropped_content, unverified_quotes,
                               fact_removals, timezone_from_location)
     # 2026-10-20: last enrich turns measured 730–1,690s with review folded in.
     if stage_progress:
@@ -1071,7 +1204,17 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     items = [*items, *_captures(notebook.root, directory, items, candidate, usage)]
     from . import facts
     from .fact_extract import OTHERS_PHONE
-    text = sources_before_footer(candidate.read_text(encoding="utf-8"))
+    proposed = candidate.read_text(encoding="utf-8")
+    preserve = patch_base is not None
+    if preserve:
+        try:
+            if WECHAT_RETRY.get():
+                proposed = _history_patch(proposed)
+            proposed = merge_patch(patch_base, proposed)
+        except RemError as error:
+            write_json(directory / "review.json", {"accepted": False, "errors": [str(error)]})
+            raise RunFailed(f"Candidate rejected: {error}", usage) from error
+    text = sources_before_footer(proposed)
     text = merge_duplicate_definitions(text)
     text = resolve_sources(notebook.root, record, text)
     cleared_facts = fact_removals(record, text, original, report)
@@ -1120,9 +1263,15 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     text = link_company(notebook, record, drop_uncited_sources(text))
     # A phone, address, link or contact date our code read from the material
     # is not lost because the turn did not copy it (#2068).
+    review_original = original
     extracted = next((item.get("facts") or [] for item in items if item.get("role") == "facts"), [])
     if record.startswith(("people/", "orgs/")) and subject_scope_changed(record, original, text):
-        # The pack was gathered for the previous subject, not the corrected title.
+        # The previous subject's exact extracted contact fields are inapplicable.
+        old_fields = facts._lines(original)
+        for row in extracted:
+            field = row.get("field")
+            if field in old_fields and row.get("value") and row["value"] in old_fields[field]:
+                review_original = review_original.replace(f"- {field}: {old_fields[field]}\n", f"- {field}: Unknown\n", 1)
         extracted = []
     text, restored = facts.keep_extracted(record, text, extracted)
     text, company = company_from_domain(notebook, record, text, extracted)
@@ -1149,22 +1298,48 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     text = link_people(record, text, person_names(notebook, owner.get("record", "")))
     if record == owner.get("record"):
         text = link_projects(text, project_names(notebook))
-    if investigation and record.startswith(("projects/", "skills/catalog/")):
+    if investigation and not preserve and record.startswith(("projects/", "skills/catalog/")):
         text = compact_page(record, text)
     # Lost citations can themselves cause empty-section or no-source errors.
     # Repair them first; the next promotion still runs the complete validator.
-    from .page_review import drop_claims, merge_duplicate_sections, merge_insight_shapes, misquoted
-    text = fold_history(sort_history(single_title(merge_duplicate_sections(record, text, owner=record == owner.get("record")))))
-    if investigation:
+    from .page_review import drop_claims, merge_duplicate_sections, merge_insight_shapes, misquoted, misquotes
+    if not preserve:
+        text = fold_history(sort_history(single_title(merge_duplicate_sections(record, text, owner=record == owner.get("record")))))
+    if investigation and not preserve:
         text = clear_placeholders(add_missing_sections(record, text, owner=record == owner.get("record")))
-    refuted, unlocated, restored_lines = [], [], 0
+    from . import quote_check
+    # What happened to each quote no source holds, kept over the repair turns of this page (#2836).
+    earlier = read_json(directory / "review.json", {})
+    earlier = {} if earlier.get("accepted") else earlier
+    quote_log = {"corrected": [], "dropped": [], **earlier.get("quotes", {})}
+    quote_answers, quote_usage = earlier.get("quote_answers", []), {}
+    refuted, unlocated = [], []
     if last_resort:
         # What review and audit refuted goes with its line; the rest of the page is kept.
         refuted = [finding.get("claim") or "" for finding in
                    read_json(directory / "claim-review.json", {}).get("findings") or []]
         before_drop = text
-        text, unlocated = drop_claims(record, text, [*refuted, *(
-            error.split("“", 1)[1].rstrip("”") for error in misquoted(notebook.root, record, text, items))])
+        off = misquotes(notebook.root, record, text, items)
+        text, off, fixed = quote_check.correct(text, off, quote_answers)
+        # Repairs were spent on other errors and no audit ever read these: ask now, instead of dropping them.
+        unread = [row for row in off if not row["judged"]]
+        if unread and claim_config is not None and AUDIT.get():
+            from .inquiry import stage_config
+            try:
+                answers, quote_usage = quote_check.judge(
+                    unread, stage_config(notebook.root, claim_config, "claim-audit"), directory, run_claim_task)
+                quote_answers = [*quote_answers, *answers]
+            except RunFailed as error:  # the page is paid for; an unread quote goes as it did before
+                quote_usage = error.usage or {}
+            text, off, more = quote_check.settle(text, off, quote_answers)
+            fixed += more
+        quote_log["corrected"] += fixed
+        for row in off:
+            quote_log["dropped"].append({"quote": row["quote"], "line": row["line"][:300],
+                                         "reason": row["reason"] or "not in its cited source"})
+            if quote_check.supported_facts([row]):
+                text = quote_check.drop_quote(text, row)
+        text, unlocated = drop_claims(record, text, [*refuted, *(row["quote"] for row in off)])
         cleared_facts.update(label for label, values in facts.parse(before_drop, record).items()
                              if values and not facts.parse(text, record).get(label))
         text = _keep_identity(record, before_drop, text)
@@ -1176,14 +1351,6 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     exempt = unverified_quotes(notebook.root, record, carried, items) if carried else frozenset()
     # #3105: an append (or enrich) keeps every cited line it was given, or marks it corrected.
     claims = appending(items)
-    if last_resort and carried:
-        before_restore = text
-        # A restored History line can take it past sixteen: fold again (2026-10-21, 17 lines refused an update).
-        text = fold_history(restore_dropped(carried, text, exempt, claims=claims))
-        added = Counter(text.partition('\n## Sources\n')[0].splitlines()) - Counter(
-            before_restore.partition('\n## Sources\n')[0].splitlines())
-        restored_lines = sum(count for line, count in added.items() if line.strip())
-    # 2026-10-21: restored carried lines must follow the owner's naming rule too.
     if carried:
         names = _owner_names(notebook, owner.get("record"))
         tied = _owner_tied_lines(notebook, text, owner, names)
@@ -1197,28 +1364,49 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     text, foreign_ids = drop_foreign_identifiers(notebook, record, text)
     if foreign_ids:
         cleared_facts.add('Legal entity')
+        review_original, _ = drop_foreign_identifiers(notebook, record, review_original)
     if carried:
         carried, stripped_ids = drop_foreign_identifiers(notebook, record, carried)
         if stripped_ids:
             carried = drop_uncited_sources(carried)
     text = drop_uncited_sources(facts.names_not_addresses(record, text, original))
+    computed_facts = {}
     if record.startswith("projects/"):
-        from .project_pages import settle_last_activity
-        # A quote edit need not copy a code-owned date to preserve it. Compute
-        # it before validation too, so a blank model fact is not a regression.
+        from .project_pages import last_activity, settle_last_activity
+        # The quote writer can omit this runner-owned field. Verify it from
+        # the dated evidence even when the older template has no such row.
         text = settle_last_activity(notebook.root, text, items)
+        computed_facts["Last activity"] = last_activity(text)
+    if preserve:
+        # Run the normal safety and evidence checks on additions, but never persist an
+        # automatic cleanup of older prose. A rejected addition goes back to its writer.
+        from .page_review import retention_errors
+        prior_lines = set(snapshot.splitlines())
+        added = "\n".join(line for line in proposed.splitlines() if line not in prior_lines and not re.match(r"^- \[W?\d+\]\s", line))
+        citation_errors += retention_errors(added, text)
+        verified_values = {(label, value["value"]) for label, values in facts.parse(text, record).items()
+                           for value in values} if restored else set()
+        verified = [row for row in restored if (row["field"], row["value"]) in verified_values]
+        text, _ = facts.keep_extracted(record, proposed, verified)
+    if not last_resort and (off := misquotes(notebook.root, record, text, items)):
+        text, _, fixed = quote_check.correct(text, off, quote_answers)
+        quote_log["corrected"] += [row for row in fixed if row not in quote_log["corrected"]]
+        for row in fixed:  # the page's own older line is kept, with the words its source has
+            carried = carried.replace(f"“{row['quote']}”", f"“{row['now']}”" if row["now"] else row["quote"])
     # Over the size limit, the oldest History moves to the page's archive, word for word (2026-11-19: an
     # append to a page already over the limit was refused on every repair). Losses are checked against
     # the page and what moved, so a moved quote or line is kept, not dropped.
     from .page_review import archive_history, archive_record, with_moved
     archived = notebook.read(archive_record(record)) if notebook.path(archive_record(record)).is_file() else ""
     text, archive_text, moved = archive_history(record, text, archived) if not draft_only else (text, archived, [])
-    errors = citation_errors or validate(record, text, original, items, owner=record == owner.get("record"),
-                                         root=notebook.root, removed_facts=cleared_facts)
+    errors = citation_errors or validate(record, text, review_original, items, owner=record == owner.get("record"),
+                                         root=notebook.root, removed_facts=cleared_facts, **({"supplement": True} if preserve else {}), **({"retained": moved} if moved else {}))
+    if not preserve:
+        errors += missing_cited_facts(review_original, proposed, computed_facts)
     if not draft_only:
         from .threads import closed_errors  # an item the owner closed is not written back as open (#3174)
         errors += closed_errors(notebook.root, record, text)
-    if carried:
+    if carried and not preserve:
         errors += dropped_content(carried, with_moved(text, moved), exempt, claims=claims)
     if ask_quotes and record.startswith("projects/"):
         # Asked of a repair turn, never a refusal: the final attempt and the last resort skip it.
@@ -1234,14 +1422,22 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # A refuted claim no line holds any more is already gone: a repair turn
     # rewrote it. Refusing the page for it cost 10 of 28 pages and 29M tokens
     # on the v193q1 trial (2026-10-15); it is recorded instead.
-    errors += misquoted(notebook.root, record, text, items)
+    if not last_resort:
+        previous = read_json(directory / "claim-review.json", {}).get("findings") or []
+        errors += [f"Repair lost what its source supports: {row['fact']} ({row['source']}); it was in: {row['line']}"
+                   for row in quote_check.lost_facts(earlier.get("quote_facts", []), text,
+                                                     [finding.get("claim") or "" for finding in previous])]
+    if retry := WECHAT_RETRY.get():
+        from .catchup import _new_wechat_citations
+        if not _new_wechat_citations(original, text, retry.sources):
+            errors.append("Cite a held message beside new History content or report NO CHANGE.")
     from .page_review import _cited_sources, cited_texts
     carried_urls = set(_cited_sources(original).values())
     readable = cited_texts(notebook.root, text, items)
     errors += [f"{UNSAVED_WEB}: {source}"
                for source in _cited_sources(text).values()
                if source.startswith(("http://", "https://")) and source not in carried_urls and source not in readable]
-    audit_usage = {}
+    audit_usage = quote_usage
     audit_status = "not automatically assessed"
     audit_unavailable = []
     if last_resort and (directory / "claim-review.json").is_file():
@@ -1250,14 +1446,23 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     if not errors and investigation and record.startswith("projects/"):
         from .project_pages import retain_live_source_context
         retain_live_source_context(notebook.root, original, text)
-    if not errors and not draft_only and claim_config is not None and not last_resort and record.startswith(AUDITED) and AUDIT.get():
+    audits = (not draft_only and claim_config is not None and not last_resort and record.startswith(AUDITED)
+              and AUDIT.get())
+    # A quote that is the page's only problem goes to the auditor with its originals: whether other words
+    # say the same thing is a reading, and a repair turn told only "not in its source" deleted the fact (#2836).
+    unread = misquoted(notebook.root, record, text, items)
+    off = misquotes(notebook.root, record, text, items) if unread else []
+    refused = {quote_check._plain(answer["quote"]) for answer in quote_answers if answer.get("same") is not True}
+    if errors or not audits or not off or any(quote_check._plain(row["quote"]) in refused for row in off):
+        errors += unread
+    if not errors and audits:
         if stage_progress:
             stage_progress("claim audit")
         from .project_claim_review import retain_cited_originals, review as review_claims
         if native:
             from .project_claim_review import prepare, check, audit_progress, preserve_checkpoints
             audit = prepare(notebook, text, record=record, items=items, carried=carried, native=True,
-                            directory=directory, removed=[*removed, *unverified])
+                            directory=directory, removed=[*removed, *unverified], **({"quotes": off} if off else {}))
             output = directory / "audit-output.json"
             digest = hashlib.sha256(json.dumps(audit.get("material", {"candidate": text}),
                                                sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -1271,6 +1476,9 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
                         or not isinstance(decision.get('findings'), list)):
                     return {"needs_review": audit["prompt"], "candidate": str(output),
                             "continue_review": "Write a valid audit decision: verdict PASS, FAIL or INSUFFICIENT and a findings list; then submit again."}
+                if off and not isinstance(decision.get("quotes"), list):
+                    return {"needs_review": audit["prompt"], "candidate": str(output),
+                            "continue_review": "Add the quotes list: an answer for each quote in quotes_to_judge; then submit again."}
                 report, audit_usage = check(saved["task"], {"result": json.dumps(decision, ensure_ascii=False), "usage": None})
                 # Require checkpoints only for originals the packet can supply.
                 checked, total, _ = audit_progress(audit["material"]["candidate"], directory)
@@ -1294,8 +1502,14 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
             report, audit_usage = review_claims(notebook, text, stage_config(notebook.root, claim_config, "claim-audit"),
                                                 directory, run_claim_task,
                                                 record=record, items=items, carried=carried,
-                                                removed=[*removed, *unverified])
+                                                removed=[*removed, *unverified], **({"quotes": off} if off else {}))
         write_json(directory / "claim-review.json", report)
+        if off:
+            quote_answers = [*quote_answers, *quote_check.valid(report.get("quotes"))]
+            text, off, fixed = quote_check.settle(text, off, quote_answers)
+            quote_log["corrected"] += fixed
+            errors += [f'Quote is not in its cited source: “{row["quote"][:120]}”'
+                       + (f" -- {row['reason']}" if row["reason"] else "") for row in off]
         audit_status = "bounded citation audit " + {"pass": "passed", "fail": "failed"}.get(
             report["verdict"], report["verdict"])
         audit_unavailable = report.get("sources_unavailable", [])
@@ -1305,7 +1519,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
             audit_status += f"; {len(report['carried_findings'])} unchanged findings deferred"
         # Insufficient source coverage and deferred old findings stay explicit;
         # the existing policy does not refuse unrefuted new content on that basis.
-        if report["verdict"] == "fail":
+        if report["verdict"] == "fail" or (WECHAT_RETRY.get() and report["verdict"] != "pass"):
             errors.append("Cited-claim audit did not pass; see claim-review.json")
     total_usage = {key: (usage or {}).get(key, 0) + audit_usage.get(key, 0)
                    for key in (usage or {}).keys() | audit_usage.keys()} or None
@@ -1316,11 +1530,19 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     with _promotion_lock(notebook.root, candidate, total_usage, lock_held):
         if not notebook.path(record).is_file() or notebook.read(record) != snapshot:
             errors.append("Page changed during investigation; preserve current page and retry")
+        for row in earlier.get("quotes_refused", []):
+            if row["quote"] not in text and row["quote"] not in {done["quote"] for done in
+                                                                 [*quote_log["corrected"], *quote_log["dropped"]]}:
+                quote_log["dropped"].append(row)  # the writer took it out in the repair just reviewed
         write_json(directory / "review.json", {"accepted": not errors, "errors": errors,
+                   "quotes": quote_log, "quotes_refused": [
+                       {"quote": row["quote"], "line": row["line"][:300],
+                        "reason": row.get("reason") or "not in its cited source"} for row in off],
+                   "quote_answers": quote_answers,
+                   "quote_facts": [*earlier.get("quote_facts", []), *quote_check.supported_facts(off)],
                    "owner_addresses_removed": removed, "citations_dropped": dropped["citations"],
                    "foreign_identifiers_removed": foreign_ids,
                    "lines_dropped": dropped["lines"], "tool_lines_dropped": tool_lines,
-                   "restored_lines": restored_lines,
                    "overview_replaced": overview_replaced, "owner_pronouns_replaced": pronouns,
                    "facts_uncited_dropped": uncited, "facts_labels_dropped": foreign,
                    "facts_restored": [{k: r[k] for k in ("field", "source")} for r in restored],
@@ -1337,14 +1559,20 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
             from .project_claim_review import retain_cited_originals
             retain_cited_originals(notebook, text, items)
             retain_research(notebook.root, text, items)
-            candidate.write_text(text, encoding="utf-8")
+            output = directory / "merged.md" if preserve else candidate
+            output.write_text(text, encoding="utf-8")
         else:
-            _write_page(notebook, record, text, items, **({"receipt": directory / "promotion.json"} if native else {}))
+            _write_page(notebook, record, text, items, preserve_text=preserve, **({"receipt": directory / "promotion.json"} if native else {}))
             if moved:
                 notebook.write(archive_record(record), archive_text)
             # The organisations it links get their pages, and the person is added to each (#3141).
             from .org_links import link_orgs
-            link_orgs(notebook, record, notebook.read(record))
+            link_orgs(notebook, record, notebook.read(record), **({"before": snapshot} if preserve else {}))
+            if native and preserve and record.startswith("people/"):
+                final = notebook.read(record)
+                if final != text:
+                    write_json(directory / "promotion.json",
+                               {"record": record, "sha256": hashlib.sha256(final.encode()).hexdigest()})
     return audit_usage
 
 
@@ -1362,9 +1590,17 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
         store.refresh(notebook.root)
         text = people_basics.fill(notebook, record, text)
     retain_research(notebook.root, text, items)
-    retain_cited_github(notebook.root, items, _source_ids([{"text": text}]))
+    cited = _source_ids([{"text": text}])
+    retain_cited_github(notebook.root, items, cited)
+    if any(source.startswith("wechat:") for source in cited):
+        from .chat import retain_wechat_originals
+        from .project_claim_review import original_items
+
+        retain_wechat_originals(notebook.root, original_items(items), cited)
     dates = source_dates(notebook.root, text, items, notebook_zone(read_config(notebook.root, validated=False)))
-    saved = text if preserve_text else trail_privacy_marks(collapse_repeated_markers(renumber_sources(settle_sources(text, dates))))
+    saved = settle_sources(text, dates, preserve_numbers=preserve_text)
+    if not preserve_text:
+        saved = trail_privacy_marks(collapse_repeated_markers(renumber_sources(saved)))
     if record.startswith("projects/"):
         from .project_pages import settle_last_activity
         saved = settle_last_activity(notebook.root, saved, items)
@@ -1403,6 +1639,9 @@ def _abstract_scope(working, changed, usage, *, native):
         raise RunFailed(f"Abstract may change at most {NIGHT_PAGE_LIMIT} pages per slice", usage)
 
 
+NEW_PAGE_ONLY = "Write one new page only; existing pages need a prepared page task"
+
+
 def _promote_maintenance(notebook, working, before, items, directory, usage, lock_held, *, native=False, stage="maintain", report=''):
     """Write every page that passes review; keep the ones that do not, with why.
 
@@ -1414,7 +1653,7 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
     refused/, and the sync holds its material in the refusal ledger for the
     daily round's retry. A page the turn shrank too far is refused the same way.
     """
-    from .page_review import (drop_empty_owner_section, drop_uncited_sources, drop_unresolved, fold_history, lead_without_last_contact, owner_pronouns, restore_dropped, sort_history, headings, normalize_numbered_sources,
+    from .page_review import (drop_empty_owner_section, drop_uncited_sources, drop_unresolved, fold_history, lead_without_last_contact, owner_pronouns, dropped as dropped_content, merge_patch, missing_cited_facts, retired_facts, sort_history, headings, normalize_numbered_sources,
                               repair_project_overview, resolve_sources, restore_missing_facts, restore_runner_fields, shrinkage, single_title, validate,
                               verify_contacts, timezone_from_location)
     owner = (read_json(state_path(notebook.root, "map.json"), {}).get("owner") or {}).get("record")
@@ -1425,24 +1664,45 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
     if stage == "abstract":
         _abstract_scope(working, changed, usage, native=native)
     if native and stage != "abstract" and (len(changed) > 1 or any(notebook.exists(record) and record not in before for record in changed)):
-        raise RunFailed("Write one new page only; existing pages need a prepared page task", usage)
+        raise RunFailed(NEW_PAGE_ONLY, usage)
     accepted, refusals, repairs = [], [], {}
+    reviewed_pages = Notebook(directory / "reviewed")
     for record in changed:
         if record not in after:
             refusals.append({"record": record, "errors": ["Maintenance must preserve existing page"]})
             continue
+        patch = bool(before.get(record)) and record.startswith(SUPPLEMENT_KINDS)
+        proposed = after[record]
+        if patch:
+            try:
+                after[record] = merge_patch(before[record], after[record])
+            except RemError as error:
+                refusals.append({"record": record, "errors": [str(error)]})
+                continue
         if stage == "abstract" and record.startswith("knowledge/"):
             from .page_review import review_abstract_knowledge
-            text, errors = review_abstract_knowledge(
-                notebook, record, after[record], before.get(record, ""), dict(accepted))
-            working.write(record, text)
+            if patch:
+                # Review the new evidence on its own, so yesterday's verified quotes
+                # cannot satisfy today's two-source requirement.
+                review_page = "# Supplement\n\n" + proposed
+                reviewed, errors = review_abstract_knowledge(notebook, record, review_page, dict(accepted))
+                text = after[record]
+                from .decision_authorship import UNVERIFIED, _uncertainty
+                if UNVERIFIED in reviewed.splitlines() and UNVERIFIED not in text.splitlines():
+                    text = _uncertainty(text, True)
+                from .page_review import size_errors
+                errors += size_errors(text, before[record])
+            else:
+                text, errors = review_abstract_knowledge(notebook, record, proposed, dict(accepted))
         else:
             from . import facts
             # `before` stays untouched for the concurrent-write check below.
             original = resolve_sources(notebook.root, record, before.get(record, ''))
             text = resolve_sources(notebook.root, record, after[record])
-            text = resolve_sources(notebook.root, record, normalize_numbered_sources(facts.upgrade(record,
-                restore_missing_facts(record, restore_runner_fields(record, text, original), original))))
+            removed = retired_facts(original, text)
+            text = restore_runner_fields(record, text, original, removed=removed)
+            text = restore_missing_facts(record, text, original, removed=removed)
+            text = resolve_sources(notebook.root, record, normalize_numbered_sources(facts.upgrade(record, text)))
             text, dropped = drop_unresolved(record, text, original, items, pages=set(before),
                                             root=notebook.root)
             unverified = []
@@ -1451,13 +1711,7 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
             text, overview_replaced = repair_project_overview(record, text)
             text, uncited = facts.drop_uncited(record, drop_uncited_sources(text), original)
             text, pronouns = owner_pronouns(lead_without_last_contact(record, fold_history(sort_history(single_title(text)))))
-            # Upkeep has no repair turn: a quote or source the page had and this
-            # turn dropped is put back (2026-10-20 A/B: 1-2 quotes lost per run).
-            # A gutted page is still refused on what the turn wrote, before anything is put back.
             shrunk = shrinkage(original, text) if headings(record) else ''
-            written = text
-            text = fold_history(restore_dropped(original, text)) if original and not shrunk else text
-            restored_lines = len(set(text.splitlines()) - set(written.splitlines()))
             text = drop_empty_owner_section(text, owner=record == owner)
             text = timezone_from_location(record, text)
             text = drop_uncited_sources(facts.names_not_addresses(record, text, original))
@@ -1465,21 +1719,24 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
             # a maintained page lost lines and its review.json never said which.
             repairs[record] = {"citations_dropped": dropped["citations"], "lines_dropped": dropped["lines"],
                                "contacts_unverified": unverified, "facts_uncited_dropped": uncited,
-                               "overview_replaced": overview_replaced, "owner_pronouns_replaced": pronouns,
-                               "restored_lines": restored_lines}
+                               "overview_replaced": overview_replaced, "owner_pronouns_replaced": pronouns}
             authorship_errors = []
+            if patch:
+                text = after[record]
             if native and stage == "abstract" and record.startswith("decisions/"):
                 from .decision_authorship import admitted_gaps, review as review_authorship
                 text, authorship_errors = review_authorship(notebook.root, text)
                 authorship_errors += admitted_gaps(text)
-            working.write(record, text)  # Preflight path/size/secret policy for every page before promotion.
             errors = (validate(record, text, original, items, pages=set(before),
-                               owner=record == owner, root=notebook.root)
-                      if headings(record) or record.startswith("decisions/") else [])
+                               owner=record == owner, root=notebook.root, **({"supplement": True} if patch else {}))
+                      if patch or headings(record) or record.startswith("decisions/") else [])
+            if not patch:
+                errors += missing_cited_facts(original, proposed)
             if native and stage == "abstract" and record.startswith("decisions/"):
                 from .captured_decisions import quote_errors
                 from .page_review import unquoted_decisions
                 errors += unquoted_decisions(text, decision_page=True) + quote_errors(text, items) + authorship_errors
+            errors += dropped_content(original, text) if original and not patch else []
             errors += [shrunk] if shrunk else []
         if errors:
             refusal = {"record": record, "errors": errors}
@@ -1489,8 +1746,9 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
             refusals.append(refusal)
             kept = directory / "refused" / record
             kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(after[record], encoding="utf-8")  # what the model wrote, unrepaired
+            kept.write_text(proposed, encoding="utf-8")  # what the model wrote, unrepaired
         else:
+            (reviewed_pages if patch else working).write(record, text)  # Preflight before promoting the batch.
             accepted.append((record, text))
     # run_sync already holds this lock across collection and checkpoint commit.
     with nullcontext() if lock_held else maintenance_lock(notebook.root, wait=WRITE_WAIT_SECONDS):
@@ -1516,7 +1774,7 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
             raise RunFailed("Abstract wrote no passing pages", usage)
         for record, text in accepted:
             _write_page(notebook, record, text, items,
-                        preserve_text=stage == 'abstract' and record.startswith('knowledge/'),
+                        preserve_text=bool(before.get(record)) and record.startswith(SUPPLEMENT_KINDS) or stage == 'abstract' and record.startswith('knowledge/'),
                         **({"receipt": directory / "promotion.json"} if native and stage != "abstract" else {}))
         if native and stage == "abstract":
             write_json(directory / "promotion.json", {"pages": {
@@ -1691,6 +1949,16 @@ def _with_additions(items: list[dict], additions: list[dict], budget: int) -> li
     return [*items, *kept]
 
 
+def _wechat_supplement(stage, record, original, items):
+    """An existing person keeps their cited history when new chat material arrives."""
+    from .reader_model import SOURCE
+
+    if stage != "maintain" or not record.startswith("people/"):
+        return False
+    messages = [item for item in items if item.get("role") in ("user", "other", "extract")]
+    return _has_wechat_evidence(messages) and bool(SOURCE.search(original.partition("\n## Sources\n")[2]))
+
+
 def prepare(notebook, items, config, kind="", *, stage="maintain", directory, native=False, search=None):
     from .config import read_config
     from .reflections import POLICY
@@ -1740,7 +2008,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         # The review refuses a page that ends over the limit; a person page
         # learnt that only after a 643k-token turn (#2041).
         from .page_review import history_note, size_note
-        prompt += size_note(len(notebook.read(record))) + history_note(notebook.read(record))
+        prompt += size_note(len(notebook.read(record)))
     before = ({record: notebook.read(record)} if record and (candidate or native)
               else {} if native else {r: notebook.read(r) for r in notebook.list()})
     if native and stage == "abstract":
@@ -1748,6 +2016,28 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
     selected_hash = next((i.get("expected_page_sha256") for i in items if i.get("role") == "page"), None)
     if selected_hash and (record not in before or hashlib.sha256(before[record].encode()).hexdigest() != selected_hash):
         raise RunFailed("Page changed before feedback processing; preserve current page and pending feedback")
+    from .page_review import PATCH_NOTE
+    rewrite = any(item.get("rewrite") for item in items if item.get("role") == "page")
+    chat_patch = bool(candidate) and not rewrite and _wechat_supplement(stage, record, before[record], items)
+    patch = bool(candidate) and bool(before[record]) and not rewrite and (
+        appending(items) or chat_patch
+        or (record.startswith(SUPPLEMENT_KINDS)
+            and not re.search(r"(?m)^Investigation:.*not investigated yet", before[record]))
+    )
+    if WECHAT_RETRY.get() and not chat_patch:
+        raise RunFailed("WeChat history retry needs an existing cited person page.")
+    if candidate and not patch:
+        prompt += history_note(before[record])
+    if chat_patch and not WECHAT_RETRY.get():
+        prompt += ("\nThis WeChat update is a section patch even if the page template describes a whole page. "
+                   "Leave the existing lead and prior claims intact. Add a dated line where the new evidence "
+                   "belongs. Retire an old line only if a cited correction replaces it. "
+                   "A name in a chat alone does not establish that the person took part. "
+                   "Use only section headings and cited bullets, without HTML comments or metadata. "
+                   "Include a line '- [n] wechat:<exact ID>' under ## Sources for each new number. "
+                   "Check the originals file when a digest is supplied. "
+                   "If this batch adds nothing about the page subject, leave the patch empty "
+                   "and start a line of the report with NO CHANGE followed by the reason.\n")
     task_root = notebook.root
     if candidate:
         task_root = directory / "notebook"
@@ -1755,15 +2045,17 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
             Notebook(task_root).write(record, before[record])
         # Edit, not rewrite: a page written from scratch each pass kept only
         # what the model copied back, and each pass paid to type it again.
-        candidate.write_text(before[record], encoding="utf-8")
+        candidate.write_text("" if patch else before[record], encoding="utf-8")
         prompt += ((f"\n\n## Output\nThe canonical page at {notebook.root / record} is read-only evidence. " if native else
                     f"\n\n## Output\nThe working notebook copy is {task_root}, with this page at {task_root / record}. ")
-                   + f"Your working copy of the page is the file {candidate}; it starts as the page as it stands. "
-                   "Edit it in place the way you edit code: add what the evidence adds, change what it corrects, and delete "
-                   "what it supersedes, what the page now says twice and doubts it settles. Leave correct lines as they are. "
-                   "Do not rewrite the page from scratch. "
-                   "If the evidence changes nothing on the page, leave the file as it is"
-                   + ("" if stage in ("enrich", "muse") else " and end your reply with NO CHANGE") + ". "
+                   + (f"Write only the supplement to {candidate}. " + _patch_note() if patch else
+                      f"Your working copy of the page is the file {candidate}; it starts as the page as it stands. "
+                      "Edit it in place the way you edit code: add what the evidence adds, change what it corrects, and delete "
+                      "what it supersedes, what the page now says twice and doubts it settles. Leave correct lines as they are. "
+                      "When retiring a cited line, leave a cited Superseded entry naming its original words and the reason. "
+                      "Do not rewrite the page from scratch. ")
+                   + "If the evidence changes nothing on the page, leave the file as it is"
+                   + ("" if chat_patch or stage in ("enrich", "muse") else " and end your reply with NO CHANGE") + ". "
                    "Edit only that candidate page using an available local file tool. "
                    + (f"Use read-only research beyond the supplied material; save captures under {directory / 'web'} "
                       "and register them in web/sources.json as the Skill describes. " if stage == "investigate" else
@@ -1813,12 +2105,8 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                            "Write decisions first, then knowledge learned across at least two notebook pages named under Drawn from, "
                            "then principles supported by at least three decisions. "
                            "Knowledge uses the same body quote and original citation rule as decisions. "
-                           "Create knowledge pages or append clearly headed sections only; preserve every byte of existing knowledge, "
-                           "including Investigate topic pages. A knowledge page ends with one ## Sources and nothing follows it: "
-                           "when the page already ends with ## Sources, put the new section with its ### Drawn from above it and add "
-                           "its definitions at the end of that one list, continuing its numbers. Only when the page has text after its "
-                           "## Sources, append the section after everything with ### Drawn from and its own ### Sources, using citation "
-                           "numbers the page has not used. ")
+                           "For existing knowledge pages include ## Drawn from links with citations to both supporting pages "
+                           "and the new quote bullets in their section. Code merges the patch into the existing page. ")
                 from .decision_progress import retry_details
                 reasons = retry_details(notebook, items)[1]
                 if reasons:
@@ -1829,8 +2117,10 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                        "Write at most one NEW page in the output notebook; do not modify an existing canonical page. "
                        if native else "This is a disposable notebook copy. Preserve all canonical headings, mapped metadata, diagrams and existing citations. ")
         prompt += f"\n\n## Output\nThe notebook root is {task_root}. "
-        if record:
+        if record and not (stage == "maintain" and not native and record.startswith(SUPPLEMENT_KINDS)):
             prompt += f"Update the existing page at {task_root / record}, preserving correct information. "
+        if stage == "abstract" or stage == "maintain" and not native:
+            prompt += "For an existing knowledge, skill, principle or decision, replace the working output file with the patch only. " + PATCH_NOTE
         if stage != "init":
             prompt += ("Do not start nested co rem jobs or change config.yaml or .state files "
                        "other than task outputs explicitly named here. "
@@ -1867,7 +2157,13 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
     # The tier recorded for this model by `co rem config set model` (#1847).
     summary = not native and bool(candidate) and stage == "investigate" and current(notebook.root, config) == "summary"
     if summary:
-        prompt = summary_prompt(directory) + POLICY
+        prompt = summary_prompt(directory, patch=patch) + POLICY
+
+    # The patch parser accepts cited bullets only. Headlines can be generated after merge.
+    if not chat_patch and stage in PAGE_WRITING_STAGES and (
+            not candidate or record.startswith(('people/', 'orgs/', 'projects/'))):
+        from .headlines import page_note
+        prompt += page_note(notebook.root)
 
     metrics = {"stage": stage, "harness": config["runner"], "model": config["model"], "timeouts_retried": 0,
                "speed": config["speed"], "effort": worker_effort(config),
@@ -1894,7 +2190,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
     return {"root": str(notebook.root), "directory": str(directory), "stage": stage, "kind": kind,
             "record": record, "items": items, "before": before, "config": config,
             "candidate": str(candidate) if candidate else None, "task_root": str(task_root),
-            "prompt": prompt, "metrics": metrics, "summary": summary}
+            "prompt": prompt, "metrics": metrics, "summary": summary, "patch": patch}
 
 
 def _collect_abstract_report(task, result):
@@ -1929,8 +2225,16 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
         return sorted(r for r in before.keys() | after.keys() if before.get(r) != after.get(r))
 
     # An untouched copy the model says needs no change is no change, not a page to review.
-    no_change = bool(candidate) and candidate.is_file() and candidate.read_text(encoding="utf-8") == before[record] \
-        and (stage in ("enrich", "muse") or "NO CHANGE" in str(result.get("result") or ""))
+    written = candidate.read_text(encoding="utf-8") if candidate and candidate.is_file() else None
+    untouched = written is not None and (not written.strip() if task.get("patch") else written == before[record])
+    if (untouched and task.get("patch") and not task.get("audit_draft")
+            and _wechat_supplement(stage, record, before[record], items)
+            and not re.search(r"(?m)^NO CHANGE\b", str(result.get("result") or "").strip())):
+        raise RunFailed("Empty WeChat supplement. Write the update or report NO CHANGE with a reason.",
+                        result.get("usage"))
+    no_change = untouched and not task.get("audit_draft") and (
+        task.get("patch") or stage in ("enrich", "muse") or "NO CHANGE" in str(result.get("result") or ""))
+
     if candidate and not no_change:
         repair_run = (_repair_thread(result["session_id"], result.get("usage"), run=run_turn)
                       if stage in ("enrich", "muse") and result.get("session_id") else run_turn)
@@ -1944,8 +2248,10 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
                              # A model that only replies, or never wrote the page, will not edit
                              # the file a repair names.
                              repairs=0 if not automatic_repairs or summary or not candidate.is_file()
-                             or candidate.read_text(encoding="utf-8") == before[record]
+                             or untouched
                              else DEEPEN_REPAIRS if stage in ("enrich", "muse") else MAX_REPAIRS,
+                             **({"patch_base": task.get("draft_before", before[record])}
+                                if task.get("patch") else {}),
                              **({"native": True, "draft_only": task.get("draft_only", False)} if native else {}))
         if pending:
             return pending
@@ -1968,6 +2274,8 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
                                 result.get("usage"))
             from .feedback import prepare_promotion
             prepare_promotion(notebook.root, record, before[record], items, changed=False)
+    if native and task.get("patch") and candidate and no_change:
+        return {"no_change": True}
     return refusals
 
 
@@ -2037,9 +2345,9 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
             result["usage"] = _thread_usage(selected_config, prior_turn_usage, result.get("usage"))
             prior_turn_usage = None
             resuming = False
-        untouched = candidate and candidate.is_file() and candidate.read_text(encoding="utf-8") == before[record]
+        untouched = candidate and candidate.is_file() and candidate.read_text(encoding="utf-8") == ("" if task.get("patch") else before[record])
         if candidate and not summary and (not candidate.is_file()
-                                          or untouched and stage not in ("enrich", "muse")
+                                          or untouched and not task.get("patch") and stage not in ("enrich", "muse")
                                           and "NO CHANGE" not in str(result.get("result") or "")):
             prior_turn_usage = result.get("usage")
             result = _one_more_turn(workdir, prompt, selected_config, stage, candidate, result, run=run_turn)
@@ -2051,7 +2359,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
             prior_turn_usage = None
         if summary:
             from .tier import page_from_reply
-            candidate.write_text(page_from_reply(result.get("result")), encoding="utf-8")
+            reply = str(result.get("result") or "")
+            candidate.write_text("" if task.get("patch") and reply.strip() == "NO CHANGE" else page_from_reply(reply), encoding="utf-8")
         metrics["render_usage"] = result.get("usage")
         result["usage"] = {key: inquiry_usage.get(key, 0) + (result.get("usage") or {}).get(key, 0)
                            for key in inquiry_usage.keys() | (result.get("usage") or {}).keys()} or None
@@ -2075,6 +2384,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
         write_json(directory / "result.json", {**metrics, "status": "failed", "error": str(error),
                    "usage": usage, "duration_seconds": time.monotonic() - started, "changed": changed(),
                    "report": result.get('result', '')})
+        if isinstance(error, WorkspaceUnavailable):
+            raise
         raise RunFailed(str(error), usage, changed(), read_json(directory / "review.json", {}).get("refused", []),
                         report=str(result.get('result') or '')) from error
     metrics.update(repairs=result.get("repairs", 0), repair_usage=result.get("repair_usage", {}))
@@ -2085,14 +2396,20 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
         insight_counts["insights_kept"] = sum(_matches_approved(bullet, result["insights_approved"])
                                              for bullet in _bullets(notebook.read(record)))
     metrics.update(insight_counts)
+    from .page_runs import added_counts
+    written = changed()
+    additions = added_counts(notebook, before, written)
     write_json(directory / "result.json", {**metrics, "status": "candidate_accepted" if candidate else "execution_finished",
                "usage": result.get("usage"), "duration_seconds": time.monotonic() - started,
-               "changed": changed(), "report": result.get("result")})
-    outcome = {"usage": result.get("usage"), "changed": changed(), "refused": len(refusals), "refusals": refusals,
+               "changed": written, "added_lines": additions, "report": result.get("result")})
+    outcome = {"usage": result.get("usage"), "changed": written, "added_lines": additions,
+               "refused": len(refusals), "refusals": refusals,
                "instructions_chars": metrics["instructions_chars"],
                "report": str(result.get("result") or ""),
                "review_candidates": read_json(directory / "review-candidates.json", [])}
     outcome["refuted_claims"] = result.get("refuted_claims", [])
+    if any((settled := read_json(directory / "review.json", {}).get("quotes") or {}).values()):
+        outcome["quotes"] = settled
     outcome.update(repairs=metrics["repairs"], repair_usage=metrics["repair_usage"])
     outcome.update(insight_counts)
     if turns:

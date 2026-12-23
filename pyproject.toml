@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.8a7"
+version = "1.9.9a5"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -13,16 +13,18 @@ authors = [
     { name = "ConnectOnion Team", email = "pypi@connectonion.com" }
 ]
 keywords = [
-    "ai",
-    "agent",
+    "ai-agent",
+    "cli",
+    "agent-harness",
+    "claude-code",
+    "codex",
+    "mcp",
+    "gmail-cli",
+    "google-drive-cli",
+    "whatsapp-cli",
+    "browser-automation",
     "llm",
-    "tools",
-    "openai",
     "automation",
-    "debugging",
-    "interactive-debugging",
-    "breakpoints",
-    "xray",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -52,6 +54,7 @@ dependencies = [
     "mnemonic>=0.20",
     "questionary>=2.0.0",
     "websockets>=14.0",  # 14 is the asyncio client whose connect() takes additional_headers (co discord as a user)
+    "python-socks[asyncio]>=2.4.3",  # websockets uses the system proxy for the Host relay.
     "google-auth>=2.0.0",
     "google-api-python-client>=2.0.0",
     # httpx 1.0 (on PyPI as 1.0.dev6 since before 1.8.8) removes HTTPError,
@@ -81,7 +84,7 @@ dependencies = [
     # `--disable-blink-features=AutomationControlled`, and navigator.webdriver must be false.
     "patchright==1.61.2",
     "charset-normalizer>=3.0.0",
-    "pypdf>=6.21.4",
+    "pypdf>=7.2.0",
     "Pillow>=13.0.0",
     "python-pptx>=1.0.0",
     "python-docx>=1.1.0",
@@ -112,6 +115,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # The paid browser's driver. An extra rather than a dependency: most people run
 # the free engine, and installing a commercial client for all of them to serve
 # the few would be the wrong default. `co browser --engine wtf` installs it on
@@ -166,7 +170,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/openonion/connectonion"
+Homepage = "https://www.connectonion.com"
 Documentation = "https://docs.connectonion.com"
 Repository = "https://github.com/openonion/connectonion"
 "Bug Tracker" = "https://github.com/openonion/connectonion/issues"
@@ -269,6 +273,7 @@ include = [
     "connectonion/**/*.proto",
     "connectonion/**/*.example",
     "connectonion/**/*.js",
+    "connectonion/useful_tools/browser_tools/tab_groups_extension/manifest.json",
     "connectonion/cli/templates/**/Dockerfile",
 ]
 

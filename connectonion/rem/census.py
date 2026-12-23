@@ -27,7 +27,7 @@ counted its top-level rows. Each total is now one named definition here, and the
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from posixpath import normpath
 
@@ -52,13 +52,16 @@ def written(page: str) -> bool:
     return not mapped_only(page)
 
 
-def last_activity(page: str) -> str:
-    """The latest date the page itself gives for activity, else its last investigation, or ''."""
+def last_activity(page: str, *, contact: bool = False) -> str:
+    """The latest date the page itself gives for activity, else its last investigation, or ''.
+
+    `contact` is for pages whose date reads "Last contact": the day REM worked on
+    the page is not a day anyone was in touch, so without a contact date it is '' (#2629)."""
     explicit = PROJECT_ACTIVITY.findall(page)
     if explicit:
         return max(explicit)
     days = [day for match in ACTIVITY.finditer(page) for day in match.groups() if day]
-    return max(days, default="") or max(WORKED.findall(page), default="")
+    return max(days, default="") or ("" if contact else max(WORKED.findall(page), default=""))
 
 
 def _counted(record: str) -> bool:
@@ -210,7 +213,8 @@ def _pages(root: Path, *, records: list[dict] | None = None) -> dict:
         session_day = re.search(rf"^- Date:\s*{DAY}$", text, re.M) if category == "sessions" else None
         found[record] = {
             "category": category, "written": category == "sessions" or written(text),
-            "last": (session_day[1] if session_day else "") if category == "sessions" else last_activity(text),
+            "last": (session_day[1] if session_day else "") if category == "sessions"
+                    else last_activity(text, contact=category in ("people", "orgs")),
             "held": record in held, "duplicate": duplicate, "owner": record == owner,
             "service": category == 'people' and record != owner and is_machine(title, text, emails, rows.get(record), automated, marks, orgs, handles)}
         # An assistant or one the owner called 不是人: the reader lists it under agents and services, with 是人.
@@ -474,32 +478,23 @@ def _thread_items(notebook: Notebook, found: dict, first: str) -> list:
 
 
 def open_threads(root: Path, found: dict | None = None, *, as_of: date | None = None) -> dict:
-    """Active directions and quiet threads on listed people, orgs and projects."""
-    found = pages(root) if found is None else found
-    notebook = Notebook(root)
-    owner = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
-    title = next((line[2:] for line in notebook.read(owner).splitlines() if line.startswith("# ")), "") \
-        if owner and notebook.path(owner).is_file() else ""
-    first = (title.split() or [""])[0]
-    from . import threads as thread_state
-    states = thread_state.listing(root)
-    items = [item for item in _thread_items(notebook, found, first)
-             if not thread_state.blocked(root, thread_state.done_key(item[0]["path"], item[1]), states=states)]
-    from .config import read_config
-    from .service import notebook_zone
-    today = as_of or datetime.now(notebook_zone(read_config(root))).date()
-    # Keep the census identical to reader.html threadCounts(), including quiet context.
-    items.sort(key=lambda item: _thread_dates(item[1], today)[0], reverse=True)
-    items.sort(key=lambda item: _thread_dates(item[1], today)[1] or "9999")
-    result = dict.fromkeys(("mine", "theirs", "other", "quiet", "open"), 0)
-    for group in _thread_groups(items):
-        representative = next((item for item in group if any(
-            _thread_counterpart(other, item[0], owner, first) for other in group)), group[0])
-        item = representative[1]
-        who = direction(item, first)
-        if _quiet(item, today):
-            result["quiet"] += 1
-        else:
-            result["other" if who == "plain" else who] += 1
-            result["open"] += 1
-    return result
+    """The same grouped, actionable rows the reader publishes."""
+    from .today import _queue, queue
+    rows = queue(root) if found is None and as_of is None else _queue(root, found=found, as_of=as_of)
+    return thread_counts(rows)
+
+
+def thread_counts(rows):
+    counts = dict.fromkeys(("mine", "theirs", "other", "quiet", "open"), 0)
+    for row in rows:
+        if not row['closed'] and row['bucket'] in counts:
+            counts[row['bucket']] += 1
+        elif not row['closed'] and row['bucket'] == 'backlog' and row['quiet']:
+            counts['quiet'] += 1
+    counts['open'] = counts['mine'] + counts['theirs'] + counts['other']
+    return counts
+
+
+def waiting_counts(threads, services):
+    tasks = sum(bool(row.get("task")) for row in services)
+    return {**threads, "mine": threads["mine"] + tasks, "open": threads["open"] + tasks}

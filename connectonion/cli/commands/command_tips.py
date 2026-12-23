@@ -112,6 +112,11 @@ HANDLER = None   # the handler prints its own, data-dependent tip (e.g. "co gmai
 # Audited 2026-09-08 over every command: which ended on a URL, a file path,
 # `✓ done.` or nothing. Everything below that is not HANDLER was one of those.
 NEXT = {
+    "co jira verify": HANDLER,
+    "co jira changes": HANDLER,
+    "co jira show": HANDLER,
+    "co jira projects": HANDLER,
+    "co jira issues": HANDLER,
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
@@ -127,7 +132,7 @@ NEXT = {
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
     "co create": HANDLER,             # "co deploy" after the resources block
-    "co deploy": HANDLER,             # cloud: "co status"; --to: the journalctl line
+    "co deploy": HANDLER,             # no --to: "co server add"; --to: the journalctl line
     "co host": HANDLER,               # runs until stopped; agent.py's banner is the output, or exits by raise
     "co doctor": HANDLER,             # "run 'co auth'" only when not authenticated
     "co benchmark list": HANDLER,     # empty: the schema and "check"; else "check <first invalid>"
@@ -137,7 +142,7 @@ NEXT = {
     "co eval legacy": HANDLER,        # the older evals print their own tip (LEGACY_EVAL_TIP in main.py)
     "co fetch": HANDLER,              # the page is the output; a cross-site redirect names "co fetch <target>"
     "co search": HANDLER,             # "co fetch <first result>"; a failure names "--engine ddg"
-    "co init": HANDLER,               # global: "co init ./"; project: "co deploy"
+    "co init": HANDLER,               # global: "co init ./"; project: "co deploy --to <server>"
     "co keys": HANDLER,               # "co keys --reveal" / "co status" / "co keys --ssh --write"
     "co proxy": HANDLER,              # every verb ends with a co proxy command; exits by raise
     "co remote-browser": HANDLER,     # prints the remote's next_actions; exits by raise
@@ -191,6 +196,7 @@ NEXT = {
     "co whatsapp edit": "co whatsapp log",
     "co whatsapp delete": "co whatsapp log",
     "co whatsapp react": "co whatsapp log",
+    "co whatsapp group ls": HANDLER,  # names the first group it listed
     "co whatsapp group create": HANDLER,  # names the new chat id in its own tip
     "co whatsapp group add": HANDLER,
     "co whatsapp lookup": HANDLER,  # names the jid to save
@@ -203,14 +209,38 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co imessage listen": "co imessage receive --timeout 0",
+    "co imessage receive": "co imessage reply <message-id>",
+    "co imessage send": "co imessage receive --timeout 0",
+    "co imessage reply": "co imessage receive --timeout 0",
+    "co imessage done": "co imessage receive --timeout 0",
+    "co imessage edit": "co imessage log",
+    "co imessage delete": "co imessage log",
+    "co imessage react": "co imessage log",
+    "co imessage check": HANDLER,  # names what is missing: macOS, Full Disk Access, sign-in
+    "co imessage ls": "co imessage receive --timeout 0",
+    "co imessage chats": HANDLER,
+    "co imessage log": "co imessage ls",
+    "co imessage consume": "co imessage ls",
+    "co discord backfill": HANDLER,
+    "co discord inbox": HANDLER,
+    "co discord search": HANDLER,
+    "co discord read": HANDLER,
+    "co discord setup": HANDLER,
+    "co discord bot": HANDLER,
+    "co discord server *": HANDLER,
+    "co discord role *": HANDLER,
+    "co discord member *": HANDLER,
+    "co discord channel *": HANDLER,
+    "co discord invite *": HANDLER,
     "co discord listen": "co discord receive --timeout 0",
     "co discord receive": "co discord reply <message-id>",
     "co discord send": "co discord receive --timeout 0",
     "co discord reply": "co discord receive --timeout 0",
     "co discord done": "co discord receive --timeout 0",
-    "co discord edit": "co discord log",
-    "co discord delete": "co discord log",
-    "co discord react": "co discord log",
+    "co discord edit": HANDLER,
+    "co discord delete": HANDLER,
+    "co discord react": HANDLER,
     "co discord check": HANDLER,  # every branch of _report_connection names its own
     "co discord ls": "co discord receive --timeout 0",
     "co discord chats": HANDLER,
@@ -230,6 +260,20 @@ NEXT = {
     "co slack chats": HANDLER,
     "co slack log": "co slack ls",
     "co slack consume": "co slack ls",
+    "co github watch": "co github check",
+    "co github unwatch": "co github watches",
+    "co github watches": "co github check",
+    "co github issues": "co github issue <owner/repo> <number>",
+    "co github pulls": "co github watch <owner/repo>",
+    "co github issue": "co github watch <owner/repo>",
+    "co github listen": "co github receive --timeout 0",
+    "co github receive": "co github done <message-id>",
+    "co github done": "co github receive --timeout 0",
+    "co github check": HANDLER,  # every branch of _report_connection names its own
+    "co github ls": "co github receive --timeout 0",
+    "co github chats": HANDLER,
+    "co github log": "co github ls",
+    "co github consume": "co github ls",
     # The read verbs (#2051) print their own Next: after the results, naming a
     # real id from them; this table's line would print first in a pipe.
     "co slack channels": HANDLER,
@@ -298,6 +342,11 @@ NEXT = {
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
     "co onenote create": HANDLER,
+    "co onenote changes": HANDLER,
+    "co onenote show": HANDLER,
+    "co onedrive ls": HANDLER,       # each handler names the next onedrive command (#3679)
+    "co onedrive get": HANDLER,
+    "co onedrive put": HANDLER,
     "co teams check": HANDLER,       # each handler names the next teams command (#1907)
     "co teams chats": HANDLER,
     "co teams ls": HANDLER,
@@ -307,7 +356,12 @@ NEXT = {
     "co teams channels": HANDLER,
     "co outlook calendar *": HANDLER,
     "co gcalendar *": HANDLER,
+    "co gsc *": HANDLER,  # JSON is the result. Errors include recovery guidance.
     "co gdrive *": HANDLER,
+    "co gsheet list": HANDLER,       # names the first sheet's id
+    "co gsheet read": "co gsheet update <sheet> --row <n> --set COLUMN=VALUE",
+    "co gsheet append": HANDLER,     # names co gsheet read for the same sheet
+    "co gsheet update": "co gsheet read <sheet>",
     "co gmail *": HANDLER,
     # Each co linear handler names the next command from what it found (#2049).
     "co mcp ls": HANDLER,            # names co mcp tools <server>
@@ -339,7 +393,16 @@ NEXT = {
     # `show` back at the category. A static line here would contradict that.
     "co rem *": HANDLER,
     "co outlook inbox": HANDLER,
+    "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
+    "co outlook accounts default": "co outlook accounts",
+    "co outlook accounts remove": "co outlook accounts",
     "co outlook read": HANDLER,
+    "co outlook listen": "co outlook receive --timeout 0",
+    "co outlook receive": "co outlook reply <message-id> \"<message>\"",
+    "co outlook done": "co outlook receive --timeout 0",
+    "co outlook check": HANDLER,  # every branch of _report_connection names its own
+    "co outlook ls": "co outlook receive --timeout 0",
+    "co outlook log": "co outlook ls",
     "co outlook reply": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step
@@ -366,7 +429,7 @@ NEXT = {
     "co skills copy": "What is installed now:  co skills list",
     "co skills manifest": "Preview what would be published:  co announce --dry-run",
     "co skills list": "Link them into Claude Code and Codex:  co skills link",
-    "co skills link": "What is linked now:  co skills list",
+    "co skills link": "Check each source:  co skills discover --no-save",
     "co skills index": HANDLER,   # Next: co doctor, or co skills index after --remove
     "co sms pair": "Read what the phone uploads:  co sms inbox",
     "co sms inbox": "See paired phones:  co sms devices",
@@ -415,12 +478,18 @@ NEXT = {
     "co notion page": HANDLER,
     "co notion db": HANDLER,
     "co notion columns": HANDLER,
+    "co notion create": HANDLER,
+    "co notion append": HANDLER,
+    "co notion add": HANDLER,
+    "co notion update": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
     "co granola check": HANDLER,
     "co granola folders": HANDLER,
     "co granola notes": HANDLER,
     "co granola changes": HANDLER,
     "co granola show": HANDLER,
+    "co notion changes": HANDLER,
+    "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
 }

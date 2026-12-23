@@ -14,14 +14,15 @@ from pathlib import Path
 
 from .files import ALIAS_LABELS, split_handles, state_path
 from .source import SESSION_SOURCE_PATTERN
-from .store_messages import archived_message, has_message_index
+from . import mail_store
+from .mail_archive import mail_metadata
+from .store_messages import archived_message, has_message_index, mail_row, owner_addresses
+from .tags import PRIVATE, privacy_level, page_privacy
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
 CITATION = re.compile(r"\[(W?\d{1,3})\]")
 SOURCE = re.compile(r"^[ \t]*[-*][ \t]*\[(W?\d{1,3})\][ \t]+([a-z][\w-]*:[^\n]+?)(?=[ \t]+[—–][ \t]+|[ \t]*$)", re.I | re.M)
 ARCHIVED = re.compile(r"^## Sources\b", re.I | re.M)
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
-SENSITIVE = re.compile(r"[\[［]sensitive[\]］]", re.I)
 WIKILINK = re.compile(r"\[\[((?:orgs|people|devices|projects)/[^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
 
 
@@ -219,7 +220,7 @@ def _relation(origin: str, target: str, line: str, kind: str) -> dict:
 def _level(text: str) -> str:
     """The strongest privacy mark on a line: the reader curtains a relation reason by it (#3425). The basis can be
     clipped before its mark, so the level is read from the whole line, not from what the card shows."""
-    return "sensitive" if SENSITIVE.search(text) else "personal" if PRIVATE.search(text) else ""
+    return privacy_level(text)
 
 
 def _forward_relations(origin: str, text: str, paths: dict, names: list[tuple[re.Pattern[str], str, str]]) -> dict:
@@ -293,14 +294,13 @@ def relationships(records: list[dict]) -> dict[str, list[dict]]:
     # Keep their explicit links, but avoid scanning every name in every stub.
     forward = {path: _forward_relations(path, row["text"], paths, unique if row.get("written", True) else [])
                for path, row in paths.items()}
-    private_topics = {path: _level(row['text'].split('\n', 1)[0]) for path, row in paths.items()
-                      if row['category'] == 'knowledge' and PRIVATE.search(row['text'].split('\n', 1)[0])}
+    page_levels = {path: page_privacy(path, row["text"]) for path, row in paths.items()}
     for origin, rows in forward.items():
         for target, relation in rows.items():
-            relation['private'] |= origin in private_topics or target in private_topics
-            topic = private_topics.get(origin) or private_topics.get(target) or ""
-            if topic == "sensitive" or (topic and not relation.get('level')):
-                relation['level'] = topic
+            levels = page_levels[origin] | page_levels[target]
+            if levels:
+                relation["private"] = True
+                relation["level"] = "sensitive" if "sensitive" in levels or relation["level"] == "sensitive" else "personal"
     found = {path: dict(rows) for path, rows in forward.items()}
     # Finish every page's own links before adding incoming navigation. Otherwise
     # a reverse hint can replace a later page's explicit link and its provenance.
@@ -472,13 +472,26 @@ def _cited_row(db, source: str):
     if not match:
         return None
     provider, digest = match.groups()
-    # Its archived body, when it has one, is named by the same digest.
-    homes = (f"mail/messages/{provider}/{digest}", f"mail/observed/{provider}/{digest}")
-    rows = [row for row in _digest_index(db, provider).get(digest, [])
-            if row["body_path"] is None or (row["body_path"].startswith(homes) and row["body_path"].endswith(".json"))]
+    rows = _digest_index(db, provider).get(digest, [])
     if len(rows) == 1:
         return rows[0]
     return None
+
+
+def _unindexed_mail(root: Path, source: str, owners: set) -> dict | None:
+    """A saved mail the index has not caught up with, in the index's shape (#2626)."""
+    saved = mail_store.cited(root, source)
+    if saved is None:
+        return None
+    kept = {**saved, "source": saved["provider"]}
+    row = next((row for row in mail_metadata(root) if (row["source"], row["id"]) == (kept["source"], kept["id"])), kept)
+    return mail_row(row, owners)
+
+
+def _direction(message: dict, owners: set) -> str:
+    if not owners or not message.get("sender"):
+        return "unknown"
+    return "outgoing" if message["sender"] in owners else "incoming"
 
 
 def input_scope(saved: dict, message: dict) -> str:
@@ -501,25 +514,47 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     file = state_path(root, "rem.db")
     if not ids or file.is_symlink():
         return {}
+    owners = owner_addresses(root)
     mail_limit = 4_096 if budget >= 500_000 else 32_768
     output: dict[str, dict] = {}
     db = sqlite3.connect(file.absolute().as_uri() + "?mode=ro", uri=True) if has_message_index(file) else None
     if db is not None:
         db.row_factory = sqlite3.Row
     try:
-        for source in _budget_order(records, ids):
+        from .source_messages import retained
+
+        # Keep short chat previews usable even if the mailbox alone fills the snapshot.
+        # Charge only complete quotes against the existing total, leaving long ones in normal order.
+        if private:
+            from .chat import wechat_context
+            allowance = min(128_000, budget // 10)
+            for source in sorted(key for key in ids if key.startswith("wechat:")):
+                if allowance <= 0:
+                    break
+                quote = retained(db, root, source, private=True) or wechat_context(root, source, True)
+                if quote and 0 < len(quote["excerpt"]) <= allowance:
+                    output[source] = quote
+                    allowance -= len(quote["excerpt"])
+                    budget -= len(quote["excerpt"])
+
+        for source in _budget_order(records, ids - output.keys()):
             if budget <= 0:
                 break
             row = _cited_row(db, source) if db is not None else None
+            if row is None and source.startswith(("gmail:", "outlook:")) and source.count(":") == 1:  # not an attachment
+                row = _unindexed_mail(root, source, owners)
             if row is None:
                 from .attachments import attachment_context
+                from .chat import wechat_context
                 from .investigate import github_context
                 from .project_material import retained_session_context
                 from .project_pages import repository_context
                 from .skill_runs import instruction_context, skill_record_context
                 context = (local_file_context(root, source, private) or instruction_context(root, source) or skill_record_context(root, source)
                            or repository_context(root, source, private) or retained_session_context(root, source, private)
-                           or github_context(root, source) or attachment_context(root, source) or research.get(source))
+                           or github_context(root, source) or attachment_context(root, source)
+                           or (source.startswith("wechat:") and retained(db, root, source, private=private))
+                           or wechat_context(root, source, private) or research.get(source))
                 if context:
                     output[source] = {**context, 'excerpt': context['excerpt'][:budget],
                                       'truncated': context['truncated'] or len(context['excerpt']) > budget}
@@ -550,7 +585,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                               "thread": message.get("thread") or "", "source": message.get("source") or "",
                               "input_scope": input_scope(saved, message)}
             if mail:
-                output[source].update({"body_empty": not excerpt, "subject": saved.get("subject") or "",
+                output[source].update({"direction": _direction(message, owners), "body_empty": not excerpt, "subject": saved.get("subject") or "",
                     "participants": {key: saved.get(key) or ([] if key in ("to", "cc") else "")
                                                         for key in ("from", "to", "cc")},
                     "captured_at": saved.get("fetched_at") or "", "retained_at": saved.get("retained_at") or "",
@@ -582,7 +617,7 @@ def _conversation_message(root: Path, row, budget: int, private: bool) -> dict |
 
 
 def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: int = 40,
-                        budget: int = 300_000, private: bool = False) -> dict[str, dict]:
+                        budget: int = 300_000, private: bool = False, excluded=()) -> dict[str, dict]:
     """Two archived neighbours on each side of each verified citation.
 
     Windows stay keyed by citation: pages citing different parts of the same
@@ -596,10 +631,11 @@ def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: i
     db.row_factory = sqlite3.Row
     output: dict[str, dict] = {}
     try:
+        hidden_threads = {row["thread"] for source in excluded if (row := _cited_row(db, source)) is not None}
         threads = {}
         for source, context in contexts.items():
             row = _cited_row(db, source)
-            if row is not None and row["thread"] and row["thread"] == context.get("thread"):
+            if row is not None and row["thread"] and row["thread"] not in hidden_threads and row["thread"] == context.get("thread"):
                 threads.setdefault(row["thread"], []).append((source, row))
         ranked = sorted(threads, key=lambda thread: max(row["time"] or "" for _, row in threads[thread]), reverse=True)
         for thread in ranked[:max_threads]:
@@ -682,11 +718,13 @@ def reply_drafts(root: Path, *, local=False, records=None, omitted=()) -> list[d
     if not local:
         return []
     from .drafts import listing
-    from .drafts import slot_specs
+    from .drafts import slot_specs, mail_revision
     from .writer_mail import attach_writer_mail
     drafts = listing(root, include_pending=True, **({'records': records} if records is not None else {}))
     attach_writer_mail(root, drafts, records, omitted)
     for draft in drafts:
+        if draft.get("body") and draft.get("channel", "mail") == "mail":
+            draft["revision"] = mail_revision(draft)
         # What kind of answer each owner slot wants (#3301): the reader draws a yes/no as buttons and a time as
         # openings from the calendar it already holds, instead of guessing from the slot's words.
         specs = slot_specs(draft.get('body') or '', draft.get('needs_owner'))
@@ -723,8 +761,7 @@ def session_detail(text: str, *, private: bool = False) -> dict:
         # A reply says back what it was asked: it takes its turn's level, and leaves a shared reader with it.
         if answer and (private or not (labelled or PRIVATE.search(answer))):
             turns.append({"id": f"session-reply-{index + 1}", "role": "assistant", "time": when.strip(), "text": answer,
-                          "level": level or ("sensitive" if re.search(r"[\[［]sensitive[\]］]", raw, re.I)
-                                             else "personal" if PRIVATE.search(raw) else "")})
+                          "level": level or privacy_level(raw)})
     reply = re.sub(r"^> ?", "", _section(text, "Final reply"), flags=re.M).strip()
     if reply and (private or not PRIVATE.search(reply)):
         turns.append({"id": "session-final", "role": "assistant", "time": facts.get("Ended", ""), "text": reply})

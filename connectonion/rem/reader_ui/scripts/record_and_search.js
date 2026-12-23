@@ -63,11 +63,12 @@ function sectionBody(r, s) {
     if (list.length) {
       return el("div", { class: "block-sources" }, [el("ol", {}, list.map(src => {
         const id = sourceId(src.text, src.plain);
-        const rest = id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
+        const unnamed = sourceUnnamed(id, REM.source_context?.[id]);
+        const rest = unnamed ? "" : id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
         const chip = el("span", { html: citeChip(src.n, r.path) }).firstChild;
         chip.classList.add("n", "source-open");
         return el("li", { id: "src-" + src.n.toLowerCase() }, [chip,
-          el("span", {}, [id ? el("span", { class: "id", text: sourceLabel(id), title: id }) : null, id ? " " : "", rest])]);
+          unnamed ? el("span", { text: chipLabel(r, src.n) }) : el("span", {}, [id ? el("span", { class: "id", text: sourceLabel(id), title: id }) : null, id ? " " : "", rest])]);
       }))]);
     }
   }
@@ -110,7 +111,7 @@ function oneDate(item) {
 // header uses, so 「如何认识：Met through…」 reads as a quotation and not as a Chinese label's broken second half.
 // Names, codes, addresses and single words are not prose: "Example University", "Swift", "wren@example.edu".
 function englishProse(text) {
-  const plain = String(text || "").replace(/\[[^\]]*\]\([^)]*\)|\[\[[^\]]*\]\]|\[W?\d{1,3}\]|[\[［](?:personal|sensitive)[\]］]/gi, " ").trim();
+  const plain = String(text || "").replace(/\[[^\]]*\]\([^)]*\)|\[\[[^\]]*\]\]|\[W?\d{1,3}\]|[\[［]#?(?:personal|sensitive|private)[\]］]/gi, " ").trim();
   if (uiLanguage !== "zh" || !plain || /[\p{Script=Han}]/u.test(plain) || /@|:\/\/|^[\w.-]+\.[a-z]{2,}$/i.test(plain)) return false;
   const words = plain.match(/[A-Za-z][A-Za-z'’-]*/g) || [];
   return words.length >= 2 && words.some(w => /^[a-z]{2,}$/.test(w));
@@ -445,8 +446,8 @@ function relationReason(basis, ...pages) {
 // reason was drawn as plain text: the raw mark printed, and its .private carried no level, so 遮敏感 passed it by.
 function markedText(text) {
   const value = String(text || "");
-  const level = /[\[［]sensitive[\]］]/i.test(value) ? "sensitive" : /[\[［]personal[\]］]/i.test(value) ? "personal" : "";
-  return { text: value.replace(/[ \t]*[\[［](?:personal|sensitive)[\]］]/gi, "").trim(), level };
+  const level = /[\[［]#?sensitive[\]］]/i.test(value) ? "sensitive" : /[\[［]#?(?:personal|private)[\]］]/i.test(value) ? "personal" : "";
+  return { text: value.replace(/[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim(), level };
 }
 // The chip a labelled passage carries, built the way inline() builds it, so it reads and hides the same everywhere.
 function privacyChip(level) {
@@ -494,8 +495,8 @@ function dedupeRelationSnippets(links) {
   });
 }
 
-function connectedContext(r) {
-  const related = (r.relations || []).filter(link => byPath(link.path) && !byPath(link.path).service
+function connectedContext(r, shown = () => true) {
+  const related = (r.relations || []).filter(link => shown(link) && byPath(link.path) && !byPath(link.path).service
     && !privateTopicHidden(byPath(link.path)) && !privateTopicHidden(byPath(link.via) || {})
     && !(r.category === "projects" && byPath(link.path).category === "sessions")).map(link => localizedRelation(link, r.path));
   if (!related.length) return null;
@@ -864,6 +865,12 @@ function record(path, heading) {
     main.appendChild(emptyState(liveHere() ? "No matching pages" : "Not in this snapshot"));
     return;
   }
+  if (privacyLevel === "cover" && pageCovered(r) && revealedPage !== r.path) {
+    const reveal = el("button", { type: "button", class: "btn-line", text: t("Sensitive · tap to show") });
+    reveal.onclick = () => { revealedPage = r.path; render(); };
+    main.appendChild(reveal);
+    return;
+  }
   if (privateTopicHidden(r)) {
     main.appendChild(el("p", { role: "status", text: t("Hidden labelled passage") }));
     return;
@@ -884,6 +891,7 @@ function record(path, heading) {
     return;
   }
   if (r.category === "keys") { main.appendChild(keyPage(r)); return; }
+  if (r.category === "bots") { main.appendChild(botHome(r)); return; }
   // Keep the original prose in the full note. The first screen uses the
   // structured status, actions, facts and connections above that note.
   let intro = k.intro;
@@ -1245,7 +1253,7 @@ const LOCAL_PATH = /(?:\/Users|\/home|\/private|\/var\/folders|~)\/[^\s<>"'`，�
 function shortenPaths(root) {
   const hasPath = text => { LOCAL_PATH.lastIndex = 0; return LOCAL_PATH.test(text); };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: node =>
-    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .source-quiet-command, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
@@ -1325,7 +1333,8 @@ function search(q, relatedPath = "") {
   if (/\b(what\s+changed|memory\s+changes|learned\s+(?:last\s+night|overnight))\b/i.test(q)) { taskView("changes"); return; }
   const connected = /\b(?:connected|related)\s+to\s+(.+)/i.exec(q) || (relatedPath ? [q, q.replace(/^(?:相关|关联)\s*/, "")] : null);
   if (connected) {
-    const candidates = nameMatches(listedRecords(), connected[1]);
+    const shown = r => typeof publicClosedRecord !== "function" || !publicClosedRecord(r);
+    const candidates = nameMatches(listedRecords().filter(shown), connected[1]);
     const target = relatedPath ? candidates.find(r => r.path === relatedPath) : candidates.length === 1 ? candidates[0] : null;
     if (!target && (candidates.length > 1 || relatedPath)) {
       main.appendChild(el("h1", { text: t("Connected to {name}", { name: connected[1].trim() }) }));
@@ -1336,7 +1345,7 @@ function search(q, relatedPath = "") {
     if (target) {
       main.appendChild(el("div", { class: "eyebrow", text: t("Search / related pages") }));
       main.appendChild(el("h1", { text: t("Connected to {name}", { name: target.title }) }));
-      const card = connectedContext(target);
+      const card = connectedContext(target, link => shown(byPath(link.path)) && shown(byPath(link.via)));
       main.appendChild(card || emptyState("No supported links in this snapshot."));
       return;
     }
@@ -1344,10 +1353,10 @@ function search(q, relatedPath = "") {
   const needle = q.toLowerCase();
   const hits = [];
   const grouped = new Map();
-  const plain = l => (document.documentElement.classList.contains("hide-private") ? unlabelled(l) : privacyLevel === "cover" ? l.replace(/[^.!?。！？\n]*\[sensitive\]/gi, "") : l).replace(/\[W?\d{1,3}\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`>]/g, "");
+  const plain = l => (document.documentElement.classList.contains("hide-private") ? unlabelled(l) : privacyLevel === "cover" ? l.replace(/[^.!?。！？\n]*\[#?sensitive\]/gi, "") : l).replace(/\[W?\d{1,3}\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`>]/g, "");
   const hidePriv = document.documentElement.classList.contains("hide-private");
   for (const r of REM.records) {
-    if (privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
+    if ((r.privacy_tags && pageCovered(r)) || privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
     if (r.category === "sessions") {
       if (sessionText(r).lower.includes(needle)) hits.push({ r, lines: null, sessionLazy: true });
       continue;
@@ -1365,7 +1374,7 @@ function search(q, relatedPath = "") {
       for (const rawLine of r._searchLines) {
         if (!rawLine || !rawLine.toLowerCase().includes(needle[0])) continue;
         const cleaned = plain(rawLine);
-        if (cleaned.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").toLowerCase().includes(needle)) {
+        if (cleaned.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").toLowerCase().includes(needle)) {
           out.push(cleaned);
           if (out.length === 3) break;
         }
@@ -1373,7 +1382,7 @@ function search(q, relatedPath = "") {
       return out;
     };
     const rawBodyHit = r._searchLower.includes(needle);
-    const hasPrivTag = rawBodyHit && /[\[［](?:personal|sensitive)[\]］]/i.test(r._searchBody);
+    const hasPrivTag = rawBodyHit && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(r._searchBody);
     const bodyMatched = rawBodyHit && (!hasPrivTag || extractLines().length > 0);
     if (bodyMatched || titleHit) {
       const lines = hasPrivTag ? extractLines() : null;
@@ -1388,7 +1397,7 @@ function search(q, relatedPath = "") {
   hits.sort((a, b) => (((!b.r.private || privacyLevel === "all") && b.r.title.toLowerCase().includes(needle)) ? 1 : 0)
     - (((!a.r.private || privacyLevel === "all") && a.r.title.toLowerCase().includes(needle)) ? 1 : 0));
   main.appendChild(el("div", { class: "eyebrow" }, [el("span", { text: t("Search") })]));
-  const heading = el("h1", { text: "“" + q + "”" });
+  const heading = el("h1", { class: "query-heading", text: "“" + q + "”" });
   main.appendChild(heading);
   const asTag = tagResolve(q);
   if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip reader-tag", href: tagHref(asTag) },
@@ -1439,13 +1448,13 @@ function search(q, relatedPath = "") {
       const { r } = hit;
       let lines = hit.lines;
       if (hit.sessionLazy) lines = [sessionExcerpt(r, [needle]).text.slice(0, 240)];
-      else if (!lines && hit.sources) {
+      else if (!lines?.length && hit.sources && !r.title.toLowerCase().includes(needle)) {
         lines = [];
         for (const sr of hit.sources) {
           for (const rawLine of (sr._searchLines || [])) {
             if (!rawLine || !rawLine.toLowerCase().includes(needle[0])) continue;
             const cleaned = plain(rawLine);
-            if (cleaned.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").toLowerCase().includes(needle)) {
+            if (cleaned.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").toLowerCase().includes(needle)) {
               if (!lines.includes(cleaned)) lines.push(cleaned);
               if (lines.length === 3) break;
             }
@@ -1460,7 +1469,7 @@ function search(q, relatedPath = "") {
           el("span", { class: "when", text: shortDate(known(r).last) })])]);
       const line = lines.map(l => l.trim().replace(/^#+\s*/, "").replace(/^[-+]\s+/, ""))
         .find(l => !isPath(l) && l.replace(/^(?:Email|Emails|邮箱)[:：]\s*/i, "").trim().toLowerCase() !== r.title.trim().toLowerCase());
-      const labelledLine = line && /[\[［](?:personal|sensitive)[\]］]/i.test(line);
+      const labelledLine = line && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(line);
       if (line) li.appendChild(el("div", { class: "hit", html: labelledLine ? inline(localDates(line), r.path) : highlight(searchSnippet(summaryLine(line)), needle) }));
       return li;
     };
@@ -1511,8 +1520,8 @@ function bestMatch(r) {
     : r.category === "orgs"
       ? [["What they do", plainValue(first("What they do") || f.what)], ["Website", plainValue(first("Website") || f.domain)], ["Last contact", k.last ? fmtDate(k.last) : ""]]
       : [["Repository", plainValue(first("Repository"))], ["Status", plainValue(first("Status"))], ["Last activity", k.last ? fmtDate(k.last) : ""]];
-  const open = f.open.find(o => !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(o.originalText || o.text || "")));
-  const factCells = cells.filter(([, v]) => knownValue(v) && !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(v)));
+  const open = f.open.find(o => !(privacyLevel === "public" && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(o.originalText || o.text || "")));
+  const factCells = cells.filter(([, v]) => knownValue(v) && !(privacyLevel === "public" && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(v)));
   return el("section", { class: "best reader-sheet" }, [
     el("div", { class: "best-head" }, [el("span", { class: "lead", text: t("Best match") }), el("a", { href: href(r), text: typeof pageName === "function" ? pageName(r) : r.title }), statusPill(r)]),
     factCells.length ? el("dl", { class: "best-facts" }, factCells.flatMap(([name, v]) => [el("dt", { text: t(name) }), el("dd", { class: v ? "" : "none", text: v ? displayLine(v) : t("— not found") })])) : null,
@@ -1592,7 +1601,7 @@ function cacheChineseInterface() {
 let entranceView = "";
 let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
-  return state.record || state.category || state.query || state.reviews || ["activity", "changes", "graph"].includes(state.view);
+  return (state.record && !state.record.startsWith("bots/")) || state.task || (state.category && state.category !== "bots") || state.query || state.reviews || ["activity", "changes", "graph", "memory"].includes(state.view);
 }
 function offlineDetails() {
   const detail = JSON.parse(document.getElementById("rem-detail").textContent);
@@ -1616,8 +1625,8 @@ function loadDetails() {
     const records = new Map(REM.records.map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};
-    for (const key of ['drafts', 'threads', 'today_queue', 'ignored_senders', 'language', 'owner_language',
-                       'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'approval_outcomes']) {
+    for (const key of ['connections', 'drafts', 'threads', 'active_bots', 'task_questions', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
+                       'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'night_counts', 'approval_outcomes']) {
       if (key in REM) state[key] = REM[key];
     }
     for (const r of data.records) {
@@ -1630,15 +1639,61 @@ function loadDetails() {
     }
     const source_context = { ...data.source_context, ...REM.source_context };
     Object.assign(REM, data, state, { records: [...records.values()], source_context });
-    KNOWN.clear(); FACTS.clear(); PARSED_FACTS.clear(); SESSION_TEXT.clear();
-    if (typeof personOrg === "function" && personOrg._cache) personOrg._cache.clear();
-    if (typeof sourceList === "function" && sourceList._cache) sourceList._cache.clear();
-    if (typeof threads === "function" && threads._cache) threads._cache.clear();
-    if (typeof listedRecords === "function") listedRecords._c = null;
-    if (typeof byPath === "function") byPath._c = null;
-    if (typeof threadEntries === "function") { threadEntries.cached = null; threadEntries.cachedKey = ""; }
-    PEOPLE_BY_ADDRESS = null;
+    forgetDerived();
     detailReady = true;
   });
   return detailLoad;
+}
+// Everything worked out from page text, dropped when the text changes.
+function forgetDerived() {
+  KNOWN.clear(); FACTS.clear(); PARSED_FACTS.clear(); SESSION_TEXT.clear();
+  if (typeof personOrg === "function" && personOrg._cache) personOrg._cache.clear();
+  if (typeof sourceList === "function" && sourceList._cache) sourceList._cache.clear();
+  if (typeof threads === "function" && threads._cache) threads._cache.clear();
+  if (typeof listedRecords === "function") listedRecords._c = null;
+  if (typeof byPath === "function") byPath._c = null;
+  if (typeof threadEntries === "function") { threadEntries.cached = null; threadEntries.cachedKey = ""; }
+  PEOPLE_BY_ADDRESS = null;
+}
+// One loader for a page's body (#3699). The owner's own reader embeds every body, so a page is ready
+// as it is; the remote reader in O Chat carries metadata only (body_deferred) and asks its Host for the
+// page as it opens -- body, translations, a session's turns and the sources it cites.
+const PAGE_LOADS = new Map();
+function pageBodyMissing(r) { return !!r?.body_deferred; }
+function loadPageBody(r) {
+  if (!pageBodyMissing(r)) return Promise.resolve();
+  if (!PAGE_LOADS.has(r.path)) {
+    PAGE_LOADS.set(r.path, askRemoteHost({ op: "page", record: r.path }).then(answer => {
+      const { record, source_context } = answer || {};
+      // An answer without the page is not the page: keep asking rather than show an empty one.
+      if (record?.path !== r.path) throw Error(t("The Host could not open this page."));
+      Object.assign(r, record, { shown: "" });
+      delete r.original;
+      delete r.body_deferred;
+      Object.assign(REM.source_context, source_context || {});
+      forgetDerived();
+    }).finally(() => PAGE_LOADS.delete(r.path)));
+  }
+  return PAGE_LOADS.get(r.path);
+}
+// The remote reader runs in a sandboxed frame with no network; O Chat, its parent, carries each
+// question to the Host over the owner's signed session and posts the answer back.
+const HOST_ASKS = new Map();
+let hostAsked = 0;
+function askRemoteHost(params) {
+  if (!hostAsked) window.addEventListener("message", hostAnswered);  // only a reader that asks listens
+  return new Promise((resolve, reject) => {
+    const id = "rem-ask-" + (++hostAsked);
+    HOST_ASKS.set(id, { resolve, reject });
+    parent.postMessage({ type: "oo-rem-query", id, params }, "*");
+    setTimeout(() => { if (HOST_ASKS.delete(id)) reject(Error(t("The Host did not answer."))); }, 60000);
+  });
+}
+function hostAnswered(event) {
+  const answer = event.data;
+  if (event.source !== parent || answer?.type !== "oo-rem-result" || !HOST_ASKS.has(answer.id)) return;
+  const { resolve, reject } = HOST_ASKS.get(answer.id);
+  HOST_ASKS.delete(answer.id);
+  if (answer.ok) resolve(answer.result);
+  else reject(Error(answer.error || t("The Host could not open this page.")));
 }

@@ -38,7 +38,8 @@ def _set(text, label, value, message, zone):
     day = datetime.fromisoformat(message["time"]).astimezone(zone).date().isoformat()
     text, number = facts._cite(text, {"source": message["id"], "date": day})
     span = facts._bounds(text, "Facts")
-    body = re.sub(rf"(?m)^- {re.escape(label)}:[^\n]*$", lambda _: f"- {label}: {value} [{number}]",
+    from .tags import keep_privacy
+    body = re.sub(rf"(?m)^- {re.escape(label)}:[^\n]*$", lambda m: keep_privacy(m[0], f"- {label}: {value} [{number}]"),
                   text[span[0]:span[1]])
     return text[:span[0]] + body + text[span[1]:]
 

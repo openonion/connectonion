@@ -18,31 +18,36 @@ from ..browser_agent.client import send
 USAGE = (
     "co browser — drive one persistent browser from the shell\n"
     "\n"
-    "  co browser [-t TAB] <function> [args]    run a browser function (bare = the shared 'main' tab)\n"
+    "  co browser -t TAB <function> [args]      run a browser function in your tab\n"
     "  co browser --engine wtf <function> [args]     pay for the WTF Browser (default: system Chrome)\n"
     "  co browser config wtf                     make the WTF Browser this machine's default\n"
-    '  co browser [-t TAB] "<instruction>"      let the AI agent run one task\n'
-    '  co browser tab open [NAME] [--who <agent>] [--for "<purpose>"]   register a tab; prints its name\n'
+    '  co browser -t TAB "<instruction>"        let the AI agent run one task in your tab\n'
+    '  co browser tab open NAME --who <agent> --for "<purpose>"   open your tab; prints its name\n'
     "  co browser tab ls [--json]               the board: every tab, who runs it, last command\n"
     "  co browser tab close <NAME>              release your tab when the task is done\n"
+    '  co browser tab close --for "<purpose>"   close every tab you opened for one task\n'
     "  co browser -t TAB network requests|request <n>|har start|har stop [FILE]   what the tab sent; HAR\n"
     "  co browser -t TAB cookies [set|clear|save|load] [--all] [--raw]   the tab's site cookies\n"
     "  co browser import [--domain SITE] [--dry-run]   carry Chrome's logins (cookies) into this browser\n"
     "  co browser history [--days N] [--json]     read local Chrome visits; no browser or network\n"
-    "  co browser status                        open or not, engine, last command, the tab board\n"
+    "  co browser status                        browser state, engine, profile directory, PID, last command, tabs\n"
     "  co browser close                         close the browser and stop the daemon\n"
     "  co browser install-onion                  install the onionwright driver (--engine wtf does this for you)\n"
     "  co browser help                          list every browser function\n"
     "  printf secret | co browser fill_text_by_selector '#field' --stdin\n"
     "\n"
-    "One task = one tab. Solo use needs no -t at all. Running several agents on this\n"
-    "browser? Each opens its own tab once, adds -t <name> to EVERY command (including\n"
-    "a quoted task), and closes it when finished. The browser stays open until `close`.\n"
+    "One task = one tab, even when you work alone: open it once with --who and --for,\n"
+    "add -t <name> to EVERY page command (including a quoted task), and close it when\n"
+    "finished. A page command without -t stops and prints the command that opens a tab.\n"
+    "The browser stays open until `close`.\n"
+    "Tabs run their commands at the same time. They share one clipboard, so a paste\n"
+    "waits for another tab's paste; `co browser status` shows what is running now.\n"
+    "In the window, tabs one agent opened with the same --for sit in one tab group.\n"
     "\n"
-    "Contention: if another agent is mid-task on the shared main tab, your bare command\n"
-    "fails with exit 4 and tells you who has it and what to run instead — agents discover\n"
-    "each other through this error and through `tab ls`. Set CO_WHO=<name> so the board\n"
-    "shows a real name for you (Claude Code sessions are identified automatically).\n"
+    "Contention: opening a tab name that another agent's --who holds fails with exit 4 and\n"
+    "prints a command that opens a tab of your own — agents discover each other through\n"
+    "this error and through `tab ls`. Commands with -t <name> act for whoever opened it;\n"
+    "if CO_WHO is set to a different name, they are refused.\n"
     "Add --headless before the function to run without a visible window.\n"
     "stdout = data, stderr = errors; exit 0 ok · 1 failure · 2 usage · 3 unknown tab or no browser open · 4 tab busy\n"
     "· 5 a quoted task has no account to bill (co auth) · 6 daemon pinned to another engine. Every command ends within 120s."
@@ -53,9 +58,9 @@ TIPS = [
     'Your own tab for a task:  co browser tab open mytask --who me --for "posting"',
     "Target your tab on every command:  co browser -t mytask go_to <url>",
     "Done with a task? Release its tab:  co browser tab close mytask",
-    'Give the AI one browser task:  co browser "log in and download my invoices"',
+    'Give the AI one browser task:  co browser -t mytask "log in and download my invoices"',
     "List every function you can call directly:  co browser help",
-    "Run without a visible window:  co browser --headless <function>",
+    "Run without a visible window:  co browser --headless -t mytask <function>",
     "The browser stays open between commands, one shared session, until you run:  co browser close",
     "Already signed in to a site in Chrome? Carry it over:  co browser import --domain <site> --dry-run",
 ]
@@ -177,7 +182,7 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
     if args[0] in ("help", "--list", "list"):  # after -t extraction: `-t x help` is still help
         from ..browser_agent.daemon import list_functions
         print(USAGE + "\n\nFunctions:\n" + list_functions())
-        print("\nRun one directly:  co browser <function> [args]", file=sys.stderr)
+        print("\nRun one in your tab:  co browser -t <tab> <function> [args]", file=sys.stderr)
         return 0
     if args[-1] == "--stdin":
         if args[0] not in ("fill_text_by_selector", "type_text_by_selector", "keyboard_type"):
@@ -194,6 +199,7 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
         # nothing anywhere had said which engine was about to bill (#1510).
         print(
             "⏱  The WTF Browser bills for the session this starts.\n"
+            "   If WTF Browser is already open, check its window for the connection approval prompt.\n"
             "   A site you are already logged into rarely needs it:  "
             "co browser --engine system <verb>",
             file=sys.stderr,

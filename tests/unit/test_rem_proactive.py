@@ -10,6 +10,7 @@ import pytest
 from connectonion.rem import daily, native, native_round, service, translate
 from connectonion.rem.config import prepare, read_config, set_config
 from connectonion.rem.files import Notebook, read_json, state_path, write_json
+from tests.utils.rem_mail import save_mail
 
 
 @pytest.fixture
@@ -854,12 +855,13 @@ def test_reply_send_refuses_marked_parts_before_contacting_any_provider(notebook
 
 @pytest.mark.parametrize('provider', ['gmail', 'outlook'])
 def test_today_reply_state_uses_latest_archived_sender_and_missing_original(notebook, provider):
-    from connectonion.rem.mail_archive import retain_message, observed_message_path
+    from connectonion.rem.mail_archive import retain_message
     from connectonion.rem.store import refresh
     from connectonion.rem.today import queue
     mail_thread(notebook, provider)
     assert queue(notebook)[0]['reply']['state'] == 'queued'
-    observed_message_path(notebook, provider, 'one').unlink()
+    with sqlite3.connect(notebook / 'notebook.db') as db:
+        db.execute("UPDATE mail SET body = NULL WHERE id = 'one'")
     reply = queue(notebook)[0]['reply']
     assert reply['state'] == 'unarchived' and reply['provider'] == provider
     retain_message(notebook, provider, {'id': 'own-promise', 'from': 'owner@example.test',
@@ -931,8 +933,7 @@ def night_item(root, number, *, provider='gmail', body='Please review the pilot.
     if archived:
         retain_message(root, provider, row, body, fetched_at=service.now().isoformat())
     else:
-        write_json(state_path(root, f'mail/observed-metadata/{provider}/{identity}.json'),
-                   {**row, 'type': 'mail', 'source': provider})
+        save_mail(root, provider, identity, row)
     return row
 
 
@@ -1049,7 +1050,10 @@ def test_night_owner_verdict_task_prompt_and_private_snapshot(notebook, monkeypa
     assert len(tasks) == 2
     assert all(row['task']['status'] == 'ready' and row['text'] in row['task']['prompt'] for row in tasks)
     assert any("I'll review the pilot and send feedback tomorrow." in row['task']['prompt'] for row in tasks)
-    assert not threads.listing(notebook), 'completion still needs the morning confirmation'
+    assert threads.listing(notebook)[handled['key']]['device'] == 'REM'
+    assert next(row for row in data['today_queue'] if row['key'] == handled['key'])['closed']
+    threads.set_state(notebook, handled['key'], 'open')
+    assert not threads.listing(notebook).get(handled['key'])
     shared = snapshot(notebook, local=False)
     assert shared['night_outcomes'] == []
     assert all('outcome' not in row for row in shared['today_queue'])
@@ -1066,8 +1070,7 @@ def test_night_hash_citation_fetches_latest_native_id(notebook, monkeypatch, pro
     from connectonion.rem.reader import snapshot
     first = night_item(notebook, 0, provider=provider, archived=False)
     newest = {**first, 'id': 'latest-native-id', 'date': '2026-11-08T01:00:00+00:00'}
-    write_json(state_path(notebook, f'mail/observed-metadata/{provider}/latest.json'),
-               {**newest, 'type': 'mail', 'source': provider})
+    save_mail(notebook, provider, newest['id'], newest)
     book = Notebook(notebook)
     digest = hashlib.sha256(first['id'].encode()).hexdigest()[:12]
     book.write('people/fern-0.md', book.read('people/fern-0.md').replace(first['id'], digest))
@@ -1574,3 +1577,87 @@ def test_writer_without_mail_index_renders_relative_notebook(notebook, monkeypat
     for today in (True, False):
         view = reader.snapshot(Path(notebook.name), local=True, today=today)
         assert not view['drafts']
+
+
+def test_existing_handled_verdict_closes_at_migration_and_undo_survives_next_turn(notebook, monkeypatch):
+    from connectonion.rem import threads, night, today
+    from connectonion.rem.reader import snapshot
+    from connectonion.rem.store import refresh
+    night_item(notebook, 0, owner=True, body='I have sent the pilot review.')
+    refresh(notebook)
+    row = today.queue(notebook)[0]
+    outcome = night._local_outcome(notebook, row)
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {row['key']: {'revision': night._revision(row), 'outcome': outcome}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    data = snapshot(notebook, local=True, today=True)
+    assert data['threads'][row['key']]['device'] == 'REM'
+    assert data['thread_counts']['mine'] == 0 and data['today_queue'][0]['closed']
+    threads.set_state(notebook, row['key'], 'open')
+    night.prepare(notebook, read_config(notebook), stop='test')
+    assert not today.queue(notebook)[0]['closed']
+
+
+def test_night_tally_keeps_a_draft_after_its_row_leaves_the_queue(notebook):
+    from connectonion.rem.reader import snapshot
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {'old': {'revision': 'old', 'outcome': {'key': 'old', 'kind': 'prepared'}}}})
+    data = snapshot(notebook, local=True, today=True)
+    assert data['night_counts']['prepared'] == 1
+    assert data['night_outcomes'] == []
+
+
+def test_legacy_verdict_only_closes_during_migration(notebook):
+    from connectonion.rem import night, today, threads
+    page = 'people/mara.md'
+    Notebook(notebook).write(page, '# Mara\n\n## Open threads\n- You owe Mara tea.\n')
+    row, = today.queue(notebook)
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}, row['key']: {
+        'outcome': {'kind': 'already_handled'}, 'revision': night._revision(row)}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    assert threads.listing(notebook)[row['key']]['state'] == 'done'
+    threads.set_state(notebook, row['key'], 'open')
+    night.migrate_legacy_marks(notebook)
+    assert not threads.listing(notebook)
+
+
+def test_incomplete_verdict_can_be_counted_and_replaced(notebook):
+    from connectonion.rem import night
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}}})
+    assert night.tally(notebook, []) == {}
+    night._close_handled(notebook, {})
+
+
+@pytest.mark.parametrize("outcome", ["sent", "error"])
+def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatch, outcome):
+    from connectonion.provider_credentials import ProviderCredentialError
+    from connectonion.rem import approvals, drafts, task_records, task_questions
+    from connectonion.useful_tools.outlook import Outlook
+
+    mail_thread(notebook, "outlook")
+    draft = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**draft, "body": "Friday works.", "sources": ["outlook:one"]})
+    task = task_records.create(notebook, "Reply to Fern")["id"]
+    task_records.ask(notebook, task, "bots/correspondence", "Send?", from_="bot-correspondence", draft_id=draft["id"])
+    client = object.__new__(Outlook)
+    client._require_scope = Mock()
+    stamp = service.now() + timedelta(minutes=11)
+    sent = {"id": "stable", "isDraft": False, "sentDateTime": stamp.isoformat()}
+    missing = ProviderCredentialError("provider_unavailable", "pending", "", status=404)
+    client._request = Mock(side_effect=[
+        {"id": "stable"}, {}, {}, missing, {"id": "stable", "isDraft": True},
+        sent if outcome == "sent" else ValueError("Mailbox unavailable")])
+    monkeypatch.setattr(drafts, "mail_client", lambda kind: client)
+    key = approvals.outcomes(notebook)[0]["id"]
+    assert approvals.approve(notebook, [key])["results"][0]["status"] == "held"
+    assert client._request.call_args_list[0].kwargs["headers"]["Prefer"] == 'IdType="ImmutableId"'
+    for minute in (0, 1):
+        assert approvals.release(notebook, at=stamp + timedelta(minutes=minute))[0]["status"] == "confirming"
+        assert task_questions.pending(notebook)
+        assert approvals.pending(notebook)[0]["status"] == "confirming"
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=2))[0]["status"] == outcome
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=3)) == []
+    assert task_records.read(notebook, task)["status"] == ("done" if outcome == "sent" else "open")
+    assert sum(call.args[1].endswith("/send") for call in client._request.call_args_list) == 1

@@ -141,7 +141,7 @@ def test_an_investigation_carries_only_its_own_kind_s_steps():
     for text in (person, project):
         assert "Unknown stays Unknown without evidence" in text
         assert "local mail" in text and "repositories with shell tools" in text
-        assert "## Improve, do not append" in text
+        assert "## Supplement existing pages" in text
 
 
 # 16.5k until 1.9.3rc7: quote-first page rules (2026-10-20 trial: quotes per
@@ -312,7 +312,7 @@ def test_both_page_writers_carry_the_quote_first_page_rule(stage, kind):
     assert "Quote first, paraphrase last" in instructions(stage, page_kind=kind)
 
 
-def test_every_pass_may_delete_not_only_add():
+def test_first_run_can_edit_and_existing_pages_require_explicit_retirements():
     """Owner, 2026-10-09: rounds only ever added. Corin's page carried sixteen
     "not established" hedges because every prompt said keep, none said delete.
     A pass edits the page like code: add, change and delete."""
@@ -320,7 +320,9 @@ def test_every_pass_may_delete_not_only_add():
 
     assert "delete" in ROUND_NOTE and "delete" in SYNTHESIS_NOTE
     assert "at most five" in SYNTHESIS_NOTE
-    assert "add, change and delete" in instructions("investigate", page_kind="person")
+    skill = instructions("investigate", page_kind="person")
+    assert "Superseded: <line key> — <reason> [n]" in skill
+    assert "Skip facts already present, including paraphrases." in skill
     assert "Keep every thread" not in SYNTHESIS_NOTE
 
 

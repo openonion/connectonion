@@ -246,6 +246,20 @@ llm = create_llm("co/o4-mini")    # → OpenOnionLLM
 llm = create_llm("co/gemini-3.8-flash") # → OpenOnionLLM
 ```
 
+### What reaches the provider
+
+The agent sends the model a copy of the session's messages, not the session itself. A few keys exist only for ConnectOnion's own bookkeeping, and the copy leaves them off:
+
+| Key | What it is for |
+|-----|----------------|
+| `id` | ConnectOnion's id for the message |
+| `internal` | Marks a `<system-reminder>` message so the chat UI hides it |
+| `watch_event`, `watch_events` | The watcher event a turn came from |
+
+The session keeps all of them, so the chat UI and watch recovery work as before. The model still reads the reminder text itself, because that is in `content`. Keys inside a message, such as a tool call's own `id`, are sent as they are.
+
+This matters for providers that reject unknown message fields. Mistral, for example, answers an extra key with `422 Extra inputs are not permitted`.
+
 ### co/ Models (Managed Keys)
 
 Models prefixed with `co/` use ConnectOnion's managed API keys through the OpenOnion proxy:

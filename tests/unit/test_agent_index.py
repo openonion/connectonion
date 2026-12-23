@@ -46,6 +46,9 @@ class TestGenerated:
         for name, cmd in root.commands.items():
             if cmd.hidden:
                 assert f"co {name} —" not in body
+            elif getattr(cmd, "rich_help_panel", None) == agent_index.EXPERIMENTS_PANEL:
+                shared = next(row for row in body.splitlines() if "Experimental integrations" in row)
+                assert f" {name}," in shared or f" {name} —" in shared, name
             else:
                 assert f"\nco {name} — " in body, name
 
@@ -83,13 +86,42 @@ class TestGenerated:
         rules = agent_index.generate(app).split("\n\n")[0]
         assert "memory" not in rules
 
+    def test_experimental_integrations_share_one_line(self):
+        body = agent_index.generate(app)
+        line = next(row for row in body.splitlines() if "Experimental integrations" in row)
+        assert "gdocs" in line and "hubspot" in line and "linkedin" in line
+        assert not any(row.startswith("co hubspot —") for row in body.splitlines())
+
     def test_size_stays_small(self):
         block = agent_index.block(agent_index.generate(app))
-        assert len(block.splitlines()) <= 70  # one line per top-level command; obsidian and asana made 66
+        assert len(block.splitlines()) <= 75  # one line per top-level command; obsidian and asana made 66, onedrive and gsheet 71, the experimental integrations' shared line 73, github 74, imessage 75
         assert len(block) <= 12_000          # ~3k tokens at 4 chars a token
 
 
 class TestWrite:
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_refresh_repairs_a_broken_skill_link_without_a_version_change(self, tmp_path, monkeypatch):
+        """Host startup with a current index still repairs what a deleted venv broke (#2390)."""
+        from connectonion.cli.commands import skills_commands
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+        bundled = tmp_path / "bundled"
+        (bundled / "silver-fox").mkdir(parents=True)
+        (bundled / "silver-fox" / "SKILL.md").write_text("# silver-fox\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        roots = [root for _, root in skills_commands.link_targets()]
+        for root in roots:
+            root.mkdir(parents=True)
+            (root / "silver-fox").symlink_to(tmp_path / "deleted-venv", target_is_directory=True)
+        for path in agent_index.targets():
+            path.write_text(agent_index.block("Current index"), encoding="utf-8")
+
+        assert agent_index.refresh() == []
+
+        for root in roots:
+            assert (root / "silver-fox").resolve() == (bundled / "silver-fox").resolve()
 
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
     def test_refresh_links_new_bundled_skills_after_upgrade(self, tmp_path, monkeypatch):

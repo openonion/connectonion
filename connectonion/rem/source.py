@@ -7,9 +7,12 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import zstandard
@@ -97,6 +100,8 @@ class Batch:
     changed_files: list[str] = field(default_factory=list)  # skipped, with their old checkpoints intact
     missing_files: list[str] = field(default_factory=list)  # ephemeral sessions, counted in investigation coverage
     dropped_missing: int = 0  # queued mail that the provider now reports as missing
+    listed: list[dict] = field(default_factory=list)  # every header a mail scan listed, for the ledger (#3693)
+    listed_window: tuple | None = None  # the [start, end) those headers cover
 
     @property
     def unreadable(self) -> bool:
@@ -154,6 +159,27 @@ def rem_task(cwd) -> bool:
     return any(parts[i:i + 2] == (".state", "tasks") for i in range(len(parts) - 1))
 
 
+# How an absolute path starts, on this system or on the Windows side of it. A pattern that
+# asked for "/" alone refused every file of a project that lives in D:\Projects (#2482).
+ABSOLUTE_PATH = r"(?:/|[A-Za-z]:[\\/])"
+
+
+@lru_cache(maxsize=512)
+def local_path(value: str) -> str:
+    """Translate imported Windows drive paths when this process runs in WSL."""
+    if len(value) > 4096:
+        return value
+    windows = PureWindowsPath(value)
+    if os.name == "nt" or not re.fullmatch(r"[A-Za-z]:", windows.drive) or not windows.is_absolute():
+        return value
+    converter = shutil.which("wslpath")
+    if not converter:
+        return value
+    result = subprocess.run([converter, "-u", value], capture_output=True, text=True, timeout=5)
+    mapped = result.stdout.strip()
+    return mapped if result.returncode == 0 and mapped.startswith("/") else value
+
+
 # ---- Codex rollouts: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl ----
 
 SESSION_SOURCE_PATTERN = r"(?:codex:[^\s:]+:\d+(?:-[0-9a-f]{8})?|claude-code:[^\s:]+:\d+)"
@@ -202,7 +228,8 @@ def _codex_meta(first: dict) -> dict:
     # Exec prompts are program-written too: on 2026-10-15 a person investigation
     # cited one as "the user's Codex note". Reuse the same message exclusion.
     source = payload.get("source")
-    return {"id": payload.get("id"), "cwd": payload.get("cwd", ""),
+    cwd = payload.get("cwd", "")
+    return {"id": payload.get("id"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd,
             "subagent": (isinstance(source, dict) and "subagent" in source
                          or source == "exec" or payload.get("originator") == "codex_exec"),
             "interactive_cli": source == "cli" and payload.get("originator") in ("codex-tui", "codex_cli_rs"),
@@ -291,7 +318,8 @@ def _legacy_codex_message(row: dict, since: datetime, meta: dict):
 def _claude_meta(first: dict) -> dict:
     # The first row is often a snapshot or mode record without a session id; the
     # id and cwd are repeated on every message row, so they are read from there.
-    return {"id": first.get("sessionId"), "cwd": first.get("cwd", "")}
+    cwd = first.get("cwd", "")
+    return {"id": first.get("sessionId"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd}
 
 
 def automated(row: dict) -> bool:
@@ -349,7 +377,8 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     item = _spoken(role, text, row["timestamp"])
     if not item:
         return SKIPPED  # an injected block or an empty turn, not something typed
-    item["cwd"] = row.get("cwd", "")
+    cwd = row.get("cwd", "")
+    item["cwd"] = local_path(cwd) if isinstance(cwd, str) else cwd
     item["session"] = row.get("sessionId")
     return item
 

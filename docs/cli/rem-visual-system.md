@@ -22,7 +22,7 @@ changes you want when handing it to an AI. You can open the guide on an empty no
 
 | Settings name | How to recognise it |
 | --- | --- |
-| Porcelain · 冷瓷青翠 | Near-white paper, cool slate text and a viridian accent on navigation and activity. |
+| Porcelain · 冷瓷青翠 | Warm paper, dark ink and a viridian accent on navigation and activity. |
 | Klein · 克莱因蓝 | Cool blue-grey canvas, ultramarine navigation and a deep blue night panel. The accent lightens for dark surfaces. |
 | Onion · 洋葱书系 | Ruby accents, charcoal night panels and compact, nearly square corners. In dark mode, warning text uses warm coral. |
 | Classic · 经典黑白 | Ink-on-paper navigation, neutral surfaces and broad rounded cards. Alerts retain their own colour. |
@@ -59,7 +59,7 @@ belong beside the main column or below it on a phone.
 
 | Component | Shared rule |
 | --- | --- |
-| Primary button | One filled ink button per active page or dialog for its main action. Use a verb that names the outcome. The existing `--green` and `--on-green` tokens carry this role. |
+| Primary button | One filled ink button per active page or dialog for its main action. Use a verb that names the outcome. The existing `--ink` and `--on-green` tokens carry this role. |
 | Secondary and quiet buttons | Outline for a secondary action. Plain text or icon for a quiet action. All variants share spacing, focus, hover, pressed, disabled and working states. Icons alone need an accessible name. Aim for 40 px desktop and at least 44 px touch targets. |
 | Close, Back, Cancel | Close uses the shared X icon button at the top trailing edge of an overlay, with an accessible name, Escape support, and focus returned to its opener. Back is a labeled navigation action. Cancel names a real cancellation and reports the outcome if work is in flight. |
 | Tags, filters, status | A tag is neutral metadata. A filter uses the shared selected keycap and an accessible pressed or selected state. A status uses a word and may add an icon or colour. A tag that opens a page uses link semantics. |
@@ -104,17 +104,18 @@ Exercise the keyboard and the return path with the actual component on its page.
    or a tint.
 3. Colour carries meaning. Ink and its greys are the page. Green and red each mean one thing (below) and are
    never decoration.
-4. Use at least 13px for labels, states, dates and navigation. Use at least 15px
+4. Use at least 13px for labels, states, dates and navigation. Use at least 16px
    for sentences and table cells. Reserve 11px for axis ticks and icon-attached counts.
 
 ## Type
 
-Two families, both local on purpose (the reader makes no network call):
+The reader embeds three Latin font families and uses local fallbacks for other scripts.
 
 | Token | Stack | For |
 |---|---|---|
-| `--font` | -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Liberation Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif | everything. Latin first, then the Chinese faces, so mixed lines share one baseline |
-| `--mono` | ui-monospace, "SF Mono", Menlo, monospace | code and file paths only. A number in a table is `--font` with tabular figures, not mono |
+| `--heading` | Bricolage Grotesque, PingFang SC, sans-serif | Page and review titles |
+| `--font` | Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Liberation Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif | everything. Latin first, then the Chinese faces, so mixed lines share one baseline |
+| `--mono` | JetBrains Mono, ui-monospace, "SF Mono", Menlo, monospace | code and file paths only. A number in a table is `--font` with tabular figures, not mono |
 
 Seven sizes:
 
@@ -123,8 +124,8 @@ Seven sizes:
 | `--s-display` | 44px (36 on a phone) | the single display element of a screen: a count or a name | `--lh-tight` |
 | `--s-head` | 24px | a page's name, a card's subject, a widget's big number | `--lh-head` |
 | `--s-title` | 20px | a page's name on a phone; the head of a section that leads a page | `--lh-head` |
-| `--s-lead` | 17px | the one sentence a page opens with | `--lh-read` |
-| `--s-body` | 15px | sentences, table cells, a row's name. **The smallest size for a sentence or a cell** | `--lh-body`, `--lh-read` for a paragraph |
+| `--s-lead` | 18px | the one sentence a page opens with | `--lh-read` |
+| `--s-body` | 16px | sentences, table cells, a row's name. **The smallest size for a sentence or a cell** | `--lh-body`, `--lh-read` for a paragraph |
 | `--s-ui` | 13px | labels, chips, column heads, a date beside a row. **The smallest size for anything read** | `--lh-ui` |
 | `--s-meta` | 11px | axis ticks and icon-attached counts | `--lh-ui` |
 
@@ -135,10 +136,10 @@ Five steps of leading, as unitless ratios so they scale with the size:
 | `--lh-tight` | 1.05 | display |
 | `--lh-head` | 1.25 | titles and heads |
 | `--lh-ui` | 1.4 | a label, or a row of one line |
-| `--lh-body` | 1.55 | sentences |
+| `--lh-body` | 1.6 | sentences |
 | `--lh-read` | 1.7 | a paragraph, and any running Chinese: Han characters fill the em box and have no descenders to borrow room from, so they need more air than Latin at the same size |
 
-Two weights: `--w-regular` (400) and `--w-bold` (600). Bold is a name or the one thing to act on in a row;
+Titles use `--w-display` (800). Body weights include `--w-regular` (400) and `--w-bold` (600). Bold is a name or the one thing to act on in a row;
 it is not emphasis inside a sentence. No italics for Chinese.
 
 ## Spacing
@@ -149,28 +150,28 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 
 ## Colour
 
-The values in this table are the default Porcelain light palette. The design guide shows the selected skin and theme’s resolved values.
+The values in this table are the OpenOnion default palette (design 1cf1ec2). The design guide shows the selected skin and theme’s resolved values.
 
 | Token | Light | Meaning |
 |---|---|---|
-| `--canvas` | #fdfdfe | the page: white on white (#3589), a breath of blue so it is never warm (`B >= G >= R`) |
-| `--rail-bg` | #fafbfd | the rail: a hair off the page, told apart by its hairline |
-| `--paper` | #ffffff | crisp Cold Porcelain page canvas |
-| `--ink` | #0d1315 | pure Obsidian ink, and the darkest step of any measure |
-| `--grey` | #4f5e66 | second cool slate ink: what explains a row (a sentence under a name, a date, a column head) |
-| `--pencil` | #8b99a1 | REM's inference: dashed lines and outlines. Never a text colour |
-| `--rule` | #dae3ec | crisp Cold Porcelain hairlines between rows |
-| `--well` | #f3f6f9 | porcelain inset: an empty cell, an input, a hovered row, a segment track. Light enough that it never reads as a grey-blue chip on the white page (#3608) |
-| `--green` | #0d1315 | **the one primary action** of a screen (Obsidian keycap on light, porcelain on dark) |
-| `--red` | #d41e63 | crisp Onion Rose-Pink for overdue items (replaces alarm red) |
-| `--night` / `--night-2` | #0d1315 / #151e22 | pure unmuddied Obsidian instrument surfaces (`.night-card`, execution dock, batch bar — zero purple mud) |
-| `--viridian` / `--viridian-bright` | #007a45 / #00ff85 | Lucid Viridian structural signal, active edge, and REM sleep hypnogram curve |
-| `--rose-bright` | #ff5492 | `<= 1%` Rose-Pink quiet lever & dawn awakening node on Obsidian |
+| `--canvas` / `--paper` | #fdfbf7 | Page background |
+| `--rail-bg` / `--raised` | #ffffff | Rail, cards and dialogs |
+| `--ink` | #0f1411 | Primary text, buttons and selected options |
+| `--grey` | #5f625b | Secondary text |
+| `--pencil` | #a8aba4 | Dashed inference marks |
+| `--rule` | #e4e3de | Separators |
+| `--well` | #f4f3ef | Inset rows and fields |
+| `--green` / `--viridian` | #0b7a44 | Active navigation and signal text |
+| `--red` | #c62828 | Errors and overdue items |
+| `--night` / `--night-2` | #0f1411 / #151e22 | Night cards and panels |
+| `--viridian-bright` | #22d27a | Running Bot indicator |
+| `--rose-bright` | #f87171 | Night card accent |
+
 
 Pluggable skins (`#3470`) override these semantic tokens under `:root[data-skin="klein" | "onion" | "classic"]` inside `/* fuse:tokens */`, selected in **Settings → Skin** (`co-rem-skin`).
 
 The **3D knowledge graph** is the one place hue names a kind (#3309): there every mark is a sphere, so colour does
-the work shape does on the 2D map. Tag pages take the accent (`--green`, ink in light mode); the other kinds are
+the work shape does on the 2D map. Tag pages take the accent (`--green`); the other kinds are
 four desaturated colours at one lightness (OKLCH L .60 in light, .74 in dark): `--kind-people`, `--kind-orgs`,
 `--kind-projects` and `--kind-notes` (sessions share the notes' grey). They are never a call to action, a one-line
 legend in the map's header and a dot before each row of its side list name them, and they are read only by the
@@ -187,7 +188,7 @@ Weekly activity uses five steps on one scale. `--heat-0` is the empty well. The 
 Dark is the same names under the two theme selectors; a page never writes a dark value of its own.
 Check the dark page and its night card together. The night surface and its edge
 carry the instrument's shape, while the curve carries activity. On dark
-Porcelain the night card uses `#10191d` against the `#080c0e` canvas,
+Porcelain the night card uses `#10191d` against the `#0f1411` canvas,
 with a visible edge and a separate panel surface.
 
 ### Privacy and reply states
@@ -215,7 +216,7 @@ the colour of a hairline.
 
 ### One chosen state (#3608)
 
-The option that is on in a set of options (a filter, a segment, a row of chips) is **the keycap**: `--green`
+The option that is on in a set of options (a filter, a segment, a row of chips) is **the keycap**: `--ink`
 under `--on-green`, bold, with no shadow. It is Obsidian by day and porcelain at night, because it is the same
 ink as the primary action. Nothing else marks a choice: no grey fill, no ink ring, no raised white chip.
 Three things are not a set of options and keep their own mark: a view switch that changes the whole page (an
@@ -270,7 +271,7 @@ refuses a token nothing reads, so a token arrives with its first user.
 
 ## Projects, the first place built on it
 
-One idea per view, and the same row in all of them: a name in bold and one sentence in grey, both 15px.
+One idea per view, and the same row in all of them: a name in bold and one sentence in grey, both 16px.
 
 | View | The one idea | What a row holds |
 |---|---|---|

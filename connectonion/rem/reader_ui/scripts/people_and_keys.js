@@ -45,9 +45,11 @@ function runItem(run) {
     el("div", { class: "run-head" }, [el("span", { class: "mono", text: fmtTime(run.started_at) }),
       el("span", { text: t(run.phase || "sync") }), el("span", { class: "pill reader-status" + tone, text: t(outcome) })]),
     el("div", { class: "run-meta mono", text: t("{n} read", { n: run.items || 0 }) + (u.input_tokens == null ? "" : " · " + t("{n} in / {m} out tokens", { n: num(u.input_tokens), m: num(u.output_tokens) })) })]);
-  if ((run.changed || []).length) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k", text: t("Changed") }), ...run.changed.map(pageLink)]));
-  for (const x of unwritten(run)) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k warn", text: t(x.k) }), pageLink(x.page), el("span", { class: "why", text: x.why })]));
-  const trace = runTrace(run);
+  // At Public only a run names no page of a closed place, and its report, which can quote one, stays out.
+  const shown = path => !publicClosedRecord(byPath(path)), changed = (run.changed || []).filter(shown);
+  if (changed.length) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k", text: t("Changed") }), ...changed.map(pageLink)]));
+  for (const x of unwritten(run).filter(x => shown(x.page))) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k warn", text: t(x.k) }), pageLink(x.page), el("span", { class: "why", text: x.why })]));
+  const trace = publicClosing() ? null : runTrace(run);
   if (trace) li.appendChild(trace);
   return li;
 }
@@ -61,7 +63,7 @@ function activityView() {
   main.textContent = "";
   main.appendChild(el("div", { class: "mobile-back" }, [el("a", { href: "#" }, ["← " + t("Contents")])]));
   main.appendChild(el("div", { class: "eyebrow", text: t("Activity") }));
-  main.appendChild(el("h1", { text: t("Activity") }));
+  main.appendChild(el("h1", { text: uiLanguage === "zh" ? "复盘" : "Reviews" }));
   main.appendChild(el("p", { class: "lede", text: t("What co rem did on each run: what it read, the pages it changed, and the ones it would not write.") }));
   main.appendChild(nightBand(false));
   const runs = REM.logs || [];
@@ -502,9 +504,9 @@ function personMeta(r, late) {
   if (chat && calendarDay(chat.last) >= (isoDay(lastValue) || "")) lastText = fmtDate(calendarDay(chat.last));
   // Who wrote last and since when: what the chats say before any model reads them (#3372).
   // The earliest date is one unbroken span: at 390 it must not wrap as "2024 / 年3月5日".
-  const wechat = chat ? el("span", {}, [t("WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
-    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t("chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
-    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no chats yet") }) : null;
+  const wechat = chat ? el("span", {}, [t(chat.since ? "WeChat · {n} authorized messages in 90 days" : "WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
+    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t(chat.since ? "earliest in scope {when}" : "chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
+    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no authorized chats yet") }) : null;
   // The place keeps its privacy mark, so a [personal] location hides with the others (the facts panel that used to
   // guard it is gone from person pages, #3131).
   const parts = [place ? el("span", { class: "hero-place", html: inline(place.value, r.path) }) : null,
@@ -635,7 +637,7 @@ function profileCard(r) {
   // labels are the card's tooltip, not a line of "not found".
   const flat = PROFILE_GROUPS.flatMap(([name]) => rows[name] || []);
   if (!flat.length) return null;
-  const list = el("dl", { class: "pc-list" }, flat.map(row => {
+  const facts = flat.map(row => {
     const values = row.values.map(value => value.node || profileValue(value.item, r, row.label, value.copy));
     const dd = el("dd", { class: "pc-v" }, values.slice(0, 2));
     if (values.length > 2) {
@@ -644,9 +646,16 @@ function profileCard(r) {
       dd.append(more);
     }
     return el("div", { class: "pc-row" }, [el("dt", { class: "pc-k", text: t(row.label) }), privateFallback(dd)]);
-  }));
+  });
+  const primary = [], more = [];
+  const contact = ["Email","Phone","Handles","Discord","Their agent"];
+  flat.forEach((row,i) => (contact.includes(row.label) ? primary : more).push(facts[i]));
+  const list = el("dl", {class:"pc-list"}, primary.length ? primary : more);
+  const secondary = primary.length && more.length ? el("details", {class:"more-facts"}, [
+    el("summary", {text: uiLanguage === "zh" ? "更多资料" : t("More")}),
+    el("dl", {class:"pc-list"}, more)]) : null;
   const title = missing.length ? t(missing.length === 1 ? "1 fact not found" : "{n} facts not found", { n: missing.length }) + ": " + missing.map(label => t(label)).join(" · ") : null;
-  return el("div", { class: "pcard", role: "group", "aria-label": t("Facts"), ...(title ? { title } : {}) }, [list]);
+  return el("div", { class: "pcard", role: "group", "aria-label": t("Facts"), ...(title ? { title } : {}) }, [list,secondary]);
 }
 // One value: email, phone and handle copy on a click and say so; everything else reads as the fact card does.
 // Its sources are small numbers after it; a labelled value hides with the labelled passages.
@@ -1270,7 +1279,7 @@ function saidWords(text) {
     if (line && !/^>/.test(line) && !/^(?:hi|hello|hey|dear)\b[^.!?。]{0,40}[,，!！]?$/i.test(line)) lines.push(line);
   }
   const words = lines.join(" ").replace(/\s+/g, " ").replace(/^(?:hi|hello|hey|dear)\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+)?\s*[,，!！]\s*/iu, "");
-  // A sign-off inside a line ("…card.Kind Regards, Tamara …") cuts there, and the cut says so.
+  // A sign-off inside a line ("…card.Kind Regards, Corin …") cuts there, and the cut says so.
   const cut = words.search(/\s*\b(?:kind|best|warm)\s+regards\b/i);
   return cut > 0 ? words.slice(0, cut).trim() + "…" : words.trim();
 }
@@ -1560,7 +1569,7 @@ function friendFold(which) {
   const people = listRows("people").filter(r => which === "resting" ? restingFriends().has(r.path) : quietFriend(r))
     .sort(which === "quiet" ? (a, b) => (chatActivity(b).last || "").localeCompare(chatActivity(a).last || "") : (a, b) => a.title.localeCompare(b.title));
   if (!people.length) return null;
-  const summary = which === "resting" ? "WeChat friends · no chats · {n}" : "WeChat friends · not in 90 days · {n}";
+  const summary = which === "resting" ? "WeChat friends · no authorized chats · {n}" : "WeChat friends · not in 90 days · {n}";
   const details = el("details", { class: "contact-directory friend-directory" });
   details.appendChild(el("summary", { text: t(summary, { n: people.length }) }));
   const find = el("input", { type: "search", class: "directory-find control-field", "aria-label": t("Find a friend…"), placeholder: t("Find a friend…") });
@@ -1581,7 +1590,7 @@ function friendFold(which) {
   draw();
   details.appendChild(el("div", { class: "directory-body" }, [
     el("p", { class: "directory-note", text: t(which === "resting"
-      ? "In your WeChat address book, with no chats on this Mac yet. REM investigates each one once a chat or a mail arrives."
+      ? "In your WeChat address book, without messages in REM's authorized chat history. A readable chat or mail can make them eligible for investigation."
       : "WeChat friends you have chatted with, but not in the last 90 days. Each keeps its page.") }),
     find, list, more]));
   return details;
@@ -1601,7 +1610,7 @@ function peopleView(items, config = {}) {
   let pageLimit = saved?.pageLimit || 100;
   if (saved) Object.assign(state, { text: saved.text, sort: saved.sort, desc: saved.desc });
   const rows = config.rows || items.map(peopleRow);
-  const urlFiltered = !!(route().tag || route().src);
+  const urlFiltered = !!route().tag;
   for (const d of rows) if (!d.text) d.text = [d.r.title, d.org?.name || "", plainValue(d.f.company), plainValue(d.f.role), d.f.email].join(" ").toLowerCase();
   const draw = () => {
     const cols = columns.filter(col => chosen().includes(col.key));
@@ -1668,25 +1677,10 @@ function tagBarInto(c) {
   const main = document.getElementById("main"), bar = tagBar(c, inCategory(c));
   const title = main.querySelector(".category-head") || main.querySelector("h1");
   const head = title && title.parentElement !== main && !title.classList.contains("category-head") ? title.parentElement : title;
-  // 来源 sits right under the heading on People (#3346), the tag chips under it.
-  const sources = c === "people" && !main.querySelector(".source-bar") ? sourceBar() : null;
-  if (sources) head ? head.after(sources) : main.prepend(sources);
   if (!bar || main.querySelector(".tag-bar")) return;
-  // Right under the heading row (the title and its finder), above the rows it filters.
-  const after = sources || head;
-  after ? after.after(bar) : main.prepend(bar);
-}
-// 来源: People from mail or from WeChat (#3346); shown once both are there. One tap filters, a second clears.
-function sourceBar() {
-  const people = inCategory("people"), active = route().src;
-  const counts = { wechat: people.filter(r => personSources(r).includes("wechat")).length,
-    mail: people.filter(r => personSources(r).includes("mail")).length };
-  if (!counts.wechat || !counts.mail) return null;
-  const link = (src, words) => el("a", { class: "chip control-choice" + (src === active ? " on" : ""), href: src && src !== active ? "#c=people&src=" + src : "#c=people",
-    "aria-current": src === active ? "true" : null }, [words, ...(src ? [" ", el("span", { class: "chip-n", text: String(counts[src]) })] : [])]);
-  return el("nav", { class: "open-chips source-bar", "aria-label": t("Source") }, [
-    el("span", { class: "bar-label", text: t("Source") }),
-    link("", t("All")), link("wechat", t("WeChat")), link("mail", t("Mail"))]);
+  // Right under the heading row (the title and its finder), above the rows it filters. WeChat and Mail are chips in
+  // it like any tag (#3687): there is no second 来源 row.
+  head ? head.after(bar) : main.prepend(bar);
 }
 function category(c) {
   if (c === "keys") { keysView(); return; }

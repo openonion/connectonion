@@ -372,3 +372,105 @@ def test_success_and_failure_envelopes_keep_stable_common_fields(tmp_path):
     }
     assert common <= success.keys()
     assert common <= failure.keys()
+
+
+def _diagnose(remote, session_id, owner="0xalice"):
+    return remote.handle(
+        request("diagnose", request_id="req-diagnose", session_id=session_id),
+        owner=owner,
+        transport="direct",
+    )
+
+
+def test_diagnose_says_a_host_with_no_display_runs_headless(tmp_path, monkeypatch):
+    """#1536: a deployed service has no DISPLAY, so a headed request ran
+    headless and sites served only verification pages; diagnose said nothing."""
+    from connectonion.network.host import remote_browser
+
+    monkeypatch.setattr(
+        remote_browser,
+        "_display_state",
+        lambda: (False, "DISPLAY and WAYLAND_DISPLAY are unset for this host's service"),
+    )
+    remote, _ = service(tmp_path)
+    started = remote.handle(request("start"), owner="0xalice", transport="direct")
+    result = _diagnose(remote, started["result"]["session_id"])
+
+    checks = result["result"]["checks"]
+    assert checks["display"] == "none"
+    assert checks["headless"] is True
+    warning = next(w for w in result["warnings"] if "no display" in w)
+    assert "DISPLAY and WAYLAND_DISPLAY are unset" in warning
+    assert "verification pages" in warning
+
+
+def test_diagnose_with_a_display_and_a_window_raises_no_headless_warning(
+    tmp_path, monkeypatch
+):
+    from connectonion.network.host import remote_browser
+
+    monkeypatch.setattr(remote_browser, "_display_state", lambda: (True, ""))
+    remote, _ = service(tmp_path)
+    started = remote.handle(request("start"), owner="0xalice", transport="direct")
+    result = _diagnose(remote, started["result"]["session_id"])
+
+    assert result["result"]["checks"]["display"] == "available"
+    assert result["result"]["checks"]["headless"] is False
+    assert not any("headless" in w for w in result["warnings"])
+
+
+def test_diagnose_names_a_requested_headless_session(tmp_path, monkeypatch):
+    from connectonion.network.host import remote_browser
+
+    monkeypatch.setattr(remote_browser, "_display_state", lambda: (True, ""))
+    remote, _ = service(tmp_path)
+    started = remote.handle(
+        request("start", args={"headless": True}), owner="0xalice", transport="direct"
+    )
+    result = _diagnose(remote, started["result"]["session_id"])
+
+    assert result["result"]["checks"]["headless"] is True
+    assert any("started headless" in w for w in result["warnings"])
+
+
+def test_diagnose_reports_the_host_time_zone_and_says_the_match_is_unchecked(
+    tmp_path, monkeypatch
+):
+    """The exit's location is not known on the Host, so diagnose reports the
+    Host's zone and says plainly that it could not compare the two."""
+    from connectonion.network.host import remote_browser
+
+    monkeypatch.setattr(remote_browser, "_display_state", lambda: (True, ""))
+    monkeypatch.setattr(remote_browser, "_host_time_zone", lambda: "UTC (+00:00)")
+    remote, _ = service(tmp_path)
+    attach(remote, "0xalice")
+    started = remote.handle(
+        request("start", args={"proxy": "shared"}), owner="0xalice", transport="direct"
+    )
+    result = _diagnose(remote, started["result"]["session_id"])
+
+    checks = result["result"]["checks"]
+    assert checks["host_time_zone"] == "UTC (+00:00)"
+    assert checks["time_zone_match"] == "unchecked"
+    warning = next(w for w in result["warnings"] if "time zone" in w)
+    assert "UTC (+00:00)" in warning
+    assert "your computer" in warning
+    assert "could not be compared" in warning
+    assert "TZ=" in warning
+
+
+def test_host_time_zone_prefers_tz_and_shows_the_offset(monkeypatch):
+    import time as time_module
+
+    from connectonion.network.host import remote_browser
+
+    monkeypatch.setenv("TZ", "Australia/Sydney")
+    if hasattr(time_module, "tzset"):
+        time_module.tzset()
+    try:
+        zone = remote_browser._host_time_zone()
+    finally:
+        monkeypatch.delenv("TZ")
+        if hasattr(time_module, "tzset"):
+            time_module.tzset()
+    assert zone.startswith("Australia/Sydney (+1")

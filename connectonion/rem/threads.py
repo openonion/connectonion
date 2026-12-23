@@ -43,7 +43,7 @@ def observed_versions(root, records):
         return {}
     with closing(sqlite3.connect(file.absolute().as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
-        rows = [dict(row) for row in db.execute('select id, time, thread, source, body_path from messages')]
+        rows = [dict(row) for row in db.execute('select id, time, thread, source from messages')]
     by_id = {row['id']: row for row in rows}
     aliases, latest = {}, {}
     for row in rows:
@@ -52,9 +52,7 @@ def observed_versions(root, records):
             latest[thread] = row
         if row['source'] in ('gmail', 'outlook'):
             digest = hashlib.sha256(row['id'].removeprefix(row['source'] + ':').encode()).hexdigest()[:12]
-            body = row['body_path']
-            if body is None or body.endswith('.json') and any(body.startswith(f'mail/{folder}/{row["source"]}/{digest}') for folder in ('messages', 'observed')):
-                aliases.setdefault(row['source'] + ':' + digest, []).append(row)
+            aliases.setdefault(row['source'] + ':' + digest, []).append(row)
     sources = {source for record in records for source in _thread_sources(record['text']).values()}
     resolved = [by_id.get(source) or (aliases[source][0] if len(aliases.get(source, [])) == 1 else None)
                 for source in sources]
@@ -278,9 +276,13 @@ def set_state(root, key, state, *, device=None, versions=None, keys=None, until=
     with maintenance_lock(root):
         keys = list(dict.fromkeys(item for requested_key in requested for item in _matching_keys(root, requested_key)))
         stamp = now().isoformat()
+        if state == 'open':
+            from .night import undo_handled
+            undo_handled(root, keys)
         for item in keys:
             value = _set_state(root, item, state, device=device, versions=versions, at=stamp, keys=keys, until=until)
-        from . import owner_today
+        from . import owner_today, task_records
+        task_records.sync_thread(root, keys, state)
         owner_today.record(root, 'mark', key=key, state=state, **({'until': until} if until else {}))
         return {**listing(root).get(key, value), 'keys': keys}
 

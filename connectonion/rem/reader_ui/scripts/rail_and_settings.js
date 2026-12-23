@@ -3,8 +3,8 @@ function route() {
   const hash = typeof location !== "undefined" ? location.hash : "";
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
-    view: params.get("view"), project: params.get("project"), reviews: params.has("reviews"),
-    ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "src", "dir", "item"].map(key => [key, params.get(key) || ""])) };
+    view: !hash || hash === "#" ? homeView() : params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
+    ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
   const { record: r, category: c, query, view, reviews } = route();
@@ -31,6 +31,13 @@ function nightlyUpdatesOff() {
 // Strokes come from .ic, never from here, and a Lucide rect is the same shape as a path, because the sheet owns
 // every radius attribute. connectonion/_licenses/rem-reader-icons.txt lists each key's source.
 const ICONS = {
+  recall: '<path d="M21 16.8C17.5 22.1 10.1 22.8 5.5 18.3C.2 13.1 2.8 3 11.7 3C19.1 3 22.3 10.2 18 14.4C14.2 18.2 7.8 16.5 7.8 11.9C7.8 8.6 11.8 7.2 13.8 9.3Q15 10.6 14.1 12"/>',
+  "arrow-left": '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  "arrow-up": '<path d="M12 20V4m-7 7 7-7 7 7"/>',
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "list-todo": '<path d="M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  bot: '<path d="M12 8V4H8"/><path d="M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   "message-square-reply": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="m10 7-3 3 3 3"/><path d="M17 13v-1a2 2 0 0 0-2-2H7"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -89,7 +96,7 @@ function icon(name, cls = "") {
     + '" viewBox="' + (brand ? "-2 -2 28 28" : "0 0 24 24") + '">' + (ICONS[name] || "") + "</svg>" });
 }
 // The pictures of the places that are also record categories.
-const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
+const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
 // The rail (D-132, #2953, #3091, #3604): ONE ordered list of places, each a picture with its word under it, settings
 // and you pinned at the foot. On a computer every place is in the rail: nothing sits behind 更多, and a window too
@@ -99,30 +106,450 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", d
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
-function railPlaces(active) {
-  const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
-  return [["today", "sun", t("Today"), "#", undefined, 0],
-    ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("projects", "folder", 1),
-    // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
-    // the wiki's entries and the graph All records drew; every record that list held is in its own category.
-    category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
-    category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
-    // The machinery: who works for him, where, with which keys and which skills. Looked up, not lived in.
-    category("agents", CATEGORY_ICON.agents, 3), category("devices", CATEGORY_ICON.devices, 3), category("keys", "key", 3), category("skills", "zap", 3),
-    // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
-    // and Agent sessions, the rawest of it, is the last place of all.
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 4],
-    category("sessions", CATEGORY_ICON.sessions, 4, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
+// #3783: a place stays reachable even when its list is empty.
+function railHas(key) {
+  return key !== "open" || !REM.shared || threadEntries().length > 0;
 }
-// One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
-// record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
-// holds a page, or while you are on it. Sessions' pages arrive with the details, so it shows until they are in.
-const RAIL_FILLED = ["agents", "devices", "decisions", "principles", "sessions", "opportunities", "works"];
-function railHas(key, active) {
-  if (!RAIL_FILLED.includes(key)) return true;
-  return memoryCategories().includes(key) && ((!detailReady && key === "sessions") || inCategory(key).length > 0 || active === key);
+// The first page is To Do (#3783), unless a shared notebook has nothing waiting: To Do is then not one of its
+// places, so the page, the logo and a bare address open Memory, which is always there.
+function homeView() {
+  return typeof REM !== "undefined" && REM?.shared && !railHas("open") ? "memory" : "open";
 }
+function railPlaces() {
+  return [["open", "list-todo", uiLanguage === "en" ? "To Do" : t("To-do"), "#view=open", undefined, 0],
+    ["bots", "chat", "Bot", "#view=bots", undefined, 0],
+    ["memory", "recall", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
+}
+function railPlace(key) {
+  if (key === "today" || key === "agenda") return "open";
+  return ["bots","open","keys","devices","agents","skin-guide","connections"].includes(key) ? key : "memory";
+}
+// The last section leads to the existing run history, not to a new record store.
+const MEMORY_SECTIONS = [["people","orgs","opportunities"], ["sessions","decisions","principles"],
+  ["projects","works","knowledge"], ["skills","reviews"]];
+const STAMPS = ["people","orgs","projects","knowledge","decisions","principles","opportunities","works","graph","skills","sessions","reviews"];
+function hubLink(c) {
+  const review = c === "reviews";
+  const name = review ? (uiLanguage === "zh" ? "复盘" : "Reviews") : c === "sessions" && uiLanguage === "zh" ? "会话" : label(c);
+  const link = review ? "#view=activity" : c === "knowledge" ? "#c=knowledge&view=entries" : "#c=" + c;
+  const count = review ? "" : String(inCategory(c).length);
+  return el("a", {href:link, class:"hub-link", }, [
+    el("span", {class:"memory-stamp","aria-hidden":"true",style:"background-position-x:" + STAMPS.indexOf(c) * 100 / 11 + "%"}), el("span",{class:"hub-name", text:name}),
+    count && el("span",{class:"hub-n",text:count})]);
+}
+function hubPage(title, groups, top = [], tail = []) {
+  const sections = groups.map(group => group.filter(c => !REM.shared || memoryCategories().includes(c) || (c === "reviews" && REM.logs?.length)).map(hubLink))
+    .concat(tail.length ? [tail] : []).filter(links => links.length);
+  document.getElementById("main").replaceChildren(el("div", { class: "hub" }, [el("h1", { text: title }), ...top,
+    ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
+}
+function memoryHub() {
+  const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
+  const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
+  const top = [];
+  if (!REM.shared && !REM.records.length)
+    top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
+  hubPage(t("Memory"), MEMORY_SECTIONS, top);
+  const hub = document.querySelector("#main .hub");
+  if (!REM.shared || REM.logs?.length) hub.append(el("details", {class:"memory-history"}, [
+    el("summary",{text:t("More")}), graph, changes]));
+
+}
+// Each card opens one conversation. Task decisions are shared with To-do.
+function botId(r) { return r.path.replace(/\.md$/, ""); }
+function botVisibleText(text) {
+  return String(text || "").split("\n").map(line => {
+    if (line === "1 passage hidden") return t(line);
+    if (privacyLevel !== "all" && /[\[［]#?(?:private|personal|sensitive)[\]］]/i.test(line)) return t("1 passage hidden");
+    return line;
+  }).join("\n");
+}
+// OpenOnion Design v1.0.0, assets/o.svg and assets/bots. Inline for offline readers.
+const BOT_FACES = {
+  context_manager: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-look="ink" aria-hidden="true"><path fill="var(--portrait-ink)" d="M59 5C59 19 76 19 87 32C100 47 98 70 84 84C69 99 33 100 16 84C-2 67 2 39 22 26C35 18 47 18 54 5Q57 0 59 5Z"/><g transform="translate(56 51) rotate(-7)"><path class="eyes" d="M-12 -7V7M12 -7V7" stroke="var(--portrait-paper)" stroke-width="12" stroke-linecap="round" fill="none"/></g></svg>',
+  correspondence: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bulb" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(61 48) rotate(-16)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bulb)" d="M56 5C53 24 94 24 94 58C94 81 75 96 48 96C20 96 6 78 6 58C6 26 39 26 49 5Q53 0 56 5Z" fill="var(--portrait-correspondence)"/></svg>',
+  product: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-half" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(58 52) rotate(-10)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-half)" d="M41 10Q42 4 48 10C62 27 97 23 97 59C97 81 75 94 49 94S3 81 3 59C3 31 44 25 41 10Z" fill="var(--portrait-product)"/></svg>',
+  research: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-sprout" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(60 51) rotate(-19)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-sprout)" d="M44 26Q42 16 28 8Q41 3 50 17Q56 1 72 3Q69 17 56 23C64 31 93 34 93 61C93 82 75 96 50 96S7 82 7 60C7 35 34 32 44 26Z" fill="var(--portrait-research)"/></svg>',
+  code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-shallot" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(60 48) rotate(-15)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-shallot)" d="M37 8Q34 -1 44 5C58 21 90 26 92 57C94 82 75 96 49 96C23 96 7 82 7 59C7 31 44 25 37 8Z" fill="var(--portrait-code)"/></svg>',
+  marketing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bias" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(59 46) rotate(-12)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bias)" d="M67 7C55 25 90 24 90 57C90 83 73 97 50 97S10 82 10 58C10 26 39 26 57 6Q72 -3 67 7Z" fill="var(--portrait-marketing)"/></svg>',
+  creator_ops: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-pearl" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(62 49) rotate(-18)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-pearl)" d="M45 14Q44 5 49 10C60 20 92 22 94 54C96 79 76 96 51 96C23 96 6 79 6 55C6 27 41 26 45 14Z" fill="var(--portrait-creator)"/></svg>',
+};
+// An offline SVG image has its own document, so resolve the portrait tokens before encoding it.
+function botPortrait(face) {
+  const sheet = getComputedStyle(document.documentElement);
+  const svg = face.replace(/var\((--portrait-[a-z]+)\)/g, (_, key) => sheet.getPropertyValue(key).trim());
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+function botAvatar(r) {
+  const role = r.bot?.role || "custom";
+  const face = Object.hasOwn(BOT_FACES, role) && BOT_FACES[role];
+  const picture = face ? el("img", {alt: "", src: botPortrait(face)}) : icon(r.bot?.icon || "bot");
+  return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [picture]);
+}
+// The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
+const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
+function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
+function botsHub() {
+  const bots = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const main = document.getElementById("main");
+  if (!bots.length) {
+    const make = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Create the default Bots") });
+    make.onclick = async () => {
+      make.disabled = true; make.textContent = t("Creating…");
+      const reply = await hostPost("/rem/bots", { action: "provision" });
+      if (reply.ok) botsArrive(); else { make.disabled = false; make.textContent = reply.error || t("Could not do that. Try again."); }
+    };
+    main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: "Bot" }), el("div", { class: "bots-empty" }, [
+      el("p", { text: t("No Bots yet. REM creates them on its first pass: a chief of staff and four specialists.") }),
+      liveHere() ? make : el("p", { class: "bots-how" }, [t("To create them now:") + " ", el("code", { text: "co rem bots provision" })])])]));
+    return;
+  }
+  main.replaceChildren(botHome(bots[0], true));
+}
+const botNarrow = globalThis.matchMedia?.("(max-width: 860px)");
+botNarrow?.addEventListener?.("change", () => {
+  if (document.querySelector("#main > .bot-page.bots")) botsHub();
+});
+// The cards are written at once; the page shows them when the Host has rebuilt it with them (as_of moves on).
+function botsArrive(tries = 0) {
+  setTimeout(async () => {
+    const latest = await readVersion();
+    if (latest?.as_of && latest.as_of !== REM.as_of && !latest.building || tries > 30) reloadOnto(); else botsArrive(tries + 1);
+  }, 1500);
+}
+const BOT_JOB = {
+  context_manager: "Organise tasks and follow up", correspondence: "Draft replies and arrange meetings",
+  research: "Compare sources and check facts", product: "Turn feedback into product decisions",
+  code: "Review code and investigate bugs"
+};
+function botTitle(r) {
+  const [name, role] = r.title.split(" · ");
+  return uiLanguage !== "zh" && role && /[\u4e00-\u9fff]/.test(name) ? role : name;
+}
+function botCard(r) {
+  const waiting = privacyLevel !== "public" && !REM.shared && REM.task_questions?.find(q => q.session && q.bot === botId(r));
+  const line = botVisibleText(waiting?.question || waiting?.title || r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready");
+  const when = r.bot?.at && new Date(r.bot.at * 1000).toISOString();
+  const status = r.bot?.status || "active";
+  return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
+    el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
+      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: botTitle(r) }), el("span", { class: "bot-line", text: line })]),
+      !waiting && r.bot?.running ? el("span", {class: "bot-running", text: t("Running")}) : null,
+      waiting ? el("span", {class: "bot-waiting", text: t("Needs you")}) : null,
+      when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
+}
+function botTime(at) {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(uiLocale(), {hour: "2-digit", minute: "2-digit"})
+    : date.toLocaleDateString(uiLocale(), {month: "short", day: "numeric"});
+}
+function botSettings(r) {
+  const harness = el("select", {disabled: !liveHere()}, [
+    el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"}),
+    el("option", {value: "antigravity", text: "Antigravity"})]);
+  harness.value = r.bot.harness === "claude" ? "claude-code" : r.bot.harness || "codex";
+  const local = REM.bot_device || "";
+  const device = el("select", {disabled: !liveHere()}, [
+    el("option", {value: local, text: [local.split("/").pop(), t("This computer")].filter(Boolean).join(" · ")}),
+    ...(liveHere() ? inCategory("devices") : []).filter(d => d.path.replace(/(?:\.policy)?\.md$/, "") !== local)
+      .map(d => el("option", {value: d.path, disabled: true, text: d.title + " · " + t("Host unavailable")}))
+  ]);
+  const field = key => el("input", {type: "text", value: r.bot[key] || "", placeholder: t("Harness default"), disabled: !liveHere()});
+  const provider = field("provider"), model = field("model");
+  const status = el("span", {role: "status"});
+  const save = el("button", {type: "button", class: "btn-quiet", text: t("Save")});
+  save.onclick = async () => {
+    save.disabled = true;
+    const settings = {device: device.value, harness: harness.value, provider: provider.value.trim(), model: model.value.trim()};
+    const reply = await hostPost("/rem/bots", {action: "configure", bot: botId(r), ...settings});
+    if (reply.ok) Object.assign(r.bot, settings);
+    status.textContent = reply.ok ? t("Saved") : reply.error;
+    save.disabled = false;
+  };
+  return el("details", {class: "bot-settings"}, [el("summary", {text: t("Settings")}),
+    ...[["Device", device], ["Harness", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
+      el("label", {}, [t(label), control])), liveHere() && save, status]);
+}
+// A Bot's page is its session (#3726 D8, owner 2026-12-12: «这个 BOT 它就是一个 session……跟 Grok bot 或者 ORCA 类似的那种
+// 结构»): the Bots on the left as Orca lists them, this Bot's conversation on the right as Grok shows one — the owner's
+// words in a bubble, the Bot's in plain text, the composer pinned below. Read and sent on the owner's Host.
+function botHome(r, hub = false) {
+  const name = botTitle(r), others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const listOnly = hub && botNarrow?.matches;
+  const rows = others.map(bot => {
+    const card = botCard(bot);
+    if (bot.bot?.role === "context_manager") card.classList.add("bot-lead");
+    if (!listOnly && bot.path === r.path) card.querySelector(".bot-row").setAttribute("aria-current", "page");
+    return card;
+  });
+  const side = el("nav", {class: "bot-side", "aria-label": t("Bots")}, [el("ul", {class: "bot-cards"}, rows), botSearch(rows)]);
+  return el("div", {class: hub ? "bot-page bots" : "bot-page"}, [side, listOnly ? null : botChat(r, name)]);
+}
+function botSearch(rows) {
+  const field = el("input", {type: "search", placeholder: t("Search Bots"), "aria-label": t("Search Bots")});
+  const empty = el("p", {class: "bot-note", role: "status", hidden: true, text: t("No matching Bots")});
+  field.oninput = () => {
+    const term = field.value.trim().toLocaleLowerCase();
+    for (const row of rows) row.hidden = !row.textContent.toLocaleLowerCase().includes(term);
+    empty.hidden = rows.some(row => !row.hidden);
+  };
+  return el("div", {class: "bot-filter"}, [empty, el("label", {class: "bot-search"}, [icon("search"), field])]);
+}
+function botChat(r, name) {
+  const talks = liveHere() || botRemote();
+  const log = el("ol", {class: "bot-log", "aria-live": "polite"},
+    talks ? [] : [botEmpty(name, t("Talking to a Bot happens in REM on your Mac or from your paired phone."))]);
+  // Grok Bot's way (#3726 D9.4): the Bot's name opens its profile — who it is, what it runs on, its job and memory.
+  const panel = el("div", {class: "bot-panel", id: "bot-profile", hidden: true}, [botSettings(r),
+    el("details", {}, [el("summary", {text: t("Job")}), el("div", {class: "note", html: markdown(r.text, r.path)})]),
+    botMemory(r), botTasks(r)].filter(Boolean));
+  const who = el("button", {type: "button", class: "bot-who", "aria-expanded": "false", "aria-controls": "bot-profile",
+    title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: name === r.title.split(" · ")[1] ? "" : r.title.split(" · ")[1] || ""})]);
+  who.onclick = () => { panel.hidden = !panel.hidden; who.setAttribute("aria-expanded", String(!panel.hidden)); };
+  const face = el("button", {type:"button", "aria-label":t("Profile"), "aria-controls":"bot-profile", class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
+  face.onclick = () => who.click();
+  const gear = el("button", {type: "button", class: "ibtn", title: t("Bot settings"), "aria-label": t("Bot settings")}, [icon("settings")]);
+  gear.onclick = () => {
+    if (!panel.hidden && panel.querySelector(".bot-settings").open) return who.click();
+    if (panel.hidden) who.click();
+    panel.querySelector(".bot-settings").open = true;
+    panel.querySelector("select").focus();
+  };
+  const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots")}, [icon("arrow-left")]),
+    face, who, gear]);
+  const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
+  log.bot = botId(r);
+  chat.botRefresh = () => botRefresh(r, name, log);
+  if (liveHere()) chat.botRefresh();
+  else if (botRemote()) botFollow(botId(r), view => botDraw(name, log, view));
+  return chat;
+}
+function botTasks(r) {
+  const work = (REM.bot_work?.[r.path] || []).filter(task => task.state !== "done");
+  return work.length ? el("section", {}, [el("h2", {text: t("Open tasks")}), el("ul", {}, work.map(task => el("li", {}, [
+    el("a", {href: "#view=open&task=" + encodeURIComponent(task.id), text: botVisibleText(task.title)})])))]) : null;
+}
+// What the Bot remembers, numbered as `co rem bots memory` numbers it; the owner drops a line or adds one here.
+function botMemory(r) {
+  const list = el("ol", {class: "bot-memory"}), memory = r.bot?.memory || [];
+  const draw = items => list.replaceChildren(...(items.length ? items.map((m, i) => el("li", {}, [
+    el("span", {text: m.text}), liveHere() ? botForget(r, i + 1, draw) : null])) : [el("li", {class: "bot-note", text: t("Nothing remembered yet.")})]));
+  draw(memory);
+  const add = el("input", {type: "text", class: "bot-remember", placeholder: t("Remember…"), "aria-label": t("Remember…")});
+  add.onkeydown = async event => {
+    if (event.key !== "Enter" || !add.value.trim()) return;
+    const reply = await hostPost("/rem/bots", {action: "remember", bot: botId(r), text: add.value.trim()});
+    if (reply.ok) { add.value = ""; r.bot.memory = reply.memory; draw(reply.memory); }
+  };
+  return el("section", {class: "bot-memory-wrap"}, [el("h2", {text: t("Memory")}), list, liveHere() ? add : null]);
+}
+function botForget(r, number, draw) {
+  const drop = el("button", {type: "button", class: "btn-quiet", text: t("Forget")});
+  drop.onclick = async () => {
+    const reply = await hostPost("/rem/bots", {action: "forget", bot: botId(r), number});
+    if (reply.ok) { r.bot.memory = reply.memory; draw(reply.memory); }
+  };
+  return drop;
+}
+function botEmpty(name, line) {
+  return el("li", {class: "bot-empty"}, [el("p", {class: "bot-ask", text: t("{bot} · What should I do today?", {bot: name})}),
+    line ? el("p", {class: "bot-note", text: line}) : null].filter(Boolean));
+}
+// One read of the session; while the Bot works, read again until its reply lands.
+async function botRefresh(r, name, log) {
+  if (log.botBusy) return;
+  log.botBusy = true;
+  const view = await hostPost("/rem/bots", {action: "session", bot: botId(r)});
+  log.botBusy = false;
+  if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
+  const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
+  if (view.questions) {
+    log.questions = view.questions.map(q => ({...q, bot:botId(r)}));
+    // A Bot can also author a To-do without a session. Opening chat must leave those questions alone.
+    REM.task_questions = [...(REM.task_questions || []).filter(q => !q.session || q.bot !== botId(r)), ...log.questions];
+    const current = log.closest(".bot-page")?.querySelector(".bot-side [aria-current]");
+    if (current) {
+      const row = botCard({...r, bot:{...r.bot, running:view.running}}).querySelector(".bot-row");
+      current.replaceChildren(...row.childNodes);
+      current.closest(".bot-side").querySelector(".bot-search input").oninput();
+    }
+    log.closest(".bot-chat")?.querySelector(".bot-face")?.classList.toggle("working", !!view.running && !log.questions.length);
+  }
+  if (log.pending && !view.messages.slice(log.before).some(m => m.role === "user" && m.text === log.pending)) {
+    view.messages.push({role: "user", text: log.pending});
+  } else log.pending = "";
+  botDraw(name, log, {...view, running: waiting});
+  if (waiting && document.contains(log)) setTimeout(() => botRefresh(r, name, log), 1500);
+  else log.botSentAt = 0;
+}
+function botDraw(name, log, view) {
+  const items = view.messages.map(m => botMessage({...m, text:botVisibleText(m.text)}));
+  if (!items.length && !view.running && !log.questions?.length) {
+    items.push(botEmpty(name));
+    if (liveHere() && privacyLevel !== "public") {
+      const picks = threadEntries().filter(e => waitingOnYou(e) && !e.t?.quiet && !todayRow(e)?.quiet && !handed(rowTask(e))
+        && todayRow(e)?.recommended_bot === log.bot && !todayRow(e).closed).slice(0, 3);
+      for (const entry of picks) {
+        const status = el("span", {role: "status"});
+        const button = el("button", {type: "button", class: "btn-line", text: waitingTitle(entry)});
+        button.onclick = () => {
+          button.disabled = true;
+          handOver(entry, log.bot, render, null, status);
+        };
+        items.push(el("li", {}, [button, status]));
+      }
+    }
+  }
+  if (view.running) items.push(el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+  else if (!log.questions?.length) items.push(botStepsLine(view.steps));
+  const review = log.querySelector(".mail-review");
+  if (log.querySelector(".mail-review[data-dirty], .mail-review:disabled, .mail-review:focus-within")) return;
+  for (const card of privacyLevel === "public" ? [] : log.questions || []) {
+    items.push(taskQuestionRow(card, {answered: () => log.closest(".bot-chat")?.botRefresh()}));
+  }
+  if (liveHere() && privacyLevel !== "public" && REM.drafts?.length) {
+    const seen = new Set((log.questions || []).map(q => q.draft?.id));
+    for (const entry of threadEntries()) {
+      if (rowTask(entry)?.bot !== log.bot || todayRow(entry)?.closed) continue;
+      const draft = threadDraft(entry);
+      if (editableMail(draft) && !seen.has(draft.id)) {
+        seen.add(draft.id);
+        items.push(el("li", {class:"task-question"}, [mailReview(draft)]));
+      }
+    }
+  }
+  const position = log.scrollTop;
+  log.replaceChildren(...items.filter(Boolean));
+  const first = log.querySelector(".mail-review");
+  if (!first) log.scrollTop = log.scrollHeight;
+  else if (first.restoreScroll != null) log.scrollTop = first.restoreScroll;
+  else if (review) log.scrollTop = position;
+  else first.closest("li").scrollIntoView({block:"start"});
+}
+// On the remote link the reader is a sandboxed frame in O Chat: O Chat holds the Bot's session with its own chat
+// hook (the same send and receive as its chat page) and posts each change here; the reader posts what the owner types.
+function botRemote() { return !!REM.page_query && typeof parent !== "undefined" && parent !== window; }
+let botFollowing = null;
+function botFollow(bot, draw) {
+  if (!botFollowing) window.addEventListener("message", event => {
+    const view = event.data;
+    if (event.source === parent && view?.type === "oo-rem-bot-view" && view.bot === botFollowing?.bot) botFollowing.draw(view);
+  });
+  botFollowing = {bot, draw};
+  parent.postMessage({type: "oo-rem-bot", bot}, "*");
+}
+function botReplies(view) { return view.messages.filter(m => m.role === "assistant").length; }
+function botMessage(m) {
+  const match = m.role === "user" && /^Task (t-[A-Z0-9]{26})\n\n/.exec(m.text);
+  if (match) {
+    const task = Object.values(REM.bot_work || {}).flat().find(row => row.id === match[1]);
+    const title = task ? botVisibleText(task.title) : t("View task");
+    return el("li", {class: "bot-msg mine"}, [el("a", {href: "#view=open&task=" + match[1], text: title})]);
+  }
+  return m.role === "user" ? el("li", {class: "bot-msg mine"}, [el("p", {text: m.text})])
+    : el("li", {class: "bot-msg"}, [el("div", {class: "note", html: markdown(m.text, "")})]);
+}
+function botStepsLine(steps) {
+  const done = (steps || []).filter(step => step.status === "completed").length;
+  return done ? el("li", {class: "bot-steps", text: t(done === 1 ? "Worked through 1 run" : "Worked through {n} runs", {n: done})}) : null;
+}
+// Keep unfinished messages in this tab only. Never surface the owner's draft in public mode.
+const botDrafts = new Map();
+const botSending = new Map();
+function botComposer(r, name, log) {
+  const key = botId(r);
+  const privateChat = privacyLevel !== "public" && !REM.shared;
+  const box = el("textarea", {rows: 1, class: "bot-input", placeholder: t("Message {bot}", {bot: name}), "aria-label": t("Message {bot}", {bot: name}),
+    disabled: !liveHere() && !botRemote()});
+  const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true}, [icon("arrow-up")]);
+  const status = el("p", {class: "bot-note", role: "status"});
+  box.oninput = () => {
+    if (privateChat) {
+      if (box.value) botDrafts.set(key, box.value);
+      else botDrafts.delete(key);
+    }
+    go.disabled = box.disabled || !box.value.trim();
+    box.style.height = "auto";
+    box.style.height = Math.min(box.scrollHeight, 200) + "px";
+  };
+  if (privateChat && botDrafts.has(key)) {
+    box.value = botDrafts.get(key);
+    go.disabled = box.disabled || !box.value.trim();
+    requestAnimationFrame(() => { if (box.isConnected) box.oninput(); });
+  }
+  // Navigation rebuilds the editor. Rejoin the original send without posting it twice.
+  if (privateChat && botSending.has(key)) {
+    box.disabled = go.disabled = true;
+    botSending.get(key).then(reply => {
+      if (!box.isConnected) return;
+      box.disabled = false;
+      if (!reply.ok || reply.sent === false) status.textContent = reply.error || t("Message not sent. Try again.");
+      else { box.value = ""; botRefresh(r, name, log); }
+      box.oninput();
+    });
+  }
+  box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
+  go.onclick = async () => {
+    const text = box.value.trim();
+    go.disabled = box.disabled = true;
+    status.textContent = "";
+    log.botRepliesBefore = log.querySelectorAll(".bot-msg:not(.mine):not(.bot-thinking)").length;
+    log.querySelector(".bot-empty")?.remove();
+    log.append(botMessage({role: "user", text}), el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+    if (botRemote()) {
+      parent.postMessage({type: "oo-rem-bot-say", bot: botId(r), text}, "*");
+      box.value = ""; box.disabled = false; box.oninput();
+      return;
+    }
+    // Only the question card can bind a reply to a Task, even if the message matches an option.
+    const sending = hostPost("/rem/bots", {action: "say", bot: key, text});
+    if (privateChat) botSending.set(key, sending);
+    const reply = await sending;
+    if (privateChat) botSending.delete(key);
+    box.disabled = false;
+    if (!reply.ok || reply.sent === false) {
+      log.querySelector(".bot-thinking")?.remove();
+      log.lastElementChild?.remove();
+      status.textContent = reply.error || t("Message not sent. Try again.");
+      go.disabled = false;
+      return;
+    }
+    log.pending = text;
+    log.before = Math.max(0, log.querySelectorAll(".bot-msg:not(.bot-thinking)").length - 1);
+    box.value = ""; box.oninput();
+    if (!box.isConnected) return;
+    log.botSentAt = Date.now();
+    botRefresh(r, name, log);
+  };
+  return el("div", {class: "bot-compose"}, [el("div", {class: "bot-pill"}, [box, go]), status]);
+}
+Object.assign(UI.zh, {
+  "Discard local edits": "放弃本地修改", "Discard edits and reload": "放弃修改并重新加载",
+  "Draft changed. Copy your edits before reopening the latest version.": "草稿已更新。请先复制你的修改，再打开最新版本。",
+  "Confirm send": "确认发送", "Waiting for Outlook to confirm sending.": "等待 Outlook 确认发送。",
+  "Undo is available for 10 minutes.": "10 分钟内可以撤销。", "Sends immediately. Cannot undo.": "立即发送，无法撤销。",
+  "Search Bots": "搜索助手", "No matching Bots": "没有找到匹配的助手",
+  "Needs you": "等你处理", "Last read": "上次读取", "{n} verified": "已验证 {n} 项", "From": "发件人", "To": "收件人", "Cc": "抄送", "Bcc": "密送",
+  "Subject": "主题", "Attachments": "附件", "Original attachments": "原邮件附件", "Clear Cc": "清空抄送",
+  "Send to {count} recipients?": "发送给以下 {count} 位收件人？", "{count} recipients": "共 {count} 位收件人",
+  "No file attached. Send anyway?": "正文提到了附件，但还没有添加。仍要发送吗？",
+  "Attachments exceed 3 MB": "附件总大小超过 3 MB", "Draft unavailable": "草稿暂不可用", "Reply body": "正文",
+  "{agent} · 1 handoff": "{agent} · 1 项委派", "{agent} · {n} handoffs": "{agent} · {n} 项委派",
+  "Requesting handoff to {bot}": "正在请求{bot}接手", "{bot} needs your answer": "{bot}等你回答",
+  "Connect a source to start building memory": "连接数据源，开始积累记忆",
+  "This computer": "本机", "Device": "运行设备", "Harness": "执行工具", "Bot settings": "助手设置",
+  "Host unavailable": "尚未连接运行服务", "Harness default": "使用执行工具默认值", "Save": "保存",
+  "Knowledge graph": "知识图谱", "Recent activity": "最近动态", "Browse memory": "浏览记忆",
+  "Pages updated this week": "本周更新的页面", "View task": "查看任务", "Message not sent. Try again.": "消息未发出，请重试。",
+  "Organise tasks and follow up": "整理待办，跟进进度", "Draft replies and arrange meetings": "起草回复，协调会议",
+  "Compare sources and check facts": "比较方案，核对来源", "Turn feedback into product decisions": "整理反馈，梳理产品需求",
+  "Review code and investigate bugs": "审查代码，排查问题",
+  "Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
+  "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Send": "发送", "Message {bot}": "给{bot}发消息",
+  "{bot} is working…": "{bot}正在处理…", "{bot} · What should I do today?": "{bot} · 今天要我做什么？", "Worked through 1 run": "做完了 1 轮",
+  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac or from your paired phone.": "在 Mac 上的 REM 或已配对的手机里和 Bot 对话。",
+  "Job": "职责", "Memory": "记忆", "Remember…": "记住一件事…", "Forget": "忘掉", "Nothing remembered yet.": "还没有记住任何事。", "Profile": "资料"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },
@@ -165,7 +592,7 @@ function fitRail() {
 }
 function renderRail(routeKey) {
   // Activity and review are reached from Memory changes.
-  const active = ["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey;
+  const active = railPlace(["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey);
   const nav = document.getElementById("nav"), places = railPlaces(active);
   const mine = threadCounts().mine;
   const ownerOpen = REM.owner && route().record === REM.owner;
@@ -175,10 +602,11 @@ function renderRail(routeKey) {
       ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
       key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
   });
+  document.querySelector(".rail .brand")?.setAttribute("href", "#view=" + homeView());
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(ownerOpen, routeKey === "skin-guide");
-  renderTabbar(ownerOpen ? "owner" : active, places.slice(0, 3), mine);
+  renderRailEnd(ownerOpen, ["skin-guide", "connections"].includes(routeKey));
+  renderTabbar(ownerOpen ? "owner" : active, places, mine);
   renderLangToggle();
   renderPrivacyControl();
   renderDisplayMenu();
@@ -202,30 +630,47 @@ function renderRailEnd(ownerOpen, skinGuideOpen) {
   // A notebook with no owner page yet has no face: handing replaceChildren `undefined` printed the word.
   end.replaceChildren(...[settings, link].filter(Boolean));
 }
-// Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
+// Search and account controls belong above the page, never in the three tabs.
 function renderTabbar(active, places, mine) {
-  const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
+  const bar = document.getElementById("tabbar"), toggle = document.querySelector(".nav-toggle");
   const tabs = places.map(([key, picture, name, link]) => el("a", {
     href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
     "aria-label": key === "open" && mine ? name + " · " + mine : name
-  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null,
-    el("span", { text: key === "open" ? t("Waiting") : name })]));
-  const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
+  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null, el("span", { text: name })]));
+  const search = el("button", { type: "button", class: "tab tab-search", "aria-label":t("Search"), "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
   const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
   close.onclick = () => { closeNav(); toggle.focus(); };
   bar.setAttribute("aria-label", t("Tabs"));
-  toggle.replaceChildren(icon("ellipsis"), el("span", { text: t("More") }));
-  toggle.classList.add("tab");
+
   if (active === "search" || places.some(([key]) => key === active)) toggle.removeAttribute("aria-current");
   else toggle.setAttribute("aria-current", "location");
-  bar.replaceChildren(...tabs, search, toggle);
+  bar.replaceChildren(...tabs);
+  document.getElementById("phone-search").replaceChildren(search);
+  toggle.setAttribute("aria-label",t("Settings"));
+  toggle.replaceChildren(icon("settings"));
+}
+// Keys, devices and agents are machinery (#3669, #3707): Settings holds the way to them, the rail does not. Agents
+// get a row once they have a page; keys and devices always, so their empty pages stay one step away.
+function machineryLink(c, picture) {
+  const link = el("a", { href: "#c=" + c, class: "settings-keys" }, [icon(picture), el("span", { text: label(c) }), icon("right")]);
+  link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
+  return link;
+}
+function keysLink() {
+  const rows = [["keys", "key"], ["devices", "layers"], ["agents", "agent"]]
+    .filter(([c]) => c !== "agents" || memoryCategories().includes(c) && inCategory(c).length);
+  return el("div", { class: "settings-keys-row" }, rows.map(([c, picture]) => machineryLink(c, picture)));
 }
 function openSettings() {
   askTranslateStatus();
-  askModels();
+  refreshConnections();
   const sheet = document.getElementById("settings");
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    const advanced = sheet.querySelector(".settings-advanced");
+    if (advanced) advanced.open = false;
+    sheet.showModal();
+  }
 }
 // Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
 function settingsRadioKeys(event, columns = 1) {
@@ -301,19 +746,31 @@ function renderSettings() {
   };
   skinRow.classList.add("skin-settings-row");
   skinRow.append(guide);
-  foot.replaceChildren(
-    row("Interface language", languageSwitch),
-    el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
-      el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
-    ]),
+  const advancedOpen = foot.querySelector(".settings-advanced")?.open;
+  const summary = connectionSummary();
+  const language = row("Interface language", languageSwitch);
+  const theme = row("Theme", themeSwitch);
+  const advanced = el("details", { class: "settings-advanced", open: advancedOpen }, [
+    el("summary", { text: t("Advanced") }), skinRow, row("Reduce motion", motion),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     ...[modelsSection()].filter(Boolean),
+    keysLink(),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),
     el("div", { class: "foot-line" }, [el("span", { class: "foot-facts" }, [REM.version ? el("span", { class: "version", text: "co " + REM.version }) : null,
-      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()]));
+      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()])]);
+  advanced.ontoggle = () => {
+    if (advanced.open && !advancedOpen && !MODELS_BUSY) askModels();
+  };
+  const botPrefs = liveHere() && inCategory("bots").length && el("details", {class: "bot-panel"}, [
+    el("summary", {text: t("Bots")}), ...inCategory("bots").map(bot => {
+      const editor = botSettings(bot);
+      editor.querySelector("summary").textContent = botTitle(bot);
+      return editor;
+    })]);
+  foot.replaceChildren(...[summary, botPrefs, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));
   const state = document.getElementById("rem-state");
   state.replaceChildren(icon("moon"));
   state.setAttribute("aria-label", t("REM status") + " · " + words);
@@ -386,7 +843,7 @@ function row(r, opts) {
 // page, so the level covers or removes its passage (#2840: no sensitive fact legible at the default, in any list).
 function rowLine(cls, raw, plain, from, tag = "div") {
   const attrs = cls ? { class: cls } : {};
-  return /[\[［](?:personal|sensitive)[\]］]/i.test(raw || "") ? el(tag, { ...attrs, html: inline(raw, from) }) : el(tag, { ...attrs, text: plain });
+  return /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(raw || "") ? el(tag, { ...attrs, html: inline(raw, from) }) : el(tag, { ...attrs, text: plain });
 }
 // A decision's lead is what was decided (#3159): not "这项选择作于 2026-11-08 的 10:20，所在会话开始于…", and a date reads once,
 // in the reader's words, never as an ISO timestamp.
@@ -592,7 +1049,7 @@ function overnightChange(claim) {
       claim.before ? " → " : "", claimValue(claim, r, true, true)]),
     el("a", { href: href(r) + "&h=src-" + (claim.sources || [""])[0].toLowerCase(), text: t("source"), title: t("Supported by the cited source") })]);
 }
-// What REM did overnight, one line per kind of work, each naming whom it was for.
+// What REM handled, one line per kind of work, each naming whom it was for.
 const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have a reply drafted"],
   ["task", "Prepared 1 task", "Prepared {n} tasks"], ["no_reply", "1 thing needs no reply", "{n} things need no reply"],
   ["already_handled", "1 thing was already handled", "{n} things were already handled"],
@@ -602,14 +1059,10 @@ const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have
 // while the section below spoke only of reworded pages. Every kind counts items, so the lines add up to the
 // number; the people are named beside them. What REM could not draft is listed but is not "handled".
 function nightTally() {
-  // One number for what can go now: an item the owner must unblock is not counted here, so this tally and
-  // "Approve the {n} REM prepared" add up (owner, 2026-11-29: 6+4 next to a button saying 9).
-  const blocked = new Set((REM.approval_outcomes || []).filter(item => item.blocked).flatMap(item => item.keys || []));
-  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()]
-    .filter(o => !blocked.has(o.key)).filter(o => byPath(o.record) && !byPath(o.record).private);
+  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()];
   const kinds = NIGHT_DONE.map(([kind, one, many]) => {
-    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath);
-    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: kind === "could_not_prepare" ? records.length : items.length };
+    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath).filter(r => r && !r.private);
+    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: REM.night_counts ? (REM.night_counts[kind] || 0) : items.length };
   });
   // Replies REM sent itself after the 10-minute hold (direct send).
   const sent = [...new Set((REM.sent_by_rem || []).map(row => row.title).filter(Boolean))];
@@ -622,7 +1075,7 @@ function nightDone(tally = nightTally()) {
   if (sent.length) rows.unshift(el("li", { "data-kind": "sent" }, [el("b", { text: t(sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: sent.length }) }),
     el("span", { class: "who", text: sent.join(uiLanguage === "zh" ? "、" : ", ") })]));
   if (!rows.length) return null;
-  return el("section", { class: "night-done", "aria-label": t("What REM did overnight") }, [el("h2", { text: t("What REM did overnight") }), el("ul", {}, rows)]);
+  return el("section", { class: "night-done", "aria-label": t("What REM handled") }, [el("h2", { text: t("What REM handled") }), el("ul", {}, rows)]);
 }
 // The same tally as one sentence: "REM handled 6 things overnight: 3 things have a reply drafted; …".
 function nightTallyLine(tally = nightTally()) {
@@ -631,7 +1084,7 @@ function nightTallyLine(tally = nightTally()) {
   const parts = [...(tally.sent.length ? [t(tally.sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: tally.sent.length })] : []),
     ...tally.kinds.filter(kind => kind.kind !== "could_not_prepare" && kind.n).map(kind => kind.text(kind.n))].map(lower);
   const zh = uiLanguage === "zh";
-  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n: tally.n })
+  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing" : "REM handled {n} things", { n: tally.n })
     + (zh ? "：" : ": ") + parts.join(zh ? "，" : "; ") + (zh ? "。" : ".")]);
 }
 function nightNames(records) {
@@ -722,8 +1175,8 @@ function withoutDateClutter(text, { since = "", due = "" } = {}) {
 // 2026-11-20: "全部显示的时候，应该把这些都显示出来").
 function morningWords(text, r, thread = {}) {
   const labelled = hasPrivacy(text);
-  text = privacyLevel === "all" ? String(text).replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "") : unlabelled(text);
-  const left = text.replace(/\[W?\d{1,3}\]|[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/[—–-]?\s*due\s+\d{4}-\d{2}-\d{2}/gi, "").replace(/[\s—–\-.,;:。，；：]+/g, "");
+  text = privacyLevel === "all" ? String(text).replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "") : unlabelled(text);
+  const left = text.replace(/\[W?\d{1,3}\]|[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/[—–-]?\s*due\s+\d{4}-\d{2}-\d{2}/gi, "").replace(/[\s—–\-.,;:。，；：]+/g, "");
   if (labelled && !/[\p{L}\p{N}]/u.test(left)) return { words: t("A sensitive item (covered)"), context: "", covered: true };
   const cites = [...new Set(text.match(/\[W?\d{1,3}\]/g) || [])].join(" ");
   const words = withoutDateClutter(plainLine(capFirst(threadWords(text, r))), thread);
@@ -745,9 +1198,9 @@ function taskResult(entry) {
   const task = rowTask(entry);
   if (!task || (!task.result && !REM.live)) return null;
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
-  const markRe = /[ \t]*[\[［](?:personal|sensitive)[\]］]/gi;
+  const markRe = /[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi;
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return null;
   // A run shows on the row itself (handOff): here only a task that waits, and a finished one's reply to send.
   // Live, a finished run's next step is on its row (summary, 用这个回复起草, the report in the side card, #3147). A
@@ -844,6 +1297,7 @@ if (typeof lastPass === "function") {
     const runChangedSet = new Set();
     for (const run of runs) for (const path of run.changed || []) if (byPath(path) && path !== "skills/catalog/index.md") runChangedSet.add(path);
     const startDay = localNightDay(windowStart), endDay = localNightDay(latest);
+    // A new date on a page is not a rewrite: only a run's own record counts as changed (#2629).
     const stampChangedSet = new Set();
     for (const r of listedRecords()) {
       if (runChangedSet.has(r.path)) continue;
@@ -852,13 +1306,16 @@ if (typeof lastPass === "function") {
     }
     const runChanged = [...runChangedSet].map(byPath).sort(byActivity);
     const stampChanged = [...stampChangedSet].map(byPath).sort(byActivity);
-    const changed = [...new Set([...runChangedSet, ...stampChangedSet])].map(byPath).sort(byActivity);
     const sources = [...new Set(runs.flatMap(run => Array.isArray(run.sources) ? run.sources.map(sourceName) : []).filter(Boolean))];
     const failed = runs.filter(run => FAILED.test(String(run.outcome || "")) && !/translat/.test(run.phase || ""));
     const items = runs.reduce((n, run) => n + (Number(run.items) || 0), 0);
     const claims = runs.flatMap(run => Array.isArray(run.claim_changes) ? run.claim_changes : [])
       .filter(claim => byPath(claim.record) && (claim.sources || []).length && !sameClaim(claim.before || "", claim.after || ""));
-    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed, runChanged, stampChanged, sources, failed, items, claims };
+    // At Public only a page in a closed place is a number, here as in its own place.
+    const shown = r => !publicClosedRecord(r), closed = [...runChanged, ...stampChanged].filter(publicClosedRecord).length;
+    const rewritten = runChanged.filter(shown);
+    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: rewritten, runChanged: rewritten,
+      stampChanged: stampChanged.filter(shown), closed, sources, failed, items, claims: claims.filter(claim => shown(byPath(claim.record))) };
   };
 }
 if (typeof updatedMarker === "function") {
@@ -946,7 +1403,7 @@ function modelsSection() {
   return box;
 }
 
-const MODEL_RUNNER_NAMES = { codex: "Codex", "claude-code": "Claude Code", coai: "ConnectOnion" };
+const MODEL_RUNNER_NAMES = { codex: "Codex", "claude-code": "Claude Code", antigravity: "Antigravity", coai: "ConnectOnion" };
 // What each runner can and cannot run, in one line: the two bring their own catalogue, so no local model.
 function modelRunnerWords(runner) {
   return runner === "coai" ? t("Runs the models listed here, local ones included.")

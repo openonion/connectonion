@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextvars import ContextVar
+from functools import wraps
 from pathlib import Path
 
 from .files import RemError
@@ -144,14 +146,14 @@ class Launchd:
         command = self.command or co_command()
         # Resolve the CLI and delegate binaries when installing, before launchd's sparse PATH.
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += os.environ.get("PATH", "").split(os.pathsep)
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             # The job must run the same connectonion the user is running now; a
@@ -370,13 +372,13 @@ class Systemd:
 
     def _environment(self, command: list[str]) -> dict:
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             env["PYTHONPATH"] = pythonpath
@@ -472,6 +474,30 @@ class Systemd:
         return info
 
 
+_PUBLISHING_ROUND = ContextVar('rem_publishing_round', default=None)
+
+
+def publish_after_round(operation):
+    """Publish once after the outer round, including its final receipt and any nested turns."""
+    @wraps(operation)
+    def run(root, *args, **kwargs):
+        if _PUBLISHING_ROUND.get() == root or kwargs.get('in_round') or os.environ.get('CO_REM_TURN_ID'):
+            return operation(root, *args, **kwargs)
+        token = _PUBLISHING_ROUND.set(root)
+        try:
+            result = operation(root, *args, **kwargs)
+        finally:
+            _PUBLISHING_ROUND.reset(token)
+        outcome = result if isinstance(result, str) else (result or {}).get('outcome')
+        if outcome in ('completed', 'partial') or isinstance(result, dict) and (
+                result.get('reason') == 'round done' or result.get('nights')):
+            from .reader import refresh_remote
+            refresh_remote(root)
+        return result
+    return run
+
+
+@publish_after_round
 def exec_round(root, *, scheduled=True, stage=None, say=None):
     """One round under the notebook's turn lock; `busy`, with nothing started, when another run holds it."""
     from .catchup import resume
@@ -545,7 +571,7 @@ def _todos_round(root, moment):
     from .daily import _reserve
     from .files import write_json
     from .service import notebook_zone
-    from .todos import save
+    from .microsoft_todo import save
     try:
         result = save(root, moment, notebook_zone(read_config(root)))
     except Exception as error:  # same background isolation as the calendar snapshot
@@ -670,7 +696,7 @@ def finish_exec(root, result, *, stage=None, say=None):
 
 
 def _exec_round(root, *, scheduled, stage=None, say=None):
-    from . import native, runner
+    from . import native, round_voice, runner
     from .codex_schedule import CodexNative
     from .config import read_config
     if scheduled and CodexNative().recent_desktop_fire(root):
@@ -683,7 +709,12 @@ def _exec_round(root, *, scheduled, stage=None, say=None):
                 return {"outcome": "skipped", "reason": "desktop automation fired in the last 10 minutes"}
             from .inquiry import stage_config
             config = stage_config(root, read_config(root), task["stage"].removesuffix(" (repair)"))
-            task = _run_one(root, native, runner, task, config, refused)
+            given = task
+            if say:
+                say(round_voice.started(given))
+            task = _run_one(root, native, runner, given, config, refused)
+            if say:
+                say(round_voice.ended(given, task))
         faults = faults + 1 if task.get("fault") else 0
         if task.get("outcome") == "parked":
             parked.append({key: task.get(key) for key in ("record", "reason", "candidate")})
