@@ -70,7 +70,7 @@ def test_gdrive_put_routes_path_and_name():
         result = runner.invoke(app, ["gdrive", "put", "report.pdf", "--name", "Q3.pdf"])
 
     assert result.exit_code == 0
-    handler.assert_called_once_with("report.pdf", name="Q3.pdf")
+    handler.assert_called_once_with("report.pdf", name="Q3.pdf", quiet=False)
 
 
 def test_gdrive_rm_routes_id():
