@@ -39,7 +39,11 @@ from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
-from .native_egress import native_egress_failure, run_native_egress_preflight
+from .native_egress import (
+    log_egress_failure,
+    native_egress_failure,
+    run_native_egress_preflight,
+)
 from .tab_groups import SYSTEM_ARGS, WTF_ARGS, TabGroups, load_into_system
 
 try:
@@ -864,12 +868,20 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None:
+                    log_egress_failure("engine preparation", exc)
                     raise native_egress_failure() from None
                 raise
             self._preparing_engine = False
             self._engine_resolution = resolution
 
             if policy is not None and resolution.resolved != browser_engine.ONION:
+                log_egress_failure(
+                    "engine preparation",
+                    native_egress_failure(
+                        f"the WTF Browser engine is required, but {resolution.resolved} "
+                        f"was resolved ({resolution.reason}: {resolution.next_action})"
+                    ),
+                )
                 raise native_egress_failure()
 
             profile_dir = _lock_dir_for(policy, resolution.resolved)
@@ -884,6 +896,7 @@ class AsyncBrowserCore:
                     f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
                 )
                 if policy is not None:
+                    log_egress_failure("profile lock", error)
                     raise native_egress_failure() from None
                 raise error
 
@@ -933,7 +946,9 @@ class AsyncBrowserCore:
                     self.playwright = playwright
                     self.browser = paid_run.page.context
                     if policy is not None and paid_run.closable is not self.browser:
-                        raise native_egress_failure()
+                        raise native_egress_failure(
+                            "the WTF Browser attached to a context this runtime did not launch"
+                        )
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -973,6 +988,7 @@ class AsyncBrowserCore:
                     if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                         raise
                     if policy is not None:
+                        log_egress_failure("WTF Browser launch", exc)
                         raise native_egress_failure() from None
                     raise
                 if paid_run.closable is not self.browser:
@@ -1071,6 +1087,7 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None and policy.native_preflight is not None:
+                    log_egress_failure("system Chrome launch", exc)
                     raise native_egress_failure() from None
                 raise
 
