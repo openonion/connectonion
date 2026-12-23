@@ -19,7 +19,7 @@ from . import notebook_db
 from .files import Notebook, RemError, _changed, atomic_write, safe_path
 
 # The categories that have moved; the others are still files.
-CATEGORIES = ("people",)
+CATEGORIES = ("people", "projects")
 SCHEMA = """CREATE TABLE IF NOT EXISTS pages (
     record TEXT PRIMARY KEY,
     body TEXT NOT NULL,

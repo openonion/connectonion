@@ -1,7 +1,7 @@
 # co rem store: SQLite v3
 
 `.state/rem.db` is the derived index behind REM's record queries, people table,
-conversations and reader search. `notebook.db` (people pages and saved mail),
+conversations and reader search. `notebook.db` (people and project pages, and saved mail),
 the Markdown pages of the other categories and captured originals remain
 authoritative: deleting `rem.db` and running `co rem sync` rebuilds it.
 The store never edits a page or makes a network request.
