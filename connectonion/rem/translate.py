@@ -947,7 +947,7 @@ def backlog(root, language, *, changed=(), shown=()):
     waiting, changed = _waiting_pages(root), set(changed)
     shown = {record: position for position, record in enumerate(shown)}
     records = sorted(readable(root), key=lambda record: (
-        shown.get(record, len(shown)), record not in waiting, -book.path(record).stat().st_mtime_ns,
+        shown.get(record, len(shown)), record not in waiting, -book.stamp(record)[0],
         record not in changed, requested.get(record, len(requested)), record))
     return [record for record in records if not current(root, record, language)]
 

@@ -1,6 +1,7 @@
 """`notebook.db`: the one authoritative file each part of the notebook moves into (#3662).
 
-Each part owns its tables and creates them when it moves: Tasks in task_db.py, saved mail in mail_store.py.
+Each part owns its tables and creates them when it moves: Tasks in task_db.py, saved mail in mail_store.py, pages in
+page_store.py.
 """
 
 from contextlib import closing, contextmanager

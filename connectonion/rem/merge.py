@@ -264,10 +264,8 @@ def promote_merge(notebook: Notebook, plan: dict) -> dict:
     if old.startswith("projects/"):
         from .project_material import adopt
         adopt(root, old, kept)
-    target = root / plan["aliases"][old]["archived"]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if notebook.path(old).is_file():
-        notebook.path(old).replace(target)
+    if notebook.exists(old):
+        notebook.archive(old, root / plan["aliases"][old]["archived"])
     write_json(state_path(root, ALIASES), plan["aliases"])
     for record, text in plan["relinked"].items():
         notebook.write(record, text)

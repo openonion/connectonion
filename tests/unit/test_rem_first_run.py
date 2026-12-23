@@ -611,12 +611,13 @@ def test_json_with_investigate_runs_it_and_stays_machine_readable(first_run):
 
 
 def test_a_rerun_does_not_pay_for_a_page_already_written(first_run):
+    from connectonion.rem.files import Notebook
     root, init, calls = first_run
     assert init("--no-investigate", "--days", "5").exit_code == 0
-    page = root / owner_record(root)
+    book = Notebook(root)
     lines = [("Investigation: investigated 2026-09-30" if line.startswith("Investigation:") else line)
-             for line in page.read_text().splitlines()]
-    page.write_text("\n".join(lines) + "\n")
+             for line in book.read(owner_record(root)).splitlines()]
+    book.write(owner_record(root), "\n".join(lines) + "\n")
     result = init("--json", "--days", "5")
     assert result.exit_code == 0, result.output
     assert all(call["record"] != owner_record(root) for call in calls)

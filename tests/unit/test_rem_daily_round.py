@@ -254,8 +254,7 @@ def _owner_page(root, investigated: str) -> str:
     record = "people/casey-owner.md"
     notebook = Notebook(root)
     notebook.stub_person(record, "Casey Owner", ["casey@example.com"])
-    path = notebook.path(record)
-    path.write_text(path.read_text().replace("not investigated yet", f"investigated {investigated} (outlook)"))
+    notebook.write(record, notebook.read(record).replace("not investigated yet", f"investigated {investigated} (outlook)"))
     write_json(state_path(root, "map.json"), {"owner": {"record": record, "addresses": ["casey@example.com"]}})
     return record
 

@@ -610,9 +610,9 @@ def _first_page_skipped(ctx, root, result, *, want, problem, fix, retry, init, r
     if want is False or problem:
         return f"Your page was not written: {_spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)} " \
                "Background updates can write it when enabled."
-    page = Notebook(root).path(owner["record"])
-    status = next((line for line in page.read_text(encoding="utf-8").splitlines()
-                   if line.startswith("Investigation:")), "") if page.is_file() else ""
+    book = Notebook(root)
+    status = next((line for line in book.read(owner["record"]).splitlines()
+                   if line.startswith("Investigation:")), "") if book.exists(owner["record"]) else ""
     if status and "not investigated" not in status:
         return "Your page was already written; scheduled runs handle refreshes. Nothing spent."
     shared = _spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)

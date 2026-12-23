@@ -121,7 +121,7 @@ def company_owner(notebook: Notebook, domains: list[str]) -> dict:
     state = read_json(state_path(notebook.root, 'map.json'), {})
     owner = state.get('owner') or {}
     record = owner.get('record')
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return {}  # project evidence alone cannot supply the owner's identity or sent-mail scope
     page = notebook.read(record)
     name = page.split('\n', 1)[0].removeprefix('# ').split(' (')[0]
@@ -136,7 +136,7 @@ def company_projects(notebook: Notebook, record: str, subject: str, domains: lis
     """Match company/product names against repository and folder names, not project prose."""
     page = notebook.read(record)
     owner = (read_json(state_path(notebook.root, 'map.json'), {}).get('owner') or {}).get('record')
-    if owner and notebook.path(owner).is_file():
+    if owner and notebook.exists(owner):
         page += '\n' + notebook.read(owner)
     products = re.findall(r'(?im)^- (?:Products?|Projects?): (.+)$', page)
     products += re.findall(r'(?ms)^## (?:Products|Projects)[^\n]*\n(.*?)(?=^## |\Z)', page)
@@ -165,7 +165,7 @@ def company_context(notebook: Notebook, record: str, owner: dict) -> str:
     contacts = sorted((path for path in counts if path not in mine), key=lambda p: -counts[p])[:15]
     lines = []
     for path in dict.fromkeys([*notebook.list('projects'), *contacts]):
-        if notebook.path(path).is_file():
+        if notebook.exists(path):
             lead = re.split(r'(?m)^## ', notebook.read(path).partition('\n')[2], maxsplit=1)[0].strip()
             if lead:
                 paragraph = lead.split('\n\n', 1)[0]
@@ -312,7 +312,7 @@ def org_contact_context(notebook: Notebook, record: str) -> dict:
     for row in rows:
         shared = people.intersection(row.get("people", []))
         other = row.get("record")
-        if not shared or not other or other == record or not notebook.path(other).is_file():
+        if not shared or not other or other == record or not notebook.exists(other):
             continue
         domains = row.get("domains") or [row.get("domain", "")]
         contacts = [{"record": person, "addresses": [email for email in roster.get(person, {}).get("emails", [])
@@ -2445,7 +2445,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     if mode not in ("", "rewrite"):
         raise RemError(f"Unknown investigation mode {mode!r}; expected rewrite or none")
     notebook = Notebook(root)
-    if not notebook.path(record).is_file():
+    if not notebook.exists(record):
         raise RemError(f"{record} does not exist; create it with `co rem stub` first")
     if runner is None and not prepare_only:
         # Seconds now, not after the gather: the model's co ai once could not

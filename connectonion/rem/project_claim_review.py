@@ -120,7 +120,7 @@ def packet(notebook, candidate: str, record: str | None = None, items=(), remove
     if record:
         from .people_basics import contact_facts
         given = {row["field"] for row in computed}
-        page = notebook.read(record) if notebook.path(record).is_file() else candidate
+        page = notebook.read(record) if notebook.exists(record) else candidate
         computed += [row for row in contact_facts(notebook, record, page) if row["field"] not in given]
     unverified = [line for line in prose(candidate).partition("\n## Sources\n")[0].splitlines()
                   if (numbers := set(CITATION.findall(line))) and numbers <= set(unretained)]

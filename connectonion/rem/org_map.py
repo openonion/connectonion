@@ -106,7 +106,7 @@ def map_orgs(notebook, people: list[dict], started: str, days: int, record_for,
             if person.get('record'):   # a notice sender has no page to link to
                 group['contacts'].add(person['record'])
                 group['talks'] |= not (person.get('automated_hint') or person.get('one_way'))
-    owner_page = notebook.read(owner['record']) if owner and notebook.path(owner['record']).is_file() else ''
+    owner_page = notebook.read(owner['record']) if owner and notebook.exists(owner['record']) else ''
     project_pages = [notebook.read(p) for p in notebook.list('projects')]
     for domain in map(_domain, (owner or {}).get('addresses', [])):
         if domain:
