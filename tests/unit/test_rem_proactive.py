@@ -1661,3 +1661,29 @@ def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatc
     assert approvals.release(notebook, at=stamp + timedelta(minutes=3)) == []
     assert task_records.read(notebook, task)["status"] == ("done" if outcome == "sent" else "open")
     assert sum(call.args[1].endswith("/send") for call in client._request.call_args_list) == 1
+
+
+@pytest.mark.parametrize('provider', ['gmail', 'outlook'])
+def test_todo_preview_does_not_prepare_writing_context(notebook, monkeypatch, provider):
+    from connectonion.rem import drafts, todo, writer_mail
+
+    mail_thread(notebook, provider)
+    row = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**row, 'body': 'I will review it.', 'sources': [provider + ':one']})
+    todo.ensure_draft_asks(notebook)
+    saved = drafts.path(notebook, row['id'])
+    normal = todo.todo(notebook)
+    preview = normal[0]['draft']['original']
+    assert preview['excerpt'] == 'Please review the pilot.'
+    assert preview['level'] == 'sensitive'
+
+    reads = Mock(wraps=todo.read_json)
+    examples = Mock(wraps=writer_mail._examples)
+    paths = Mock(wraps=writer_mail.state_path)
+    monkeypatch.setattr(todo, 'read_json', reads)
+    monkeypatch.setattr(writer_mail, '_examples', examples)
+    monkeypatch.setattr(writer_mail, 'state_path', paths)
+    assert todo.todo(notebook) == normal
+    examples.assert_not_called()
+    assert not any(call.args[1].startswith('attachments/') for call in paths.call_args_list)
+    assert sum(call.args[0] == saved for call in reads.call_args_list) == 1

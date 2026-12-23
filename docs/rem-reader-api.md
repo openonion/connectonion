@@ -148,3 +148,10 @@ decoded bytes. Names must be unique after Unicode canonical normalization
 and case-insensitive comparison. For example, a Mac may treat Report.txt
 and report.txt as the same file. The Host rejects the entire invalid batch
 before dispatch. It does not rename or omit a file.
+
+### Mail preview cost
+
+A live To Do read uses the same saved draft for its revision and original preview.
+Keep the sender, source, version and privacy checks. Only the editor needs sample
+replies and the original message's attachment inventory. Opening the list must
+not look up either. Draft attachment names and sizes remain available for review.
