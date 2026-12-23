@@ -61,7 +61,93 @@ Cross-repository coverage lives in rem-apple/tests/test_reader_relay.py. It uses
 
 The signed inbox resource returns at most 24 active Waiting on you rows, their record identities and display metadata, counts and language preferences. It carries no page body, graph, project index, source context, or HTML. Supply the last inbox generation as known to validate a protected disk cache. A matching generation returns unchanged without the rows. Other screens request their own generation-pinned projection on navigation. Owners on a stale generation must refresh.
 
-During a rebuild, inbox and pinned follow-ups may use the published remote generation for up to 15 minutes from publication. Local data is never substituted. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+During a rebuild, inbox and pinned follow-ups may use the most recent published generation for less than 15 minutes from publication. Authenticated loopback reads stay on the local generation. Remote reads use only the separate remote generation. Unpinned detail requests wait for the rebuild. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+
+### Inbox revalidation during a rebuild
+
+A recent authorized publication served during a rebuild or scheduled file check carries
+`refresh_pending: true` on the inbox, including an `unchanged` reply. The
+generation still identifies the data on screen. Keep that page and retry
+the small inbox read with `known` in the foreground. An absent flag means
+no pending replacement was signalled. Do not repeat a write. This hint
+does not permit a cross-scope read or extend the 900-second fallback.
+
+### Recover a lost owner task response
+
+An owner task created with a valid 32-character lowercase hexadecimal request key
+returns that same value as `request_key` in its work response and the personal
+rows of the authenticated To Do view. Compare the original key, title and
+assigned Bot before removing the local copy. Never match by title alone.
+Older Hosts can omit this field. The key grants no permission to act.
+
+
+### Review delegated personal work (#3894)
+
+Use the owner-only work command with action `review` and `task` to read
+the response bound to that handoff. The Host returns a reason when busy,
+unresolved or unverified. An eligible response has a revision and one action
+(`finish` or `reopen`). Send that action with the exact task and revision.
+The Host rechecks eligibility under the notebook lock. This transition
+only appends owner task history. It never answers a question, approves
+external work or submits a Bot turn. Plain chat text cannot finish a task.
+
+Only the original prompt, matching structured answers and explicit follow-up
+turns are included. The owner say transport carries a task reply as
+`REM followup <task> · <bot>` followed by a newline and `Reply: <text>`.
+This is a display association only. It cannot authorize any task transition.
+Unrelated conversation is excluded even if two tasks share an assignee.
+
+Clients send task changes as an owner-only work command with action
+`followup`, task, revision and text. The Host constructs the display marker
+after verifying the owner review, and rechecks at receiver admission before
+calling the existing Bot session. An unresolved send blocks reuse of the
+same review revision. Never retry a follow-up automatically.
+
+### Concurrent installations
+
+A CLI upgrade may prewarm a notebook while a separate Mac Host continues
+to serve it. Each installation now scopes Reader manifests, generation
+files, build coordination and failure state by the resolved notebook and
+Python environment prefix. Older installations can keep using the original
+cache during a rolling upgrade. Release and template checks still apply in
+each environment. The stable file URL, Bot Host discovery and owner edit
+signal remain shared per notebook. This does not duplicate the database or
+change device trust. Each installation builds its own first snapshot.
+
+## Reading a citation during a connection interruption
+
+The live HTTP reader can ask its existing local Host for a retained excerpt with
+`GET /rem/source?id=…`. It reuses a successful answer in the current reader.
+Temporary failures back off while the card is open. Closing the panel or selecting
+a different source cancels the outstanding read. A denied read does not trigger a
+retry. A missing copy remains unavailable for that opening. Reopening can pick up
+a newly retained original.
+
+The file reader and Apple private URL scheme rely on the excerpts supplied in
+the payload. This change adds no paired-device permissions or new endpoints.
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.
+
+### Paired device names
+
+After authentication, signature and owner checks, OIP reader v1 `settings` adds
+`devices` with a `primary` display name and an `others` array of names backed
+by verified owner edges. Names are labels, never stable identities or evidence
+of reachability. SSH discovery does not establish ownership. An absent field
+(older Host) or null (metadata unavailable) should preserve cached pairing.
+The field is omitted from the general reader and shared snapshots.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
 
 The private Settings sheet uses a single labeled Connections row linking
 to the connections view. Its translated title belongs to the same label

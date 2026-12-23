@@ -1,8 +1,9 @@
 # co rem store: SQLite v3
 
 `.state/rem.db` is the derived index behind REM's record queries, people table,
-conversations and reader search. Markdown pages and captured originals remain
-authoritative: deleting the database and running `co rem sync` rebuilds it.
+conversations and reader search. `notebook.db` (people and project pages, and saved mail),
+the Markdown pages of the other categories and captured originals remain
+authoritative: deleting `rem.db` and running `co rem sync` rebuilds it.
 The store never edits a page or makes a network request.
 
 `SCHEMA_VERSION = "3"` is a clean-cut rebuild. Older schemas, corrupt databases
@@ -66,8 +67,8 @@ source for an authorised full-page read. JSON columns return as decoded values.
 
 | Group | Inputs |
 |---|---|
-| `pages` | Indexed Markdown categories and `.state/map.json` |
-| `mail` | Source inventory and mail snapshot directories |
+| `pages` | Pages, in `notebook.db` or as Markdown files, and `.state/map.json` |
+| `mail` | Source inventory and the saved mail in `notebook.db` |
 | `sessions` | `.state/projects/*/messages.jsonl` |
 | `runs` | `.state/runs/*.json` |
 
@@ -139,8 +140,8 @@ Attachment maps use citation source IDs as keys. Translation maps are
 callers can retain individual dates and select the captures their citations name.
 An explicit empty source/record list returns an empty map.
 
-Full mail and session bodies remain in their original JSON/JSONL files and load
-on demand via `body_path`/`body_line`. All retained evidence and run records stay
+Full mail bodies stay in `notebook.db`, session messages in their JSONL files; both
+load on demand, the sessions via `body_path`/`body_line`. All retained evidence and run records stay
 outside disposable task workspaces.
 
 `tidy` removes finished turn logs after a short grace period, and abandoned turn

@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from .google_errors import google_errors
-from .mail_window import window_listing
+from .mail_window import numbered_window
 from .command_tips import print_tip
 from .gmail_listings import save_listing, resolve_reference, ListingError
 
@@ -127,18 +127,24 @@ def _print_listing(gmail, emails: list, title: str):
 
 
 @google_errors("co gmail inbox")
-def handle_gmail_inbox(last: int = 10, unread: bool = False,
+def handle_gmail_inbox(last: int | None = None, unread: bool = False,
                       since: str = None, until: str = None, json_output: bool = False):
-    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'."""
+    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'.
+
+    `last=None` is 10 without a window and the whole window with one (#4048).
+    """
     gmail = _gmail()
     if since:
         try:
-            emails = window_listing(gmail, since, until, last)
+            emails = numbered_window(gmail, since, until, last)
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
             raise typer.Exit(2) from None
+        # The page status line describes one provider call; a window is many,
+        # and says itself on stderr when it came back incomplete.
+        gmail._last_message_page = None
     else:
-        emails = gmail.list_inbox(last=last, unread=unread)
+        emails = gmail.list_inbox(last=10 if last is None else last, unread=unread)
     if not emails:
         _print_listing(gmail, [], "Gmail")
         scope = "unread " if unread else ""
@@ -247,7 +253,7 @@ def _check_attachments(attachments: list):
 
 @google_errors("co gmail sent")
 def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
-                      bcc: str = None, attachments: list = None):
+                      bcc: str = None, attachments: list = None, at: str = None):
     """Send an email from the connected Gmail account. A message of '-' reads the body from stdin."""
     if message == "-":
         message = sys.stdin.read()
@@ -256,11 +262,115 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
         _check_attachments(attachments)
 
     gmail = _gmail()
+    if at:
+        return _schedule_send(gmail, to, subject, message, at, cc=cc, bcc=bcc, attachments=attachments)
     gmail.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments)
 
     console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
     console.print(f"  From: {resolve_provider_credentials('google').get('EMAIL') or ''}")
     print_tip("Check sent mail: co gmail sent")
+
+
+def _schedule_send(gmail, to, subject, message, at, *, cc, bcc, attachments):
+    """Hold the message on this computer and send it at `at` (#934).
+
+    Gmail's API has no scheduled send, so co keeps the message and a
+    background sender on this computer sends it. Say so: Gmail itself is not
+    holding it, and a computer that is asleep sends late.
+    """
+    from datetime import datetime, timezone
+    from .outlook_commands import _parse_send_at
+    from ...useful_tools import gmail_scheduled
+
+    due = _parse_send_at(at, "co gmail send")
+    if datetime.fromisoformat(due.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+        console.print(f"\n❌ [bold red]--at {at} is in the past.[/bold red] Send now without --at.\n")
+        raise typer.Exit(1)
+    job = gmail_scheduled.schedule(gmail, to, subject, message, due, cc=cc, bcc=bcc,
+                                   attachments=attachments)
+    _start_sender()
+    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{to}[/cyan] for [bold]{due}[/bold] (id {job['id']})")
+    console.print("  This computer sends it, not Gmail: if it is asleep or off at that time, "
+                  "the email goes out when co runs again, late.")
+    print_tip("Next: co gmail scheduled")
+
+
+def _start_sender() -> None:
+    """Start the background sender unless one is running (it exits when nothing is left)."""
+    import subprocess
+    from ...environment import explicit_env_file
+    from ...useful_tools import gmail_scheduled
+
+    if gmail_scheduled.sender_running():
+        return
+    # Not a co command: a command only co itself should run would be a hidden
+    # one, and co hides nothing (test_nothing_is_hidden). The module runs it.
+    argv = [sys.executable, "-m", "connectonion.useful_tools.gmail_scheduled"]
+    env_file = explicit_env_file()
+    if env_file is not None:
+        argv += ["--env-file", str(env_file)]
+    folder = gmail_scheduled.directory()
+    kwargs = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT, "cwd": str(folder),
+              "env": dict(os.environ, PYTHONIOENCODING="utf-8")}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    else:  # pragma: no cover - Windows only
+        kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0)
+    with (folder / "sender.log").open("ab") as log:
+        subprocess.Popen(argv, stdout=log, **kwargs)
+
+
+def handle_gmail_scheduled():
+    """List scheduled Gmail sends, and start the sender again if it stopped."""
+    from ...useful_tools import gmail_scheduled
+
+    jobs = [job for job in gmail_scheduled.jobs() if job["state"] in ("pending", "sending", "stuck", "failed")]
+    if not jobs:
+        console.print("\n[cyan]No scheduled Gmail sends.[/cyan]\n")
+        print_tip("Schedule one: co gmail send you@example.com \"Subject\" \"Body\" --at +2h")
+        return
+    if any(job["state"] == "pending" for job in jobs) and not gmail_scheduled.sender_running():
+        _start_sender()
+        console.print("[yellow]The sender had stopped (the computer may have restarted); started it again. "
+                      "Anything overdue goes out now.[/yellow]")
+    table = Table(title="Gmail scheduled sends", show_header=True, header_style="bold cyan")
+    for column in ("id", "To", "Subject", "Due (UTC)", "State"):
+        table.add_column(column)
+    words = {"pending": "waiting", "sending": "sending now", "failed": "not sent",
+             "stuck": "may have been sent: check co gmail sent"}
+    for job in jobs:
+        state = words[job["state"]] + (f" ({job['error']})" if job.get("error") else "")
+        table.add_row(job["id"], job["to"], job["subject"], job["due"], state)
+    console.print(table)
+    print_tip(f"Take one back before it goes: co gmail cancel {jobs[0]['id']}")
+
+
+def handle_gmail_cancel(job_id: str):
+    """Cancel a scheduled Gmail send before it goes out."""
+    from ...useful_tools import gmail_scheduled
+
+    try:
+        record = gmail_scheduled.cancel(job_id)
+    except LookupError:
+        console.print(f"\n❌ [bold red]No scheduled email {job_id}.[/bold red]\n")
+        print_tip("Next: co gmail scheduled")
+        raise typer.Exit(1)
+    except RuntimeError as error:
+        console.print(f"\n❌ [bold red]Too late to cancel {job_id}: {error}.[/bold red]\n")
+        print_tip("Next: co gmail sent")
+        raise typer.Exit(1)
+    console.print(f"\n[green]✓ Cancelled[/green] the email to [cyan]{record['to']}[/cyan] due {record['due']}; "
+                  "it will not be sent.")
+    print_tip("Next: co gmail scheduled")
+
+
+def run_scheduled_sender(env_file=None):
+    """The background sender process: send what is due, then exit when nothing is left."""
+    from ...environment import select_env_file
+    from ...useful_tools import gmail_scheduled
+
+    select_env_file(Path(env_file) if env_file else None)
+    gmail_scheduled.run_sender(_gmail)
 
 
 @google_errors("co gmail sent")

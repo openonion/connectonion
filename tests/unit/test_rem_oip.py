@@ -83,3 +83,95 @@ def test_a_notebook_past_16_mib_still_opens_remotely(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "cached_page", lambda root, name: ("y" * (65 * 1024 * 1024), False))
     refused = request(root)
     assert refused["ok"] is False and "64 MiB" in refused["error"]
+
+
+def test_owner_bot_history_cursor_only_trims_an_exact_visible_prefix(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    messages = [{"role": "user", "text": "嗨"}]
+    events = []
+
+    def conversation(routes, bot):
+        return {"bot": bot, "messages": messages.copy(), "events": events.copy()}
+
+    monkeypatch.setattr(rem_http, "bot_conversation", conversation)
+    ask = {"op": "bot_session", "bot": "bots/research"}
+
+    def read(cursor):
+        return request(tmp_path, **ask, message_cursor=cursor)["result"]
+
+    assert request(tmp_path, **ask)["result"] == conversation(None, ask["bot"])
+    first = read("")
+    base = first["message_cursor"]
+    assert first["messages"] == messages and "after" not in first
+    events.append({"delivery": "held"})
+    idle = read(base)
+    assert idle["after"] == base and idle["messages"] == [] and idle["events"] == events
+    messages.append(messages[0].copy())
+    updated = read(base)
+    assert updated["after"] == base and updated["messages"] == messages[1:]
+    assert updated["message_cursor"] != base
+    messages.pop()
+    assert read(updated["message_cursor"]) == first | {"events": events}
+    assert read("invalid") == first | {"events": events}
+    assert read("9" * 5000) == first | {"events": events}
+    ask["bot"] = "bots/another"
+    assert "after" not in read(base)
+    ask["bot"] = "bots/research"
+    messages[0]["text"] = "changed"
+    assert "after" not in read(base)
+    assert request(tmp_path, **ask, message_cursor=base, address="visitor")["ok"] is False
+
+
+def test_bot_pages_can_prepend_and_append_without_losing_messages(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    rows = [{"role": "user", "text": str(i)} for i in range(95)]
+    monkeypatch.setattr(rem_http, "bot_conversation",
+                        lambda routes, bot: {"bot": bot, "messages": rows.copy()})
+
+    def read(cursor="", **options):
+        return request(tmp_path, op="bot_session", bot="bots/code", message_cursor=cursor,
+                       message_page=True, **options)["result"]
+
+    first = read()
+    assert first["message_start"] == 55 and first["messages"] == rows[55:]
+    assert first["message_count"] == 95
+    rows.append({"role": "assistant", "text": "new"})
+    next_page = read(first["message_cursor"], before=55)
+    assert next_page["earlier"] == rows[15:55] and next_page["messages"] == rows[95:]
+    assert next_page["message_start"] == 15 and next_page["message_count"] == 96
+    last = read(next_page["message_cursor"], before=15)
+    assert last["message_start"] == 0 and last["messages"] == []
+    assert last["earlier"] + next_page["earlier"] + first["messages"] + next_page["messages"] == rows
+    assert read(last["message_cursor"])["messages"] == []
+    for invalid in (-1, 1000, True, "55"):
+        assert "earlier" not in read(last["message_cursor"], before=invalid)
+    rows[2]["text"] = "edited"
+    reset = read(last["message_cursor"], before=55)
+    assert "after" not in reset and reset["messages"] == rows[-40:]
+    rows[:] = [{"role": "assistant", "text": "中" * 3000} for _ in range(50)]
+    assert 1 < len(read()["messages"]) < 10
+    rows[-1]["text"] *= 10
+    assert read()["messages"] == rows[-1:]
+
+
+def test_paged_reconnect_bounds_the_backlog(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    rows = [{"role": "user", "text": "hello"}]
+    monkeypatch.setattr(rem_http, "bot_conversation",
+                        lambda routes, bot: {"bot": bot, "messages": rows.copy()})
+
+    def read(cursor=""):
+        return request(tmp_path, op="bot_session", bot="bots/code", message_cursor=cursor,
+                       message_page=True)["result"]
+
+    first = read()
+    rows.extend({"role": "assistant", "text": str(i)} for i in range(100))
+    latest = read(first["message_cursor"])
+    assert "after" not in latest and latest["messages"] == rows[-40:]
+    assert latest["message_start"] == 61
+    rows.extend({"role": "assistant", "text": "中" * 12000} for _ in range(3))
+    replaced = read(latest["message_cursor"])
+    assert "after" not in replaced and replaced["messages"] == rows[-1:]

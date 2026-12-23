@@ -18,8 +18,8 @@ co browser tab close work
 ## The rules that matter
 
 **One task, one tab.** Open your own tab and pass `-t <tab>` to every command.
-The browser is shared; a bare command on `main` collides with whatever else is
-running.
+The browser is shared; a page command without `-t` stops with exit 2, and
+`tab open` needs `--who` and `--for`.
 
 **Verify with your eyes.** After any state-changing step, take a screenshot and
 read it before the next one. A click that reported success is not proof the page

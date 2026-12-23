@@ -156,8 +156,9 @@ def _prompt(receipt):
             f"Write the report in the notebook owner's language: {native_name(language)} ({language}). "
             'Start with a one-line summary, then the full report. '
             'Put any proposed reply in a fenced block marked reply (```reply\n...\n```). '
-            f'For browser work, first run co browser tab open {tab}; use -t {tab} on every browser command. '
-            f'At the end, close your tab with co browser tab close {tab}. Never use the default shared tab. '
+            f'For browser work, first run co browser tab open {tab} --who rem-{receipt.get("agent", "codex")} '
+            f'--for "rem task {receipt["id"]}"; use -t {tab} on every browser command. '
+            f'At the end, close your tab with co browser tab close {tab}. '
             'Never push, merge, send mail or post: those stay the owner\'s click. '
             'do not send anything to anyone; write the result and stop')
 
@@ -682,6 +683,42 @@ def start_handoff(root, receipt, agent=None, *, bot_turn=None, retrying=False):
     return start(root, receipt['id'], agent)
 
 
+def answer_receipt(root, reference: str) -> dict:
+    """Read only the original handoff, without loading runtime output."""
+    key = f"answer:{reference}"
+    saved = read_json(directory(root, identity(key)) / "receipt.json", {})
+    return saved if saved.get("key") == key else {}
+
+
+class _UnmatchedAnswer(RemError):
+    """A committed reply cannot safely continue in this session."""
+
+
+def _answer_prompt(root, receipt):
+    """Recover the exact committed question even for queued pre-upgrade replies."""
+    from . import task_records
+
+    task = task_records.read(root, receipt['decision_task'])
+    q = receipt['answer_q']
+    question = None
+    for event in task['history']:
+        fields = dict(event['keys'])
+        if fields.get('q') != q:
+            continue
+        if event['verb'] == 'ask':
+            question = fields
+        elif event['verb'] == 'answer' and fields.get('receipt') == receipt['id']:
+            if not question or question.get('from') != receipt['bot_session']:
+                break
+            context = json.dumps({'title': task['title'], 'question': question['text']}, ensure_ascii=False)
+            from .work import display
+            prompt = receipt["prompt"]
+            if prompt != fields["value"] and display(prompt) != fields["value"]:
+                break
+            return f"REM decision {task['id']}#{q} {context}\nReply: {prompt}"
+    raise _UnmatchedAnswer('Cannot match this reply to its original Bot question.')
+
+
 def deliver_bot(root, task_id, bot_turn):
     folder = directory(root, task_id)
     with _lock(folder):
@@ -689,9 +726,15 @@ def deliver_bot(root, task_id, bot_turn):
         if receipt['result'] == 'queued':
             if bot_turn is None:
                 raise RemError("The Bot session needs an active Host.")
-            prompt = receipt['prompt']
-            if not receipt.get('answer_q'):
-                prompt = f"Task {receipt['decision_task']}\n\n{prompt}"
+            if receipt.get('answer_q'):
+                try:
+                    prompt = _answer_prompt(root, receipt)
+                except _UnmatchedAnswer as error:
+                    receipt.update(result='failed', reason=str(error), finished_at=now().isoformat())
+                    write_json(folder / 'receipt.json', receipt)
+                    return receipt
+            else:
+                prompt = f"Task {receipt['decision_task']}\n\n{receipt['prompt']}"
             if bot_turn(receipt['bot_session'], prompt) is not False:
                 receipt.update(result='handed', finished_at=now().isoformat())
                 write_json(folder / 'receipt.json', receipt)

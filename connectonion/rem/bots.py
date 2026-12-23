@@ -11,8 +11,8 @@ A Bot file holds, in our own Agent session structure:
     session {messages, trace, requester, ...}                  its one conversation
     host {status, prompt, result, revision, ...}               the Host's own bookkeeping for that session
 
-At run time the Host converts the file into a native Codex or Claude Code session and resumes it by the native id its
-trace recorded (D9.5); the file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
+Codex Bot turns use ephemeral threads with recent messages from this file. Claude Code can resume its native id.
+The file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
 here, so no second copy exists. A role pack (bot_packs/<role>.md) is the template a new Bot is made from; five are
 created on the first pass, the other two on request. A Bot that exists is never rewritten by provisioning.
 """
@@ -22,6 +22,7 @@ import json
 import os
 import re
 import tomllib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,13 +79,19 @@ def read_bot(root, slug_: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def update_bot(root, slug_: str, change) -> dict:
-    """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
+@contextmanager
+def _bot_lock(root, slug_, *, shared=False):
     import fcntl
     path = bot_file(root, slug_)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(f".{slug_}.lock").open("a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        fcntl.flock(held, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield path
+
+
+def update_bot(root, slug_: str, change) -> dict:
+    """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
+    with _bot_lock(root, slug_) as path:
         current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         data = change(current)
         if data is not current or not path.is_file():
@@ -125,7 +132,10 @@ def _from_card(raw: str, pack: dict | None, slug_: str) -> dict:
 
 def session_card(root, session_id):
     """(runtime fields, what the Bot reads first, its revision) for a native session (#3726 D9.5)."""
-    bot = read_bot(root, session_id.removeprefix("bot-"))
+    # A turn registered while settings are being saved must see the committed engine.
+    slug_ = session_id.removeprefix("bot-")
+    with _bot_lock(root, slug_, shared=True):
+        bot = read_bot(root, slug_)
     if bot is None:
         raise RemError("Unknown Bot.")
     memory = "\n".join(f"- {m['text']}" for m in bot.get("memory", []))
@@ -258,19 +268,41 @@ def host_owner(directory):
     return None
 
 
-def session_view(record, running=False) -> dict:
+def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     """What a Bot's page shows: its one session as a chat (#3726 D8, D9). The owner's and the Bot's own words in order,
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
-    messages = [{"role": m["role"], "text": m["content"]} for m in session.get("messages", [])
+    from .bot_files import visible
+    messages = [{"role": m["role"], "text": m["content"], **({"files": files} if (files := visible(m)) else {})}
+                for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
+    from . import tasks
+    from .work import decision_reference, display
+    matched = set()
+    for message in messages:
+        if message["role"] == "user":
+            if reference := decision_reference(message["text"]):
+                # A pasted decision envelope is plain chat unless this session
+                # actually received the recorded answer.
+                if root is None or not session_id or reference in matched:
+                    continue
+                receipt = tasks.answer_receipt(root, reference)
+                if (receipt.get("bot_session") != session_id
+                        or receipt.get("prompt") != message["text"].partition("\nReply: ")[2]):
+                    continue
+                matched.add(reference)
+                message["reply_to"] = reference
+            message["text"] = display(message["text"])
     steps = {}
     for event in session.get("trace", []):
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
             steps.setdefault(event["invocationId"], {}).update(
                 {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
-    return {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    view = {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    if not running and getattr(record, "status", None) in ("failed", "interrupted"):
+        view["failed"] = True
+    return view
 
 
 def _migrate_card(root, slug_: str, pack: dict | None, storage=None) -> bool:
@@ -339,6 +371,7 @@ def listing(root: Path) -> list[dict]:
         bot = json.loads(path.read_text(encoding="utf-8"))
         rows.append({"record": f"bots/{bot['slug']}", "slug": bot["slug"], "name": bot["name"], "title": bot.get("title", ""),
                      "role": bot.get("role", ""), "status": bot.get("status", "active"), "icon": bot.get("avatar", "bot"),
+                     **{k: bot[k] for k in ("shape", "expression", "color") if k in bot},
                      "skills": bot.get("skills", []), "automations": bot.get("automations", []),
                      "memory": bot.get("memory", []), "instructions": bot.get("instructions", ""),
                      **{key: value for key, value in bot.get("runtime", {}).items() if value}})
@@ -426,3 +459,106 @@ def preview(text: str, limit: int) -> str:
     line_start = text.rfind("\n", 0, limit) + 1
     label = PRIVATE.search(text[line_start:].partition("\n")[0])
     return text[:limit] + "…" + (" " + label[0] if label else "")
+
+
+def owner_profile(root, bot, edit=None, *, routes=None):
+    """Owner-only settings. Never expose the session, credentials or arbitrary Bot fields."""
+    import hashlib
+    if not isinstance(bot, str) or not bot.startswith("bots/") or not SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    slug_ = bot[5:]
+
+    def engine_lock():
+        restricted = (routes or {}).get("bot_engine_restricted")
+        if restricted is True or (callable(restricted) and restricted()):
+            return "restricted"
+        if routes and (registry := routes.get("bot_registry")) is not None:
+            active = registry.get("bot-" + slug_)
+            if active and active.status == "running":
+                return "busy"
+        return None
+
+    def view(row):
+        if not row:
+            raise RemError("No such Bot")
+        values = {k: row.get(k) for k in ("name", "role", "shape", "expression", "color", "instructions", "memory", "skills", "automations")}
+        values["engine"] = row.get("runtime", {}).get("harness") or "codex"
+        values["revision"] = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+        if reason := engine_lock():
+            values["engine_lock"] = reason
+        return values
+
+    if edit is None:
+        return view(read_bot(root, slug_))
+    if not isinstance(edit, str) or len(edit.encode()) > 48000:
+        raise RemError("Invalid settings")
+    changes = json.loads(edit)
+    creating = isinstance(changes, dict) and changes.get("create") is True
+    if creating:
+        if not re.fullmatch(r"custom-[0-9a-f]{32}", slug_) or set(changes) - {"color"} != {
+            "create", "name", "instructions", "shape", "expression"
+        }:
+            raise RemError("Invalid specialist")
+    elif not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember", "expression", "color", "engine"}:
+        raise RemError("Invalid fields")
+
+    def apply(current):
+        if creating:
+            if current is not None:
+                raise RemError("Bot already exists")
+            current = new_bot({"role": slug_, "version": 1, "name": "", "title": "",
+                               "icon": "bot", "body": "", "skills": [], "harness": "codex"})
+        elif view(current)["revision"] != changes.get("revision"):
+            raise RemError("stale")
+        updated = dict(current)
+        if "engine" in changes:
+            engine = changes["engine"]
+            if engine not in ("codex", "antigravity"):
+                raise RemError("Choose Codex or Antigravity.")
+            runtime = current.get("runtime", {})
+            previous = runtime.get("harness") or "codex"
+            if previous != engine:
+                # A live Codex turn accepts steering via the same session ID.
+                if reason := engine_lock():
+                    raise RemError(reason)
+                presets = dict(current.get("engine_presets", {}))
+                presets[previous] = {k: runtime.get(k, "") for k in ("provider", "model")}
+                preset = presets.get(engine, {})
+                updated["engine_presets"] = presets
+                updated["runtime"] = {**runtime, "harness": engine, "provider": preset.get("provider", ""),
+                                      "model": preset.get("model", "")}
+        if current.get("role") == "context_manager" and ("name" in changes or "shape" in changes or "expression" in changes or "color" in changes):
+            raise RemError("Fixed identity")
+        for key, limit in (("name", 24), ("instructions", 24000), ("remember", 500)):
+            if key not in changes:
+                continue
+            value = changes[key]
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise RemError("Invalid field")
+            if key == "remember":
+                from datetime import datetime, timezone
+                new = dict(kind="rule", text=value.strip(), at=datetime.now(timezone.utc).isoformat())
+                updated["memory"] = [*current.get("memory", []), new]
+            else:
+                if key == "name" and len(value.splitlines()) != 1:
+                    raise RemError("Invalid name")
+                updated[key] = value.strip()
+        if "color" in changes:
+            if changes["color"] not in (
+                "Black", "Brown", "Red", "Orange", "Amber", "Yellow",
+                "Green", "Teal", "Blue", "Purple", "Pink", "Grey",
+            ):
+                raise RemError("Invalid onion color")
+            updated["color"] = changes["color"]
+        if "expression" in changes:
+            mood = changes["expression"]
+            if type(mood) is not int or not 0 <= mood < 16:
+                raise RemError("Invalid expression")
+            updated["expression"] = mood
+        if "shape" in changes:
+            shape = changes["shape"]
+            if type(shape) is not int or not 1 <= shape <= 50:
+                raise RemError("Invalid shape")
+            updated["shape"] = shape
+        return updated
+    return view(update_bot(root, slug_, apply))

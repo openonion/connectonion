@@ -27,6 +27,21 @@ message's thread. `co auth slack` sets it up; `co slack channels | history |
 thread | search` read the workspace directly (the co-slack skill). See
 docs/cli/slack.md.
 
+`co github …` (experimental, never writes to GitHub) is a read-only inbox:
+`co github watch OWNER/REPO` names a repository, and the listener polls its
+issues, pull requests, comments and reviews through `gh`'s own login. It has
+`listen`, `receive`, `done`, `ls`, `chats`, `log`, `check` and `consume`, and
+no send, reply, edit, delete or react; `consume` prints your command's stdout
+locally instead of posting it. Each record carries an `event` object (repo,
+number, kind, action, url). `co github issues | pulls | issue` read through
+`gh` directly. See docs/cli/github.md.
+
+`co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
+the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
+Access) and sends through the Messages app as the owner's own Apple ID. Its ids
+are message guids, its chat is the chat guid (quote it: it has semicolons), and
+group messages arrive with `mentioned: false`. See docs/cli/imessage.md.
+
 ## Which command
 
 | you want to | run |
