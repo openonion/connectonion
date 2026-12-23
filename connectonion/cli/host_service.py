@@ -257,6 +257,11 @@ class HostService:
             if time.monotonic() >= retirement_deadline:
                 raise HostServiceError('macOS could not load the service; its files were preserved. Next: co host --status')
             time.sleep(.25)
+        # RunAtLoad is a request, not a promise: launchd can hold it back
+        # ("pended nondemand spawn = speculative", runs = 0), and then nothing ever
+        # starts. kickstart asks for it by name; without -k it leaves a Host that
+        # is already up alone. If it is refused, the wait below still decides.
+        self._ctl('kickstart', self.target, allowed=range(256))
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             state = self.status()

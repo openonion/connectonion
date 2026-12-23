@@ -460,6 +460,8 @@ def _logged(root, record, phase, call, quiet=False):
                    evidence=result.get("evidence") or [], report=result.get("report") or "",
                    **{key: result[key] for key in ("hedged_lines", "rounds", "refused_rounds") if result.get(key)})
         run.update({key: result[key] for key in ("mode", "feedback_items", "feedback_deferred") if key in result})
+        if result.get("quick"):
+            run["quick"] = True
         _WRITTEN.append(record)
         # Said, not left to the record: an accepted page had no outcome line (#2044).
         if not quiet:
@@ -787,12 +789,13 @@ def _first_org_rows(root, cap) -> list[dict]:
     return _capped(rows, cap)
 
 
-def _in_parallel(jobs, *, workers, gate, done):
+def _in_parallel(jobs, *, workers, gate, done, spent=lambda error: ""):
     """Run `jobs` with up to `workers` at once; `gate()` says why not to start the next, or ''.
 
     A refused or failed page does not stop the others. `done(job, outcome)` is
     called in this thread as each one finishes; the jobs it returns join the
-    end of the queue. Returns (outcomes, stopped).
+    end of the queue. `spent(error)` says who ran out of quota, or ''; that stops the
+    queue at this page. Returns (outcomes, stopped).
     """
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
@@ -822,6 +825,9 @@ def _in_parallel(jobs, *, workers, gate, done):
                     "page": job["record"], "mode": job["mode"], "why": str(error)[:300],
                     "outcome": "refused" if "rejected" in str(error) else
                                "nothing_new" if isinstance(error, NothingFound) else "failed"}
+                if outcome["outcome"] == "failed" and not stopped and (who := spent(error)):
+                    stopped = f"{who} ran out of quota"
+                    outcome["quota"] = True
                 if outcome["outcome"] == "failed" and not stopped and not job.get("retried"):
                     # A timeout or a dropped connection under load (1.9.2b2 lost three
                     # pages so): once more, behind the pages still waiting.
@@ -933,11 +939,13 @@ def _first_pages(ctx, root, config, say, gate, *, people, projects, orgs, skills
         return []
 
     from ...rem.investigate import warm_session_windows
+    from ...rem.runner import quota_spent
     from ...rem.service import subscriptions
     if jobs:
         warm_session_windows(root, subscriptions(root))
     try:
-        outcomes, stopped = _in_parallel(jobs, workers=workers, gate=gate, done=done)
+        outcomes, stopped = _in_parallel(jobs, workers=workers, gate=gate, done=done,
+                                         spent=lambda error: quota_spent(error, config))
     finally:
         progress.close()
     if stopped:
@@ -946,10 +954,16 @@ def _first_pages(ctx, root, config, say, gate, *, people, projects, orgs, skills
                    "antigravity": "agy login"}.get(config["runner"], "co auth status")
             say(f"Stopped before the rest: {stopped}. Run {fix}, then retry {_next(ctx, ['init'])}; "
                 "completed pages are retained.")
+        elif "ran out of quota" in stopped:
+            say(f"Stopped before the rest: {stopped}.")
         else:
             say(f"Stopped before the rest: {stopped}. Write them later with "
                 f"{_next(ctx, ['investigate', 'all'])} and {_next(ctx, ['projects', 'write'])}.")
     result = {KEYS[kind]: _kind_result(kind, jobs, outcomes, stopped) for kind, jobs in kinds.items()}
+    if stopped.endswith("ran out of quota"):
+        at = next(outcome["page"] for _, outcome in outcomes if outcome.get("quota"))
+        result["quota_stop"] = {"reason": stopped, "at": at, "pages": len(jobs), "written": sum(
+            outcome["outcome"] in ("accepted", "nothing_new") for job, outcome in outcomes if job["kind"] != "deepen")}
     deepened = [outcome for job, outcome in outcomes if job["kind"] == "deepen" and job["older"]()]
     result["people_deepened"] = {"started": bool(deepened),
                                  "backfilled": sum(future.result() for future in backfill.values()
@@ -986,6 +1000,16 @@ def _skill_jobs(root, rows) -> list[dict]:
         return {"kind": "skills", "record": row["path"], "mode": "full", "row": row,
                 "run": lambda: _investigate_page(root, Notebook(root), row["path"], quiet=True)}
     return [job(row) for row in rows]
+
+
+def _not_finished(ctx, stop, background) -> str:
+    """A first run cut short by quota (#2172): how far it came, where it stopped, and what goes on by itself."""
+    done = stop["written"]
+    nights = ("The nights go on from there by themselves once there is quota again"
+              if background.get("started") else "Nothing goes on by itself yet: background upkeep is off")
+    return (f"Not finished: {stop['reason']} at {stop['at']}. {done} of {stop['pages']} pages investigated "
+            f"({100 * done // max(1, stop['pages'])}%). {nights}. To go on yourself when it is back: "
+            + _next(ctx, ["catchup"]))
 
 
 def _first_tidy(root, say) -> dict:
@@ -1564,6 +1588,10 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         if not problem:
             say("Checking access to the selected model before the page queue…")
             access_problem, access_fix = rem_runner.model_access(root, config)
+            if access_problem and (who := rem_runner.quota_spent(access_problem, config)):
+                result["quota_stop"] = {"reason": f"{who} ran out of quota", "at": "the start", "written": 0,
+                                        "pages": total["pages"]}
+                return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
             if access_problem:
                 from datetime import datetime, timezone
                 from uuid import uuid4
@@ -1590,6 +1618,11 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                               investigate_me={"started": True, "outcome": "interrupted"})
                 _interrupted(ctx, retry_me, result)
             except (RemError, rem_runner.RunFailed) as error:
+                if "rejected" not in str(error) and (who := rem_runner.quota_spent(error, config)):
+                    result.update(investigate_me={"started": True, "outcome": "failed", "why": str(error)},
+                                  quota_stop={"reason": f"{who} ran out of quota", "at": "your page", "written": 0,
+                                              "pages": total["pages"]})
+                    return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
                 # One page among the first run's: the others still go on (2026-10-01).
                 result.update(investigation="failed",
                               investigate_me={"started": True, "outcome": "failed", "why": str(error)})
@@ -1612,6 +1645,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
             if result[key].get("reason"):
                 say(result[key]["reason"])
         result["tidy"] = _first_tidy(root, say)
+        if result.get("quota_stop"):
+            result["translation"] = {"started": False, "reason": result["quota_stop"]["reason"] + "; the nights translate."}
+            return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
         result["abstract"] = _first_abstract(root, config, say, result)
         result["translation"] = _first_translation(root, config, say, language=language, reason=translation_skip)
         if result.get("investigation") == "failed":
@@ -1623,6 +1659,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         result = run_state.get("result", {})
         incomplete = any((result.get(key) or {}).get("left", 0) for key in KEYS.values())
         failed = bool(response[2]) if len(response) > 2 else False
+        # Out of quota is not a page to repair: the nights are what finishes it, so they start (#2172).
+        stop = result.get("quota_stop")
+        incomplete = incomplete and not stop
         if incomplete and next_step == ["open"]:
             failed_page = next((page for key in KEYS.values()
                                 for page in (result.get(key) or {}).get("pages", [])
@@ -1660,9 +1699,14 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                                             + _next(ctx, ["start", "--yes"]) + " after reviewing its summary.")
             except RemError as error:
                 background = {"started": False, "reason": f"Background upkeep could not start: {error}"}
+        if stop:
+            stop["message"] = _not_finished(ctx, stop, background)
+            next_step = ["open"] if background["started"] else ["catchup"]
         if isinstance(value, dict):
             value["background"] = background
         else:
+            if stop:
+                value = stop["message"] + "\n" + value
             detail = (f"Background upkeep: scheduled ({_scheduler_name(background)})." if background["started"] else
                       "Background upkeep: " + background["reason"])
             value += "\n" + detail
@@ -3545,10 +3589,15 @@ def make_rem_app(factory):
         write_decisions(ctx, rounds, _handle, _WRITTEN)
 
     @rem.command("capture", cls=V("co rem capture"))
-    def capture_session(ctx: typer.Context, transcript: Path, source: str = typer.Option(..., "--source")):
-        from ...rem.capture import capture
-        _handle(ctx, lambda root: (capture(root, transcript.expanduser().resolve(), source),
-                                  ["sync", "--dry-run"]), ["status"])
+    def capture_session(ctx: typer.Context, transcript: Optional[Path] = typer.Argument(None),
+                        source: str = typer.Option(..., "--source")):
+        from ...rem.capture import capture, read_hook
+
+        def operation(root):
+            # No FILE: run as a PreCompact / PostCompact / SessionEnd hook, which names it on stdin.
+            path, trigger = (transcript.expanduser().resolve(), None) if transcript else read_hook(sys.stdin.read())
+            return capture(root, path, source, trigger=trigger), ["sync", "--dry-run"]
+        _handle(ctx, operation, ["status"])
 
     # ------------------- Project pages from the user's own messages (#1943)
     from .rem_projects import add_projects_app

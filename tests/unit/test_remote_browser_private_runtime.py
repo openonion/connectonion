@@ -917,3 +917,123 @@ async def test_a_losing_daemon_never_touches_the_winners_credential(tmp_path):
     assert exit_info.value.code == 0
     assert prepared == [], "the loser prepared a runtime it should never reach"
     assert auth_path.read_bytes() == winner_bytes, "the loser touched the winner's credential"
+
+
+# --- #1373: the real cause lands in this Host's browser.log (stderr) -------
+
+
+def _private_policy(tmp_path):
+    return remote_browser_launch_policy(
+        tmp_path / "private-profile",
+        ProxyEndpoint("127.0.0.1", 43123, "connectonion", "A" * 43),
+        tmp_path / "proxy-auth.json",
+    )
+
+
+@pytest.mark.asyncio
+async def test_engine_preparation_failure_is_logged_on_the_host_only(
+    tmp_path, monkeypatch, capsys
+):
+    from connectonion.useful_tools.browser_tools.engine import BrowserEngineError
+
+    monkeypatch.setattr(async_browser, "ASYNC_BROWSER_AVAILABLE", True)
+
+    def no_key(mode):
+        raise BrowserEngineError("api_key_missing", "set OPENONION_API_KEY for the daemon")
+
+    browser = async_browser.AsyncBrowserCore(
+        headless=True,
+        launch_policy=_private_policy(tmp_path),
+        engine_mode="onion",
+        engine_resolver=no_key,
+    )
+
+    with pytest.raises(NativeEgressPreflightError) as raised:
+        await browser.open_browser()
+
+    assert str(raised.value) == (
+        "EGRESS_PREFLIGHT_FAILED: native browser egress boundary could not be proven"
+    )
+    assert "api_key_missing" not in str(raised.value)
+    err = capsys.readouterr().err
+    assert "EGRESS_PREFLIGHT_FAILED during engine preparation" in err
+    assert "api_key_missing: set OPENONION_API_KEY for the daemon" in err
+
+
+@pytest.mark.asyncio
+async def test_a_non_wtf_resolution_logs_why_the_engine_was_not_used(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(async_browser, "ASYNC_BROWSER_AVAILABLE", True)
+    resolution = async_browser.browser_engine.Resolution(
+        requested="onion",
+        resolved="system",
+        reason="unavailable",
+        next_action="co browser install-onion",
+    )
+    browser = async_browser.AsyncBrowserCore(
+        headless=True,
+        launch_policy=_private_policy(tmp_path),
+        engine_mode="onion",
+        engine_resolver=lambda mode: resolution,
+    )
+
+    with pytest.raises(NativeEgressPreflightError):
+        await browser.open_browser()
+
+    err = capsys.readouterr().err
+    assert "but system was resolved (unavailable: co browser install-onion)" in err
+
+
+@pytest.mark.asyncio
+async def test_a_failed_paid_launch_logs_the_driver_error(tmp_path, monkeypatch, capsys):
+    playwright = FakePlaywright()
+    monkeypatch.setattr(async_browser, "ASYNC_BROWSER_AVAILABLE", True)
+    monkeypatch.setattr(async_browser, "async_playwright", lambda: FakeManager(playwright))
+    monkeypatch.setattr(async_browser, "run_native_egress_preflight", AsyncMock())
+
+    async def refused(*_args, **_kwargs):
+        raise RuntimeError("payment authorization refused (403)")
+
+    monkeypatch.setattr(async_browser.browser_engine, "launch_async", refused)
+    browser = async_browser.AsyncBrowserCore(
+        headless=True,
+        launch_policy=_private_policy(tmp_path),
+        engine_mode="onion",
+        engine_resolver=lambda mode: onion_resolution(),
+    )
+
+    with pytest.raises(NativeEgressPreflightError) as raised:
+        await browser.open_browser()
+
+    assert "403" not in str(raised.value)
+    err = capsys.readouterr().err
+    assert "during WTF Browser launch: RuntimeError: payment authorization refused (403)" in err
+
+
+@pytest.mark.asyncio
+async def test_a_failed_preflight_logs_which_check_failed(tmp_path, monkeypatch, capsys):
+    from connectonion.useful_tools.browser_tools.native_egress import (
+        native_egress_failure,
+    )
+
+    playwright = FakePlaywright()
+    preflight = AsyncMock(
+        side_effect=native_egress_failure("loopback probe: answered with status 204")
+    )
+    monkeypatch.setattr(async_browser, "ASYNC_BROWSER_AVAILABLE", True)
+    monkeypatch.setattr(async_browser, "async_playwright", lambda: FakeManager(playwright))
+    monkeypatch.setattr(async_browser, "run_native_egress_preflight", preflight)
+    install_paid_launch(monkeypatch, playwright, [])
+    browser = async_browser.AsyncBrowserCore(
+        headless=True,
+        launch_policy=_private_policy(tmp_path),
+        engine_mode="onion",
+        engine_resolver=lambda mode: onion_resolution(),
+    )
+
+    with pytest.raises(NativeEgressPreflightError) as raised:
+        await browser.open_browser()
+
+    assert "204" not in str(raised.value)
+    assert "loopback probe: answered with status 204" in capsys.readouterr().err

@@ -243,6 +243,24 @@ protected, while project-authored configuration and skills still travel:
 local one over it. Anyone who has run the agent on their laptop has local copies of
 most of these, so protecting them from deletion alone is not enough.
 
+#### When the agent is already on the server
+
+The first deploy under a name looks at the agents that are running on the
+machine. If one of them is this agent, installed by hand or under another folder,
+user or name, the deploy stops before it changes anything and says where it is.
+It counts as the same agent when it has the same address, the same name, or the
+same set of two or more project skills.
+
+- **To update it**, set `name:` in `.co/host.yaml` to its folder under `/srv` and
+  deploy again. It keeps its address, its `.co/` and its port. Other files there
+  that your project does not have are deleted, as on every deploy. This needs a
+  folder `/srv/<name>` with its own key in `.co/keys/` and a service of the same
+  name. If it runs as another user, register the server with that user first:
+  `co server add <server>-<user> --ssh <user>@<host>`.
+- **For a second, separate agent**, use `co deploy --to <server> --new`.
+
+An agent that is stopped cannot be found this way.
+
 <a id="trust-lists"></a>
 #### Trust lists: the server's copy wins
 

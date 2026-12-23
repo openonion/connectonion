@@ -15,6 +15,7 @@ submits work to this core's owned event loop.
 import asyncio
 import base64
 import contextvars
+import functools
 import json
 import os
 import platform
@@ -38,7 +39,11 @@ from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
-from .native_egress import native_egress_failure, run_native_egress_preflight
+from .native_egress import (
+    log_egress_failure,
+    native_egress_failure,
+    run_native_egress_preflight,
+)
 from .tab_groups import SYSTEM_ARGS, WTF_ARGS, TabGroups, load_into_system
 
 try:
@@ -124,6 +129,32 @@ class BrowserNavigationError(RuntimeError):
         self.code = code
         # URLs and driver call logs can contain proxy credentials or tokens.
         super().__init__(code)
+
+
+# #2899: the element a click left focused carries a token, so keyboard_type
+# can tell whether focus is still there. Shadow roots are followed the same
+# way as _FOCUSED_ELEMENT_SCRIPT. Only editable elements are marked.
+_DEEP_ACTIVE = """
+    let element = document.activeElement;
+    while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+        element = element.shadowRoot.activeElement;
+    }
+"""
+_MARK_FOCUS_SCRIPT = """(token) => {""" + _DEEP_ACTIVE + """
+    if (!element) return false;
+    const tag = element.tagName.toLowerCase();
+    const editable = element.isContentEditable || tag === 'textarea' ||
+        (tag === 'input' && !['button','checkbox','color','file','hidden','image','radio','range','reset','submit']
+            .includes((element.getAttribute('type') || 'text').toLowerCase()));
+    if (!editable) return false;
+    window.__coFocusMark = {token, element};
+    return true;
+}"""
+_STILL_FOCUSED_SCRIPT = """(token) => {""" + _DEEP_ACTIVE + """
+    const mark = window.__coFocusMark;
+    if (!mark || mark.token !== token || !element) return false;
+    return mark.element === element || mark.element.contains(element) || element.contains(mark.element);
+}"""
 
 
 _FOCUSED_ELEMENT_SCRIPT = """
@@ -534,6 +565,18 @@ _ENTERED = {
 }
 
 
+def _marks_focus(method):
+    """Run a click, then remember the editable field it focused (#2899)."""
+    @functools.wraps(method)
+    async def wrapped(self, *args, **kwargs):
+        async with self._tab_operation():
+            result = await method(self, *args, **kwargs)
+            if self.page is not None and str(result).startswith(("Clicked", "Double-clicked")):
+                await self._remember_focus()
+            return result
+    return wrapped
+
+
 class AsyncBrowserCore:
     """Internal async browser runtime with one persistent context and one tab per session."""
 
@@ -610,6 +653,11 @@ class AsyncBrowserCore:
         self._manual_login_lock = asyncio.Lock()
         self._page_state_lock = asyncio.Lock()
         self._tab_locks: Dict[Optional[str], asyncio.Lock] = {}
+        # #2899: which element a click left focused, per tab, and how many
+        # operations that tab had run when it did. keyboard_type checks it only
+        # when the click was that tab's operation just before the typing.
+        self._tab_ops: Dict[Optional[str], int] = {}
+        self._focus_marks: Dict[Optional[str], tuple] = {}
         self._operation_state_lock = asyncio.Lock()
         self._operations_idle = asyncio.Event()
         self._operations_idle.set()
@@ -689,6 +737,7 @@ class AsyncBrowserCore:
                 self._active_operations += 1
                 self._operations_idle.clear()
             token = self._operation_depth.set(depth + 1)
+            self._tab_ops[key] = self._tab_ops.get(key, 0) + 1
             try:
                 if (
                     ensure_page
@@ -743,6 +792,7 @@ class AsyncBrowserCore:
                     page = await self.browser.new_page()
                 await self._group_tab(page, key)
                 page.set_default_navigation_timeout(60000)
+                await self._keep_focus_in_background(page)
                 if not self._reports_native_screen():
                     await page.set_viewport_size({"width": 1920, "height": 1200})
                 # Attach before the restore navigation, so a tab that comes
@@ -1000,12 +1050,20 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None:
+                    log_egress_failure("engine preparation", exc)
                     raise native_egress_failure() from None
                 raise
             self._preparing_engine = False
             self._engine_resolution = resolution
 
             if policy is not None and resolution.resolved != browser_engine.ONION:
+                log_egress_failure(
+                    "engine preparation",
+                    native_egress_failure(
+                        f"the WTF Browser engine is required, but {resolution.resolved} "
+                        f"was resolved ({resolution.reason}: {resolution.next_action})"
+                    ),
+                )
                 raise native_egress_failure()
 
             profile_dir = _lock_dir_for(policy, resolution.resolved)
@@ -1020,6 +1078,7 @@ class AsyncBrowserCore:
                     f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
                 )
                 if policy is not None:
+                    log_egress_failure("profile lock", error)
                     raise native_egress_failure() from None
                 raise error
 
@@ -1069,7 +1128,9 @@ class AsyncBrowserCore:
                     self.playwright = playwright
                     self.browser = paid_run.page.context
                     if policy is not None and paid_run.closable is not self.browser:
-                        raise native_egress_failure()
+                        raise native_egress_failure(
+                            "the WTF Browser attached to a context this runtime did not launch"
+                        )
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -1109,6 +1170,7 @@ class AsyncBrowserCore:
                     if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                         raise
                     if policy is not None:
+                        log_egress_failure("WTF Browser launch", exc)
                         raise native_egress_failure() from None
                     raise
                 if paid_run.closable is not self.browser:
@@ -1207,6 +1269,7 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None and policy.native_preflight is not None:
+                    log_egress_failure("system Chrome launch", exc)
                     raise native_egress_failure() from None
                 raise
 
@@ -1592,6 +1655,7 @@ class AsyncBrowserCore:
                 return element.locator
             return f"Could not find element matching: {description}"
 
+    @_marks_focus
     async def click(self, description: str) -> str:
         """Humanize a click on a model-selected element."""
         async with self._tab_operation():
@@ -1694,6 +1758,7 @@ class AsyncBrowserCore:
             await asyncio.sleep(1)
             return f"Right-clicked [{element.index}] '{element.text}' at ({x}, {y})"
 
+    @_marks_focus
     async def double_click(self, description: str) -> str:
         """Humanize a double click on a model-selected element."""
         async with self._tab_operation():
@@ -1829,6 +1894,60 @@ class AsyncBrowserCore:
             focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, limit)
             return json.dumps(focused, indent=2, ensure_ascii=False, sort_keys=True)
 
+    async def _keep_focus_in_background(self, page) -> None:
+        """Let a tab keep its focused field while another tab is in front (#2899).
+
+        With a visible window, a tab another agent opens comes to the front and
+        the tab behind it gets blur: rich editors drop their caret, and text
+        meant for them goes elsewhere. Focus emulation, which Playwright turns
+        on for its own pages, keeps each tab's focus as if it were in front.
+        Only on system Chrome: the paid engine's pages are left as they are.
+        """
+        if self._paid_run is not None:
+            return
+        try:
+            session = await page.context.new_cdp_session(page)
+            await session.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        except Exception:
+            # A driver without CDP keeps today's behaviour; the focus check in
+            # keyboard_type still refuses text that would land elsewhere.
+            return
+
+    async def _remember_focus(self) -> None:
+        """After a click: mark the editable element it left focused (#2899)."""
+        key = self._bound_session_key()
+        self._focus_marks.pop(key, None)
+        token = uuid.uuid4().hex[:12]
+        if await self.page.evaluate(_MARK_FOCUS_SCRIPT, token) is True:
+            self._focus_marks[key] = (token, self._tab_ops.get(key, 0))
+
+    async def _typing_refusal(self) -> Optional[str]:
+        """Why typing now would land in the wrong place, or None (#2899).
+
+        Two checks. The focused element must be editable, as keyboard_press
+        already requires. And when the operation just before this one on the
+        same tab was a click that focused an editable field, focus must still
+        be in that field: another tab, the page or a person may have moved it
+        in between, and a paste then lands wherever focus went while the
+        command reports success.
+        """
+        key = self._bound_session_key()
+        mark = self._focus_marks.pop(key, None)
+        focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, 160)
+        if not focused.get("is_editable", False):
+            return ("Refused to type: the focused element is not editable, so the text would go "
+                    "nowhere or somewhere unintended. Click the field you mean, then type; or use "
+                    "type_text_by_selector, which clicks and types in one step.\n"
+                    + json.dumps(focused, ensure_ascii=False, sort_keys=True))
+        token, at = mark or (None, None)
+        if token and at == self._tab_ops.get(key, 0) - 1:
+            if await self.page.evaluate(_STILL_FOCUSED_SCRIPT, token) is not True:
+                return ("Refused to type: focus moved away from the field you just clicked "
+                        "(another tab, the page or a person moved it), so the text would land "
+                        "in the wrong field. Click the field again and type right after, or use "
+                        "type_text_by_selector.\n" + json.dumps(focused, ensure_ascii=False, sort_keys=True))
+        return None
+
     async def keyboard_press(self, key: str, allow_non_editable: bool = False) -> str:
         async with self._tab_operation():
             if self.page is None:
@@ -1850,12 +1969,17 @@ class AsyncBrowserCore:
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
+            refusal = await self._typing_refusal()
+            if refusal:
+                return refusal
             how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
+            await self._remember_focus()
             return f"""Typed: '{text}'
 {_ENTERED[how]}
 
 SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into the correct input box. If the text is NOT visible in the expected location, you may need to click the element first to focus it, then type again."""
 
+    @_marks_focus
     async def click_element_by_selector(
         self,
         selector: str,
@@ -1962,6 +2086,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             return (f"Typed text into element {index + 1}/{count} matching selector: {selector}\n"
                     f"{_ENTERED[how]}")
 
+    @_marks_focus
     async def mouse_click(self, x: int, y: int) -> str:
         """Humanize an exact coordinate click without blocking the event loop."""
         async with self._tab_operation():
@@ -1971,6 +2096,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             await asyncio.sleep(1)
             return f"Clicked at ({x}, {y})"
 
+    @_marks_focus
     async def click_element_near_selector(
         self,
         anchor_selector: str,

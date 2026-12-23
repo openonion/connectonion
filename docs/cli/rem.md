@@ -323,7 +323,12 @@ own limit. Before the first page, init runs one source-free turn against the
 selected model. If access is denied, it keeps the map and mail archive, reports
 the login or model change to make, and leaves background upkeep off. If access
 expires while pages are running, in-flight pages finish and the remaining queue
-stops. The input-token estimate includes cached tokens
+stops. If the provider's quota runs out, the first run stops at that page and says
+so first: which page, how many of the pages were investigated and the percentage.
+It counts as an orderly stop, so upkeep starts as usual (with the approval it
+always asks for) and the nights go on with the pages that are left, your whole
+page included, once there is quota. `co rem catchup` goes on sooner. Without
+upkeep the message says that nothing goes on by itself. The input-token estimate includes cached tokens
 and is not weekly quota points. Ctrl-C stops it, says which pages
 were written, keeps the map and every page, and names the command that
 continues. It skips the model steps, with a one-line reason, when
@@ -4025,6 +4030,18 @@ before it refuses anything.
   quoted as “8% of gross revenue” where the owner wrote net, Chinese put into
   English inside quotation marks. Pages quote rather than retell the words a
   reader may act on (decision 076, originals over summaries).
+- **A quote that doesn't match is read, not deleted.** One or two characters off
+  is a slip: code puts the original's own words in its place, with no model turn.
+  A slip is never assumed when a number or a "not" would change. Any other
+  mismatch goes to the claim audit the page gets anyway, which says whether an
+  original its line cites says the same thing. If it does, the page takes the
+  original's words; if the auditor can't point at words that are really there,
+  the sentence stays without quotation marks. If it doesn't, the writer gets the
+  auditor's reason in a repair turn. That repair may not lose a date, amount or
+  name the source supports (`Repair lost what its source supports: …`). A quote
+  still refused after the repairs goes, and the sentence stays when its own facts
+  are sourced. The run's `quotes` lists every quote corrected and every one
+  dropped, with the reason. Session decisions follow the same steps.
 - **Cited claims are audited** on every people, organisation and project page
   write, not only project investigations. The auditor reads the cited
   originals and the turn's own material, so mail the archive does not hold

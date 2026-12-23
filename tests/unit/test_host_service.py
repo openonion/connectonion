@@ -66,6 +66,45 @@ def test_install_and_rerun_use_one_service_without_secrets(service, monkeypatch)
     assert sum(args[1] == 'bootstrap' for args, _ in control.calls) == 1
 
 
+def test_a_host_that_launchd_only_registered_is_started(service):
+    """launchctl print said runs = 0 and the command failed after 30 seconds (#2768)."""
+    instance, control = service
+
+    def registers_only(args, **kwargs):
+        result = control(args, **kwargs)
+        if args[1] == 'bootstrap':
+            control.running = False
+        if args[1] == 'kickstart':
+            control.running = True
+        return result
+    instance.runner = registers_only
+
+    assert instance.start()['running']
+    actions = [args[1] for args, _ in control.calls]
+    assert actions.index('kickstart') > actions.index('bootstrap')
+    kick = next(args for args, _ in control.calls if args[1] == 'kickstart')
+    assert kick[2:] == [instance.target]   # no -k: a Host that is up is not restarted
+
+
+def test_a_refused_kickstart_does_not_fail_a_host_that_is_up(service):
+    instance, control = service
+
+    def refuses(args, **kwargs):
+        result = control(args, **kwargs)
+        return subprocess.CompletedProcess(args, 37, '', '') if args[1] == 'kickstart' else result
+    instance.runner = refuses
+
+    assert instance.start()['running']
+
+
+def test_a_running_unchanged_host_is_left_alone(service):
+    instance, control = service
+    instance.start()
+    control.calls.clear()
+    instance.start()
+    assert not {'bootstrap', 'bootout', 'kickstart'} & {args[1] for args, _ in control.calls}
+
+
 def test_status_does_not_create_files(service):
     instance, _ = service
     assert instance.status() == {'configured': False, 'running': False, 'pid': None, 'device_ready': False}
