@@ -1409,6 +1409,7 @@
   .pol-changes { list-style: none; margin: 0; padding: 0; }
   .pol-changes li { padding: 8px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .pol-changes p { margin: 2px 0 0; color: var(--grey); font-size: var(--s-body); }
+  .pol-changes .pol-rule { color: var(--ink); }
   .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */
