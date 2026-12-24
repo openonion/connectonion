@@ -400,7 +400,13 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a7
+## Current Version: 1.9.9a8
+
+Preview 1.9.9a8 selects the newest compatible WTF Browser from the signed catalogue. A fresh download gets its own time and macOS updates both installed copies. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a8.md).
+
+- 1.9.9a8 (WTF Browser catalogue selection, interrupted downloads and macOS app updates #4124).
+
+## Previous preview: 1.9.9a7
 
 Preview 1.9.9a7 extends WeChat search across local history and reports unfinished REM work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a7.md).
 
