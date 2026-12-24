@@ -27,7 +27,6 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
     from ..rem_http import bot_conversation
 
     view = bot_conversation(routes, bot)
-    view["client_message_ids"] = True
     if not isinstance(cursor, str):
         return view
 
@@ -38,6 +37,7 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
         return f"{len(rows)}.{hashlib.sha256(visible.encode()).hexdigest()}"
 
     if paged is True:
+        view["client_message_ids"] = True
         view["message_count"] = len(messages)
     current = revision(messages)
     count = cursor.partition(".")[0] if len(cursor) <= 80 else ""
