@@ -28,6 +28,7 @@ class Page:
 
 class Context:
     def __init__(self, page):
+        page.context = self
         self.pages = [page]
         self.handlers = {}
         self.close_calls = 0
@@ -43,6 +44,7 @@ class Context:
 
     async def new_page(self):
         page = Page()
+        page.context = self
         self.pages.append(page)
         return page
 
@@ -91,6 +93,9 @@ class Session:
         self.release_calls += 1
 
 
+FIXTURE_REVISION = "151.0.7922.222"
+
+
 class Client:
     client_version = engine.MIN_ONIONWRIGHT_VERSION
 
@@ -116,13 +121,13 @@ def prepared_browser(tmp_path):
         "signing_identity_sha256": None,
     }
     artifact = Artifact(
-        artifact_id=f"chrome/{engine.BROWSER_REVISION}/linux-x86_64.tar.zst",
-        browser_revision=engine.BROWSER_REVISION,
+        artifact_id=f"chrome/{FIXTURE_REVISION}/linux-x86_64.tar.zst",
+        browser_revision=FIXTURE_REVISION,
         platform_tag="linux-x86_64",
         os="linux",
         architecture="x86_64",
         minimum_os_version="22.04",
-        object_key=f"chrome/{engine.BROWSER_REVISION}/linux-x86_64.tar.zst",
+        object_key=f"chrome/{FIXTURE_REVISION}/linux-x86_64.tar.zst",
         size_bytes=10,
         sha256="1" * 64,
         package_format="tar.zst",
@@ -138,7 +143,7 @@ def prepared_browser(tmp_path):
         platform_tag="linux-x86_64",
         host_os_version="22.04",
         architecture="x86_64",
-        browser_revision=engine.BROWSER_REVISION,
+        browser_revision=FIXTURE_REVISION,
         client_version=engine.MIN_ONIONWRIGHT_VERSION,
         artifact=artifact,
         cache_state="ready",
@@ -152,6 +157,7 @@ def prepared_browser(tmp_path):
 
 
 def test_sync_facade_reaches_real_async_paid_boundary(tmp_path, monkeypatch):
+    monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path))
     prepared = prepared_browser(tmp_path)
     client = Client(tmp_path, prepared)
     resolution = engine.Resolution(
@@ -159,6 +165,7 @@ def test_sync_facade_reaches_real_async_paid_boundary(tmp_path, monkeypatch):
         resolved=engine.ONION,
         reason=engine.Reason.ONION_READY,
         next_action="start",
+        browser_revision=FIXTURE_REVISION,
         client=client,
         prepared=prepared,
     )
@@ -183,7 +190,7 @@ def test_sync_facade_reaches_real_async_paid_boundary(tmp_path, monkeypatch):
     assert client.start_calls[0][0] is prepared
     assert client.start_calls[0][1].startswith("connectonion-start:")
     profile, kwargs = chromium.calls[0]
-    assert profile == str(tmp_path / "profiles" / "0xaccount")
+    assert profile == str(tmp_path / "onion")
     assert kwargs["executable_path"] == str(prepared.executable)
     assert kwargs["args"][-1] == f"--license-file={client.session.licence_path.resolve()}"
     assert status["resolved_engine"] == engine.ONION

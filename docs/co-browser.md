@@ -438,8 +438,10 @@ connection capacity (32 commands in flight) — try again shortly" (exit 1).
 more connections are kept for them, because they are how you get out of a full
 daemon.
 
-The command itself has the same 120-second deadline (a function's own longer
-`--timeout` adds itself plus 15 seconds). Past it the daemon cancels the
+The command itself has a 120-second deadline or its own longer `--timeout` plus
+15 seconds. Preparing WTF Browser can take up to 15 extra minutes on a launch.
+The browser picks the newest compatible build from the signed catalogue.
+Past it the daemon cancels the
 command, which frees its tab, and answers exit 1 naming what it was waiting on —
 for `cookies` and `save_state`, Chrome's cookie store, which on macOS waits on a
 Keychain prompt until someone answers it. A command queued behind a stuck one on
@@ -509,7 +511,7 @@ downgrading so an older client never talks to a newer daemon.
   Chrome still holds the profile. The full launch log is in `~/.co/browser.log`.
 - **The WTF Browser you double-click in /Applications is refused as out of
   date (macOS)** — that app is a second copy of the build `co` runs, and `co`
-  brings it to that build after each `--engine wtf` launch: the old one goes to
+  updates it and any copy already in `~/Applications` after each WTF launch. The old copy goes to
   the Trash, and an app that is open is left until it is closed. Close it, run
   one `co browser --engine wtf` command, and read the `WTF Browser app:` line of
   `co browser status`. Details: [cli/browser.md](cli/browser.md).

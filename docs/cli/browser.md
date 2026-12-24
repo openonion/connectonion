@@ -23,41 +23,37 @@ as a whole need no tab: `status`, `tab open|ls|close`, `help`, `close`,
 
 ## Choosing the browser engine
 
-ConnectOnion 1.8 resolves the engine once when the browser daemon starts:
+Choose an engine when starting a new browser session.
 
 ```bash
-co browser -t mytab go_to example.com                  # default: Patchright + system Chrome, $0
-co browser --engine system -t mytab go_to example.com  # the same thing, said explicitly
+co browser -t mytab go_to example.com                  # uses your saved preference
+co browser --engine system -t mytab go_to example.com  # system Chrome, $0
 co browser --engine wtf -t mytab go_to example.com     # paid WTF Browser, and only when asked
 ```
 
-Paying is opt-in. An ordinary command never starts a billable session, even on
-a machine where Onionwright is installed and in credit.
+WTF Browser is a paid opt-in. Select it with `--engine wtf` or save that preference with
+`co browser config wtf`. With no preference, `auto` starts system Chrome.
 
-The paid path requires Onionwright 0.0.16 or newer (the first with Windows support). Install or upgrade the real
-private wheel explicitly:
+Each new WTF session asks Onionwright for the newest compatible browser in the signed
+release catalogue. Selection depends on the platform, CPU, driver and supported OS
+version. An Apple Silicon release can arrive before an Intel or Windows release.
+An open session keeps its browser until you close it. When everyone has finished
+using the shared browser, run `co browser close` to end that session.
 
-```bash
-co browser install-onion
-```
-
-This command uses the current ConnectOnion login, verifies the release feed
-with ConnectOnion's pinned Ed25519 public key, verifies the wheel checksum from
-that signed manifest, and only then invokes this Python interpreter's pip. It
-does not start the browser daemon or a paid session, and downloading/installing
-the client costs $0. The real wheel comes from OpenOnion's authenticated
-artifact endpoint, not the public PyPI placeholder.
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.18).
+To install the driver separately without starting a paid session, run
+`co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 
 | mode | behavior |
 |---|---|
-| `auto` | The default, and what every command that names no engine sends. Resolves to system Chrome without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
+| `auto` | The default when no preference is set. Resolves to system Chrome without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
 | `system` | The same resolution, requested explicitly. |
 | `wtf` | Require the compatible Onion artifact and enough balance. Any preflight failure is returned as a typed error; there is no silent system fallback. `onion`, the older spelling, is still accepted and means the same. |
 
 A daemon is pinned to the engine it started with. When you select an engine
 explicitly, keep that flag on subsequent commands, including `close`. Starting
-fresh with no engine gives you system Chrome again. This is session selection,
-not automatic read/write switching; there is no separate paid UI panel.
+fresh uses your saved preference. Run `co browser config` to check it. A saved
+`wtf` preference starts paid sessions even without an explicit engine flag.
 
 Artifact checking and download do not charge. A paid session starts only after
 the complete artifact is locally ready, then prepays $0.025 for one 15-minute
@@ -73,8 +69,8 @@ co browser --engine wtf tab open mytab --who me --for "check example.com"
 co browser --engine wtf -t mytab go_to example.com
 co browser --engine wtf -t mytab get_text
 co browser --engine wtf close
-co browser tab open mytab --who me --for "check example.com"
-co browser -t mytab go_to example.com  # a fresh default session is free again
+co browser --engine system tab open mytab --who me --for "check example.com"
+co browser --engine system -t mytab go_to example.com  # free
 ```
 
 `co browser close` ends every session's tabs. When the paid browser is not
@@ -97,18 +93,17 @@ To check the exact profile inside that directory (for example, `Default`), open
 
 ### The WTF Browser in /Applications (macOS)
 
-`co` downloads and runs its own copy of the WTF Browser. The one you
-double-click, `/Applications/WTF Browser.app`, is a second copy, and `co` keeps
-it from falling behind the build it runs: after each `--engine wtf` launch it compares the two
-(version and release channel, two small files) and does nothing when they
-match.
+`co` runs its own copy of WTF Browser. After each WTF launch it updates
+`/Applications/WTF Browser.app` and any existing `~/Applications/WTF Browser.app`
+in the background. It only creates a new copy in the system directory. An
+unwritable system directory does not prevent a user copy from updating.
 
 | what is in /Applications | what `co` does |
 |---|---|
 | nothing | installs the build it just started |
 | OpenOnion's browser, an older version or another channel | moves it to the Trash as `WTF Browser <version> <date time>.app`, then installs the build it just started |
 | the same build | nothing |
-| OpenOnion's browser, same channel, a newer version than `co` runs | leaves it: another `co` on this Mac with a later pin put it there, and an older build would be refused |
+| OpenOnion's browser, same channel, a newer version than `co` runs | leaves the newer copy in place |
 | the app is open | leaves it, and replaces it at a later launch once it is closed |
 | an app with that name that is not OpenOnion's | leaves it |
 | `/Applications` is not writable by you | leaves it |
@@ -437,7 +432,8 @@ python -m patchright install chrome     # branded Chrome: best stealth, system i
   with it. The after-reply liveness check runs once the connection is closed
   and gives Chrome 3 seconds; no answer is never read as a dead browser.
 - The client waits 30 seconds for `status`/`tab ls`, and for other commands
-  the daemon's own deadline — 120 seconds, or a longer `--timeout` plus 15 —
+  the daemon's deadline (120 seconds or a longer `--timeout` plus 15,
+  with up to 15 extra minutes for WTF preparation on a launch)
   and 10 seconds more for the answer to arrive. A read (`get_current_url`,
   `list_pages`, `cookies`, `save_state`, ...) asks `status` every 10 seconds
   while it waits, so against a frozen daemon it gives up as soon as `status`
@@ -571,7 +567,10 @@ cookies did not finish within 120s — it was waiting on Chrome's cookie store �
 It was cancelled; tab 'main' is free again.
 Next: retry once that answers, or start over (logins are kept): co browser close
 ```
-Every command is answered within 120 seconds, or its own longer `--timeout` plus 15; the client gives up 10 seconds after that if a stopped daemon never answers. A driver timeout reads the same way — `go_to timed out: Timeout 30000ms exceeded.` — with a next step, not an exception name and a call log.
+Commands normally have 120 seconds, or their own longer `--timeout` plus 15 seconds.
+A WTF launch gets up to 15 additional minutes for preparation, including downloading the
+browser. The page keeps its own timeout. The client allows 10 more seconds for the reply.
+A driver timeout reads the same way — `go_to timed out: Timeout 30000ms exceeded.` — with a next step, not an exception name and a call log.
 
 **Authentication required** (only for a quoted browser task)
 ```bash
