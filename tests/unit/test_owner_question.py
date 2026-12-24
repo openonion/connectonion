@@ -39,7 +39,7 @@ def phone(host, folder):
 
 
 def ask(folder, wait=0, **changed):
-    return owner_question.ask(folder, "sign_in", "Fill in a saved password once", {**SIGN_IN, **changed}, wait)
+    return owner_question.ask(folder, "sign_in", {**SIGN_IN, **changed}, wait)
 
 
 def test_a_yes_on_the_phone_reaches_the_command_that_waits(folder, host, phone):

@@ -31,5 +31,4 @@ def ask(site: str, account: str, agent: str, why: str) -> str:
     from ..network.host import owner_question
     from ..project import selected_identity_dir
 
-    return owner_question.ask(selected_identity_dir(), "sign_in", "Fill in a saved password once",
-                              arguments(site, account, agent, why), WAIT)
+    return owner_question.ask(selected_identity_dir(), "sign_in", arguments(site, account, agent, why), WAIT)

@@ -46,13 +46,13 @@ def _open(co_dir):
 
 # ----------------------------------------------------------------- the command that asks
 
-def ask(co_dir, tool: str, question: str, arguments: dict, wait: float) -> str:
+def ask(co_dir, tool: str, arguments: dict, wait: float) -> str:
     """Ask on the owner's paired phones and wait. The same question asked again is the same question."""
     from . import phones
 
     if not phones.load(co_dir):
         return NO_PHONE
-    event, new = _put(co_dir, tool, question, arguments)
+    event, new = _put(co_dir, tool, arguments)
     if new:
         _wake(co_dir)
     deadline = time.monotonic() + wait
@@ -63,12 +63,11 @@ def ask(co_dir, tool: str, question: str, arguments: dict, wait: float) -> str:
         time.sleep(LOOK)
 
 
-def _put(co_dir, tool, question, arguments) -> tuple[dict, bool]:
-    said = json.dumps([tool, question, arguments], sort_keys=True)
+def _put(co_dir, tool, arguments) -> tuple[dict, bool]:
+    said = json.dumps([tool, arguments], sort_keys=True)
     same = hashlib.sha256(said.encode()).hexdigest()
     now = time.time()
-    event = {"type": "approval_needed", "id": uuid.uuid4().hex, "ts": now, "tool": tool,
-             "description": question, "arguments": arguments}
+    event = {"type": "approval_needed", "id": uuid.uuid4().hex, "ts": now, "tool": tool, "arguments": arguments}
     with _open(co_dir) as db:
         db.execute("delete from question where until < ?", (now,))
         new = db.execute("insert or ignore into question (id, same, event, until) values (?, ?, ?, ?)",

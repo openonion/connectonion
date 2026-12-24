@@ -9,7 +9,7 @@ def test_the_phone_is_told_where_as_whom_which_agent_and_why(monkeypatch, tmp_pa
     monkeypatch.setattr(owner_question, "ask", lambda *question: asked.append(question) or ask.YES)
     monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     assert ask.ask("app.acme.example", "mira", "billing-agent", "get the invoice") == ask.YES
-    (folder, tool, _, arguments, wait), = asked
+    (folder, tool, arguments, wait), = asked
     assert folder == tmp_path.resolve() and tool == "sign_in" and wait == ask.WAIT
     assert arguments == {"site": "app.acme.example", "account": "mira", "agent": "billing-agent",
                          "reason": "get the invoice"}
