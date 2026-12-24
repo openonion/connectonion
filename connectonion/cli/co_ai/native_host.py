@@ -94,6 +94,13 @@ class _NativeHostAgent(Agent):
         if not hasattr(self, 'bot_card'):
             return prompt
         body, revision, session_id, root = self.bot_card
+        if (getattr(self, '_label_task', None) or getattr(self, '_rem_consultation', False)
+                or getattr(self, '_task_reply', False)):
+            return (f"{body}\nThe Host owns task updates and internal routing. Never invoke co rem, "
+                    "write task records or access notebook files or maintenance locks. "
+                    "For specialist advice use only the provided consultation channel. "
+                    "If unavailable report that limitation. Only an answered receipt confirms advice. "
+                    "Do not claim a transfer of ownership or infer permission for external actions.\n\n" + prompt)
         if thread and self.current_session.get('bot_card_rev') == revision:
             return prompt
         return (f"{body}\nWhen a Task needs the owner's decision, call connectonion.rem.task_records.ask "
@@ -160,6 +167,9 @@ class _NativeHostAgent(Agent):
     def _run_native(self, prompt, thread):
         from ...rem.bot_files import output_folder
         from ...rem.work_supervisor import source_request, title_task
+        from ...rem.work import followup_reference, decision_reference
+        self._task_reply = bool(followup_reference(prompt) or decision_reference(prompt))
+        original_request = prompt
         self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
         if self._label_task:
             prompt += source_request(self.bot_card[3], self._label_task)
@@ -181,6 +191,8 @@ class _NativeHostAgent(Agent):
             mail = getattr(self.io, 'mail', None)
             original = self._runtime_prompt(thread, prompt)
             if folder and isinstance(mail, BotMail) and not mail.receipt and (targets := mail.targets()):
+                if self._label_task:
+                    mail.task_binding = (self._label_task, original_request)
                 transport = ('use the rem_consult tool' if self.provider == 'codex' else
                              'write only .rem-consult.json in the REM output folder')
                 prompt = (original + '\n\nIf the owner needs another Bot’s advice, ' + transport +

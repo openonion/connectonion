@@ -437,3 +437,63 @@ def test_no_external_formatter_for_manually_numbered_notes(case, monkeypatch):
     monkeypatch.setattr(task_outline, "_suggest", lambda *a, **kw: pytest.fail("unexpected inference"))
     req = dict(action="compose", key="e"*32, title="仅检查", notes="1. " + "核对每一条记录" * 20, bot="bots/code")
     work.command(case.root, req, lambda *args: True)
+
+
+@pytest.mark.parametrize("status", ["answered", "failed", "busy", "unknown", "accepted",
+                                   "unavailable", "foreign", "missing", "mismatch"])
+def test_specialist_receipt_on_same_task(case, status):
+    from connectonion.rem import work_supervisor
+    case.record.session["owner"] = "fern"
+    sent = "answered" if status in ("foreign", "missing", "mismatch") else status
+    case.messages[-1]["rem_receipt"] = dict(id="a"*32, to="product", status=sent)
+    if status not in ("missing", "accepted", "unknown"):
+        case.storage["bot-product"] = SimpleNamespace(session={
+            "owner": "other" if status == "foreign" else "fern",
+            "messages": [dict(role="user", rem_consultation={
+                "from": "bot-code", "id": ("b" if status == "mismatch" else "a")*32}),
+                dict(role="assistant", content="Advice")]})
+    reconcile = lambda: work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert reconcile()
+    row = work.rows(case.root)[0]
+    assert row["consulted_bot"] == "bots/product"
+    assert row["consultation_status"] == ("unverified" if status != sent else sent)
+    if status in ("accepted", "unknown"):
+        assert row["stage"] == "working" and case.run()["blocked"] == "busy"
+        case.storage["bot-product"] = SimpleNamespace(session={"owner":"fern","messages":[
+            dict(role="user", rem_consultation={"from":"bot-code","id":"a"*32}),
+            dict(role="assistant", content="Late advice")]})
+        assert reconcile()
+        assert case.run()["specialist_reply"] == "Late advice"
+        assert work.rows(case.root)[0]["stage"] == "review"
+    elif status == "answered":
+        assert row["stage"] == "review" and case.run()["action"] == "finish"
+    else:
+        assert row["stage"] == "interrupted"
+        failed = case.run()
+        assert failed["blocked"] == "interrupted" and failed["can_reply"]
+        with pytest.raises(RemError):
+            case.run("finish", failed["revision"])
+    assert not reconcile()
+    assert case.turns == ["bot-code"]
+
+
+def test_owner_recovers_from_refused_specialist(case):
+    from connectonion.rem import work_supervisor
+
+    case.messages[-1]["rem_receipt"] = dict(id="a"*32, to="product", status="busy")
+    assert work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    view = case.run()
+
+    def send(sid, prompt, verify, acknowledge):
+        assert verify("", lambda address: address == "phone")
+        case.messages.extend([dict(role="user", content=prompt), dict(role="assistant", content="Revised")])
+        return True
+
+    result = work.command(case.root, dict(action="followup", task=case.task, revision=view["revision"],
+                                          text="Handle this yourself"), work.InitialSender(send),
+                          requester="phone", storage=case.storage, registry=case.registry)
+    assert result["sent"]
+    assert work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    row = work.rows(case.root)[0]
+    assert row["stage"] == "review" and "consultation_status" not in row
+    assert case.run()["conversation"][-1]["text"] == "Revised"

@@ -81,9 +81,13 @@ def split_label(text: str, task_id: str) -> tuple[str, dict | None]:
     return answer.rstrip(), ({"task": task_id, "title": label} if valid_label(label) else None)
 
 
+_RECEIPT = ("consulted_bot", "consultation_id", "consultation_status")
+
+
 def projection(task: dict) -> dict:
     original = dict(task["history"][0]["keys"])
     title = original.get("display_title", task["title"])
+    consultation = {}
     stage = "accepted" if task["bot"] else ""
     for event in task["history"]:
         if event["verb"] != "context":
@@ -93,10 +97,13 @@ def projection(task: dict) -> dict:
             title = fields["display_title"]
         if event["who"] == "supervisor" and fields.get("stage"):
             stage = fields["stage"]
+        if event["who"] == "supervisor" and "consultation_status" in fields:
+            consultation = ({} if fields["consultation_status"] == "cleared" else
+                            {k: fields[k] for k in _RECEIPT if k in fields})
     # Do not reject an owner edit merely because the progress label changed.
     binding = "\n".join(e["text"] for e in task["history"] if e["who"] != "supervisor")
     revision = hashlib.sha256(binding.encode()).hexdigest()
-    row = {"display_title": title, "edit_revision": revision}
+    row = {**consultation, "display_title": title, "edit_revision": revision}
     if stage and task["status"] == "open":
         row["stage"] = stage
     return row
@@ -143,6 +150,10 @@ def reconcile(root: Path, storage, registry, host: str, sid: str = "") -> bool:
                     "decision": "decision", "busy": "working", "interrupted": "interrupted"}.get(view.get("blocked"))
                 current = projection(task)
                 changes = {"stage": stage} if stage and stage != current.get("stage") else {}
+                if any(view.get(k) != current.get(k) for k in _RECEIPT if k in view):
+                    changes.update({k: view[k] for k in _RECEIPT if k in view})
+                elif current.get("consultation_status") and view.get("action") == "finish" and not view.get("consultation_status"):
+                    changes["consultation_status"] = "cleared"
                 label = view.get("suggested_title")
                 if (relevant_label(label, task["title"]) and label != current["display_title"]
                         and not any(e["verb"] == "context" and "display_title" in dict(e["keys"])
