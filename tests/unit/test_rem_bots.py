@@ -671,8 +671,9 @@ def test_handoff_queues_during_maintenance_then_delivers_once(root, monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("dynamic", [True, False])
-async def test_internal_consultation_returns_to_manager_without_answering_owner_question(root, monkeypatch, dynamic):
+@pytest.mark.parametrize("dynamic, overlap", [(True, False), (False, False), (True, True), (False, True)])
+async def test_internal_consultation_returns_to_manager_without_answering_owner_question(
+        root, monkeypatch, dynamic, overlap):
     import asyncio
     import re
     from pathlib import Path
@@ -732,10 +733,20 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     from connectonion.network.host.rem_http import local_bot_sender
 
     routes['bot_turn'] = partial(bot_turn, routes, storage, registry)
+    if overlap:
+        from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+        registry.register('bot-code', BotApprovalIO(root, 'bot-code'), None, owner='fern')
     response = await asyncio.to_thread(task_questions.say, root, 'bot-context-manager', 'Consult code',
                                        local_bot_sender(routes))
     assert response == {'sent': True}
     sender = registry.get('bot-context-manager')
+    if overlap:
+        for _ in range(200):
+            if sender.io.consulting or not sender.thread.is_alive():
+                break
+            await asyncio.sleep(0.01)
+        assert sender.io.consulting == ('consulting', 'code')
+        registry.mark_session_connected('bot-code')
     await asyncio.to_thread(sender.thread.join, 10)
     assert not sender.thread.is_alive()
     assert len(prompts) == (2 if dynamic else 3)
@@ -793,3 +804,68 @@ def test_only_a_control_file_can_request_consultation(tmp_path):
         (tmp_path / '.rem-consult.json').write_text(body)
         assert consultation(tmp_path, None) == {'status': 'invalid'}
         assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['free', 'stopped', 'replaced', 'disabled', 'sender_disabled', 'revoked', 'approval', 'expires'])
+async def test_consultation_during_last_moment_of_previous_turn(root, monkeypatch, change):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router import agent_io, bot_mail
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.active import ActiveSessionRegistry
+
+    store = SessionStorage(root.parent / 'wait.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    registry = ActiveSessionRegistry()
+    source = agent_io.BotApprovalIO(root, 'bot-context-manager')
+    target = agent_io.BotApprovalIO(root, 'bot-code')
+    registry.register('bot-context-manager', source, None, owner='fern')
+    registry.register('bot-code', target, None, owner='fern')
+    trust = SimpleNamespace(is_admin=lambda address: address == 'fern')
+    routes = dict(rem_root=root, trust_agent=trust)
+    source.mail = bot_mail.BotMail(asyncio.get_running_loop(), routes, store, registry,
+                                   'bot-context-manager', 'fern')
+    launches = []
+
+    def launch(*args, internal_reply, consultation):
+        launches.append(consultation)
+        internal_reply.set_result({'result': 'Ready'})
+
+    monkeypatch.setattr(agent_io, 'launch_session_turn', launch)
+    monkeypatch.setattr(bot_mail, 'BUSY_GRACE', 0.4)
+
+    def send():
+        return source.mail.send(to='code', text='Review')
+
+    pair = asyncio.gather(asyncio.to_thread(send), asyncio.to_thread(send))
+    for _ in range(100):
+        if source.consulting or pair.done():
+            break
+        await asyncio.sleep(0.005)
+    phase = source.consulting
+    assert not launches
+    if change == 'stopped':
+        source.request_interrupt()
+    if change == 'replaced':
+        registry.mark_session_running('bot-context-manager', agent_io.BotApprovalIO(root, 'bot-context-manager'), None)
+    if change == 'disabled':
+        edit(root, 'code', status='disabled')
+    if change == 'sender_disabled':
+        edit(root, 'context-manager', status='disabled')
+    if change == 'revoked':
+        trust.is_admin = lambda address: False
+    if change == 'approval':
+        target.approval = 'pending'
+    if change not in ('expires', 'approval'):
+        registry.mark_session_connected('bot-code')
+    first, second = await pair
+    assert first == second
+    if change == 'free':
+        assert first['status'] == 'answered'
+        assert len(launches) == 1 and launches[0]['id'] == first['id']
+        assert phase == ('consulting', 'code')
+        assert source.consulting == ('summarizing', 'code')
+    else:
+        assert first['status'] == ('busy' if change in ('expires', 'approval') else 'unavailable')
+        assert not launches and source.consulting is None
