@@ -20,8 +20,31 @@ def addressed_question(prompt: str, targets: dict[str, str]) -> tuple[str, str] 
     alias, text = fields[0][1:], fields[1].strip()
     if len(text) > 4000 or any(word.startswith('@') for word in text.split()):
         return None
+    # A roster pick names a record. Never reinterpret a removed slug as
+    # someone else's display name between rendering the list and sending.
+    if alias.startswith("bots/"):
+        slug = alias[5:]
+        return (slug, text) if slug in targets else None
     matches = [slug for slug, name in targets.items() if alias in (slug, name)]
     return (matches[0], text) if len(matches) == 1 else None
+
+
+def _targets(routes, storage, source, owner):
+    trust = routes.get('trust_agent')
+    if not owner or not trust or not trust.is_admin(owner) or session_owner(storage.get(source)) != owner:
+        return {}
+    return {b['slug']: b['name'] for b in listing(routes['rem_root'])
+            if b['status'] == 'active' and 'bot-' + b['slug'] != source
+            and session_owner(storage.get('bot-' + b['slug'])) == owner}
+
+
+def consult_targets(routes, bot: str) -> list[str]:
+    """Only stable record identifiers cross the wire. Delivery rechecks ownership."""
+    storage = routes.get('bot_storage')
+    if not storage or not routes.get('bot_turn'):
+        return []
+    source = 'bot-' + bot.removeprefix('bots/')
+    return list(_targets(routes, storage, source, session_owner(storage.get(source))))
 
 
 class BotMail:
@@ -48,9 +71,7 @@ class BotMail:
                 and session_owner(self.storage.get(sid)) == self.owner)
 
     def targets(self):
-        return {b['slug']: b['name'] for b in listing(self.routes['rem_root'])
-                if b['status'] == 'active' and 'bot-' + b['slug'] != self.source
-                and self._eligible('bot-' + b['slug'])}
+        return _targets(self.routes, self.storage, self.source, self.owner)
 
     def send(self, *, to: str, text: str) -> dict:
         """Worker-thread API. Replay the same receipt for the same turn."""

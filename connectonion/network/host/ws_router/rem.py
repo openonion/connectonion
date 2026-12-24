@@ -37,6 +37,9 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
         return f"{len(rows)}.{hashlib.sha256(visible.encode()).hexdigest()}"
 
     if paged is True:
+        from .bot_mail import consult_targets
+        if not view.get("running"):
+            view["consult_targets"] = consult_targets(routes, bot)
         view["client_message_ids"] = True
         view["message_count"] = len(messages)
     current = revision(messages)
