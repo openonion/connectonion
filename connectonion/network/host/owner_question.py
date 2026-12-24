@@ -13,6 +13,7 @@ answer minutes later and the same command, run again, finds the answer.
 
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -26,6 +27,8 @@ SESSION = "co"      # what the phone is told as the session: there is no chat be
 OPEN_FOR = 600      # seconds
 LOOK = 0.5
 
+logger = logging.getLogger(__name__)
+
 YES, NO = "yes", "no"
 NO_ANSWER = "no answer"      # a phone showed it, and nobody answered yet
 NOT_SHOWN = "not shown"      # no phone has fetched it: the app is closed, or no Host runs
@@ -33,12 +36,12 @@ NO_PHONE = "no phone"        # none is paired
 
 
 @contextmanager
-def _open(co_dir):
+def _open(co_dir, wait: float = 10):
     path = Path(co_dir) / FILE
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
-    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+    with closing(sqlite3.connect(path, timeout=wait)) as db, db:
         db.execute("create table if not exists question (id text primary key, same text unique, event text not null, "
                    "until real not null, shown integer not null default 0, answer text)")
         yield db
@@ -136,13 +139,21 @@ class Asked:
 
 
 def open_questions(co_dir) -> list[tuple]:
-    """(Asked, event) for every row a phone may answer now. Reading them for a phone marks them as shown."""
+    """(Asked, event) for every row a phone may answer now. Reading them for a phone marks them as shown.
+
+    The Host looks twice a second, on the loop that serves everybody. So a file that is busy or broken holds it up
+    for a moment only, and doesn't hide the questions of running turns.
+    """
     if not (Path(co_dir) / FILE).is_file():
         return []
-    with _open(co_dir) as db:
-        rows = db.execute("select event, shown from question where answer is null and until >= ?",
-                          (time.time(),)).fetchall()
-        if any(not shown for _, shown in rows):
-            db.execute("update question set shown = 1 where answer is null")
+    try:
+        with _open(co_dir, wait=0.2) as db:
+            rows = db.execute("select event, shown from question where answer is null and until >= ?",
+                              (time.time(),)).fetchall()
+            if any(not shown for _, shown in rows):
+                db.execute("update question set shown = 1 where answer is null")
+    except sqlite3.Error:
+        logger.exception("Could not read what co commands ask the owner")
+        return []
     events = [json.loads(event) for event, _ in rows]
     return [(Asked(co_dir, event["id"]), event) for event in events]

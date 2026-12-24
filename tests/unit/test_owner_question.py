@@ -1,6 +1,7 @@
 """A co command asks on the owner's phone: only that phone's signed yes counts, once, and nothing is asked here."""
 
 import json
+import sqlite3
 import threading
 import time
 
@@ -135,3 +136,21 @@ def test_a_new_question_wakes_the_phone_once_and_says_nothing(folder, host, phon
 def test_the_file_is_the_owner_s_only(folder, host, phone):
     ask(folder)
     assert (folder / owner_question.FILE).stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("trouble", ["busy", "broken"])
+def test_a_file_in_trouble_hides_no_other_question_and_holds_nobody_up(folder, host, phone, trouble):
+    from tests.unit.test_phone_approvals import ask as a_turn_asks
+    a_turn_asks(host, {"type": "ask_user", "question": "Which day?", "options": ["Tuesday"]})
+    ask(folder)
+    if trouble == "busy":
+        lock = sqlite3.connect(folder / owner_question.FILE)
+        lock.execute("begin exclusive")
+    else:
+        lock = None
+        (folder / owner_question.FILE).write_bytes(b"not a database" * 100)
+    began = time.monotonic()
+    shown = [json.loads(q["body"])["question"] for q in host.questions()]
+    assert shown == ["Which day?"] and time.monotonic() - began < 2
+    if lock:
+        lock.close()
