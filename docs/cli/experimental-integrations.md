@@ -168,7 +168,31 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 - `co reddit whoami`, `post SUBREDDIT TITLE --text BODY | --url LINK`: a Reddit "script" app's `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, plus `REDDIT_USERNAME` and `REDDIT_PASSWORD`.
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile.
 
-Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
+Publishing to Facebook Pages, Instagram and Threads (#1826) is not here: Meta's publishing permissions need its app review and business verification first. `co instagram` below reads and answers your own chats; it does not publish posts.
+
+### instagram
+
+Your own Instagram chats, and profiles and posts, through the browser you signed in with.
+
+```bash
+co instagram login                        # opens Instagram in co browser; you sign in there yourself
+co instagram check                        # which account that is
+co instagram inbox -n 5                   # chats with whole ids, last message, unread
+co instagram read 17840000000000001       # up to 20 messages, oldest first; --before for older ones
+co instagram send @bob "On my way"        # preview; add --yes to send
+co instagram profile nasa
+co instagram posts nasa -n 6
+```
+
+**Read this before you sign in.** Instagram's [terms](https://help.instagram.com/581066165581870) say you can't access or collect information "in an automated way without our express permission", and it can end an account for breaking them. Nobody can promise yours will survive. Use an account you can afford to lose, never a customer's or an employee's main one.
+
+**How it works.** The command asks the page you are signed in on, in free system Chrome, to make the same request Instagram's website makes, and prints the few fields that matter. Your password, cookies and the page's tokens stay in the browser. It is our own code: no Instagram library is installed. The first run needs a visible window, so sign in before using `co browser --headless`.
+
+**What it will not do.** When Instagram asks the account's owner to confirm who they are, limits the account or signs it out, the command stops, says which, and sends nothing more. It does not answer human checks, rotate addresses, pretend to be a phone or retry. `send` works only in a chat you already have, one message at a time.
+
+**What to expect.** This has not been run against a real account yet. Only text is sent; photos and voice notes are named by kind, not downloaded. `inbox` is the first page, and a chat with end-to-end encryption may be missing from it. It does not ask Instagram to mark a chat as read, but we have not confirmed that Instagram never does. Instagram names each request with an id that it retires when its website changes; the command then says so and needs an update.
+
+**The official route.** For a business or creator account answering its own customers, Meta's [messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api) is supported and safer; for accounts you own, a token from Meta's app dashboard is enough and no app review is needed. It cannot read a personal account's chats, does not cover groups, and answers only people who wrote first, within 24 hours.
 
 ## Developer tools
 
