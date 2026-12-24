@@ -400,13 +400,7 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a7
-
-Preview 1.9.9a7 selects the newest compatible WTF Browser from the signed catalogue, gives downloads their own time and updates both macOS application directories. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a7.md).
-
-- 1.9.9a7 (WTF Browser catalogue selection, interrupted downloads and macOS app updates #4124, REM catchup #3981, WeChat history #4059).
-
-## Previous preview: 1.9.9a6
+## Current Version: 1.9.9a6
 
 Preview 1.9.9a6 ships what landed on main after 1.9.9a5, including the handoff send that no longer waits on a managed model (#4117). The calling agent writes the report and passes `--report`. From a plain terminal, `send` fills a short report from the conversation.
 

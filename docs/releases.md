@@ -29,13 +29,6 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
-Preview **1.9.9a7** picks the newest compatible WTF Browser on each platform. A long first download gets its own time and macOS keeps both installed copies current.
-[Preview notes](releases/1.9.9a7.md).
-
-```bash
-python -m pip install --upgrade 'connectonion==1.9.9a7'
-```
-
 Preview **1.9.9a6** lets the calling agent write the handoff report, so `co handoff send` no longer waits on a managed
 model ([#4117](https://github.com/openonion/connectonion/pull/4117)). It also ships experimental connectors, `co gsc`,
 scheduled Gmail send, and the browser, mail and REM work merged since 1.9.9a5.
