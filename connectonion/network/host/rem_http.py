@@ -437,6 +437,12 @@ def _bot_view(routes, bot: str) -> dict:
     io = getattr(active, "io", None)
     if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
         view["progress"] = io.bot_progress()
+        # History can lag until the model finishes. Keep an identical cursor prefix
+        # across that handoff, including when storage wins the race with cleanup.
+        accepted = io.accepted_message
+        if accepted and not any(row.get("client_message_id") == accepted["client_message_id"]
+                                for row in view["messages"]):
+            view["messages"].append(accepted.copy())
     return view
 
 

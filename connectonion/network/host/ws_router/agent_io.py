@@ -322,6 +322,7 @@ class BotApprovalIO(WebSocketIO):
     def __init__(self, root, session_id):
         super().__init__()
         self.root, self.session_id = root, session_id
+        self.accepted_message = None
         self.internal_reply = self.mail = self.consulting = None
         self.approval = None
         self.last_approval_id = None
@@ -398,6 +399,10 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
         io.internal_reply = internal_reply
         io.consultation = consultation
         io.client_message_id = client_message_id
+        if client_message_id and internal_reply is None:
+            from ....rem.work import display
+            io.accepted_message = {"role": "user", "text": display(prompt),
+                                   "client_message_id": client_message_id}
         if internal_reply is None and route_handlers.get("trust_agent"):
             from .bot_mail import BotMail
             try:
