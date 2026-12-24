@@ -173,8 +173,8 @@ class _NativeHostAgent(Agent):
                 self.drafting_reply = False
         from ...rem.bot_files import output_folder
         from ...rem.work_supervisor import source_request, title_task
-        from ...rem.work import followup_reference, decision_reference
-        self._task_reply = bool(followup_reference(prompt) or decision_reference(prompt))
+        from ...rem.work import followup_reference, decision_reference, clarification_message
+        self._task_reply = bool(followup_reference(prompt) or decision_reference(prompt) or clarification_message(prompt))
         original_request = prompt
         self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
         if self._label_task:

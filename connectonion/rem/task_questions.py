@@ -69,19 +69,24 @@ def bot_choices(root):
             except RemError:
                 # A local question without a resumable Bot cannot take a remote reply.
                 continue
-        result.append({"can_reply": bool(card["session"]), "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}})
+        result.append({"can_clarify": bool(card["session"]), "can_reply": bool(card["session"]), "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}})
     return result
 
 
 def answer_choice(root, choice, *, bot_turn, ensure_owner):
     allowed = ({"task", "revision", "option"}, {"task", "revision", "reply"},
-               {"task", "revision", "reply", "files"})
+               {"task", "revision", "reply", "files"},
+               {"task", "revision", "message", "client_message_id"},
+               {"task", "revision", "message", "client_message_id", "files"})
     if not isinstance(choice, dict) or set(choice) not in allowed:
         raise RemError("Expected one reply to one task revision.")
     for key, value in choice.items():
         limit = 4_020_000 if key == "files" else 4096
         if not isinstance(value, str) or not 0 < len(value.encode()) <= limit:
             raise RemError("Invalid answer.")
+    if "message" in choice:
+        from .task_clarification import send
+        return send(root, choice, bot_turn, ensure_owner)
     custom = "reply" in choice
     result = answer(root, choice["task"], choice["revision"], choice["reply" if custom else "option"],
                     bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True,

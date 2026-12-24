@@ -403,3 +403,73 @@ def test_signed_say_keeps_message_id_outside_prompt(choice):
         assert not send(bad)['ok']
     assert send('b'*32)['result']['sent']
     assert calls == [('bot-code', 'Hello', dict(local=True, client_message_id='b'*32))]
+
+
+def test_signed_clarification_keeps_question_open_and_retry_identity(choice):
+    from connectonion.rem import work
+    root, card = choice
+    calls = []
+
+    def turn(sid, prompt, *, local, client_message_id):
+        calls.append((sid, prompt, local, client_message_id))
+        return True
+
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == "owner"),
+                  ensure_bot_owner=lambda session: session == "bot-code", bot_turn=turn)
+    packet = dict(task=card["task"], revision=card["revision"], message="Can we do Friday?",
+                  client_message_id="a" * 32, files=json.dumps([{"name": "brief.txt", "data": "YWJj"}]))
+
+    def send(who="owner", **changes):
+        replies = []
+
+        async def capture(msg):
+            replies.append(msg)
+
+        conn = dict(authenticated=True, signed_commands=True, agent_address=who)
+        frame = dict(type="REM_TASK_ANSWER", request_id="r1", choice={**packet, **changes})
+        asyncio.run(rem.handle_rem_answer(frame, capture, conn, routes))
+        return replies[0]
+
+    assert not send("other")["ok"]
+    for change in (dict(revision="old"), dict(option="Mon"), dict(client_message_id="bad"),
+                   dict(message=" "), dict(bot="bots/another"), dict(files="[]")):
+        assert not send(**change)["ok"]
+    assert not calls
+    routes["bot_registry"] = {"bot-code": SimpleNamespace(status="running")}
+    assert not send()["ok"]
+    assert not calls
+    routes["bot_registry"].clear()
+    result = send()["result"]
+    assert result == dict(task=card["task"], revision=card["revision"], sent=True, client_message_id="a"*32)
+    assert send()["result"] == result
+    assert not send(message="changed")["ok"]
+    (sid, prompt, local, mid), = calls
+    assert sid == "bot-code" and local and mid == "a"*32
+    assert card["task"] in prompt and "When?" in prompt and "Can we do Friday?" in prompt
+    assert not work.decision_reference(prompt)
+    assert work.display(prompt) == "Can we do Friday?\n📎 brief.txt"
+    assert task_questions.pending(root) == [card]
+    assert task_questions.bot_choices(root)[0]["can_clarify"]
+    task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+    assert send()["result"] == result
+    routes["ensure_bot_owner"] = lambda sid: "another"
+    assert not send()["ok"]
+    assert not send(client_message_id="b"*32)["ok"]
+    assert len(calls) == 1
+
+
+def test_clarification_rechecks_at_bot_admission(choice):
+    from connectonion.rem.files import RemError
+
+    root, card = choice
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="1"*32)
+
+    def delayed(sid, prompt, *, verify, message_id):
+        assert verify(None, None)
+        task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+        assert not verify(None, None)
+        return False
+
+    with pytest.raises(RemError, match="did not accept"):
+        task_questions.answer_choice(root, packet, bot_turn=delayed, ensure_owner=lambda sid: "owner")

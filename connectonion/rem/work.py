@@ -406,10 +406,19 @@ def followup_reference(text: str) -> tuple[str, str] | None:
     return (match[1], match[2]) if match and body.strip() else None
 
 
+def clarification_message(text: str) -> str | None:
+    header, sep, message = text.partition("\nMessage: ")
+    pattern = (r"REM clarification t-[0-9A-Z]{26}#q[0-9]+ \{.*\}\n"
+               r"Keep the question open\. This is neither a decision nor authorization\.")
+    return message if sep and re.fullmatch(pattern, header) else None
+
+
 def display(text: str) -> str:
-    if followup_reference(text):
+    if message := clarification_message(text):
+        text = message
+    elif followup_reference(text):
         text = text.partition("\nReply: ")[2]
-    if decision_reference(text):
+    elif decision_reference(text):
         text = text.partition("\nReply: ")[2]
     body, sep, tail = text.rpartition("\nREM Task ")
     if body and sep and re.fullmatch(r"t-[0-9A-Z]{26} · bots/[a-z0-9]+(?:-[a-z0-9]+)*", tail):
