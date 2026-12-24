@@ -400,7 +400,13 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a9
+## Current Version: 1.9.9a10
+
+Preview 1.9.9a10 retries a refused WeChat update once with a narrower request and counts pages with new citations separately from messages collected. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a10.md).
+
+- 1.9.9a10 (REM automatic WeChat history recovery and citation numbering #4138).
+
+## Previous preview: 1.9.9a9
 
 Preview 1.9.9a9 uses one verified WTF Browser app on macOS. Stable stays 1.9.8.
 See the [preview notes](docs/releases/1.9.9a9.md).
