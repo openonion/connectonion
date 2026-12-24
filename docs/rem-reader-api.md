@@ -151,6 +151,13 @@ The owner can ask later or select another available Bot. After `accepted`,
 not automatically send the question a second time or promise a later reply.
 Use the receipt status for UI behavior. The localized text is for display.
 
+For a direct resend, use the busy consultation ID as the new client message
+ID. In a single owned Bot session, an identical accepted turn or retained
+message acknowledges that ID without starting another turn. Different text
+under the same ID is refused. New questions still use independent IDs.
+This check depends on the active Host or retained session history. There is
+no guarantee across separate Hosts or a crash before history is written.
+
 ### Bot attachment batches
 
 The owner may include up to five nonempty files totaling at most 3,000,000
