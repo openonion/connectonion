@@ -99,3 +99,14 @@ def test_gmail_profile_retries_socket_failures(monkeypatch, failure):
     fetch.side_effect = [failure, {'emailAddress': 'me@example.test'}]
     assert gmail.get_account_email() == 'me@example.test'
     assert fetch.call_count == 2
+
+
+def test_two_nights_keep_each_distinct_depth_failure_once(tmp_path):
+    counts = dict(mail=0, sessions=0, written=0, decisions=0, translated=0, summarised=0, drafts=0, parked=[])
+    rows = []
+    for failures in [['offline'], ['offline', 'invalid page']]:
+        rounds = [{'enrich': 'failed: ' + cause} for cause in failures]
+        rows.append({**counts, **catchup._depth_counts(tmp_path, {'rounds': rounds, 'stopped': ''}, {})})
+    result = catchup._result(tmp_path, rows, '', False, None)
+    assert result['not_deepened'] == 3
+    assert result['not_deepened_reason'] == 'enrich failed: offline; enrich failed: invalid page'

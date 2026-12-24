@@ -308,6 +308,7 @@ def _result(root, rows, reason, failed, held):
     totals = {name: sum(row[name] for row in rows) for name in
               ('mail', 'sessions', 'written', 'decisions', 'translated', 'summarised', 'drafts', 'deepened',
                'not_deepened')}
+    causes = (cause for row in rows for cause in re.split(r'; (?=enrich )', row['not_deepened_reason']) if cause)
     totals['wechat'] = sum(row.get('wechat', 0) for row in rows)
     totals['tagged'] = sum(row.get('tagged', 0) for row in rows)
     return {'nights': rows, 'reason': reason, 'failed': failed, 'held': held,
@@ -315,7 +316,7 @@ def _result(root, rows, reason, failed, held):
             'deepen_reason': '' if totals['deepened'] else
                 '; '.join(dict.fromkeys(row['deepen_reason'] for row in rows if row['deepen_reason']))
                 or (f'not started: {reason}' if not rows else ''),
-            'not_deepened_reason': next((row['not_deepened_reason'] for row in rows if row['not_deepened_reason']), ''),
+            'not_deepened_reason': '; '.join(dict.fromkeys(causes)),
             **totals}
 
 
