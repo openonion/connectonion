@@ -379,9 +379,18 @@ _MICROSOFT_FULL = "mail, calendar, contacts, OneNote, OneDrive, SharePoint, Team
 _MICROSOFT_CORE = "mail, calendar, contacts and the people you work with"
 
 
-def _print_admin_link() -> None:
+def _print_admin_link(profile: str = "full") -> None:
     """The one link an organisation's admin opens once to approve every scope above
-    for everyone (oo-api#310); after it, no user is asked for consent again."""
+    for everyone (oo-api#310); after it, no user is asked for consent again.
+
+    Teams transcripts have their own link, so approving them never widens what
+    the standard link covers."""
+    if profile == "transcripts":
+        console.print("   Microsoft asks an administrator to approve Teams transcripts. Send them this link once;"
+                      " then run co auth microsoft --transcripts again:", style="dim", markup=False)
+        console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent?profile=transcripts",
+                      markup=False, soft_wrap=True)
+        return
     console.print("   If your organisation needs an administrator to approve OpenOnion, send them this"
                   " link once; then run co auth microsoft again:", style="dim", markup=False)
     console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent", markup=False, soft_wrap=True)
@@ -493,7 +502,7 @@ def _finish_microsoft(credentials, add=False):
 
 
 def _authorize_microsoft(api_key: str, profile: str) -> dict:
-    """One Microsoft sign-in for `profile` (read-only, core or full). Raises _Refused when not granted."""
+    """One Microsoft sign-in for `profile` (read-only, core, full or transcripts). Raises _Refused when not granted."""
     api_url = f"{backend_url()}/api/v1/oauth"
     headers = {"Authorization": f"Bearer {api_key}"}
 
@@ -541,7 +550,7 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             console.print("\n🌐 Open this address in a browser on any computer:")
             _print_oauth_url(auth_url)
             if not read_only:
-                _print_admin_link()
+                _print_admin_link(profile)
             callback_result.update(_pasted_callback(state))
         else:
             # Open browser
@@ -553,7 +562,7 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             console.print("⏳ Waiting for authorization...", style="yellow")
             console.print("   (Complete the authorization in your browser)", style="dim")
             if not read_only:
-                _print_admin_link()
+                _print_admin_link(profile)
 
             deadline = monotonic() + 300
             while not callback_result and monotonic() < deadline:
@@ -566,7 +575,7 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             if read_only:
                 console.print("Retry with co auth microsoft --read-only.")
                 raise typer.Exit(1)
-            _print_admin_link()
+            _print_admin_link(profile)
             console.print("Please try again with: [bold]co auth microsoft[/bold]\n")
             raise typer.Exit(1)
         try:
@@ -587,3 +596,80 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
     finally:
         callback_server.server_close()
     return credentials
+
+
+TRANSCRIPT_SCOPE = "OnlineMeetingTranscript.Read.All"
+
+
+def handle_microsoft_transcripts() -> None:
+    """Add Teams meeting transcripts to the saved Microsoft sign-in, and nothing else.
+
+    OnlineMeetingTranscript.Read.All needs an administrator's consent, so the
+    standard sign-in leaves it out: one such scope fails the whole consent for
+    most work accounts. This asks Microsoft for it alone. Nothing is saved
+    until the new approval has been exchanged for a token that still covers
+    everything the account approved before, so a refusal, a wrong account or a
+    failed exchange leaves the working sign-in exactly as it was.
+    """
+    from ...env_file import env_lock, write_env_unlocked
+    from ...environment import load_environment
+    from ...provider_credentials import ProviderCredentialError, ProviderCredentials, refresh_credentials, \
+        resolve_provider_credentials
+
+    load_environment()
+    api_key = load_api_key()
+    if not api_key:
+        print("OpenOnion account not connected. Next: co auth")
+        raise typer.Exit(1)
+    record = resolve_provider_credentials("microsoft")
+    email = record.get("EMAIL")
+    if not record.get("REFRESH_TOKEN") or not email:
+        print("Connect your Microsoft account first; --transcripts adds one permission to it. Next: co auth microsoft")
+        raise typer.Exit(1)
+    if record.get("MAIL_READER") or record.get("PUBLIC_CLIENT_ID"):
+        print("This Microsoft sign-in is the read-only mail reader, which never takes more permissions. "
+              "Next: co auth microsoft, then co auth microsoft --transcripts")
+        raise typer.Exit(1)
+    if record.path is None:
+        print("The Microsoft sign-in comes from shell variables, so co cannot save to it. Next: co env")
+        raise typer.Exit(1)
+    saved = [scope for scope in (record.get("SCOPES") or "").split(",") if scope]
+    if TRANSCRIPT_SCOPE in saved:
+        print(f"Teams transcripts are already approved for {email}. Next: co teams-meeting recent")
+        return
+
+    console.print(f"Adding Teams meeting transcripts ({TRANSCRIPT_SCOPE}) to {email}. "
+                  "Your other Microsoft permissions stay as they are.", markup=False)
+    unchanged = f"Your Microsoft sign-in for {email} is unchanged."
+    try:
+        granted = _authorize_microsoft(api_key, "transcripts")
+    except _Refused as refused:
+        console.print(f"\n❌ Microsoft did not grant Teams transcripts ({refused}). {unchanged}", style="red",
+                      markup=False)
+        _print_admin_link("transcripts")
+        raise typer.Exit(1) from None
+    if granted["microsoft_email"].casefold() != email.casefold():
+        print(f"You approved as {granted['microsoft_email']}, but co is signed in to Microsoft as {email}. "
+              f"{unchanged} Next: co auth microsoft --transcripts, and pick {email}")
+        raise typer.Exit(1)
+    if TRANSCRIPT_SCOPE not in granted["scopes"].split(","):
+        print(f"Microsoft answered without granting {TRANSCRIPT_SCOPE}. {unchanged}")
+        _print_admin_link("transcripts")
+        raise typer.Exit(1)
+
+    # The new approval's own access token covers transcripts alone; refreshed
+    # (.default) it covers everything this account approved. Do that before
+    # saving, so Outlook never meets a token without mail.
+    trial = ProviderCredentials("microsoft", {**record.values, "MICROSOFT_REFRESH_TOKEN": granted["refresh_token"],
+                                              "MICROSOFT_ACCESS_TOKEN": "", "MICROSOFT_TOKEN_EXPIRES_AT": ""}, None)
+    try:
+        refresh_credentials(trial, backend=backend_url(), api_key=api_key)
+    except ProviderCredentialError as error:
+        print(f"The new approval could not be used ({error.code}). {unchanged}")
+        raise typer.Exit(1) from None
+    updates = {key: value for key, value in trial.values.items() if key.startswith("MICROSOFT_")}
+    updates["MICROSOFT_SCOPES"] = ",".join(saved + [TRANSCRIPT_SCOPE])
+    with env_lock(record.path):
+        write_env_unlocked(record.path, updates)
+    console.print(f"\n✅ Teams meeting transcripts approved for {email}.", style="green", markup=False)
+    print("Next: co teams-meeting recent")
