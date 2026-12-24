@@ -671,7 +671,8 @@ def test_handoff_queues_during_maintenance_then_delivers_once(root, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_internal_consultation_returns_to_manager_without_answering_owner_question(root, monkeypatch):
+@pytest.mark.parametrize("dynamic", [True, False])
+async def test_internal_consultation_returns_to_manager_without_answering_owner_question(root, monkeypatch, dynamic):
     import asyncio
     import re
     from pathlib import Path
@@ -695,11 +696,17 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     def provider(**kw):
         prompt = kw['prompt']
         prompts.append(prompt)
-        if len(prompts) == 1:
+        if len(prompts) == 1 and dynamic:
+            assert 'rem_consult' in prompt
+            result = kw['agent']._rem_mail.send(to='code', text='Check the patch')
+            assert result['answer'] == 'Patch reviewed'
+            answer = 'Review complete'
+        elif len(prompts) == 1:
             folder = Path(json.loads(re.search(r'REM output folder: (.+)', prompt)[1]))
             (folder / '.rem-consult.json').write_text(json.dumps({'to': 'code', 'text': 'Check the patch'}))
             answer = 'Consulting'
         elif len(prompts) == 2:
+            assert kw['agent']._rem_mail is None
             assert kw['sandbox'] == 'read-only' and kw['approval'] == 'deny'
             answer = 'Patch reviewed'
         else:
@@ -731,16 +738,17 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     sender = registry.get('bot-context-manager')
     await asyncio.to_thread(sender.thread.join, 10)
     assert not sender.thread.is_alive()
-    assert len(prompts) == 3
+    assert len(prompts) == (2 if dynamic else 3)
     assert 'REM internal message from bot-context-manager' in prompts[1]
     assert '.rem-consult.json' not in prompts[1]
-    assert 'Patch reviewed' in prompts[2]
+    if not dynamic:
+        assert 'Patch reviewed' in prompts[2]
     assert storage.get('bot-context-manager').result == 'Review complete'
     assert storage.get('bot-code').result == 'Patch reviewed'
     assert task_questions.pending(root) == before
     receipt = await asyncio.to_thread(sender.io.mail.send, to='code', text='Check the patch')
     assert receipt['status'] == 'answered' and receipt['id'] in prompts[1]
-    assert len(prompts) == 3
+    assert len(prompts) == (2 if dynamic else 3)
     outgoing = bots.session_view(storage.get('bot-context-manager'))['messages'][-1]
     assert outgoing['consultation'] == {'id': receipt['id'], 'to': 'code', 'status': 'answered'}
     incoming = bots.session_view(storage.get('bot-code'))['messages'][-2]
