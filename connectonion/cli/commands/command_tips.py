@@ -392,6 +392,9 @@ NEXT = {
     # it found: `list` points at the first page, `search` at the first hit, a failed
     # `show` back at the category. A static line here would contradict that.
     "co rem *": HANDLER,
+    "co project show": "Record what you did:  co project update --help",
+    "co project find": "Read a whole project:  co project show <name>",
+    "co project update": HANDLER,  # `attention` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",

@@ -12,6 +12,6 @@ So the line now names the project's owner, who exists. That is the only sentence
 
 **The third was a tie.** A task keeps its history sorted by time, and inside one second by the text of the line. Two corrections in the same second would be ordered by the alphabet. A test sends "zebra" and then "ant", and expects the second one to win. The later change is now filed one second after.
 
-I ran the storage and the rules against made-up notebooks: 109 tests, with both examples among them. I haven't run it on a real notebook, and an agent hasn't yet used it for a day of work. REM's screens don't show these projects yet either.
+I ran the storage and the rules against made-up notebooks: 118 tests, with both examples among them. I haven't run it on a real notebook, and an agent hasn't yet used it for a day of work. REM's screens don't show these projects yet either.
 
 What I'd keep from this: when a tool's user is a program, read every sentence it prints as an instruction, and check that each one can be followed today.

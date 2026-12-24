@@ -20,7 +20,7 @@
     {"name": "Main site", "url": "https://harbour.example", "kind": "site"},
     {"name": "Docs", "url": "https://docs.harbour.example", "kind": "site"},
     {"name": "Keyword research", "url": "https://drive.example/keywords", "kind": "folder"},
-    {"name": "Screenshots", "url": "file:///Users/mara/harbour", "kind": "folder", "device": "devices/mac-studio.md"}
+    {"name": "Screenshots", "url": "file:///Users/you/harbour", "kind": "folder", "device": "devices/mac-studio.md"}
   ],
   "started": "2026-12-01",
   "due": "2027-01-31",

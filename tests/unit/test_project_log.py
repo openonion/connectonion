@@ -148,6 +148,19 @@ def test_a_task_changes_only_where_the_update_says_so(book):
     assert task_records.read(book, IDS[1])["status"] == "ignored"
 
 
+def test_a_page_to_read_first_is_cited_as_it_is_now(book):
+    (book / "people").mkdir()
+    Notebook(book).write("people/fern.md", "# Fern\n")
+    with maintenance_lock(book):        # people pages move into notebook.db, where the update is being saved
+        pass
+    project_log.put(book, first())
+    project_log.put(book, small(tasks=[{"title": "Call Fern", "context": [{"page": "people/fern.md"}, {"page": "the manual"}]}]))
+    task = project_log.tasks(book, SEARCH)[-1]
+    assert task["context"][0]["items"] == [
+        {"page": "people/fern.md", "rev": task_records.page_rev(book, "people/fern.md")}, {"page": "the manual"}]
+    assert project_state.task_view(task)["context"] == [{"page": "people/fern.md"}, {"page": "the manual"}]
+
+
 def test_every_kind_of_status_can_be_set_and_changed_back(book):
     project_log.put(book, first())
     for day, status in enumerate(("idea", "doing", "done", "open", "ignored", "idea", "open"), 15):

@@ -283,7 +283,7 @@
           {"name": "Keyword research", "url": "https://drive.example/keywords", "kind": "folder"},
           {
             "name": "Screenshots",
-            "url": "file:///Users/mara/harbour",
+            "url": "file:///Users/you/harbour",
             "kind": "folder",
             "device": "devices/mac-studio.md"
           }
