@@ -1464,13 +1464,12 @@ class BrowserDaemon:
         else:
             lines.append(f"Browser binary: ✓ {binary}" if binary else
                          "Browser binary: ✗ none installed — run: patchright install chromium")
-        # The runtime above is the copy co launches. The one a person double-clicks
-        # is a second copy in /Applications, and until #2932 nothing kept it current.
-        if sys.platform == "darwin":
-            for folder in browser_engine.app_directories(browser_engine.APPLICATIONS, Path.home()):
-                app_line = browser_engine.applications_app_line(engine.get("executable"), folder)
-                if app_line:
-                    lines.append(app_line)
+        app_line = browser_engine.applications_app_line(
+            engine.get("executable"), browser_engine.APPLICATIONS,
+            running=alive is True and not preparing,
+        )
+        if app_line:
+            lines.append(app_line)
         # "Last command" alone cannot say whether that command is still running,
         # which is the question a caller choosing between waiting and restarting has.
         running = [f'"{_short_line(request["line"])}" on tab {_tab_label(key)}, '

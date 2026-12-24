@@ -40,7 +40,7 @@ version. An Apple Silicon release can arrive before an Intel or Windows release.
 An open session keeps its browser until you close it. When everyone has finished
 using the shared browser, run `co browser close` to end that session.
 
-The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.18).
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.19 on macOS and 0.0.18 elsewhere).
 To install the driver separately without starting a paid session, run
 `co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 
@@ -91,38 +91,22 @@ local status also shows the Chromium user-data directory, profile folders on dis
 To check the exact profile inside that directory (for example, `Default`), open
 `chrome://version` in that browser and read **Profile Path**.
 
-### The WTF Browser in /Applications (macOS)
+### Where WTF Browser runs on macOS
 
-`co` runs its own copy of WTF Browser. After each WTF launch it updates
-`/Applications/WTF Browser.app` and any existing `~/Applications/WTF Browser.app`
-in the background. It only creates a new copy in the system directory. An
-unwritable system directory does not prevent a user copy from updating.
+With Onionwright 0.0.19 or later, a normal production WTF launch checks the
+signed catalogue for the newest compatible build. Finder and `co` use the same
+`/Applications/WTF Browser.app`. When the installer lacks permission there,
+it uses `~/Applications/WTF Browser.app`. Run `co browser status` to see the
+actual path and version. By default, Finder and `co` share the WTF Browser
+profile and its logins. Set `CO_BROWSER_PROFILE_DIR` before starting a new
+daemon to isolate automation in its own profile.
 
-| what is in /Applications | what `co` does |
-|---|---|
-| nothing | installs the build it just started |
-| OpenOnion's browser, an older version or another channel | moves it to the Trash as `WTF Browser <version> <date time>.app`, then installs the build it just started |
-| the same build | nothing |
-| OpenOnion's browser, same channel, a newer version than `co` runs | leaves the newer copy in place |
-| the app is open | leaves it, and replaces it at a later launch once it is closed |
-| an app with that name that is not OpenOnion's | leaves it |
-| `/Applications` is not writable by you | leaves it |
-
-The copy is about 350 MB and runs beside the browser, after it is up: it does
-not delay the launch, and a copy that fails cannot fail it. A script that
-launches the WTF browser and ends at once waits for the copy to finish. What
-was done is printed to the launching process's stderr, and `co browser status`
-says where things stand:
-
-```text
-WTF Browser app: /Applications has 154.0.8037.100, the build co runs
-WTF Browser app: /Applications has 151.0.7922.222, co runs 154.0.8037.100 — it is open, so co leaves it
-WTF Browser app: /Applications has 155.0.8100.12, newer than the 154.0.8037.100 co runs, so co leaves it
-WTF Browser app: none in /Applications — co installs the build it runs the next time it starts the WTF browser
-```
-
-Nothing here is configurable, and the free system-Chrome path never touches
-`/Applications`.
+Close a running older app and retry the command to update it. The driver
+verifies the replacement before launch and restores the previous app if the
+final check fails. It keeps package downloads under `~/.onionwright/artifacts`
+and moves verified redundant bundles to Trash with a `.backup` suffix. A newer
+app, a different channel, a symlink or a foreign app is left alone. System
+Chrome, custom driver homes and preview builds keep their own locations.
 
 ## Why Use This
 

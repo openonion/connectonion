@@ -197,13 +197,16 @@ def pytest_configure(config):
 def _never_touch_the_real_applications(monkeypatch, tmp_path_factory):
     """No test may read or replace the operator's /Applications/WTF Browser.app.
 
-    A WTF launch on macOS makes that app the build it started, and `co browser
-    status` reads it (#2932). /Applications is not under HOME, so isolating HOME
-    does not cover it. Pointing it at a folder that does not exist does: there
-    is nothing to read, and nowhere to copy 350 MB to. real_api included.
+    The SDK reads the bundle for offline status. Isolate the driver's install
+    destination as well, even when a test uses the default Onionwright home.
     """
     from connectonion.useful_tools.browser_tools import engine
-    monkeypatch.setattr(engine, "APPLICATIONS", tmp_path_factory.getbasetemp() / "no-Applications-in-tests")
+    target = tmp_path_factory.getbasetemp() / "no-Applications-in-tests"
+    monkeypatch.setattr(engine, "APPLICATIONS", target)
+    import importlib.util
+    if importlib.util.find_spec("onionwright"):
+        from onionwright import paid
+        monkeypatch.setattr(paid, "SYSTEM_APPLICATIONS", target, raising=False)
 
 
 _frozen_home_constants = (-1, [])
