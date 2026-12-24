@@ -21,7 +21,7 @@ def intake(title: str) -> str:
 def projection(task: dict) -> dict:
     original = dict(task["history"][0]["keys"])
     title = original.get("display_title", task["title"])
-    stage = "working" if task["bot"] else ""
+    stage = "accepted" if task["bot"] else ""
     for event in task["history"]:
         if event["verb"] != "context":
             continue
@@ -75,9 +75,9 @@ def reconcile(root: Path, storage, registry, host: str, sid: str = "") -> bool:
                 task = task_records.read(root, candidate["id"])
                 if not _personal(task) or task["bot"] != bot or task["status"] != "open":
                     continue
-                view = work_review.inspect(root, task, storage, registry, host)
+                view = work_review.inspect(root, task, storage, registry, host, progress=True)
                 stage = "review" if view.get("action") == "finish" else {
-                    "decision": "decision", "busy": "working"}.get(view.get("blocked"))
+                    "decision": "decision", "busy": "working", "interrupted": "interrupted"}.get(view.get("blocked"))
                 if stage and stage != projection(task).get("stage"):
                     _append(root, task, "supervisor", {"stage": stage})
                     changed = True

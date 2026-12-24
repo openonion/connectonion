@@ -215,7 +215,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
         accepted = None
     if acknowledged:
         _project_acceptance(root, task, target)
-        return dict(row, sent=True, delivery="accepted")
+        return dict(row, sent=True, delivery="accepted", stage="accepted")
     if accepted is False:
         _record(root, task, intent, "queued")
         return row

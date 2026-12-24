@@ -209,6 +209,7 @@ def test_supervisor_reconciles_without_accepting_or_replaying(case):
     def reconcile():
         work_supervisor.reconcile(case.root, case.storage, case.registry, "", "bot-code")
         return work.rows(case.root)[0]
+    assert work.rows(case.root)[0]["stage"] == "accepted"
     case.record.status = "running"
     assert reconcile()["stage"] == "working"
     case.record.status = "done"
@@ -252,3 +253,44 @@ def test_display_edits_do_not_replay_pending_followup(case):
                                  title="Display only", revision=row["edit_revision"]))
     assert case.run() == {"blocked": "busy"}
     assert len(case.turns) == 1
+
+
+def test_supervisor_does_not_move_other_tasks_when_bot_is_busy(case):
+    from connectonion.rem import work_supervisor
+
+    def sync():
+        work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+        return {row["id"]: row["stage"] for row in work.rows(case.root)}
+
+    assert sync()[case.task] == "review"
+    second = case.create("b")
+    case.messages.pop()
+    case.record.status = "running"
+    assert sync() == {case.task: "review", second: "working"}
+    case.record.status = "failed"
+    assert sync() == {case.task: "review", second: "interrupted"}
+    case.record.status = "done"
+    case.messages.append(dict(role="assistant", content="Second result"))
+    assert sync() == {case.task: "review", second: "review"}
+    assert case.turns == ["bot-code", "bot-code"]
+
+
+def test_supervisor_does_not_transfer_another_tasks_question(case):
+    from connectonion.rem import work_supervisor
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    task_records._save(case.root, task_questions.new_task(
+        "When", "When?", ["Today", "Later"], who="bots/code", source=["pending"], from_="bot-code"))
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert work.rows(case.root)[0]["stage"] == "review"
+    assert case.run()["blocked"] == "decision"
+
+
+def test_supervisor_does_not_leave_failed_followup_in_review(case):
+    from connectonion.rem import work_supervisor
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    case.messages.append(dict(role="user", content=f"REM followup {case.task} · bots/code\nReply: More"))
+    case.record.status = "interrupted"
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert work.rows(case.root)[0]["stage"] == "interrupted"
+    assert case.run().get("action") is None
+    assert case.turns == ["bot-code"]
