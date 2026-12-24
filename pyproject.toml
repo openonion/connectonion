@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.9a8"
+version = "1.9.9a9"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -122,7 +122,8 @@ asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # demand too, so this is for anyone who would rather pin it in their own
 # requirements than have a command reach for pip.
 wtf = [
-    "onionwright>=0.0.18",
+    "onionwright>=0.0.19; sys_platform == 'darwin'",
+    "onionwright>=0.0.18; sys_platform != 'darwin'",
 ]
 synology = [
     "keyring>=25,<26",

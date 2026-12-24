@@ -8,7 +8,7 @@ We found another surprise when we repeated the upgrade with the old SDK. Even af
 
 The driver already knew which builds could run on each machine. We let it choose from the signed catalogue at launch. On the same day, it returned 160 for Apple Silicon, 154 for Intel Macs and Windows, and no build for a Mac running an unsupported OS.
 
-The command now counts preparation time separately, up to 15 extra minutes. A slow page still has its usual deadline. After launch, the updater checks both Applications folders. A useful upgrade test starts with both old apps in place and the new download missing.
+The command now counts preparation time separately, up to 15 extra minutes. A slow page still has its usual deadline. In 1.9.9a8 the updater checked both Applications folders after launch. A useful upgrade test starts with both old apps in place and the new download missing.
 
 ## Why all three copies said 160
 
