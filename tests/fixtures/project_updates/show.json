@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "project": "projects/harbour-search.md",
+  "name": "Harbour search",
+  "health": "at_risk",
+  "attention": [
+    {"task": "t-01KD0000000000000000000002", "what": "\"Get search console access\" is blocked since 2026-12-21 and due in 4 days: Fernhill's admin has to approve it.", "do": "Look for another way forward. To remind people/fern.md, ask people/mara.md first."},
+    {"task": "t-01KD0000000000000000000003", "what": "\"Write one guide for the main site\" has no date, so it can never show as late.", "do": "Send its date, or \"unknown\" if nobody set one.", "send": {"id": "t-01KD0000000000000000000003", "due": "YYYY-MM-DD"}}
+  ],
+  "goal": "Both sites are on the first page for \"shared inbox brief\".",
+  "why": "\"People who need this can't find us.\"",
+  "summary": "Docs reached the first page. The main site has not.",
+  "status": "active",
+  "members": [
+    {"who": "people/mara.md", "role": "owner"},
+    {"who": "people/fern.md", "role": "Site admin"},
+    {"who": "bots/coding.md", "role": "Edits the pages"}
+  ],
+  "resources": [
+    {"name": "Main site", "url": "https://harbour.example", "kind": "site"},
+    {"name": "Docs", "url": "https://docs.harbour.example", "kind": "site"},
+    {"name": "Keyword research", "url": "https://drive.example/keywords", "kind": "folder"},
+    {"name": "Screenshots", "url": "file:///Users/mara/harbour", "kind": "folder", "device": "devices/mac-studio.md"}
+  ],
+  "started": "2026-12-01",
+  "due": "2027-01-31",
+  "targets": [
+    {"metric": "Search position", "value": 10, "better": "lower"}
+  ],
+  "tasks": [
+    {"id": "t-01KD0000000000000000000001", "title": "Rewrite the page titles", "status": "done", "owner": "bots/coding.md", "due": "2026-12-18"},
+    {"id": "t-01KD0000000000000000000002", "title": "Get search console access", "status": "open", "owner": "people/fern.md", "due": "2026-12-28", "about": ["people/mara.md"], "source": ["mail:example-42"], "context": [{"note": "Mara: \"I want to see the real numbers.\""}, {"note": "Done when clicks for both sites can be read."}], "blocked": "Fernhill's admin has to approve it"},
+    {"id": "t-01KD0000000000000000000003", "title": "Write one guide for the main site", "status": "doing", "owner": "people/mara.md"},
+    {"id": "t-01KD0000000000000000000004", "title": "Offer the guide in Spanish", "status": "idea"}
+  ],
+  "readings": [
+    {"item": "Docs", "metric": "Search position", "value": 18, "day": "2026-12-14", "who": "codex"},
+    {"item": "Docs", "metric": "Search position", "value": 9, "day": "2026-12-21", "who": "claude-code"},
+    {"item": "Main site", "metric": "Search position", "value": 34, "day": "2026-12-14", "who": "codex"},
+    {"item": "Main site", "metric": "Search position", "value": 31, "day": "2026-12-21", "who": "claude-code"}
+  ],
+  "decisions": [
+    {"page": "decisions/where-the-guides-go-main-site-or-a-separate-blog.md", "says": "On the main site. \"Put the guides where we need the help.\""}
+  ],
+  "principles": [
+    {"page": "principles/name-the-readers-problem-in-the-title-not-the-product.md", "says": "Page titles start from what the reader is trying to do."},
+    {"page": "principles/promise-only-what-works-today.md", "says": "Say only what works today."}
+  ],
+  "recent": [
+    {"at": "2026-12-21T16:30:00Z", "who": "claude-code", "text": "New titles are live. Docs moved from 18 to 9."},
+    {"at": "2026-12-14T09:00:00Z", "who": "codex", "text": "Project started. First rankings read for both sites."}
+  ]
+}

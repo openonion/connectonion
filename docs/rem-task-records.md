@@ -15,7 +15,8 @@ categories do not show it, the night does not investigate it, and no search inde
 ## Try the SQLite Task preview
 
 `notebook.db` may already be there: saved mail, people pages and project pages are stored in it since 1.9.9. Tasks
-still move only when you run the command below, into the same file.
+still move only when you run the command below, into the same file. The one exception is a notebook with no task files:
+the first `co project update` starts its tasks in `notebook.db`, because there is nothing to move.
 
 Start with a copy of your notebook. Preview the import, then move the
 copy's existing Task records to `notebook.db`.
@@ -45,7 +46,7 @@ The message names three ways back, whichever apply:
 - run `co rem task migrate --sqlite --write`, which rebuilds the database from
   the copies in `markdown/tasks/`, never from the older `tasks/` files
 
-Prefer the first two: the database also holds saved mail, which has no copies.
+Prefer the first two: the database also holds saved mail and project updates, which have no copies.
 A rebuild brings back the mail that was there before 1.9.9, from the old files.
 
 Then run `co rem task verify` on the notebook. A folder containing only legacy
@@ -132,7 +133,7 @@ Every line is `- <at> · <who> · <verb> · key=value …`. `at` is UTC ISO time
 
 | Verb | Keys | Effect on the summary |
 |---|---|---|
-| `create` | `title`, `about`*, `source`* | sets title, about and source |
+| `create` | `title`, `about`*, `source`*, and what `change` takes | sets title, about and source |
 | `hand` | `bot`, `c`, `receipt`, `result` | sets bot |
 | `ask` | `q`, `from`, `text`, `options` | a question for the owner |
 | `answer` | `q` | that question is answered |
@@ -140,6 +141,11 @@ Every line is `- <at> · <who> · <verb> · key=value …`. `at` is UTC ISO time
 | `done` | `draft`, `via` | status done; `draft` sets draft |
 | `ignore` | | status ignored |
 | `reopen` | | status open |
+| `change` | `status` (`idea` or `doing`), `title`, `project`, `owner`, `due`, `blocked`, `about`*, `source`* | the newest value wins, an empty one clears it, and about and source grow |
+
+`change` comes from [`co project update`](cli/project.md), which also puts these keys on `done`, `ignore` and `reopen`.
+An `idea` is not agreed yet and `doing` is being worked on: both can still have a question for the owner. A task that is
+over is no longer blocked. The summary has `project`, `owner`, `due` and `blocked` only when they are set.
 
 ### A question is stored once
 
@@ -173,7 +179,7 @@ summary is rewritten. There is no conflict to resolve.
 ### Display state
 
 The reader shows one of: `waiting on you` (an open question), `with a Bot` (handed, not done), `to do`,
-`done`, `ignored`. It is computed from the summary, never stored.
+`idea`, `doing`, `done`, `ignored`. It is computed from the summary, never stored.
 
 ## Migrating existing state
 
