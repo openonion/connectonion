@@ -279,4 +279,5 @@ def test_status_hides_sensitive_day_plan_text_and_full_links_unless_asked(tmp_pa
 
 def test_status_offers_show_private_in_its_help(tmp_path):
     out = CliRunner().invoke(app, ["rem", "status", "--help"]).output
+    assert "co rem --json status" in out and "Keep it private" in out
     assert "--show-private" in out

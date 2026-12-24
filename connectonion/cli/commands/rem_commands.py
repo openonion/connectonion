@@ -1749,10 +1749,14 @@ def make_rem_app(factory):
         ctx.obj = {"root": (root or Path.home() / ".co/rem").expanduser().resolve(),
                    "default_root": root is None, "json": json_out}
         if not ctx.resilient_parsing and not ctx.meta.get("rem_skip_carry_over"):
-            _carry_over(ctx)
+            # Parse status --json before reporting a migration error.
+            if ctx.invoked_subcommand == "status":
+                ctx.meta["rem_status_carry_over"] = True
+            else:
+                _carry_over(ctx)
         if ctx.invoked_subcommand is None:
             if ctx.obj["json"]:
-                inspect_status(ctx, verbose=False)
+                inspect_status(ctx, verbose=False, show_private=False, json_out=True)
             else:
                 from ...rem.service import status
                 show("co rem")
@@ -2574,11 +2578,16 @@ def make_rem_app(factory):
 
     @rem.command("status", cls=V("co rem status"))
     def inspect_status(ctx: typer.Context, verbose: bool = typer.Option(False, "--verbose"),
-                       show_private: bool = typer.Option(False, "--show-private")):
+                       show_private: bool = typer.Option(False, "--show-private"),
+                       json_out: bool = typer.Option(False, "--json")):
         from ...rem import auto_upgrade, codex_schedule
         from ...rem.config import read_config
         from ...rem.service import status
         from .rem_status import status_next
+
+        ctx.obj["json"] = ctx.obj["json"] or json_out
+        if ctx.meta.pop("rem_status_carry_over", False):
+            _carry_over(ctx)
 
         def operation(root):
             value = status(root, include_quota=True, cached=True)

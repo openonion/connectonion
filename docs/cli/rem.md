@@ -3671,7 +3671,9 @@ as before.
   `"paused": "quota"` in that date's `morning.json` entry; a night the floor
   held at any time carries `"paused": "quota"` in `night-stats.jsonl`. The pause
   ends at the first turn the floor no longer stops, or when the week resets.
-  `co rem status --json` always has a `paused` key: `null` when REM is not
+  Both `co rem status --json` and `co rem --json status` return the same envelope.
+  Keep it private because it can include full links and sensitive passages.
+  Under `data`, the `paused` key is always present. Its value is `null` when REM is not
   paused, otherwise `{"reason": "quota", "since", "used_percent", "floor",
   "resets_at"}` (`resets_at` in Unix seconds), so a script reads one field
   instead of testing whether it exists.
