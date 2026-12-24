@@ -20,6 +20,13 @@ class BotMail:
         self._lock = threading.Lock()
         self._request = self._receipt = None
 
+    @property
+    def receipt(self) -> dict | None:
+        result = self._receipt
+        if result:
+            return {key: result[key] for key in ('id', 'to', 'status') if key in result}
+        return None
+
     def _eligible(self, sid):
         trust = self.routes.get('trust_agent')
         return (self.owner and trust and trust.is_admin(self.owner)

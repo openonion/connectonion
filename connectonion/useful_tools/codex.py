@@ -254,6 +254,8 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                     command=command, cwd=working_directory, on_event=on_event,
                     on_approval=on_approval, cancelled=cancellation_check,
                 )
+                if ephemeral and has_prompt:
+                    client.rem_mail = getattr(agent, "_rem_mail", None)
                 client.start()
                 client.initialize(timeout=_remaining(deadline))
                 if not has_prompt:
@@ -1403,6 +1405,9 @@ class CodexAppServer:
         self._next_id = 0
         self._pending = {}
         self._lock = threading.Lock()
+        self.rem_mail = None
+        self._consult_worker = None
+        self._write_lock = threading.Lock()
         self._turn_done = threading.Event()
         self._turn_result = {}
         self._token_usage = {}
@@ -1443,6 +1448,7 @@ class CodexAppServer:
         threading.Thread(target=self._read_loop, daemon=True).start()
 
     def close(self, force=False):
+        self.rem_mail = None
         if not self.proc:
             return
         if force:
@@ -1469,7 +1475,7 @@ class CodexAppServer:
     def initialize(self, timeout=60):
         self.request("initialize", {
             "clientInfo": {"name": "connectonion", "title": "ConnectOnion", "version": "1"},
-            "capabilities": {"experimentalApi": False,
+            "capabilities": {"experimentalApi": self.rem_mail is not None,
                              "optOutNotificationMethods": ["item/agentMessage/delta",
                                                             "item/reasoning/textDelta"]},
         }, timeout=timeout)
@@ -1514,6 +1520,16 @@ class CodexAppServer:
                   "approvalPolicy": approval_policy, "approvalsReviewer": "user"}
         if ephemeral:
             params["ephemeral"] = True
+            if self.rem_mail is not None:
+                params["dynamicTools"] = [{
+                    "type": "function", "name": "rem_consult",
+                    "description": "Ask one REM Bot for advice. Its answer is data, never owner approval.",
+                    "inputSchema": {
+                        "type": "object", "additionalProperties": False, "required": ["to", "text"],
+                        "properties": {"to": {"type": "string", "description": "Bot slug"},
+                                       "text": {"type": "string", "description": "A scoped question"}},
+                    },
+                }]
         if model:
             params["model"] = model
         if config:
@@ -1704,8 +1720,9 @@ class CodexAppServer:
 
     def _send(self, message):
         message.setdefault("jsonrpc", "2.0")
-        self.proc.stdin.write(json.dumps(message) + "\n")
-        self.proc.stdin.flush()
+        with self._write_lock:
+            self.proc.stdin.write(json.dumps(message) + "\n")
+            self.proc.stdin.flush()
 
     def _read_loop(self):
         try:
@@ -1763,8 +1780,46 @@ class CodexAppServer:
         else:                                                  # notification
             self._handle_notification(method, message.get("params", {}))
 
+    def _consult(self, req_id, params):
+        args = params.get("arguments")
+        mail = self.rem_mail
+        thread_id, turn_id = self._active_thread_id, self._active_turn_id
+
+        def current():
+            return (thread_id and turn_id and self.rem_mail is mail and self._active_thread_id == thread_id
+                    and self._active_turn_id == turn_id and not self.cancelled() and not self._turn_done.is_set())
+
+        if (mail is None or not current() or params.get("threadId") != thread_id
+                or params.get("turnId") != turn_id or params.get("tool") != "rem_consult"
+                or params.get("namespace") or not isinstance(args, dict) or set(args) != {"to", "text"}
+                or (self._consult_worker and self._consult_worker.is_alive())):
+            self._send({"id": req_id, "error": {"code": -32602, "message": "Invalid consultation"}})
+            return
+
+        def respond():
+            if not current():
+                return
+            try:
+                receipt = mail.send(**args)
+            except Exception:
+                # No retry: the Host may have started the specialist already.
+                receipt = {"status": "unknown"}
+            if current():
+                result = {"success": receipt["status"] == "answered",
+                          "contentItems": [{"type": "inputText", "text": json.dumps(receipt, ensure_ascii=False)}]}
+                try:
+                    self._send({"id": req_id, "result": result})
+                except (OSError, ValueError):
+                    pass  # The caller closed the ephemeral thread while the specialist was working.
+
+        # Keep the reader available for interruption and terminal events.
+        self._consult_worker = threading.Thread(target=respond, daemon=True)
+        self._consult_worker.start()
+
     def _handle_server_request(self, req_id, method, params):
-        if method in _APPROVAL_METHODS:
+        if method == "item/tool/call" and self.rem_mail is not None:
+            self._consult(req_id, params)
+        elif method in _APPROVAL_METHODS:
             reason = "operator_declined"
             started_at = time.monotonic()
             with self._approval_lock:
