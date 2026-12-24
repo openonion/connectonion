@@ -277,7 +277,8 @@ async def handle_rem_answer(data, send_msg, conn, routes):
                 raise RemError("Unknown Bot")
             from ....rem.work import with_files
             prompt = await asyncio.to_thread(with_files, root, text.strip(), data.get("files"))
-            sender = local_bot_sender(routes, client_message_id=client_id)
+            sender = local_bot_sender(routes, client_message_id=client_id,
+                                      chat_text=text if not data.get("files") else None)
             result = await asyncio.to_thread(task_questions.say, root, sid, prompt, sender)
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Message unavailable"})
