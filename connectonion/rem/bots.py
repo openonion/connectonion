@@ -280,6 +280,8 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
             return {"role": "assistant", "text": f"↪ {note.get('from')} · {note.get('text')}",
                     "from_bot": note.get("from"), "message_id": note.get("id")}
         item = {"role": m["role"], "text": m["content"]}
+        if m["role"] == "user" and m.get("rem_client_message_id"):
+            item["client_message_id"] = m["rem_client_message_id"]
         if files := visible(m):
             item["files"] = files
         if m.get("rem_receipt") and m["role"] == "assistant":

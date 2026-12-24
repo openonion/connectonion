@@ -388,7 +388,8 @@ class BotApprovalIO(WebSocketIO):
 
 
 def launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address, *,
-                        images=None, files=None, origin=None, internal_reply=None, consultation=None):
+                        images=None, files=None, origin=None, internal_reply=None, consultation=None,
+                        client_message_id=None):
     session_id = session["session_id"]
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
@@ -396,6 +397,7 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     if isinstance(io, BotApprovalIO):
         io.internal_reply = internal_reply
         io.consultation = consultation
+        io.client_message_id = client_message_id
         if internal_reply is None and route_handlers.get("trust_agent"):
             from .bot_mail import BotMail
             try:
@@ -429,7 +431,7 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     return io, result_holder
 
 
-def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, local=False):
+def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, local=False, client_message_id=None):
     """Submit to a seeded Bot on the Host event loop."""
     from ....rem.files import RemError
     from ..session.storage import session_owner
@@ -439,6 +441,7 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
     if not (session_id.startswith("bot-") and owner and trust and trust.is_admin(owner)
             and (local or requester and trust.is_admin(requester))):
         raise RemError("Bot turns require the Host admin who owns the session.")
+    tag = {"client_message_id": client_message_id} if client_message_id else {}
     running = registry.get(session_id)
     if running and running.status == "running":
         if running.owner != owner:
@@ -446,8 +449,8 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
         if isinstance(running.io, BotApprovalIO) and (running.io.approval or running.io.internal_reply is not None):
             return False
         return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),
-                                              "prompt": prompt}) is not False
-    launch_session_turn(routes, storage, registry, record.session, prompt, owner)
+                                              "prompt": prompt, **tag}) is not False
+    launch_session_turn(routes, storage, registry, record.session, prompt, owner, **tag)
     return True
 
 

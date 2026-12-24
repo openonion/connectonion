@@ -456,7 +456,7 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": events, "bot": bot}
 
 
-def local_bot_sender(routes, *, retry=False):
+def local_bot_sender(routes, *, retry=False, client_message_id=None):
     loop = asyncio.get_running_loop()
 
     async def submit(session_id, prompt, verify, acknowledge):
@@ -474,7 +474,8 @@ def local_bot_sender(routes, *, retry=False):
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
             return False
-        accepted = routes["bot_turn"](session_id, prompt, local=True)
+        extra = {"client_message_id": client_message_id} if client_message_id else {}
+        accepted = routes["bot_turn"](session_id, prompt, local=True, **extra)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.
             # Default workers can all be waiting for this event loop.

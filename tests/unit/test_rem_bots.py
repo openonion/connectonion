@@ -736,8 +736,9 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     if overlap:
         from connectonion.network.host.ws_router.agent_io import BotApprovalIO
         registry.register('bot-code', BotApprovalIO(root, 'bot-code'), None, owner='fern')
+    client_id = 'd'*32 if dynamic else None
     response = await asyncio.to_thread(task_questions.say, root, 'bot-context-manager', 'Consult code',
-                                       local_bot_sender(routes))
+                                       local_bot_sender(routes, client_message_id=client_id))
     assert response == {'sent': True}
     sender = registry.get('bot-context-manager')
     if overlap:
@@ -760,6 +761,12 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     receipt = await asyncio.to_thread(sender.io.mail.send, to='code', text='Check the patch')
     assert receipt['status'] == 'answered' and receipt['id'] in prompts[1]
     assert len(prompts) == (2 if dynamic else 3)
+    from connectonion.network.host.ws_router.rem import _conversation
+    routes.update(bot_storage=storage, bot_registry=registry)
+    history = _conversation(routes, 'bots/context-manager', '', True)
+    assert history['client_message_ids']
+    assert history['messages'][-2].get('client_message_id') == client_id
+    assert all('d'*32 not in prompt for prompt in prompts)
     outgoing = bots.session_view(storage.get('bot-context-manager'))['messages'][-1]
     assert outgoing['consultation'] == {'id': receipt['id'], 'to': 'code', 'status': 'answered'}
     incoming = bots.session_view(storage.get('bot-code'))['messages'][-2]
