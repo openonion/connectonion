@@ -104,9 +104,9 @@ How it judges, in this order:
 phone once: your face signs the pairing. The code works once, for ten minutes.
 Both screens then show the same six characters.
 
-From then on, a question that a running turn of yours stops at (a tool approval, or
-an `ask_user` that your rules don't settle) also shows on the phone. The first answer counts, wherever it is
-given.
+From then on, a question that a running turn of yours stops at (a tool approval,
+or an `ask_user` that your rules don't settle) also shows on the phone. The first
+answer counts, wherever it is given.
 
 - **A yes is one signature for one question.** The key is in the phone's security
   chip, which uses it only after your face or finger. The Host checks it against
