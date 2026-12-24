@@ -140,7 +140,8 @@ def _entry(entry: dict, said: str) -> str:
     return f"- {entry.get('topic', '')}: {said}"
 
 
-def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[tuple[str, str]]:
+def policies(trust: str, prompt: str, notebook: Path | None, text: str, *,
+             question: str = '', options: list[str] | None = None) -> list[tuple[str, str]]:
     """(name, text) of every policy of the owner's that bears on this question.
 
     The three levels that ship say who may connect and nothing about a question, so only a policy he wrote counts.
@@ -153,6 +154,9 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
     general = notebook / 'policy.md'
     if general.is_file():
         config, body = parse_policy(general.read_text(encoding='utf-8'), source=str(general))
+        if '## From your answers' in body:
+            from ...rem.answers import scoped_policy
+            body = scoped_policy(notebook, body, question, options)
         if body.strip():
             found.append(('policy.md', body.strip()))
     compiled = nodes.index(notebook)
@@ -252,7 +256,9 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
     if len(options) < 2:   # free text, or "I scanned it": something the owner says or does, not a choice
         return Verdict(ASK, basis='there is nothing to choose between, so only the owner can answer')
     try:
-        found = policies(trust, prompt, notebook, text)
+        # Only use the owner's learned answers for the same local question.
+        scope = question if not who else ''
+        found = policies(trust, prompt, notebook, text, question=scope, options=options)
         room = POLICY_CHARS - sum(len(body) for _, body in found)
         if room < 0:
             return Verdict(ASK, basis='too many policies bear on it to judge them in one go')
@@ -267,6 +273,12 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
                               (('policy', found), ('decided', decided), ('background', about)) for name, body in held)
         wants = f'\nWho wants it: {who} ({level})' if who else ''
         asked = f'{written}\n\nThe question: {question}{wants}\nThe options: {json.dumps(options, ensure_ascii=False)}'
-        return _read_answer((model or _ask_model)(chosen, asked), options, found + decided)
+        reply = (model or _ask_model)(chosen, asked)
+        # A provider can take seconds. A withdrawal during that time wins,
+        # even when the provider quotes the original rule perfectly.
+        if any(name == 'policy.md' for name, _ in found):
+            if policies(trust, prompt, notebook, text, question=scope, options=options) != found:
+                return Verdict(ASK, basis='the owner changed the applicable policies', by='policy')
+        return _read_answer(reply, options, found + decided)
     except Exception as failure:  # an unreadable notebook, or a provider that fails, stalls or rambles: never a yes
         return Verdict(ASK, basis=f'the Trust Agent could not answer: {type(failure).__name__}', by='policy')

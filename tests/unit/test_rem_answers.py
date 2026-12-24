@@ -163,3 +163,115 @@ def test_a_round_through_next_and_submit_writes_the_rule(root, monkeypatch):
     assert native.submit(root, task['id'])['outcome'] == 'accepted'
     assert answers.standing(root) == [RULE]
     assert native.next_task(root)['reason'] == 'round done'
+
+
+QUESTION = 'May I send Mira the demo schedule?'
+
+
+def next_question(root, question=QUESTION):
+    (root.parent / 'host.yaml').write_text('trust_model: codex\n', encoding='utf-8')
+    return judge.judge(question, YES_NO, trust='careful', prompt='', co_dir=root.parent,
+                       notebook=root, model=says('Yes', RULE))
+
+
+@pytest.mark.parametrize('answer', [
+    'Yes', 'Yes, this time only. Ask again next time.', 'Not always', 'Yes, always except today',
+    '仅限这次，下次再问。', '不是以后都可以', '可以', 'No', 'Ask me every time.',
+])
+def test_one_answer_needs_explicit_recurring_scope(root, answer):
+    answered(root, QUESTION, answer)
+    result = night(root, {'rule': RULE, 'answers': ['a1']})
+    assert not result['rules']
+    assert next_question(root).outcome == 'ask'
+
+
+@pytest.mark.parametrize('answer', ['Yes, always.', '以后都可以。'])
+def test_recurring_answer_is_scoped_and_can_be_withdrawn(root, answer):
+    answered(root, QUESTION, answer)
+    night(root, {'rule': RULE, 'answers': ['a1']})
+    assert next_question(root).answer == 'Yes'
+    assert next_question(root, 'May I send Eve the demo schedule?').outcome == 'ask'
+    answered(root, QUESTION, '下次再问，不再自动发送。')
+    assert next_question(root).outcome == 'ask'
+    night(root, {'rule': RULE, 'answers': ['a1']}, turn='t2')
+    assert RULE not in answers.standing(root)
+
+
+def test_do_not_count_an_answer_twice_or_mix_different_questions(root):
+    answered(root, QUESTION, 'Yes')
+    answered(root, 'Send Mira my notes?', 'Yes')
+    result = night(root, {'rule': RULE, 'answers': ['a1', 'a1']},
+                   {'rule': RULE, 'answers': ['a1', 'a2']})
+    assert not result['rules']
+
+
+def test_consistent_distinct_answers_to_the_same_question(root):
+    for day in (1, 2):
+        approvals.append(root.parent, {'ts': f'2026-12-0{day}T00:00:00Z', 'path':'ask', 'by':'owner',
+                                       'who':'local', 'args':QUESTION, 'answer':'Yes'})
+    result = night(root, {'rule':RULE, 'answers':['a1','a2']})
+    assert result['rules'] == [RULE]
+    assert next_question(root).answer == 'Yes'
+
+
+def test_newer_restriction_wins_even_during_nightly_summary(root):
+    answered(root, QUESTION, 'Yes, always')
+    task = native_round.prepare_answers(root, {'phase':'sync'}, read_config(root), root / 'working')
+    answered(root, QUESTION, 'Only this time.')
+    reply = {'rules':[{'rule':RULE,'answers':['a1']}]}
+    result = native_round.check_task(root, task, {'result':json.dumps(reply)})
+    assert not result['rules']
+    assert answers.waiting(root)
+
+
+def test_unverified_old_line_is_preserved_but_cannot_decide(root):
+    path = root / 'policy.md'
+    original = f'## From your answers\n- {RULE} (your answer of 2026-12-01)\n'
+    path.write_text(original, encoding='utf-8')
+    answered(root, 'Another question?', 'Yes')
+    night(root)
+    assert path.read_text(encoding='utf-8') == original
+    assert next_question(root).outcome == 'ask'
+
+
+def test_new_restriction_does_not_remove_a_rule_written_by_hand(root):
+    path = root / 'policy.md'
+    original = '# My own rules\nDo not share unreleased plans.\n'
+    path.write_text(original, encoding='utf-8')
+    answered(root, QUESTION, 'Yes, always')
+    night(root, {'rule': RULE, 'answers': ['a1']})
+    answered(root, QUESTION, 'No')
+    night(root, turn='t2')
+    assert path.read_text(encoding='utf-8').startswith(original)
+    assert RULE not in answers.standing(root)
+
+
+def test_withdrawal_while_judge_is_running_stops_the_pending_answer(root):
+    answered(root, QUESTION, 'Yes, always')
+    night(root, {'rule': RULE, 'answers': ['a1']})
+    (root.parent / 'host.yaml').write_text('trust_model: codex\n', encoding='utf-8')
+
+    def slow_model(name, text):
+        answered(root, QUESTION, 'No, ask again.')
+        return says('Yes', RULE)(name, text)
+
+    verdict = judge.judge(QUESTION, YES_NO, trust='careful', prompt='', co_dir=root.parent,
+                          notebook=root, model=slow_model)
+    assert verdict.outcome == 'ask'
+
+
+def test_same_words_with_changed_options_do_not_reuse_the_answer(tmp_path):
+    from connectonion.useful_tools.ask_user import ask_user
+    from tests.unit.test_ask_user_asks_the_trust_agent_first import agent
+
+    hosted = agent(tmp_path, judge.Verdict('ask'), reply='Yes, always')
+    home = tmp_path / '.co'
+    notebook = home / 'rem'
+    prepare(notebook)
+    (home / 'host.yaml').write_text('trust_model: codex\n', encoding='utf-8')
+    ask_user(hosted, QUESTION, YES_NO)
+    night(notebook, {'rule': RULE, 'answers':['a1']})
+    changed = judge.judge(QUESTION, ['Yes', 'No', 'Send to everyone'], trust='careful', prompt='',
+                          co_dir=home, notebook=notebook, model=says('Yes', RULE))
+    assert changed.outcome == 'ask'
+    assert next_question(notebook).answer == 'Yes'

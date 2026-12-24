@@ -31,15 +31,23 @@ def _norm(text: str) -> str:
     return re.sub(r'\s+', ' ', str(text)).strip()
 
 
-def given(root: Path) -> list[dict]:
+def _history(root: Path) -> list[dict]:
     """The owner's own answers, oldest first. The record is the agent's, in the folder the notebook is in."""
     found = []
     for row in approvals.read(Path(root).parent, last=100_000):
         answer = _norm(row.get('answer') or '')
         if row.get('path') == 'ask' and row.get('by') == 'owner' and answer and answer != '(not kept)':
-            key = hashlib.sha256(json.dumps([row['ts'], row.get('args'), answer]).encode()).hexdigest()[:12]
-            found.append({'key': key, 'at': row['ts'], 'question': _norm(row.get('args') or ''), 'answer': answer})
-    return found[-LATEST:]
+            identity = [row['ts'], row.get('args'), answer]
+            if 'option_key' in row:
+                identity.append(row['option_key'])
+            key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:12]
+            found.append({'key': key, 'at': row['ts'], 'question': _norm(row.get('args') or ''), 'answer': answer,
+                          'option_key': row.get('option_key')})
+    return found
+
+
+def given(root: Path) -> list[dict]:
+    return _history(root)[-LATEST:]
 
 
 def waiting(root: Path) -> list[dict]:
@@ -80,6 +88,74 @@ def prepare(root: Path, rows: list[dict], *, directory: Path) -> dict:
     return {'answers': ids, 'candidate': str(output), 'prompt': prompt}
 
 
+# Match the whole answer. A keyword in the question, a quotation or a
+# condition such as "not always" is not continuing permission.
+_RECURRING = {"yes always", "always", "always yes", "yes every time", "以后都可以", "每次都可以", "总是允许"}
+_ONCE = {"yes", "ok", "可以", "好", "是"}
+
+
+def _scope(history: list[dict], keys: set[str]) -> tuple[str, str | None] | None:
+    cited = {row["key"]: row for row in history if row["key"] in keys}
+    if not keys or set(cited) != keys:
+        return None
+    questions = {(row["question"], row["option_key"]) for row in cited.values()}
+    if len(questions) != 1:
+        return None
+    question, options = questions.pop()
+    if not question or question.endswith("…"):
+        return None
+    related = [row for row in history if row["question"] == question]
+    if related[-1]["key"] not in keys:
+        return None
+
+    def wording(row):
+        return _norm(re.sub(r"[,，]+", " ", row["answer"]).casefold().rstrip(".!。！"))
+
+    if len(keys) == 1 and wording(related[-1]) in _RECURRING:
+        return question, options
+    # Independent consistent replies only. The model cannot omit a conflicting
+    # answer or make a consensus by citing the same event twice.
+    if len(keys) >= 2 and all(wording(row) in _ONCE | _RECURRING for row in related):
+        return question, options
+    return None
+
+
+def scoped_policy(root: Path, text: str, question: str | None = None, options: list[str] | None = None) -> str:
+    """Filter generated lines only. With no question, retain all still-supported rules."""
+    head, heading, tail = text.partition(HEADING + '\n')
+    if not heading:
+        return text
+    evidence = {entry["rule"]: set(entry["answers"]) for entry in written(root)}
+    history = _history(root)
+    available = {row["key"] for row in history}
+    lines = tail.splitlines(keepends=True)
+    keep = []
+    for index, line in enumerate(lines):
+        if line.startswith("#"):
+            keep.extend(lines[index:])
+            break
+        match = RULE.fullmatch(line.rstrip("\r\n"))
+        if match and " (your answer" in line:
+            keys = evidence.get(_norm(match[1]), set())
+            if question is None and (not keys or not keys <= available):
+                # Missing evidence cannot authorize either automatic use or deletion.
+                keep.append(line)
+                continue
+            scope = _scope(history, keys)
+            if not scope:
+                continue
+            if question is not None:
+                # Earlier records did not store the choice set. Limit them to the
+                # original yes/no contract and never extend to new options.
+                expected = scope[1] or approvals.option_key(["Yes", "No"])
+                if scope[0] != _norm(question) or expected != approvals.option_key(options or []):
+                    continue
+        keep.append(line)
+    if question is not None and not "".join(keep).strip():
+        return head
+    return head + heading + "".join(keep)
+
+
 def check(root: Path, task: dict, output: dict) -> dict:
     """The reply as a plan: the rules kept and the ones refused, nothing written yet."""
     reply = re.sub(r'\A```(?:json)?\s*\n?(.*?)\n?```\Z', r'\1', str(output.get('result') or '').strip(), flags=re.S)
@@ -88,15 +164,19 @@ def check(root: Path, task: dict, output: dict) -> dict:
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise RemError('The reply must be {"rules": [{"rule": "…", "answers": ["a1"]}]}; an empty list is fine')
     there, gone = {rule.casefold() for rule in standing(root)}, removed(root)
+    history = _history(root)
     kept, refused = [], []
     for row in rows:
         rule = _norm(row.get('rule') or '')
-        cited = [task['answers'].get(key) for key in row.get('answers') or []] if isinstance(row.get('answers'), list) else []
+        ids = row.get('answers')
+        cited = [task['answers'].get(key) for key in ids] if isinstance(ids, list) and all(
+            isinstance(key, str) for key in ids) else []
         keys = {found['key'] for found in cited if found}
         klass = judge.always_the_owner(rule)
         why = ('it is empty or longer than one short sentence' if not 10 <= len(rule) <= RULE_CHARS
                else 'it cites no answer of the owner\'s' if not cited or None in cited
                else f'it always reaches the owner ({klass})' if klass
+               else 'the cited answers do not grant continuing permission' if not _scope(history, keys)
                else 'it stands already' if rule.casefold() in there
                else 'the owner took out a rule from the same answers' if any(
                    keys <= set(old['answers']) or rule.casefold() == old['rule'].casefold() for old in gone)
@@ -119,8 +199,11 @@ def promote(root: Path, plan: dict) -> dict:
     Everything else in policy.md is the owner's and stays as it is, byte for byte.
     """
     path = Path(root) / 'policy.md'
+    original = path.read_text(encoding='utf-8') if path.is_file() else ''
+    text = scoped_policy(root, original)
+    if not plan['rules'] and text != original:
+        nodes._write(path, text)
     if plan['rules']:
-        text = path.read_text(encoding='utf-8') if path.is_file() else ''
         text += '' if not text or text.endswith('\n') else '\n'
         if HEADING + '\n' not in text:
             text = text.rstrip('\n') + ('\n\n' if text.strip() else '') + HEADING + '\n'

@@ -188,10 +188,12 @@ record (`co approvals`) keeps what he answered. When there is a new answer, the 
 (`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
 level-2 turn:
 
-1. The model proposes rules. An answer that says it lasts ("yes, always") is enough for one; otherwise several
-   answers of the same kind have to agree. A plain yes stays a yes for that one time.
-2. Code checks each rule: it cites answers he really gave, stands nowhere yet, and is not about money, permanent
-   deletion, passwords or trust.
+1. The model proposes rules. Code checks the whole answer, including restrictions. One explicit recurring answer
+   such as "yes, always" or "以后都可以" can qualify. A single plain yes cannot. Two distinct consistent approvals
+   can qualify only for the same question and choices, with no contradictory answer in the retained evidence.
+   An unrecognized answer stays a decision for that occasion.
+2. Code checks that the proposal cites real owner answers including the latest one for that question. It excludes
+   duplicates, previously removed rules, money, permanent deletion, passwords and trust.
 3. Code adds it to `policy.md`:
 
    ```markdown
@@ -199,7 +201,13 @@ level-2 turn:
    - Mira's demo schedule may be sent to her without asking. (your answer of 2026-12-24)
    ```
 
-It counts from then on. **Policies changed** in the reader shows new rules for a day, and
+A learned rule applies only to the same local question and choices. The approvals log keeps a fingerprint of the
+choices, including their order and whether multiple selections were allowed. Older answers without this field are
+limited to the original Yes and No pair. A change to the question, recipient in the question or options requires
+fresh evidence. The judge checks again after waiting for the model. A later restriction takes effect even before
+the next nightly run. Unverifiable generated lines stay in the file but cannot settle a question.
+
+**Policies changed** in the reader shows new rules for a day, and
 `co rem policy flows` lists each as a `rule` row. To undo one, remove its line or tell your agent to: a rule
 that was taken out is not learned again from the same answers. The questions were written by agents, so their
 words never become part of a rule.
