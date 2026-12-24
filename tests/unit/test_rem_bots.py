@@ -774,6 +774,10 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     routes.update(bot_storage=storage, bot_registry=registry)
     history = _conversation(routes, 'bots/context-manager', '', True)
     assert history['client_message_ids']
+    assert 'code' in history['consult_targets']
+    assert 'context-manager' not in history['consult_targets']
+    routes['trust_agent'].is_admin = lambda _: False
+    assert not _conversation(routes, 'bots/context-manager', '', True)['consult_targets']
     if overlap and client_id:
         delta = _conversation(routes, 'bots/context-manager', live['message_cursor'], True)
         assert delta['messages'] == history['messages'][1:]
@@ -811,6 +815,11 @@ async def test_consultation_refuses_unsafe_delivery(root, scenario):
     if scenario == 'foreign':
         store.atomic_update('bot-code', lambda record: record.model_copy(
             update={'session': {**record.session, 'owner': 'other'}}))
+    from connectonion.network.host.ws_router.bot_mail import consult_targets
+    advertised = consult_targets(dict(routes, bot_storage=store, bot_turn=True), 'bots/context-manager')
+    assert 'context-manager' not in advertised
+    if scenario in ('disabled', 'foreign'):
+        assert 'code' not in advertised
     target = {'self': 'context-manager', 'missing': 'missing'}.get(scenario, 'code')
     result = await asyncio.to_thread(mail.send, to=target, text='Review')
     assert result['status'] == ('busy' if scenario == 'busy' else 'unavailable')
@@ -922,6 +931,8 @@ def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias)
 def test_direct_mention_needs_one_unambiguous_recipient():
     from connectonion.network.host.ws_router.bot_mail import addressed_question
     targets = {'code': '代码高手', 'review': '代码高手', 'news': 'code'}
+    assert addressed_question('@bots/code hi', targets) == ('code', 'hi')
+    assert addressed_question('@bots/code hi', {'news': 'bots/code'}) is None
     for text in ['@代码高手 hi', '@code hi', '@removed hi', '@news', 'quote @news hi',
                  '@news hi @code there', '@news ' + 'a'*4001]:
         assert addressed_question(text, targets) is None
