@@ -462,7 +462,12 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": events, "bot": bot}
 
 
-def local_bot_sender(routes, *, retry=False, client_message_id=None):
+def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=None):
+    # Web and older signed chat clients can address a peer without minting
+    # their own receipt. Task answers and background jobs never set chat_text.
+    if not client_message_id and chat_text and chat_text.lstrip().startswith("@"):
+        from uuid import uuid4
+        client_message_id = uuid4().hex
     loop = asyncio.get_running_loop()
 
     async def submit(session_id, prompt, verify, acknowledge):
@@ -728,7 +733,8 @@ async def _action(scope, receive, send, root, headers, routes):
                 if not isinstance(text, str) or not text.strip():
                     await _reply(send, 400, json.dumps({"error": "Write a message first"}), "application/json")
                     return
-                say = local_bot_sender(routes)
+                plain = not any(body.get(key) for key in ("task", "revision", "files"))
+                say = local_bot_sender(routes, chat_text=text if plain else None)
                 from ...rem import task_questions
                 from ...rem.work import with_files
                 operation = lambda: task_questions.say(root, session_id, with_files(root, text.strip(), body.get("files")), say,

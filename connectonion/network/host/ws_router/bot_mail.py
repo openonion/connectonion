@@ -12,6 +12,18 @@ from ..session.storage import session_owner
 BUSY_GRACE = 8.0
 
 
+def addressed_question(prompt: str, targets: dict[str, str]) -> tuple[str, str] | None:
+    """Resolve one explicit leading mention without guessing between duplicate names."""
+    fields = prompt.split(maxsplit=1)
+    if len(fields) != 2 or not prompt.startswith('@') or not fields[0][1:]:
+        return None
+    alias, text = fields[0][1:], fields[1].strip()
+    if len(text) > 4000 or any(word.startswith('@') for word in text.split()):
+        return None
+    matches = [slug for slug, name in targets.items() if alias in (slug, name)]
+    return (matches[0], text) if len(matches) == 1 else None
+
+
 class BotMail:
     """Bound by launch_session_turn. Never take sender or owner from the caller."""
 

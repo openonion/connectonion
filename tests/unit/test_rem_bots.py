@@ -889,3 +889,39 @@ async def test_consultation_during_last_moment_of_previous_turn(root, monkeypatc
     else:
         assert first['status'] == ('busy' if change in ('expires', 'approval') else 'unavailable')
         assert not launches and source.consulting is None
+
+
+@pytest.mark.parametrize('alias', ['代码高手', 'code'])
+def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias):
+    from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    from connectonion.network.host.ws_router.bot_mail import BotMail
+
+    agent = NativeCodexHostAgent(root.parent, co_dir=root.parent / '.co')
+    agent.bot_card = ('Card', 'rev', 'bot-context-manager', root)
+    agent.io = BotApprovalIO(root, 'bot-context-manager')
+    mail = BotMail(None, {}, None, None, 'bot-context-manager', 'fern')
+    agent.io.mail = mail
+    calls = []
+    monkeypatch.setattr(mail, 'targets', lambda: {'code': '代码高手'})
+    def send(**kw):
+        calls.append(kw)
+        return dict(id='abc', status='answered', to='code', answer='32')
+    monkeypatch.setattr(mail, 'send', send)
+    prompt = f'@{alias} 2**5?'
+    agent.io.accepted_message = dict(text=prompt, client_message_id='d'*32)
+    agent.current_session = {'messages': [{'role': 'user', 'content': prompt}], 'trace': []}
+    monkeypatch.setattr(agent, 'execute_tool', lambda *args: pytest.fail('unexpected manager inference'))
+    assert agent._direct_question('quote ' + prompt) is None
+    assert agent._direct_question(prompt + ' extra') is None
+    assert agent._direct_question(prompt) == '32'
+    assert calls == [dict(to='code', text='2**5?')]
+    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status='answered', to='code')
+
+
+def test_direct_mention_needs_one_unambiguous_recipient():
+    from connectonion.network.host.ws_router.bot_mail import addressed_question
+    targets = {'code': '代码高手', 'review': '代码高手', 'news': 'code'}
+    for text in ['@代码高手 hi', '@code hi', '@removed hi', '@news', 'quote @news hi',
+                 '@news hi @code there', '@news ' + 'a'*4001]:
+        assert addressed_question(text, targets) is None

@@ -93,7 +93,8 @@ class _NativeHostAgent(Agent):
                      and hasattr(self, 'bot_card') and self.io is not None)
         if steerable:
             self.io.open_runtime_inputs()
-        text = self._run_native(self.current_session['user_prompt'], thread)
+        prompt = self.current_session['user_prompt']
+        text = self._direct_question(prompt) or self._run_native(prompt, thread)
         while steerable and (pending := self.io.finish_runtime_inputs()):
             for message in pending:
                 self.record_bot_input(message)
@@ -109,6 +110,32 @@ class _NativeHostAgent(Agent):
         self.current_session['messages'].append(row)
         self._record_trace({'type': 'user_input', 'id': message['id'], 'content': message['prompt'],
                             'runtime_input': True, 'turn': self.current_session['turn']})
+
+    def _direct_question(self, prompt):
+        from ...network.host.ws_router.bot_mail import BotMail, addressed_question
+        mail = getattr(self.io, 'mail', None)
+        # Only the unwrapped owner chat may select a peer. Never parse history,
+        # attachment paths, Bot instructions or a subsequent steering message.
+        accepted = getattr(self.io, 'accepted_message', None)
+        if (prompt.startswith('@') and isinstance(mail, BotMail) and not mail.receipt
+                and accepted and accepted['text'] == prompt):
+            directed = addressed_question(prompt, mail.targets())
+            chinese = any('一' <= c <= '鿿' for c in prompt)
+            if directed:
+                slug, question = directed
+                receipt = mail.send(to=slug, text=question)
+                text = receipt.get('answer') or (
+                    '暂未收到回复。' if chinese else 'No reply received yet.')
+            else:
+                receipt = None
+                text = ('请用 @ 加一个可用的 Bot 名称，空格后写下问题。' if chinese else
+                        'Use @ followed by one available Bot name, a space and your question.')
+            row = {'role': 'assistant', 'content': text, 'id': self._next_trace_id()}
+            if receipt:
+                row['rem_receipt'] = {k: receipt[k] for k in ('id', 'to', 'status') if k in receipt}
+            self.current_session['messages'].append(row)
+            return text
+        return None
 
     def _run_native(self, prompt, thread):
         from ...rem.bot_files import output_folder
