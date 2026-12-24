@@ -317,12 +317,18 @@ def _run_locked(root, run, lock_fd):
         # Kept on the receipt so status can tell a capped turn that did work from one that did none.
         receipt['accepted'] = sum(1 for event in events if event['type'] == 'rem.submitted' and event.get('outcome') == 'accepted')
         terminal = next((event for event in reversed(events) if event["type"] == "rem.prepared"), {})
+        # A submit can itself hand back a claim audit. A stalled next has no outcome.
+        last_outcome = next((event['outcome'] for event in reversed(events) if event.get('outcome')), None)
         if outcome == "completed" and terminal.get("held"):
             outcome = "partial" if receipt["accepted"] else "held"
             receipt["reason"] = terminal["reason"]
         elif outcome == "completed" and terminal.get("partial_reason"):
             outcome = "partial"
             receipt["reason"] = terminal["partial_reason"]
+        elif outcome == 'completed' and last_outcome in ('task', 'refused') and cursor.get('pending'):
+            outcome = 'partial'
+            receipt['reason'] = ('The submission was refused. The task remains pending.' if last_outcome == 'refused'
+                                 else 'The worker received a task but did not submit it. The task remains pending.')
         nothing = _produced_nothing(events) if outcome == 'completed' else ''
         if nothing:
             # Exit 0 says Codex ended cleanly, not that the turn did anything (11-16:

@@ -159,7 +159,7 @@ def _depth_counts(root, result, before):
     reason = '; '.join(part for part in [result['stopped'], *problems] if part)
     return {'deepened': len(kept), 'deepen_reason': reason or ('no qualifying pages' if not rounds else ''),
             'not_deepened': len(missed),
-            'not_deepened_reason': 'enrich ' + _in_brief(missed[0], 'enrich') if missed else ''}
+            'not_deepened_reason': '; '.join(dict.fromkeys('enrich ' + _in_brief(row, 'enrich') for row in missed))}
 
 
 def _stage_failed(outcome):
@@ -308,6 +308,7 @@ def _result(root, rows, reason, failed, held):
     totals = {name: sum(row[name] for row in rows) for name in
               ('mail', 'sessions', 'written', 'decisions', 'translated', 'summarised', 'drafts', 'deepened',
                'not_deepened')}
+    causes = (cause for row in rows for cause in re.split(r'; (?=enrich )', row['not_deepened_reason']) if cause)
     totals['wechat'] = sum(row.get('wechat', 0) for row in rows)
     totals['tagged'] = sum(row.get('tagged', 0) for row in rows)
     return {'nights': rows, 'reason': reason, 'failed': failed, 'held': held,
@@ -315,7 +316,7 @@ def _result(root, rows, reason, failed, held):
             'deepen_reason': '' if totals['deepened'] else
                 '; '.join(dict.fromkeys(row['deepen_reason'] for row in rows if row['deepen_reason']))
                 or (f'not started: {reason}' if not rows else ''),
-            'not_deepened_reason': next((row['not_deepened_reason'] for row in rows if row['not_deepened_reason']), ''),
+            'not_deepened_reason': '; '.join(dict.fromkeys(causes)),
             **totals}
 
 
