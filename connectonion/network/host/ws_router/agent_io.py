@@ -105,6 +105,9 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
         io.mark_agent_done()
+        if isinstance(io, BotApprovalIO) and io.internal_reply is not None:
+            reply = io.internal_reply
+            reply.get_loop().call_soon_threadsafe(lambda: None if reply.done() else reply.set_result(result_holder[0]))
 
 
 async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holder=None, conn=None, storage=None, start=None):
@@ -320,10 +323,16 @@ class BotApprovalIO(WebSocketIO):
     def __init__(self, root, session_id):
         super().__init__()
         self.root, self.session_id = root, session_id
+        self.internal_reply = self.mail = None
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
         self._phase = "working"
+
+    def push_runtime_input(self, msg):
+        if self.internal_reply is not None:
+            return False
+        return super().push_runtime_input(msg)
 
     def set_bot_phase(self, phase: str) -> None:
         if phase in ("connecting", "working", "tool"):
@@ -363,11 +372,22 @@ class BotApprovalIO(WebSocketIO):
 
 
 def launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address, *,
-                        images=None, files=None, origin=None):
+                        images=None, files=None, origin=None, internal_reply=None, consultation=None):
     session_id = session["session_id"]
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
+    if isinstance(io, BotApprovalIO):
+        io.internal_reply = internal_reply
+        io.consultation = consultation
+        if internal_reply is None and route_handlers.get("trust_agent"):
+            from .bot_mail import BotMail
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                pass  # Standalone synchronous callers have no Host dispatcher.
+            else:
+                io.mail = BotMail(loop, route_handlers, storage, registry, session_id, agent_address)
     result_holder = [None]
 
     agent_thread = threading.Thread(
@@ -407,7 +427,7 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
     if running and running.status == "running":
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
-        if isinstance(running.io, BotApprovalIO) and running.io.approval:
+        if isinstance(running.io, BotApprovalIO) and (running.io.approval or running.io.internal_reply is not None):
             return False
         return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),
                                               "prompt": prompt}) is not False
