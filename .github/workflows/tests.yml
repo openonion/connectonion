@@ -778,6 +778,20 @@ jobs:
 
           co browser close
 
+      # The unit tests stand in for the Keychain. This is the real one, with a made-up key.
+      - name: A key saved in the Keychain comes back
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          from connectonion.rem import vault
+          vault.put("ci-made-up", "mira", "made up & spaced")
+          try:
+              assert vault.get("ci-made-up") == "made up & spaced"
+          finally:
+              vault.delete("ci-made-up")
+          assert not vault.has("ci-made-up")
+          PY
+
       - name: Stop the browser daemon on failure
         if: failure()
         env:

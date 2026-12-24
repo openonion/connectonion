@@ -23,6 +23,7 @@ from pathlib import Path
 
 from ... import approvals
 from ...env_file import env_lock
+from . import owner_question
 
 FILE = "phones.json"
 # Above this the phone can't show the whole question, and nobody should sign
@@ -233,6 +234,8 @@ class Phones:
             event = waiting() if waiting else None
             if event and active.owner and self.trust.is_admin(active.owner):
                 found.append((active, event))
+        # What a co command asks (`co vault fill`) is asked by the owner's own computer.
+        found += owner_question.open_questions(self.co_dir)
         return sorted(found, key=lambda pair: pair[1].get("ts") or 0)
 
     def questions(self) -> list[dict]:
@@ -264,7 +267,12 @@ class Phones:
             response = {"type": "APPROVAL_RESPONSE", "request_id": question, "approved": not refusing, "scope": "once"}
         else:
             response = {"type": "ASK_USER_RESPONSE", "request_id": question, "answer": answer}
-        if active.io.answer_request(response):
+        if isinstance(active, owner_question.Asked):
+            taken = active.take_signed({"phone": phone, "body": body, "answer": answer,
+                                        "signature": data.get("signature")})
+        else:
+            taken = not active.io.answer_request(response)
+        if not taken:
             raise PhoneError("stale", "This question was already answered or is no longer open.")
         approvals.append(self.co_dir, {
             "path": "phone", "who": approvals.identity(phone), "session": active.session_id,
@@ -278,15 +286,21 @@ class Phones:
         active = self.registry.get(session_id)
         if self._push is None or not active or not active.owner or not self.trust.is_admin(active.owner):
             return
-        targets = [entry["push"] for entry in load(self.co_dir).values() if entry.get("push")]
-        if targets:
-            threading.Thread(target=self._wake, args=(targets,), name="phone-push", daemon=True).start()
+        wake_all(self.co_dir, self._push)
 
-    def _wake(self, targets: list) -> None:
-        """An app that is no longer on its phone has no address any more: forget it."""
-        gone = self._push(targets)
-        if gone:
-            with _changing(self.co_dir) as phones:
-                for entry in phones.values():
-                    if entry.get("push") in gone:
-                        del entry["push"]
+
+def wake_all(co_dir, push) -> None:
+    """Wake every paired phone, without waiting for it."""
+    targets = [entry["push"] for entry in load(co_dir).values() if entry.get("push")]
+    if targets:
+        threading.Thread(target=_wake, args=(co_dir, push, targets), name="phone-push", daemon=True).start()
+
+
+def _wake(co_dir, push, targets: list) -> None:
+    """An app that is no longer on its phone has no address any more: forget it."""
+    gone = push(targets)
+    if gone:
+        with _changing(co_dir) as phones:
+            for entry in phones.values():
+                if entry.get("push") in gone:
+                    del entry["push"]

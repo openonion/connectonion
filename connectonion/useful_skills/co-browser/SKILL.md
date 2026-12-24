@@ -254,7 +254,7 @@ is not.
 The default is a **visible** window — exactly what you want for a first login.
 Never type a password yourself and never ask the user for one. On a Mac, if
 `co vault find <site>` lists the login, open the sign-in page and run
-`co vault fill <name> -t <tab> --for "<why>"`: the user says yes on their screen,
+`co vault fill <name> -t <tab> --for "<why>"`: the user says yes on their phone,
 and co types it in (experimental). A no is final: don't look for another way in.
 
 Otherwise open the login page, tell the user, then check with
