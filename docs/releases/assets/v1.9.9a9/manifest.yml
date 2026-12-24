@@ -1,0 +1,17 @@
+version: v1.9.9a9
+images:
+- file: catchup-a8.png
+  alt: Catchup help explains how to retry a held page
+  caption: Preview a8 describes the manual retry.
+  scenario: Read catchup help before running the nightly queue
+  viewport: 1210x261, dark terminal
+  commit: 9df8a14aa3b9a3b9c3bff3abe14531e131b3db0c
+  source_run: Local co rem catchup --help, first section from 1.9.9a8
+- file: catchup-a9.png
+  alt: Catchup help shows when REM will try a shorter History entry
+  caption: Preview a9 separates saved messages from updated pages and explains automatic
+    recovery.
+  scenario: Read catchup help before running the nightly queue
+  viewport: 1210x338, dark terminal
+  commit: a03ff790674cdc2da6d8d76590a16c80dbdff2e3
+  source_run: Local co rem catchup --help, first section from 1.9.9a9
