@@ -1115,7 +1115,11 @@ def test_the_estimate_matches_the_2026_10_20_release_check():
 
 
 def test_ctrl_c_says_what_was_written_and_what_continues(people, monkeypatch):
+    from connectonion.rem.config import set_config
     root, init, calls, people_written, projects_written = people
+    # Finish recording the first project before the second raises Ctrl-C.
+    # Concurrent writers can legitimately leave only one completed page.
+    set_config(root, ["limits.workers", "1"])
 
     def second_project_is_stopped(root, record, **kw):
         if projects_written:
@@ -1128,6 +1132,8 @@ def test_ctrl_c_says_what_was_written_and_what_continues(people, monkeypatch):
     assert result.exit_code == 130
     text = Text.from_ansi(result.output).plain
     assert "pages written before the stop" in text and "and kept." in text
+    assert projects_written == ["projects/alpha.md"]
+    assert "projects/alpha.md" in text.split("Stopped:")[-1]
     assert "Work queued for the next scheduled run." not in text
     assert text.rstrip().endswith(f"Next: co rem --root {root} investigate all")
 
