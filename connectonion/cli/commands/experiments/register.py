@@ -5,6 +5,7 @@ so and names where to report a problem, so a user who hits one knows what
 they are holding before they rely on it.
 """
 
+from .apple import calendar_app, mail_app, notes_app, reminders_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
@@ -18,6 +19,10 @@ from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 
 APPS = {
+    "apple-notes": notes_app,
+    "apple-reminders": reminders_app,
+    "apple-calendar": calendar_app,
+    "apple-mail": mail_app,
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,

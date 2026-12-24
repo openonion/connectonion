@@ -300,7 +300,8 @@ def mutation(yes: bool, operation: str, body, target: dict = None) -> bool:
     return yes
 
 
-def group(name: str, description: str, setup: str, example: str) -> typer.Typer:
+def group(name: str, description: str, setup: str, example: str,
+          output: str = "Provider JSON is returned unchanged; listings may include a next-page cursor") -> typer.Typer:
     from ...typer_groups import _OneSuggestion
 
     return typer.Typer(
@@ -308,7 +309,7 @@ def group(name: str, description: str, setup: str, example: str) -> typer.Typer:
         no_args_is_help=True,
         help=f"Experimental: {description} Not yet tested against a real account; report problems at {ISSUES}. "
         f"Read-only unless a write is explicitly confirmed with --yes. "
-        f"Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
+        f"Setup: {setup}. {output}.",
         short_help=f"Experimental: {description}",
         epilog=f"Example: co {name} {example}",
     )

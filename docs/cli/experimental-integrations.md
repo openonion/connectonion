@@ -78,6 +78,30 @@ Meeting transcripts from Microsoft Teams (work or school accounts). `co teams-me
 
 [Graph call transcripts](https://learn.microsoft.com/en-us/graph/api/resources/calltranscript?view=graph-rest-1.0).
 
+## Apple apps on this Mac
+
+These four drive Apple's own apps, so they need macOS and no login. Nothing is uploaded. The first command makes macOS ask whether your terminal may control the app. If you said no, turn it on in System Settings > Privacy & Security > Automation. `check` tests exactly this.
+
+IDs and dates come back as JSON; times carry this Mac's UTC offset. Times you type are in this Mac's timezone: `2027-01-05T09:00`, or a date alone for midnight.
+
+### apple-notes
+
+`check`, `folders`, `list [--folder NAME]`, `search TEXT`, `read ID`, `create TITLE [--folder NAME] [--input-file note.txt]`. Notes are read and written as plain text, without formatting or attachments. A locked note is listed with `"locked": true` and its text is `null`. Reading every folder includes Recently Deleted. There is no append: changing a note's text through automation rewrites the whole note, which could lose attachments.
+
+### apple-reminders
+
+`check`, `lists`, `list [--list NAME] [--all]`, `add TITLE [--list NAME] [--due WHEN] [--notes TEXT]`, `complete ID`.
+
+### apple-calendar
+
+`check`, `calendars`, `events [--calendar NAME] [--from DATE] [--to DATE]`, `add TITLE --calendar NAME --start WHEN --end WHEN`. The default range is seven days from today.
+
+Calendar does not expand repeating events for scripts. `events` returns them separately under `recurring`, with the first time and the repeat rule. A weekly meeting is there, not under `events`.
+
+### apple-mail
+
+`check`, `accounts`, `list [--account NAME] [--mailbox NAME]`, `read ID [--account NAME] [--mailbox NAME]`, `draft --to ADDRESS --subject TEXT --input-file message.txt`. An ID belongs to its mailbox, so pass `read` the same `--account` and `--mailbox` as `list`. `draft` opens the draft in Mail for you to send; no command here sends mail.
+
 ## Token-based integrations
 
 
