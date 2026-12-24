@@ -901,7 +901,15 @@ async def test_consultation_during_last_moment_of_previous_turn(root, monkeypatc
 
 
 @pytest.mark.parametrize('alias', ['代码高手', 'code'])
-def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias):
+@pytest.mark.parametrize('status,zh,en', [
+    ('answered', '32', '32'),
+    ('busy', '未发出', 'not sent'),
+    ('unavailable', '不可用', 'unavailable'),
+    ('accepted', '已接收', 'accepted'),
+    ('unknown', '无法确认', 'unconfirmed'),
+    ('failed', '未能取得', 'could not retrieve'),
+])
+def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias, status, zh, en):
     from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
     from connectonion.network.host.ws_router.agent_io import BotApprovalIO
     from connectonion.network.host.ws_router.bot_mail import BotMail
@@ -915,7 +923,7 @@ def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias)
     monkeypatch.setattr(mail, 'targets', lambda: {'code': '代码高手'})
     def send(**kw):
         calls.append(kw)
-        return dict(id='abc', status='answered', to='code', answer='32')
+        return dict(id='abc', status=status, to='code', answer='32' if status == 'answered' else None)
     monkeypatch.setattr(mail, 'send', send)
     prompt = f'@{alias} 2**5?'
     agent.io.accepted_message = dict(text=prompt, client_message_id='d'*32)
@@ -923,9 +931,11 @@ def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias)
     monkeypatch.setattr(agent, 'execute_tool', lambda *args: pytest.fail('unexpected manager inference'))
     assert agent._direct_question('quote ' + prompt) is None
     assert agent._direct_question(prompt + ' extra') is None
-    assert agent._direct_question(prompt) == '32'
+    reply = agent._direct_question(prompt)
+    assert (zh if alias == '代码高手' else en) in reply.lower()
+    assert agent.current_session['messages'][-1]['content'] == reply
     assert calls == [dict(to='code', text='2**5?')]
-    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status='answered', to='code')
+    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status=status, to='code')
 
 
 def test_direct_mention_needs_one_unambiguous_recipient():

@@ -30,6 +30,27 @@ from ...plugins.coding_agents import AntigravityPlugin, ClaudeCodePlugin, CodexP
 from ...useful_tools.claude_code import ClaudeRestriction
 
 
+def _consultation_reply(receipt: dict, chinese: bool) -> str:
+    """Busy is a refusal before launch. A timeout may already have started a turn."""
+    if receipt.get('answer'):
+        return receipt['answer']
+    status = receipt.get('status')
+    if status == 'busy':
+        return ('问题未发出。请稍后再发。' if chinese else
+                'Your question was not sent. Try again later.')
+    if status == 'unavailable':
+        return ('对方不可用，问题未发出。请选择其他 Bot。' if chinese else
+                'This Bot is unavailable. Your question was not sent. Choose another Bot.')
+    if status == 'accepted':
+        return ('对方已接收问题。请到对方的对话里查看进度，无需重发。' if chinese else
+                'The Bot accepted your question. Check its chat for progress. No need to resend.')
+    if status == 'failed':
+        return ('未能取得答复。请先查看对方的对话记录。' if chinese else
+                'I could not retrieve the answer. Check the other chat first.')
+    return ('无法确认是否送达。请先查看对方的对话记录，避免重复发送。' if chinese else
+            'Delivery is unconfirmed. Check the other chat before resending.')
+
+
 class _NoOuterModel(LLM):
     """Metadata for Host/Agent plumbing; inference through this path is forbidden."""
 
@@ -124,8 +145,7 @@ class _NativeHostAgent(Agent):
             if directed:
                 slug, question = directed
                 receipt = mail.send(to=slug, text=question)
-                text = receipt.get('answer') or (
-                    '暂未收到回复。' if chinese else 'No reply received yet.')
+                text = _consultation_reply(receipt, chinese)
             else:
                 receipt = None
                 text = ('请用 @ 加一个可用的 Bot 名称，空格后写下问题。' if chinese else
