@@ -243,3 +243,57 @@ def test_voice_timeout_prefers_the_question_over_reply_format(monkeypatch):
     task = task_outline.format_intake(voice["outlineTitle"], voice["outlineNotes"])
     assert voice["outlineTitle"] == task["display_title"] == "首页应该怎么精简按钮？"
     assert "不要执行任何其他操作" in task["outline"]
+
+
+def test_split_edit_after_durable_recognition(tmp_path, monkeypatch):
+    from connectonion import audio_asr
+    from connectonion.rem import task_outline
+
+    speech = "Check date. Book room."
+    uploads, edits = [], []
+    monkeypatch.setattr(audio_asr, "asr", lambda path: uploads.append(path) or {"text": speech})
+    def suggest(text, **kwargs):
+        edits.append(text)
+        return {"title":"Plan meeting", "points":["Check date.", "Book room."]}
+    monkeypatch.setattr(task_outline, "_suggest", suggest)
+    request = dict(action="transcribe", purpose="task", split="1",
+                   audio=base64.b64encode(b"0000ftypdata").decode())
+    result = work.command(tmp_path, request, requester="phone")
+    assert not edits and result["text"] == speech
+    edit = dict(action="outline_task", ticket=result["outlineTicket"], text=speech)
+    for root, owner, content in [(tmp_path/"other", "phone", speech),
+                                 (tmp_path, "second", speech), (tmp_path, "phone", "New instructions")]:
+        fallback = work.command(root, dict(edit, text=content), requester=owner)
+        assert fallback["outlineTitle"] != "Plan meeting"
+        assert not edits
+    formatted = work.command(tmp_path, edit, requester="phone")
+    assert formatted["outlineTitle"] == "Plan meeting"
+    assert formatted == work.command(tmp_path, edit, requester="phone")
+    assert len(uploads) == len(edits) == 1
+    assert not work.rows(tmp_path)
+
+
+def test_duplicate_outline_while_editor_busy(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from connectonion.rem import task_dictation, task_outline
+
+    entered, release = Event(), Event()
+    edits = []
+    def suggest(text, **kwargs):
+        edits.append(text)
+        entered.set()
+        assert release.wait(5)
+        return {"title":"Plan meeting", "points":[text]}
+    monkeypatch.setattr(task_outline, "_suggest", suggest)
+    raw = "Book room."
+    ticket = task_dictation.recognize(tmp_path, "phone", raw)
+    edit = dict(action="outline_task", ticket=ticket, text=raw)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(work.command, tmp_path, edit, requester="phone")
+        assert entered.wait(5)
+        second = pool.submit(work.command, tmp_path, edit, requester="phone")
+        release.set()
+        assert first.result() == second.result()
+    assert edits == [raw]
+    assert work.rows(tmp_path) == []

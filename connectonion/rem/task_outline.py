@@ -44,7 +44,7 @@ def _key(root, title, notes):
     return (root, hashlib.sha256((title + "\n" + notes).encode()).digest())
 
 
-def outline(text: str, *, root: Path | None = None) -> dict[str, str]:
+def outline(text: str, *, root: Path | None = None, local_only: bool = False) -> dict[str, str]:
     from .work_supervisor import valid_label
     text = " ".join(text.split())
     points = re.split(r"(?<=[。！？；!?;])\s*|(?<=\.)\s+|(?<=[，,])\s*(?=再)|(?<=\S)(?=然后|接着|最后(?!一|的))", text)
@@ -55,7 +55,7 @@ def outline(text: str, *, root: Path | None = None) -> dict[str, str]:
     try:
         if len(text) >= 96:
             raw = "\n".join(f"{i}. {p.rstrip('，,') or p}" for i, p in enumerate(points, 1))
-            preview = summarize(raw)
+            preview = {} if local_only else summarize(raw)
             if preview:
                 title = preview["display_title"]
                 if root is not None:
@@ -70,7 +70,7 @@ def outline(text: str, *, root: Path | None = None) -> dict[str, str]:
                               p.endswith(("?", "？")) and re.search("怎么|如何|是否|哪", p)
                               and not re.search(r"[@#:/\[［]", p)), title)
             return {"outlineTitle": title, "outlineNotes": raw}
-        proposal = _suggest(text)
+        proposal = {} if local_only else _suggest(text)
         candidate = proposal["points"]
         name = proposal["title"].strip()
         if (isinstance(candidate, list) and 1 <= len(candidate) <= 32

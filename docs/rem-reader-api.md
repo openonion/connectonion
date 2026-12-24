@@ -216,3 +216,7 @@ A verified consultation adds consultation_id, consulted_bot and consultation_sta
 
 ### Stable receipt after a voice edit (#4173)
 For an outlined task, title remains the submitted title used for matching the local pending command. Render display_title and the numbered notes when outlined is true. The compose receipt includes the post-handoff edit revision when projection succeeds. Only owner review of a matched consultation can include specialist_reply (up to 4000 characters). Never copy the specialist's answer into list metadata or treat it as consent.
+
+### Task voice checkpoints (#4171)
+
+On the owner-only REM_WORK or loopback route, transcribe with purpose=task and split="1" returns text and an outlineTicket. Persist text before using outline_task with that ticket and text. Send no audio in this step. The ticket binds the owner, notebook and exact trimmed transcript. A second call shares the result during the ten-minute cache window (up to 32 entries). Missing or expired context only does local formatting without invoking a provider. Neither command creates or dispatches a task. Only compose with the recording's original key does that. Legacy transcribe responses can still include the full outline.
