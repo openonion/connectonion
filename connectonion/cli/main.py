@@ -1759,6 +1759,20 @@ def trust_level(
     handle_trust_level(address, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("ask", epilog=f'Example:  co trust ask "May I send Mira the demo schedule?" --global  |  co trust ask "Which report?" --option Short --option Long  |  co trust ask "May they read the calendar?" --who {EXAMPLE_ADDRESS} --json')
+def trust_ask(
+    question: str = typer.Argument(..., help="The question, as an agent would put it to you"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    who: Optional[str] = typer.Option(None, "--who", help="Judge it as a request from this address instead of from your own agent"),
+    json_output: bool = typer.Option(False, "--json", help="Print outcome, answer, basis and by as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    from .commands.trust_commands import handle_trust_ask, trust_target
+    handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
+
+
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
     address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
