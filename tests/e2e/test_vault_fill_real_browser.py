@@ -99,6 +99,9 @@ def acme(monkeypatch, tmp_path):
     server.shutdown()
     server.server_close()
     serving.join()
+    for thread in threading.enumerate():  # on Python 3.11 asyncio waits for the browser's driver in a thread
+        if thread.name.startswith("asyncio-waitpid"):
+            thread.join(timeout=20)
 
 
 async def _nowhere(browser, tmp_path):
