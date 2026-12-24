@@ -221,3 +221,10 @@ def test_interrupted_batch_is_removed(tmp_path, monkeypatch):
         work.with_files(tmp_path, "Review", json.dumps([
             dict(name=name, data="YQ==") for name in ("one", "two")]))
     assert not list(next(tmp_path.rglob("chat-files")).iterdir())
+
+
+def test_outline_refuses_reversed_restrictions(monkeypatch):
+    from connectonion.rem import task_outline
+    monkeypatch.setattr(task_outline, "_suggest", lambda *a, **k: dict(
+        title="处理草稿", points=["发送，不要保存。"]))
+    assert task_outline.summarize("1. 不要发送，只能保存。") == {}

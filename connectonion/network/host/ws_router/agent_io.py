@@ -485,6 +485,10 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
     """Submit to a seeded Bot on the Host event loop."""
     from ....rem.files import RemError
     from ..session.storage import session_owner
+    # A worker can finish during the disk read. Keep its accepted request
+    # until we have checked the durable history as well.
+    running = registry.get(session_id)
+    active = running if running and running.status == "running" else None
     record = storage.get(session_id)
     owner = session_owner(record)
     trust = routes.get("trust_agent")
@@ -492,13 +496,28 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
             and (local or requester and trust.is_admin(requester))):
         raise RemError("Bot turns require the Host admin who owns the session.")
     tag = {"client_message_id": client_message_id} if client_message_id else {}
-    running = registry.get(session_id)
+    if active and active.owner != owner:
+        raise RemError("Bot session owner changed.")
+    if client_message_id:
+        # The Host loop checks and registers a turn without yielding. A second
+        # device can be replaying the same refusal, even after the reply landed.
+        accepted = getattr(active.io, "accepted_message", None) if active else None
+        if accepted and accepted.get("client_message_id") == client_message_id:
+            return accepted["text"] == prompt
+        for row in reversed(record.session.get("messages", [])):
+            if row.get("role") == "user" and row.get("rem_client_message_id") == client_message_id:
+                return row.get("content") == prompt
     if running and running.status == "running":
         from ....rem.mail_decisions import RevisionTurn
         if isinstance(prompt, RevisionTurn) or isinstance(getattr(running.io, "draft_revision", None), RevisionTurn):
             return False
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
+
+        # Only the initial owner prompt can select a specialist. Steering an
+        # unrelated turn would both bypass routing and lose the retry identity.
+        if client_message_id and prompt.startswith("@bots/"):
+            return False
         if isinstance(running.io, BotApprovalIO) and (running.io.approval or running.io.internal_reply is not None):
             return False
         return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),

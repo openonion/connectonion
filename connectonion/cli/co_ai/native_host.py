@@ -30,6 +30,27 @@ from ...plugins.coding_agents import AntigravityPlugin, ClaudeCodePlugin, CodexP
 from ...useful_tools.claude_code import ClaudeRestriction
 
 
+def _consultation_reply(receipt: dict, chinese: bool) -> str:
+    """Busy is a refusal before launch. A timeout may already have started a turn."""
+    if receipt.get('answer'):
+        return receipt['answer']
+    status = receipt.get('status')
+    if status == 'busy':
+        return ('问题未发出。请稍后再发。' if chinese else
+                'Your question was not sent. Try again later.')
+    if status == 'unavailable':
+        return ('对方不可用，问题未发出。请选择其他 Bot。' if chinese else
+                'This Bot is unavailable. Your question was not sent. Choose another Bot.')
+    if status == 'accepted':
+        return ('对方已接收问题。请到对方的对话里查看进度，无需重发。' if chinese else
+                'The Bot accepted your question. Check its chat for progress. No need to resend.')
+    if status == 'failed':
+        return ('未能取得答复。请先查看对方的对话记录。' if chinese else
+                'I could not retrieve the answer. Check the other chat first.')
+    return ('无法确认是否送达。请先查看对方的对话记录，避免重复发送。' if chinese else
+            'Delivery is unconfirmed. Check the other chat before resending.')
+
+
 class _NoOuterModel(LLM):
     """Metadata for Host/Agent plumbing; inference through this path is forbidden."""
 
@@ -73,6 +94,13 @@ class _NativeHostAgent(Agent):
         if not hasattr(self, 'bot_card'):
             return prompt
         body, revision, session_id, root = self.bot_card
+        if (getattr(self, '_label_task', None) or getattr(self, '_rem_consultation', False)
+                or getattr(self, '_task_reply', False)):
+            return (f"{body}\nThe Host owns task updates and internal routing. Never invoke co rem, "
+                    "write task records or access notebook files or maintenance locks. "
+                    "For specialist advice use only the provided consultation channel. "
+                    "If unavailable report that limitation. Only an answered receipt confirms advice. "
+                    "Do not claim a transfer of ownership or infer permission for external actions.\n\n" + prompt)
         if thread and self.current_session.get('bot_card_rev') == revision:
             return prompt
         return (f"{body}\nWhen a Task needs the owner's decision, call connectonion.rem.task_records.ask "
@@ -124,8 +152,7 @@ class _NativeHostAgent(Agent):
             if directed:
                 slug, question = directed
                 receipt = mail.send(to=slug, text=question)
-                text = receipt.get('answer') or (
-                    '暂未收到回复。' if chinese else 'No reply received yet.')
+                text = _consultation_reply(receipt, chinese)
             else:
                 receipt = None
                 text = ('请用 @ 加一个可用的 Bot 名称，空格后写下问题。' if chinese else
@@ -145,9 +172,13 @@ class _NativeHostAgent(Agent):
             finally:
                 self.drafting_reply = False
         from ...rem.bot_files import output_folder
-        from ...rem.work_supervisor import title_task
+        from ...rem.work_supervisor import source_request, title_task
+        from ...rem.work import followup_reference, decision_reference
+        self._task_reply = bool(followup_reference(prompt) or decision_reference(prompt))
+        original_request = prompt
         self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
         if self._label_task:
+            prompt += source_request(self.bot_card[3], self._label_task)
             prompt += ("\n\nAfter your answer, append a final line: REM_TITLE: <short title>. "
                        "Use the request language and at most 28 characters. Name the action and distinguishing "
                        "subject from the request, including relevant expressions. Omit routing, private details, "
@@ -166,6 +197,8 @@ class _NativeHostAgent(Agent):
             mail = getattr(self.io, 'mail', None)
             original = self._runtime_prompt(thread, prompt)
             if folder and isinstance(mail, BotMail) and not mail.receipt and (targets := mail.targets()):
+                if self._label_task:
+                    mail.task_binding = (self._label_task, original_request)
                 transport = ('use the rem_consult tool' if self.provider == 'codex' else
                              'write only .rem-consult.json in the REM output folder')
                 prompt = (original + '\n\nIf the owner needs another Bot’s advice, ' + transport +

@@ -162,6 +162,23 @@ the same local or remote publication when their compact UTF-8 JSON fits in
 12 KiB. If absent, request `agenda` using the returned generation. Subsequent
 conditional reads retain their existing response shape.
 
+### Direct Bot questions
+
+A direct question from the owner to one specialist through the manager
+stores an assistant reply with a consultation receipt. Only `answered` means
+an answer arrived. A `busy` or `unavailable` refusal happens before launch.
+The owner can ask later or select another available Bot. After `accepted`,
+`unknown` or `failed`, check the specialist chat first. The manager does
+not automatically send the question a second time or promise a later reply.
+Use the receipt status for UI behavior. The localized text is for display.
+
+For a direct resend, use the busy consultation ID as the new client message
+ID. In a single owned Bot session, an identical accepted turn or retained
+message acknowledges that ID without starting another turn. Different text
+under the same ID is refused. New questions still use independent IDs.
+This check depends on the active Host or retained session history. There is
+no guarantee across separate Hosts or a crash before history is written.
+
 ### Bot attachment batches
 
 The owner may include up to five nonempty files totaling at most 3,000,000
@@ -181,3 +198,18 @@ No files are created during transfer. Closing the socket abandons its data.
 Only bot_commit with the same bot and a nonempty text submits the full batch.
 Recheck owner access on every operation and the Bot binding before dispatch.
 Do not retry a commit. Older clients can still use REM_BOT_SAY.
+
+### Dictated tasks before delivery
+
+Only transcription with purpose=task requests an outline. Regular dictation
+returns the original ASR result. For long recordings the Host can retain a
+short display proposal in a bounded process cache until the matching title
+and numbered input return. On a cache miss it can format locally. No model
+runs under the notebook write lock. The creation event retains the original
+title and notes. The manager sees the summary first and receives the source
+separately for checking constraints. The formatter cannot select a recipient,
+attach another page or authorize an action. References remain explicit.
+
+### Specialist receipts on personal handoffs (#4160)
+
+A verified consultation adds consultation_id, consulted_bot and consultation_status to the personal row. The assigned manager stays responsible. No external actions or change of ownership are authorized. A refused consultation returns blocked=interrupted, can_reply=true, response and revision. Only followup accepts that revision. An accepted or uncertain dispatch stays busy without redelivery. A matching late specialist answer returns consultation_status=late and specialist_reply in review. The projection stores receipt metadata only. Historical receipt events survive later ordinary follow-ups. A lost or permanently missing reply still needs investigation.
