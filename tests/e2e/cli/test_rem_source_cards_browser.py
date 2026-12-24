@@ -305,3 +305,110 @@ def test_wechat_window_recovers_in_place(project_page, width, scenario):
     assert reads == ["initial", "initial", "after", "after"]
     assert rows.count() == 28 and current.count() == 1
     assert "Saved messages" in status.inner_text()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("public", [False, True])
+def test_wechat_quote_return_updates_the_same_row(project_page, width, public):
+    page, _ = project_page
+    title = _live_chat(page, width)
+    row = page.locator(".deep-sources #src-3")
+    requests = []
+
+    def source(route):
+        requests.append(route.request.url)
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "Meet at the studio."})
+
+    page.route("**/rem/source?**", source)
+    title.click()
+    page.locator(".wechat-history [aria-current]").wait_for()
+    page.locator(".evidence-close").click()
+    assert title.evaluate("n => document.activeElement === n")
+    if public:
+        page.evaluate("setPrivacy('public', {save:false})", isolated_context=False)
+        assert "Meet at" not in row.inner_text()
+        assert "Ada" not in row.inner_text()
+        assert "Ada" not in row.locator(".cite").get_attribute("title")
+        assert "Ada" not in row.locator(".cite").get_attribute("aria-label")
+        assert "ada" not in row.evaluate("n => n.search", isolated_context=False)
+        assert "Meet at" not in row.text_content()
+        page.evaluate("setPrivacy('all', {save:false})", isolated_context=False)
+        assert "Meet at the studio." in title.inner_text()
+    else:
+        assert "Meet at the studio." in title.inner_text()
+        assert "Ada" in title.inner_text()
+        assert "not in this snapshot" not in row.locator(".cite").get_attribute("aria-label")
+        assert not row.locator(".src-cited").is_visible()
+        assert title.bounding_box()["height"] >= 44
+        title.click()
+        page.locator(".wechat-history [aria-current]").wait_for()
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("late", [True, False])
+def test_public_wechat_filter_ignores_private_notes_and_late_replies(project_page, late):
+    page, _ = project_page
+    title = _live_chat(page)
+    page.evaluate("""() => {
+      const r = byPath("projects/harbour.md");
+      r.text = r.text.replace("wechat:000000000003", "wechat:000000000003 — ConfidentialStudio");
+      for (let i = 4; i <= 23; i++) r.text += "\\n- [" + i + "] wechat:" + String(i).padStart(12, "0");
+      drawKeepingView(true);
+    }""", isolated_context=False)
+    assert "ConfidentialStudio" in title.inner_text()
+    held = []
+    page.route("**/rem/source?**", lambda route: held.append(route))
+    with page.expect_request("**/rem/source?**"):
+        title.click()
+    message = {"source": "wechat", "sender": "Ada", "excerpt": "Meet at the studio."}
+    if not late:
+        held[0].fulfill(json=message)
+        page.locator(".wechat-history [aria-current]").wait_for()
+        page.keyboard.press("Escape")
+    page.evaluate("setPrivacy('public',{save:false})", isolated_context=False)
+    if late:
+        held[0].fulfill(json=message)
+        page.wait_for_timeout(200)
+        assert not page.locator("#evidence-panel").is_visible()
+        assert not page.evaluate("Boolean(REM.source_context['wechat:000000000003'])", isolated_context=False)
+    row = page.locator(".deep-sources #src-3")
+    assert "ConfidentialStudio" not in row.inner_text()
+    assert "Meet at" not in page.locator("body").inner_text()
+    assert "Ada" not in row.locator(".cite").get_attribute("aria-label")
+    field = page.locator(".deep-sources input")
+    for needle in ("ConfidentialStudio", "Ada", "Meet at"):
+        field.fill(needle)
+        assert field.input_value() == needle
+        assert not row.is_visible()
+    field.fill("WeChat")
+    assert row.is_visible()
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_wechat_public_reopen_does_not_read_a_private_original(project_page, cached):
+    page, _ = project_page
+    title = _live_chat(page)
+    reads = []
+
+    def source(route):
+        reads.append(route.request.url)
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "Meet at the studio."})
+
+    page.route("**/rem/source?**", source)
+    if cached:
+        title.click()
+        page.locator(".wechat-history [aria-current]").wait_for()
+        page.keyboard.press("Escape")
+    page.evaluate("setPrivacy('public',{save:false})", isolated_context=False)
+    title.click()
+    page.wait_for_timeout(300)
+    panel = page.locator("#evidence-panel")
+    assert len(reads) == int(cached)
+    assert "Meet at" not in panel.text_content()
+    assert "Ada" not in panel.text_content()
+    assert "hidden" in panel.inner_text()
+    page.keyboard.press("Escape")
+    page.evaluate("setPrivacy('all',{save:false})", isolated_context=False)
+    title.click()
+    page.locator(".wechat-history [aria-current]").wait_for(timeout=4000)
+    assert len(reads) == 1

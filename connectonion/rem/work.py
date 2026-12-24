@@ -57,12 +57,16 @@ def _row(root, task):
     fields = dict(task["history"][0]["keys"])
     row = dict(id=task["id"], title=task["title"], done=task["status"] == "done")
     if _personal(task):
+        from .work_supervisor import projection
+        row.update(projection(task))
         request_key = task["source"][0].removeprefix(PREFIX)
         if re.fullmatch("[0-9a-f]{32}", request_key):
             row["request_key"] = request_key
     for key in ("planned", "notes"):
         if fields.get(key):
             row[key] = fields[key]
+    if fields.get("outline"):
+        row.update(outlined=True, notes=fields["outline"])
     if task["about"]:
         row["refs"] = task["about"]
     if fields.get("target"):
@@ -98,7 +102,7 @@ def _details(root, request):
         if (not isinstance(path, str) or not path.isprintable() or not path.endswith(".md")
                 or not book.exists(path)):
             raise RemError("Missing memory")
-    return dict(target=target, notes=" ".join(notes.split()), planned=planned, about=list(dict.fromkeys(refs)))
+    return dict(target=target, notes="\n".join(" ".join(line.split()) for line in notes.splitlines() if line.strip()), planned=planned, about=list(dict.fromkeys(refs)))
 
 
 def _queue(root, task, target, host, requester):
@@ -135,6 +139,8 @@ def _project_acceptance(root, task, target):
                     "bot": target, "instance": receipt["instance"], "host": receipt["host"]}))
                 tasks._save(root, current)
             _receipt(root, task["id"]).unlink(missing_ok=True)
+            # The hand event changes the edit revision before compose returns.
+            return _row(root, tasks.read(root, task["id"]))
     except (RemError, OSError):
         logging.getLogger(__name__).debug("Initial Bot handoff projection pending")
 
@@ -158,7 +164,8 @@ def _eligible(root, target, intent, host, authorized):
 
 def handoff_prompt(task):
     fields = dict(task["history"][0]["keys"])
-    return "\n".join(filter(None, [task["title"], fields.get("notes"), fields.get("planned"),
+    title = fields["display_title"] if fields.get("outline") else task["title"]
+    return "\n".join(filter(None, [title, fields.get("outline") or fields.get("notes"), fields.get("planned"),
         *["#" + path for path in task["about"]], f"REM Task {task['id']} · {fields['target']}"]))
 
 
@@ -171,8 +178,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
     if intent.get("host") != host:
         return row
     if row["delivery"] == "accepted":
-        _project_acceptance(root, task, target)
-        return row
+        return _project_acceptance(root, task, target) or row
     if row["delivery"] != "queued" or intent["state"] != "queued":
         return row
     if not _eligible(root, target, intent, host, authorized):
@@ -212,8 +218,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
     except (RemError, OSError, RuntimeError):
         accepted = None
     if acknowledged:
-        _project_acceptance(root, task, target)
-        return dict(row, sent=True, delivery="accepted")
+        return _project_acceptance(root, task, target) or dict(row, sent=True, delivery="accepted", stage="accepted")
     if accepted is False:
         _record(root, task, intent, "queued")
         return row
@@ -235,6 +240,23 @@ def retry_initial(root: Path, send: Callable | InitialSender, *, host: str = "",
 def command(root: Path, request: dict, send: Callable | InitialSender | None = None, *,
             host: str = "", requester: str = "", storage=None, registry=None) -> dict:
     action = request.get("action")
+    if action == "mail_status":
+        from .mail_decisions import live_progress, revision_status
+        revision, attempt = request.get("revision"), request.get("attempt")
+        if (not isinstance(revision, str) or not re.fullmatch("[a-f0-9]{64}", revision)
+                or not isinstance(attempt, str) or not re.fullmatch("[a-f0-9]{32}", attempt)):
+            raise RemError("Invalid revision receipt")
+        active = revision_status(root, revision)
+        running = active.get("attempt") == attempt and active.get("status") == "running"
+        if not running:
+            return {"status": "refresh"}
+        result = {"status": "running"}
+        if progress := live_progress(root, registry, active):
+            result["progress"] = progress
+        return result
+    if action == "revise_mail":
+        from .mail_decisions import request_revision
+        return request_revision(root, request, send, requester, host)
     if action == "mark":
         from .task_questions import mark
         state = request.get("state")
@@ -245,6 +267,9 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
     if action == "followup":
         from .work_review import followup
         return followup(root, request, send, storage, registry, host, requester)
+    if action == "outline_task":
+        from .task_dictation import edit
+        return edit(root, requester, request)
     if action == "transcribe":
         from ..audio_asr import asr
         audio = _decode(request.get("audio"))
@@ -253,7 +278,14 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "voice.m4a"
             path.write_bytes(audio)
-            return asr(path)
+            result = asr(path)
+        if request.get("purpose") == "task" and result.get("text", "").strip():
+            if request.get("split") == "1":
+                from .task_dictation import recognize
+                return {**result, "outlineTicket": recognize(root, requester, result["text"])}
+            from .task_outline import outline
+            return {**result, **outline(result["text"], root=root)}
+        return result
     # Wait out a short write without replaying a Bot dispatch.
     with maintenance_lock(root, wait=3.0):
         if action in ("create", "compose"):
@@ -272,11 +304,21 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
                             or any(fields.get(k, "") != details[k] for k in ("target", "planned", "notes"))):
                         raise RemError("Task already exists")
                     return _row(root, task)
+            if details["target"]:
+                from .work_supervisor import intake
+                from .task_outline import format_intake
+                details["display_title"] = intake(title.strip())
+                details.update(format_intake(title.strip(), details["notes"], root=root))
             line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source], **details})
             task = dict(id=tasks._new_id(), history=[line], context=[])
             if details["target"]:
                 # An intent can only be claimed with its committed creation event.
                 _queue(root, task, details["target"], host, requester)
+        elif action == "edit_task" and isinstance(request.get("task"), str):
+            from .work_supervisor import edit
+            task = tasks.read(root, request["task"])
+            edit(root, task, request)
+            return _row(root, tasks.read(root, task["id"]))
         elif action in ("review", "finish", "reopen") and isinstance(request.get("task"), str):
             task = tasks.read(root, request["task"])
             if action == "review" or task["bot"]:
@@ -364,10 +406,19 @@ def followup_reference(text: str) -> tuple[str, str] | None:
     return (match[1], match[2]) if match and body.strip() else None
 
 
+def clarification_message(text: str) -> str | None:
+    header, sep, message = text.partition("\nMessage: ")
+    pattern = (r"REM clarification t-[0-9A-Z]{26}#q[0-9]+ \{.*\}\n"
+               r"Keep the question open\. This is neither a decision nor authorization\.")
+    return message if sep and re.fullmatch(pattern, header) else None
+
+
 def display(text: str) -> str:
-    if followup_reference(text):
+    if message := clarification_message(text):
+        text = message
+    elif followup_reference(text):
         text = text.partition("\nReply: ")[2]
-    if decision_reference(text):
+    elif decision_reference(text):
         text = text.partition("\nReply: ")[2]
     body, sep, tail = text.rpartition("\nREM Task ")
     if body and sep and re.fullmatch(r"t-[0-9A-Z]{26} · bots/[a-z0-9]+(?:-[a-z0-9]+)*", tail):

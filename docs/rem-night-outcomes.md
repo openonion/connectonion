@@ -225,6 +225,7 @@ The catchup summary counts the pages still waiting in the notebook, also when a
 night was interrupted. It names the limit only when the round's page limit is
 what stopped it.
 
+
 ## Recovering an interrupted catchup
 
 A Codex workspace lookup can fail before the worker starts. REM keeps that task
@@ -245,3 +246,15 @@ to that list. When an update to a cited direct contact reaches the repair
 limit, REM can spend one additional writer turn on History alone. It checks
 the new claims against that chat and leaves the prior page intact if review
 fails. Check `parked` for a held page and its `recovery` command when available.
+
+## Reading the last background run
+
+Memory and Knowledge show an exception only while the most recent receipt warrants one.
+A retry in progress, a first routing failure, a failed retry, a general failure and
+unconfirmed task pickup have separate labels. A later successful receipt removes
+the notice. Existing entries remain readable.
+
+An authenticated mobile inbox carries only the optional state in
+`status.night_outcome`. Shared readers keep aggregate counts. Public snapshots
+omit the state. Worker diagnostics and paths mentioned by a failure stay local.
+The reader watches the last receipt even when the notebook has no new pages.

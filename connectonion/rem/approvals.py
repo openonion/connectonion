@@ -232,8 +232,10 @@ def _approve(root, ids, *, bodies=None, by='owner', release_at=None, revisions=N
                 raise RemError('This outcome is no longer current; reload Today')
             if item["kind"] == "reply":
                 saved = read_json(drafts.path(root, item["draft_id"]), {})
+                from .mail_decisions import check_sendable
+                check_sendable(root, saved)
                 revision = (revisions or {}).get(key)
-                if (revision or saved.get("reviewed")) and revision != drafts.mail_revision(saved):
+                if (revision or saved.get("reviewed") or saved.get("revision_result")) and revision != drafts.mail_revision(saved):
                     raise RemError("The draft changed. Reload before sending.")
             value = ACTIONS[item['kind']](root, item, (bodies or {}).get(key), release_at)
             results.append(_save(root, queue, {**value, 'by': by}))

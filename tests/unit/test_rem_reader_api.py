@@ -249,7 +249,7 @@ def test_live_actions_are_advertised_on_both_owner_transports(owner):
     status, _, data = get(owner, "todo")
     assert status == 200
     actions = json.loads(data)["actions"]
-    assert set(actions) == {"compose", "create", "finish", "followup", "reopen", "review", "transcribe"}
+    assert set(actions) == {"compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "transcribe", "outline_task"}
     assert ask(owner, "todo")["result"]["actions"] == actions
     assert get(owner, "todo", cookie="")[0] == 401
     assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]
@@ -345,6 +345,18 @@ def test_first_agenda_budget_counts_both_fields_in_utf8_bytes():
     full["todos"]["note"] += "x"
     assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
 
+def test_owner_settings_are_live_and_private(owner, monkeypatch):
+    from connectonion.rem import connections, reader_api
+    rows = [{"id": "gmail", "name": "Gmail", "state": "Read failed", "credential": "oauth"}]
+    monkeypatch.setattr(connections, "owner_inventory", lambda root: rows)
+    first = ask(owner, "settings")["result"]
+    assert first["connections"] == rows
+    assert not reader_api.read(owner, "settings", {}, remote=True)["connections"]
+    assert not request(owner, address="visitor", op="reader", version=1, resource="settings")["ok"]
+    assert not request(owner, authenticated=False, op="reader", version=1, resource="settings")["ok"]
+    rows.clear()
+    assert ask(owner, "settings", generation=first["generation"])["result"]["connections"] == []
+
 
 def test_settings_owner_device_summary_excludes_discovered_servers(owner, monkeypatch):
     from connectonion.rem import policy_own, reader_api
@@ -376,3 +388,23 @@ def test_device_metadata_failure_does_not_break_settings(owner, monkeypatch):
     response = ask(owner, "settings")
     assert response["ok"] and response["result"]["devices"] is None
     assert "private location" not in json.dumps(response)
+
+
+def test_night_receipt_alone_updates_phone_and_clears_on_recovery(owner):
+    from connectonion.rem.files import state_path, write_json
+    first = ask(owner, "inbox")["result"]
+    version = reader.reader_version(owner)
+    receipt = state_path(owner, "last-turn.json")
+    write_json(receipt, dict(started_at="2026-12-22T01:00:00Z", result="failed",
+                             exit_code=1, reason="PRIVATE_FAILURE_EXAMPLE"))
+    assert reader.reader_version(owner) != version
+    assert reader.refresh(owner, ("full", "remote"))
+    failed = ask(owner, "inbox", known=first["generation"])["result"]
+    assert failed["status"] == {"night_outcome": "failed"}
+    assert "PRIVATE_FAILURE_EXAMPLE" not in json.dumps(failed)
+    assert json.loads(get(owner, "inbox")[2])["status"] == failed["status"]
+    write_json(receipt, dict(started_at="2026-12-22T02:00:00Z", result="completed", accepted=1))
+    assert reader.refresh(owner, ("full", "remote"))
+    recovered = ask(owner, "inbox", known=failed["generation"])["result"]
+    assert recovered["status"] == {}
+    assert recovered["records"] == failed["records"]

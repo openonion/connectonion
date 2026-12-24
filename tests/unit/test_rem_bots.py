@@ -668,3 +668,338 @@ def test_handoff_queues_during_maintenance_then_delivers_once(root, monkeypatch)
     tasks.retry_bot_queue(root, send)
     tasks.retry_bot_queue(root, send)
     assert len(turns) == 1 and turns[0][1].startswith("Task t-")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dynamic, overlap", [(True, False), (False, False), (True, True), (False, True)])
+async def test_internal_consultation_returns_to_manager_without_answering_owner_question(
+        root, monkeypatch, dynamic, overlap):
+    import asyncio
+    import re
+    from pathlib import Path
+    import json
+    from types import SimpleNamespace
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.host.session.active import ActiveSessionRegistry
+    from connectonion.network.host.session.mode import HostPermissionPolicy
+    from connectonion.network.host.session.storage import SessionStorage
+    from connectonion.network.host.session.turn import input_handler
+    from connectonion.network.host.ws_router.agent_io import bot_turn
+    from connectonion.plugins import coding_agents
+    from connectonion.rem import task_questions
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, owner='fern', storage=storage)
+    registry = ActiveSessionRegistry()
+    factory = host_agent_factory(root.parent, root.parent, model='codex')
+    factory.rem_root = root
+    prompts = []
+
+    def provider(**kw):
+        prompt = kw['prompt']
+        prompts.append(prompt)
+        if len(prompts) == 1 and dynamic:
+            assert 'rem_consult' in prompt
+            result = kw['agent']._rem_mail.send(to='code', text='Check the patch')
+            assert result['answer'] == 'Patch reviewed'
+            answer = 'Review complete'
+        elif len(prompts) == 1:
+            folder = Path(json.loads(re.search(r'REM output folder: (.+)', prompt)[1]))
+            (folder / '.rem-consult.json').write_text(json.dumps({'to': 'code', 'text': 'Check the patch'}))
+            answer = 'Consulting'
+        elif len(prompts) == 2:
+            assert kw['agent']._rem_mail is None
+            assert kw['sandbox'] == 'read-only' and kw['approval'] == 'deny'
+            answer = 'Patch reviewed'
+        else:
+            answer = 'Review complete'
+        return json.dumps({'session_id': 'native-1', 'last_message': answer})
+
+    monkeypatch.setattr(coding_agents, '_run_codex', provider)
+
+    def ws_input(store, prompt, io, session, images, files, *, requester_address):
+        if session['session_id'] == 'bot-code':
+            progress = registry.get('bot-context-manager').io.bot_progress()
+            assert progress['phase'] == 'consulting' and progress['target'] == 'code'
+        return input_handler(factory, store, prompt, 60, session, io, requester={'address': requester_address,
+                             'level': 'admin'}, is_admin=True, mode_policy=HostPermissionPolicy())
+
+    routes = {'trust_agent': SimpleNamespace(is_admin=lambda who: who == 'fern'), 'ws_input': ws_input}
+    routes['rem_root'] = root
+    task = task_records.create(root, 'Review')['id']
+    task_records.ask(root, task, 'bots/code', 'Approve?', from_='bot-code')
+    before = task_questions.pending(root)
+    assert before
+    from functools import partial
+    from connectonion.network.host.rem_http import local_bot_sender
+
+    routes['bot_turn'] = partial(bot_turn, routes, storage, registry)
+    if overlap:
+        from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+        registry.register('bot-code', BotApprovalIO(root, 'bot-code'), None, owner='fern')
+    client_id = 'd'*32 if dynamic else None
+    response = await asyncio.to_thread(task_questions.say, root, 'bot-context-manager', 'Consult code',
+                                       local_bot_sender(routes, client_message_id=client_id))
+    assert response == {'sent': True}
+    sender = registry.get('bot-context-manager')
+    if overlap:
+        for _ in range(200):
+            if sender.io.consulting or not sender.thread.is_alive():
+                break
+            await asyncio.sleep(0.01)
+        assert sender.io.consulting == ('consulting', 'code')
+        from connectonion.network.host.ws_router.rem import _conversation
+        routes.update(bot_storage=storage, bot_registry=registry)
+        live = _conversation(routes, 'bots/context-manager', '', True)
+        if client_id:
+            assert live['messages'] == [
+                {'role': 'user', 'text': 'Consult code', 'client_message_id': client_id}
+            ]
+            again = _conversation(routes, 'bots/context-manager', live['message_cursor'], True)
+            assert again['messages'] == []
+        registry.mark_session_connected('bot-code')
+    await asyncio.to_thread(sender.thread.join, 10)
+    assert not sender.thread.is_alive()
+    assert len(prompts) == (2 if dynamic else 3)
+    assert 'REM internal message from bot-context-manager' in prompts[1]
+    assert '.rem-consult.json' not in prompts[1]
+    if not dynamic:
+        assert 'Patch reviewed' in prompts[2]
+    assert storage.get('bot-context-manager').result == 'Review complete'
+    assert storage.get('bot-code').result == 'Patch reviewed'
+    assert task_questions.pending(root) == before
+    receipt = await asyncio.to_thread(sender.io.mail.send, to='code', text='Check the patch')
+    assert receipt['status'] == 'answered' and receipt['id'] in prompts[1]
+    assert len(prompts) == (2 if dynamic else 3)
+    from connectonion.network.host.ws_router.rem import _conversation
+    routes.update(bot_storage=storage, bot_registry=registry)
+    history = _conversation(routes, 'bots/context-manager', '', True)
+    assert history['client_message_ids']
+    assert 'code' in history['consult_targets']
+    assert 'context-manager' not in history['consult_targets']
+    routes['trust_agent'].is_admin = lambda _: False
+    assert not _conversation(routes, 'bots/context-manager', '', True)['consult_targets']
+    if overlap and client_id:
+        delta = _conversation(routes, 'bots/context-manager', live['message_cursor'], True)
+        assert delta['messages'] == history['messages'][1:]
+        assert len(history['messages']) == 2
+    assert history['messages'][-2].get('client_message_id') == client_id
+    assert all('d'*32 not in prompt for prompt in prompts)
+    outgoing = bots.session_view(storage.get('bot-context-manager'))['messages'][-1]
+    assert outgoing['consultation'] == {'id': receipt['id'], 'to': 'code', 'status': 'answered'}
+    incoming = bots.session_view(storage.get('bot-code'))['messages'][-2]
+    assert incoming['from_bot'] == 'bot-context-manager' and incoming['message_id'] == receipt['id']
+    assert incoming['role'] != 'user' and 'Check the patch' in incoming['text']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('scenario', ['self', 'missing', 'foreign', 'busy', 'disabled', 'spoof'])
+async def test_consultation_refuses_unsafe_delivery(root, scenario):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.bot_mail import BotMail
+    from connectonion.network.host.session import SessionStorage
+
+    store = SessionStorage(root.parent / 'consult.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    source = SimpleNamespace(status='running', io=SimpleNamespace(approval=None))
+    active = {'bot-context-manager': source}
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda address: True))
+    mail = BotMail(asyncio.get_running_loop(), routes, store, active, 'bot-context-manager', 'fern')
+    source.io.mail = mail
+    if scenario == 'busy':
+        active['bot-code'] = SimpleNamespace(status='running')
+    if scenario == 'disabled':
+        edit(root, 'code', status='disabled')
+    if scenario == 'spoof':
+        source.io.mail = None
+    if scenario == 'foreign':
+        store.atomic_update('bot-code', lambda record: record.model_copy(
+            update={'session': {**record.session, 'owner': 'other'}}))
+    from connectonion.network.host.ws_router.bot_mail import consult_targets
+    advertised = consult_targets(dict(routes, bot_storage=store, bot_turn=True), 'bots/context-manager')
+    assert 'context-manager' not in advertised
+    if scenario in ('disabled', 'foreign'):
+        assert 'code' not in advertised
+    target = {'self': 'context-manager', 'missing': 'missing'}.get(scenario, 'code')
+    result = await asyncio.to_thread(mail.send, to=target, text='Review')
+    assert result['status'] == ('busy' if scenario == 'busy' else 'unavailable')
+    assert (await asyncio.to_thread(mail.send, to='product', text='Retry'))['status'] == 'limit'
+
+
+def test_only_a_control_file_can_request_consultation(tmp_path):
+    from connectonion.rem.bot_files import consultation
+    assert consultation(tmp_path, None) is None
+    for body in ('{}', 'bad json', '{"from":"owner","to":"code","text":"yes"}'):
+        (tmp_path / '.rem-consult.json').write_text(body)
+        assert consultation(tmp_path, None) == {'status': 'invalid'}
+        assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['free', 'stopped', 'replaced', 'disabled', 'sender_disabled', 'revoked', 'approval', 'expires'])
+async def test_consultation_during_last_moment_of_previous_turn(root, monkeypatch, change):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router import agent_io, bot_mail
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.active import ActiveSessionRegistry
+
+    store = SessionStorage(root.parent / 'wait.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    registry = ActiveSessionRegistry()
+    source = agent_io.BotApprovalIO(root, 'bot-context-manager')
+    target = agent_io.BotApprovalIO(root, 'bot-code')
+    registry.register('bot-context-manager', source, None, owner='fern')
+    registry.register('bot-code', target, None, owner='fern')
+    trust = SimpleNamespace(is_admin=lambda address: address == 'fern')
+    routes = dict(rem_root=root, trust_agent=trust)
+    source.mail = bot_mail.BotMail(asyncio.get_running_loop(), routes, store, registry,
+                                   'bot-context-manager', 'fern')
+    launches = []
+
+    def launch(*args, internal_reply, consultation):
+        launches.append(consultation)
+        internal_reply.set_result({'result': 'Ready'})
+
+    monkeypatch.setattr(agent_io, 'launch_session_turn', launch)
+    monkeypatch.setattr(bot_mail, 'BUSY_GRACE', 0.4)
+
+    def send():
+        return source.mail.send(to='code', text='Review')
+
+    pair = asyncio.gather(asyncio.to_thread(send), asyncio.to_thread(send))
+    for _ in range(100):
+        if source.consulting or pair.done():
+            break
+        await asyncio.sleep(0.005)
+    phase = source.consulting
+    assert not launches
+    if change == 'stopped':
+        source.request_interrupt()
+    if change == 'replaced':
+        registry.mark_session_running('bot-context-manager', agent_io.BotApprovalIO(root, 'bot-context-manager'), None)
+    if change == 'disabled':
+        edit(root, 'code', status='disabled')
+    if change == 'sender_disabled':
+        edit(root, 'context-manager', status='disabled')
+    if change == 'revoked':
+        trust.is_admin = lambda address: False
+    if change == 'approval':
+        target.approval = 'pending'
+    if change not in ('expires', 'approval'):
+        registry.mark_session_connected('bot-code')
+    first, second = await pair
+    assert first == second
+    if change == 'free':
+        assert first['status'] == 'answered'
+        assert len(launches) == 1 and launches[0]['id'] == first['id']
+        assert phase == ('consulting', 'code')
+        assert source.consulting == ('summarizing', 'code')
+    else:
+        assert first['status'] == ('busy' if change in ('expires', 'approval') else 'unavailable')
+        assert not launches and source.consulting is None
+
+
+@pytest.mark.parametrize('alias', ['代码高手', 'code'])
+@pytest.mark.parametrize('status,zh,en', [
+    ('answered', '32', '32'),
+    ('busy', '未发出', 'not sent'),
+    ('unavailable', '不可用', 'unavailable'),
+    ('accepted', '已接收', 'accepted'),
+    ('unknown', '无法确认', 'unconfirmed'),
+    ('failed', '未能取得', 'could not retrieve'),
+])
+def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias, status, zh, en):
+    from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    from connectonion.network.host.ws_router.bot_mail import BotMail
+
+    agent = NativeCodexHostAgent(root.parent, co_dir=root.parent / '.co')
+    agent.bot_card = ('Card', 'rev', 'bot-context-manager', root)
+    agent.io = BotApprovalIO(root, 'bot-context-manager')
+    mail = BotMail(None, {}, None, None, 'bot-context-manager', 'fern')
+    agent.io.mail = mail
+    calls = []
+    monkeypatch.setattr(mail, 'targets', lambda: {'code': '代码高手'})
+    def send(**kw):
+        calls.append(kw)
+        return dict(id='abc', status=status, to='code', answer='32' if status == 'answered' else None)
+    monkeypatch.setattr(mail, 'send', send)
+    prompt = f'@{alias} 2**5?'
+    agent.io.accepted_message = dict(text=prompt, client_message_id='d'*32)
+    agent.current_session = {'messages': [{'role': 'user', 'content': prompt}], 'trace': []}
+    monkeypatch.setattr(agent, 'execute_tool', lambda *args: pytest.fail('unexpected manager inference'))
+    assert agent._direct_question('quote ' + prompt) is None
+    assert agent._direct_question(prompt + ' extra') is None
+    reply = agent._direct_question(prompt)
+    assert (zh if alias == '代码高手' else en) in reply.lower()
+    assert agent.current_session['messages'][-1]['content'] == reply
+    assert calls == [dict(to='code', text='2**5?')]
+    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status=status, to='code')
+
+
+def test_direct_mention_needs_one_unambiguous_recipient():
+    from connectonion.network.host.ws_router.bot_mail import addressed_question
+    targets = {'code': '代码高手', 'review': '代码高手', 'news': 'code'}
+    assert addressed_question('@bots/code hi', targets) == ('code', 'hi')
+    assert addressed_question('@bots/code hi', {'news': 'bots/code'}) is None
+    for text in ['@代码高手 hi', '@code hi', '@removed hi', '@news', 'quote @news hi',
+                 '@news hi @code there', '@news ' + 'a'*4001]:
+        assert addressed_question(text, targets) is None
+
+
+def test_consultation_preserves_stop_handle_and_priority(root):
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    io = BotApprovalIO(root, 'bot-context_manager')
+    turn = io.bot_progress()['turn_id']
+    io.consulting = ('consulting', 'code')
+    progress = io.bot_progress()
+    assert progress['turn_id'] == turn
+    assert (progress['phase'], progress['target']) == ('consulting', 'code')
+    io.approval = {'id': 'pending'}
+    assert io.bot_progress()['phase'] == 'approval'
+    assert 'target' not in io.bot_progress()
+    io._interrupt_requested = True
+    assert io.bot_progress()['phase'] == 'stopping'
+    assert io.bot_progress()['turn_id'] == turn
+    assert 'target' not in io.bot_progress()
+
+@pytest.mark.parametrize("active", [True, False])
+def test_direct_question_replay_after_shared_refusal(root, monkeypatch, active):
+    from types import SimpleNamespace
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.ws_router import agent_io
+
+    store = SessionStorage(root.parent / 'duplicate.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    sid = 'bot-context-manager'
+    prompt = '@bots/code Check patch'
+    mid = 'a' * 32
+    io = agent_io.BotApprovalIO(root, sid)
+    io.accepted_message = dict(role='user', text=prompt, client_message_id=mid)
+    registry = {}
+    calls = []
+    monkeypatch.setattr(io, 'push_runtime_input', lambda packet: calls.append(packet))
+    monkeypatch.setattr(agent_io, 'launch_session_turn', lambda *a, **kw: calls.append(kw))
+    if active:
+        registry[sid] = SimpleNamespace(status='running', owner='fern', io=io)
+    else:
+        row = store.get(sid)
+        row.session['messages'] = [dict(role='user', content=prompt, rem_client_message_id=mid)]
+        store.save(row)
+        store = SessionStorage(store.path)
+
+    routes = dict(trust_agent=SimpleNamespace(is_admin=lambda who: who == 'fern'))
+    def send(text, tag):
+        return agent_io.bot_turn(routes, store, registry, sid, text, local=True, client_message_id=tag)
+
+    assert send(prompt, mid)
+    assert not calls
+    assert not send('@bots/code Different question', mid)
+    assert not calls
+    if active:
+        assert not send(prompt, 'b' * 32)
+        assert not calls
+    else:
+        assert send(prompt, 'b' * 32)
+        assert len(calls) == 1

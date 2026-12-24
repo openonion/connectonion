@@ -586,6 +586,18 @@ def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path
     assert 'You owe Fern a review' in reader.page_record(tmp_path, 'people/fern.md')['record']['text']
 
 
+def test_prepared_but_unsubmitted_pending_task_is_partial(tmp_path, monkeypatch):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(tmp_path)
+    task_id = 'native-' + '0' * 32
+    write_json(state_path(tmp_path, 'round.json'), {'pending': task_id})
+    next_task = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': task_id})
+    receipt = _turn_of(tmp_path, monkeypatch, [next_task])
+    assert receipt['result'] == 'partial' and receipt['accepted'] == 0
+    assert 'pending' in receipt['reason']
+
+
 def test_failed_workspace_discovery_survives_log_cleanup(tmp_path):
     from connectonion.rem.files import write_json
     from connectonion.rem import codex_exec
@@ -712,6 +724,7 @@ def test_turn_label_separates_retry_from_task_delivery():
     assert _turn_label(turn) == 'Codex retry in progress'
     assert 'still unreachable' in _turn_label(dict(turn, result='failed', failure_code='workspace_routing'))
     done = dict(turn, result='completed', exit_code=0)
+    assert 'pickup unconfirmed' in _turn_label(dict(done, reason='No co rem next was recorded in this turn'))
     assert _turn_label(dict(done, accepted=1)) == 'completed · exit 0 · retried Codex once'
 
 
@@ -750,18 +763,6 @@ def test_route_retry_rechecks_budget_and_progress(tmp_path, monkeypatch, case):
     assert len(calls) == (2 if case == 'empty_second' else 1)
     if case == 'empty_second':
         assert 'failure_code' not in read_json(state_path(tmp_path, 'last-turn.json'), {})
-
-
-def test_prepared_but_unsubmitted_pending_task_is_partial(tmp_path, monkeypatch):
-    from connectonion.rem.config import prepare
-    from connectonion.rem.files import write_json
-    prepare(tmp_path)
-    task_id = 'native-' + '0' * 32
-    write_json(state_path(tmp_path, 'round.json'), {'pending': task_id})
-    next_task = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': task_id})
-    receipt = _turn_of(tmp_path, monkeypatch, [next_task])
-    assert receipt['result'] == 'partial' and receipt['accepted'] == 0
-    assert 'pending' in receipt['reason']
 
 
 def test_earlier_submission_does_not_hide_a_later_unfinished_task(tmp_path, monkeypatch):

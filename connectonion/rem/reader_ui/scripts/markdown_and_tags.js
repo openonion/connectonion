@@ -402,6 +402,8 @@ function chipLabel(r, n) {
   const when = day ? fmtDate(day) : "";
   // A link is named by its site ("duckduckgo.com, Nov 17"), never "Https".
   if (isWebSource(id)) return [webSource(id, context).site, when].filter(Boolean).join(", ");
+  // Inline citation labels are outside the private message container.
+  if (kind === "wechat" && privacyLevel === "public") return t("WeChat");
   if (sourceUnnamed(id, context)) return [sourceChannel(id.split(":")[0]), when].filter(Boolean).join(", ");
   const label = [context && sourceSender(context), sourceChannel(kind), when].filter(Boolean);
   return label.join(", ") || t("source {n}", { n });

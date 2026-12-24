@@ -126,11 +126,26 @@ a newly retained original.
 The file reader and Apple private URL scheme rely on the excerpts supplied in
 the payload. This change adds no paired-device permissions or new endpoints.
 
-On the first non-shared inbox read (no known generation), the optional
-`initial_agenda` contains the complete `calendar` and `todos` fields from
-the same local or remote publication when their compact UTF-8 JSON fits in
-12 KiB. If absent, request `agenda` using the returned generation. Subsequent
-conditional reads retain their existing response shape.
+### Owner To Do offers (#3636)
+Owner To Do cards project single-select choices from the current ask and the exact prepared draft. Each group has id, prompt, mode, min, max and options with id, label, action. Older clients retain literal Bot replies. Runtime approval requests stay in the original session. A task mark closes the task without approving or delivering anything.
+
+The revise_mail work operation checks the original card, Bot instance, draft and decision revisions. The client sends answers as zero-based indices and selected_ids for structured fields. Repeating the same set returns the delivery receipt. Ambiguous delivery stays pending. This requests drafting only. Sending mail requires the separate owner approval path. Legacy history is never rewritten to refresh choices.
+
+### Returning a revised reply
+
+The owner Host binds a revision attempt to the current task, draft content and Bot instance. Acknowledgement means accepted for drafting only. An active attempt blocks approval of that version for up to five minutes. A late result cannot replace an intervening edit. Only body text may change. Preserve the owner-selected envelope and require a new explicit approval matching the returned revision. The current card exposes running_revision, failed_revision or revised_by with the opaque attempt ID when applicable. Never infer authorship from changed text alone.
+
+An owner may resume a failed option-only revision on a different client. Return revision_answers as option indices only for the same card, Bot binding, decision plan and draft revision. Never include a voice transcript in the recovery marker or substitute an incomplete set of answers for a request containing a voice note.
+
+A tracked revision acknowledges with tracking=true. Authenticated owners may read mail_status with the exact draft revision and attempt through REM_WORK or /rem/bots. A matching running attempt returns running. Otherwise return refresh for an authoritative card read. This call returns no content and never starts a Bot or forces a snapshot rebuild.
+
+While a matching live Bot revision runs, mail_status may include progress with phase and elapsed_seconds only. Never return a turn ID, approval data, inputs or provider output. Check the notebook, session and attempt before attributing progress. Do not infer completion or issue a second write from a phase.
+
+An owner email draft has type email and action reply, with provider, thread, in_reply_to, from, to, cc, bcc, subject, body, attachments and revision. In_reply_to identifies a provider message, not an address. The server owns reply threading, identity, and attachment bytes. Files remains a legacy metadata projection. Completion and dismissal are actions in the current choice group, never provider instructions.
+
+### Current mail options
+
+Use the existing choices array. A group with active=false retains context for editing previous answers or viewing the original draft. Only active groups are current questions. Treat a missing active flag on older hosts as true unless a revision is running. Running revisions expose no active action. A failed revision with a complete validated selection exposes one active recovery group with retry_revision, complete and ignore. Retry means a deliberate revise_mail request with the same card, draft revision, Bot binding, decision revision and original answers. It never means approve. Recheck the current attempt before offering recovery. A failed voice-only or stale request has no reusable answers. The legacy options array is never an authorization source.
 
 ### Paired device names
 
@@ -140,6 +155,30 @@ by verified owner edges. Names are labels, never stable identities or evidence
 of reachability. SSH discovery does not establish ownership. An absent field
 (older Host) or null (metadata unavailable) should preserve cached pairing.
 The field is omitted from the general reader and shared snapshots.
+
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.
+
+### Direct Bot questions
+
+A direct question from the owner to one specialist through the manager
+stores an assistant reply with a consultation receipt. Only `answered` means
+an answer arrived. A `busy` or `unavailable` refusal happens before launch.
+The owner can ask later or select another available Bot. After `accepted`,
+`unknown` or `failed`, check the specialist chat first. The manager does
+not automatically send the question a second time or promise a later reply.
+Use the receipt status for UI behavior. The localized text is for display.
+
+For a direct resend, use the busy consultation ID as the new client message
+ID. In a single owned Bot session, an identical accepted turn or retained
+message acknowledges that ID without starting another turn. Different text
+under the same ID is refused. New questions still use independent IDs.
+This check depends on the active Host or retained session history. There is
+no guarantee across separate Hosts or a crash before history is written.
 
 ### Bot attachment batches
 
@@ -177,3 +216,43 @@ across all its pages. Each render still applies its own privacy rules.
 The private Settings sheet uses a single labeled Connections row linking
 to the connections view. Its translated title belongs to the same label
 column as Interface language and Theme. The source action is separate.
+
+### Owner attachment transfer
+
+Only signed bot_session requests with a string message_cursor and message_page=true
+receive attachment_upload=1. Legacy views keep their original shape. Use REM_WORK
+bot_upload on one authenticated socket. Each request carries a new request ID,
+bot, byte offset, total UTF-8 length and a base64 part of the files JSON.
+At most 262144 bytes per part, 4020000 bytes total. Each ack returns received.
+No files are created during transfer. Closing the socket abandons its data.
+Only bot_commit with the same bot and a nonempty text submits the full batch.
+Recheck owner access on every operation and the Bot binding before dispatch.
+Do not retry a commit. Older clients can still use REM_BOT_SAY.
+
+### Dictated tasks before delivery
+
+Only transcription with purpose=task requests an outline. Regular dictation
+returns the original ASR result. For long recordings the Host can retain a
+short display proposal in a bounded process cache until the matching title
+and numbered input return. On a cache miss it can format locally. No model
+runs under the notebook write lock. The creation event retains the original
+title and notes. The manager sees the summary first and receives the source
+separately for checking constraints. The formatter cannot select a recipient,
+attach another page or authorize an action. References remain explicit.
+
+### Specialist receipts on personal handoffs (#4160)
+
+A verified consultation adds consultation_id, consulted_bot and consultation_status to the personal row. The assigned manager stays responsible. No external actions or change of ownership are authorized. A refused consultation returns blocked=interrupted, can_reply=true, response and revision. Only followup accepts that revision. An accepted or uncertain dispatch stays busy without redelivery. A matching late specialist answer returns consultation_status=late and specialist_reply in review. The projection stores receipt metadata only. Historical receipt events survive later ordinary follow-ups. A lost or permanently missing reply still needs investigation.
+
+### Stable receipt after a voice edit (#4173)
+For an outlined task, title remains the submitted title used for matching the local pending command. Render display_title and the numbered notes when outlined is true. The compose receipt includes the post-handoff edit revision when projection succeeds. Only owner review of a matched consultation can include specialist_reply (up to 4000 characters). Never copy the specialist's answer into list metadata or treat it as consent.
+
+### Task voice checkpoints (#4171)
+
+On the owner-only REM_WORK or loopback route, transcribe with purpose=task and split="1" returns text and an outlineTicket. Persist text before using outline_task with that ticket and text. Send no audio in this step. The ticket binds the owner, notebook and exact trimmed transcript. A second call shares the result during the ten-minute cache window (up to 32 entries). Missing or expired context only does local formatting without invoking a provider. Neither command creates or dispatches a task. Only compose with the recording's original key does that. Legacy transcribe responses can still include the full outline.
+
+## Busy task clarifications
+
+For a clarification sent through `REM_TASK_ANSWER` or `/rem/task-choice`, match the original task, revision and client_message_id before reading the receipt. A successful transport can carry an unsent result with `sent: false` and `blocked: "busy"`. This means the Host rejected this clarification before Bot admission while the same owner's Bot was running. It does not identify what the Bot is working on.
+
+Only that explicit refusal permits automatic retry with the exact original packet, including attachments and message ID, against the same Host. Retain the packet locally before sending. A timeout, malformed result, owner change or failed verification gives no such permission. Decisions and approvals never use this retry rule. The Host checks the current question and session at admission and keeps the original attachment paths across attempts. A previously uncertain attempt cannot become safe to replay just because another turn is now running.

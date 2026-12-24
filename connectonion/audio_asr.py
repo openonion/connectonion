@@ -27,6 +27,14 @@ class ASRError(ValueError):
     """A safe user-facing failure; never contains credentials or response bodies."""
 
 
+class ASRUnavailable(ASRError):
+    """A temporary upstream failure. A caller may retry the same recording."""
+
+
+class ASRLoginRequired(ASRError):
+    """Transcription needs the owner to restore provider access."""
+
+
 class ASRInterrupted(ASRError):
     """A resumable long recording with separately retained raw segment results."""
     def __init__(self, identifier, completed, *, cancelled=False, reason=None):
@@ -151,7 +159,7 @@ def _codex_headers() -> dict[str, str]:
         if account is not None and not _header_value(account):
             raise ValueError('invalid account')
     except (OSError, ValueError, AttributeError, TypeError):
-        raise ASRError('Codex file-backed ChatGPT login is unavailable. Next: codex login') from None
+        raise ASRLoginRequired('Codex file-backed ChatGPT login is unavailable. Next: codex login') from None
     headers = {'Authorization': f'Bearer {token}', 'originator': 'Codex Desktop',
                'User-Agent': 'ConnectOnion-ASR (Codex Desktop dictation adapter)'}
     if account:
@@ -182,7 +190,12 @@ def _codex(path: Path, language: str | None) -> str:
                                data={'language': language} if language else {}) as response:
                 if response.status_code != 200:
                     action = 'codex login' if response.status_code in (401, 403) else 'co asr --help'
-                    raise ASRError(f'Codex ASR HTTP {response.status_code}; no fallback. Next: {action}')
+                    failure = ASRError
+                    if response.status_code in (401, 403):
+                        failure = ASRLoginRequired
+                    elif response.status_code in (408, 429, 500, 502, 503, 504):
+                        failure = ASRUnavailable
+                    raise failure(f'Codex ASR HTTP {response.status_code}; no fallback. Next: {action}')
                 body = bytearray()
                 for chunk in response.iter_bytes():
                     body.extend(chunk)
@@ -192,6 +205,8 @@ def _codex(path: Path, language: str | None) -> str:
         if not isinstance(result, dict) or not isinstance(result.get('text'), str):
             raise ValueError('missing transcript')
         return result['text']
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
+        raise ASRUnavailable('Codex ASR temporarily unavailable. Next: co asr --help') from None
     except (httpx.HTTPError, OSError):
         raise ASRError('Codex ASR request failed; no automatic retry or fallback. Next: co asr --help') from None
     except (ValueError, UnicodeError) as error:

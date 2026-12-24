@@ -216,3 +216,14 @@ def test_authenticated_reader_reviews_upload_and_rejects_stale_send(host, monkey
     stale = json.dumps({"action": "send", "id": ID, "revision": edit["revision"]}).encode()
     monkeypatch.setattr(drafts, "mail_client", lambda *_: None)
     assert call(host.routes, "POST", "/rem/draft", cookie=cookie, body=stale)[0] == 409
+
+
+def test_mail_progress_read_is_owner_only_and_does_not_rebuild(host, monkeypatch):
+    from connectonion.rem import reader
+    builds = []
+    monkeypatch.setattr(reader, "owner_changed", lambda *a, **kw: builds.append(kw))
+    payload = json.dumps(dict(action="mail_status", revision="a"*64, attempt="a"*32)).encode()
+    assert call(host.routes, "POST", "/rem/bots", body=payload)[0] == 401
+    status, _, body = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}", body=payload)
+    assert status == 200 and json.loads(body) == {"status":"refresh"}
+    assert builds == []
