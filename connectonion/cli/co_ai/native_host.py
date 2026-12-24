@@ -124,8 +124,8 @@ class _NativeHostAgent(Agent):
     def _finish_native(self, prompt, thread, folder):
         from ...rem.bot_files import capture
         from ...rem.files import RemError
-        files = []
         label = None
+        files = []
         result = self.execute_tool(self.tool, {
             'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })
