@@ -490,7 +490,7 @@ def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=N
         client_message_id = uuid4().hex
     loop = asyncio.get_running_loop()
 
-    async def submit(session_id, prompt, verify, acknowledge):
+    async def submit(session_id, prompt, verify, acknowledge, message_id):
         if not routes.get("bot_turn"):
             from ...rem.files import RemError
             raise RemError("Bot sessions require a configured Host admin.")
@@ -500,12 +500,12 @@ def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=N
         if (retry or verify) and ensure and not ensure(session_id):
             return False
         registry = routes.get("bot_registry")
-        if retry and registry and (active := registry.get(session_id)) and active.status != "connected":
+        if (retry or (verify and message_id)) and registry and (active := registry.get(session_id)) and active.status != "connected":
             return False
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
             return False
-        extra = {"client_message_id": client_message_id} if client_message_id else {}
+        extra = {"client_message_id": message_id} if message_id else {}
         accepted = routes["bot_turn"](session_id, prompt, local=True, **extra)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.
@@ -514,8 +514,8 @@ def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=N
                 await loop.run_in_executor(writer, acknowledge)
         return accepted
 
-    def send(session_id, prompt, verify=None, acknowledge=None):
-        operation = submit(session_id, prompt, verify, acknowledge)
+    def send(session_id, prompt, verify=None, acknowledge=None, *, message_id=None):
+        operation = submit(session_id, prompt, verify, acknowledge, message_id or client_message_id)
         return asyncio.run_coroutine_threadsafe(operation, loop).result()
     return send
 
