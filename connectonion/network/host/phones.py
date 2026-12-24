@@ -128,7 +128,8 @@ def _visible(value):
         return {_visible(key): _visible(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_visible(item) for item in value]
-    if value is None or isinstance(value, (bool, int)):
+    # A longer number, or one with a point, goes as text: a phone would round it.
+    if value is None or isinstance(value, bool) or (isinstance(value, int) and abs(value) < 2 ** 53):
         return value
     text = (value if isinstance(value, str) else str(value)).replace("\r\n", "\n")
     shown = []

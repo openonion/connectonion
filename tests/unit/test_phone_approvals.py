@@ -248,6 +248,12 @@ class TestTheTextIsWhatItLooksLike:
         ask(host, {**APPROVAL, "arguments": {"to": "sam@example.com\u202emoc.live", "a\u200bb": "x\x1b[2K"}})
         assert body_of(host)["arguments"] == {"to": "sam@example.com⟨U+202E⟩moc.live", "a⟨U+200B⟩b": "x⟨U+001B⟩[2K"}
 
+    def test_an_amount_reaches_the_phone_digit_for_digit(self, host):
+        """Phones read numbers as 64-bit floats: 19.99 became 19.989999999999998 on an iPhone."""
+        ask(host, {**APPROVAL, "arguments": {"amount": 19.99, "wei": 10 ** 20 + 1, "count": 3, "urgent": True}})
+        assert body_of(host)["arguments"] == {
+            "amount": "19.99", "wei": "100000000000000000001", "count": 3, "urgent": True}
+
     def test_ordinary_text_stays_as_it_is(self, host):
         text = "Hi Sam,\n\n\t周二见 👩\u200d💻 می\u200cخواهم"
         ask(host, {**APPROVAL, "arguments": {"body": text.replace("\n", "\r\n")}})
