@@ -901,7 +901,15 @@ async def test_consultation_during_last_moment_of_previous_turn(root, monkeypatc
 
 
 @pytest.mark.parametrize('alias', ['代码高手', 'code'])
-def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias):
+@pytest.mark.parametrize('status,zh,en', [
+    ('answered', '32', '32'),
+    ('busy', '未发出', 'not sent'),
+    ('unavailable', '不可用', 'unavailable'),
+    ('accepted', '已接收', 'accepted'),
+    ('unknown', '无法确认', 'unconfirmed'),
+    ('failed', '未能取得', 'could not retrieve'),
+])
+def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias, status, zh, en):
     from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
     from connectonion.network.host.ws_router.agent_io import BotApprovalIO
     from connectonion.network.host.ws_router.bot_mail import BotMail
@@ -915,7 +923,7 @@ def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias)
     monkeypatch.setattr(mail, 'targets', lambda: {'code': '代码高手'})
     def send(**kw):
         calls.append(kw)
-        return dict(id='abc', status='answered', to='code', answer='32')
+        return dict(id='abc', status=status, to='code', answer='32' if status == 'answered' else None)
     monkeypatch.setattr(mail, 'send', send)
     prompt = f'@{alias} 2**5?'
     agent.io.accepted_message = dict(text=prompt, client_message_id='d'*32)
@@ -923,9 +931,11 @@ def test_explicit_consultation_skips_manager_inference(root, monkeypatch, alias)
     monkeypatch.setattr(agent, 'execute_tool', lambda *args: pytest.fail('unexpected manager inference'))
     assert agent._direct_question('quote ' + prompt) is None
     assert agent._direct_question(prompt + ' extra') is None
-    assert agent._direct_question(prompt) == '32'
+    reply = agent._direct_question(prompt)
+    assert (zh if alias == '代码高手' else en) in reply.lower()
+    assert agent.current_session['messages'][-1]['content'] == reply
     assert calls == [dict(to='code', text='2**5?')]
-    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status='answered', to='code')
+    assert agent.current_session['messages'][-1]['rem_receipt'] == dict(id='abc', status=status, to='code')
 
 
 def test_direct_mention_needs_one_unambiguous_recipient():
@@ -953,3 +963,43 @@ def test_consultation_preserves_stop_handle_and_priority(root):
     assert io.bot_progress()['phase'] == 'stopping'
     assert io.bot_progress()['turn_id'] == turn
     assert 'target' not in io.bot_progress()
+
+@pytest.mark.parametrize("active", [True, False])
+def test_direct_question_replay_after_shared_refusal(root, monkeypatch, active):
+    from types import SimpleNamespace
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.ws_router import agent_io
+
+    store = SessionStorage(root.parent / 'duplicate.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    sid = 'bot-context-manager'
+    prompt = '@bots/code Check patch'
+    mid = 'a' * 32
+    io = agent_io.BotApprovalIO(root, sid)
+    io.accepted_message = dict(role='user', text=prompt, client_message_id=mid)
+    registry = {}
+    calls = []
+    monkeypatch.setattr(io, 'push_runtime_input', lambda packet: calls.append(packet))
+    monkeypatch.setattr(agent_io, 'launch_session_turn', lambda *a, **kw: calls.append(kw))
+    if active:
+        registry[sid] = SimpleNamespace(status='running', owner='fern', io=io)
+    else:
+        row = store.get(sid)
+        row.session['messages'] = [dict(role='user', content=prompt, rem_client_message_id=mid)]
+        store.save(row)
+        store = SessionStorage(store.path)
+
+    routes = dict(trust_agent=SimpleNamespace(is_admin=lambda who: who == 'fern'))
+    def send(text, tag):
+        return agent_io.bot_turn(routes, store, registry, sid, text, local=True, client_message_id=tag)
+
+    assert send(prompt, mid)
+    assert not calls
+    assert not send('@bots/code Different question', mid)
+    assert not calls
+    if active:
+        assert not send(prompt, 'b' * 32)
+        assert not calls
+    else:
+        assert send(prompt, 'b' * 32)
+        assert len(calls) == 1
