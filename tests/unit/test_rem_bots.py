@@ -700,7 +700,7 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
             (folder / '.rem-consult.json').write_text(json.dumps({'to': 'code', 'text': 'Check the patch'}))
             answer = 'Consulting'
         elif len(prompts) == 2:
-            assert kw['sandbox'] == 'read-only'
+            assert kw['sandbox'] == 'read-only' and kw['approval'] == 'deny'
             answer = 'Patch reviewed'
         else:
             answer = 'Review complete'
@@ -709,6 +709,9 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     monkeypatch.setattr(coding_agents, '_run_codex', provider)
 
     def ws_input(store, prompt, io, session, images, files, *, requester_address):
+        if session['session_id'] == 'bot-code':
+            progress = registry.get('bot-context-manager').io.bot_progress()
+            assert progress['phase'] == 'consulting' and progress['target'] == 'code'
         return input_handler(factory, store, prompt, 60, session, io, requester={'address': requester_address,
                              'level': 'admin'}, is_admin=True, mode_policy=HostPermissionPolicy())
 

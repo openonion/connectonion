@@ -257,7 +257,7 @@ class CodexPlugin(_CodingAgentPlugin):
 
     def _policy(self, agent) -> tuple[str, str, PermissionMode]:
         if _internal_consultation(agent):
-            return "read-only", "manual", PermissionMode.READ_ONLY
+            return "read-only", "deny", PermissionMode.READ_ONLY
         if not self.use_host_permissions:
             sandbox, approval = {
                 PermissionMode.READ_ONLY: ("read-only", "manual"),

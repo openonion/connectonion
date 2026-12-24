@@ -323,7 +323,7 @@ class BotApprovalIO(WebSocketIO):
     def __init__(self, root, session_id):
         super().__init__()
         self.root, self.session_id = root, session_id
-        self.internal_reply = self.mail = None
+        self.internal_reply = self.mail = self.consulting = None
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
@@ -340,8 +340,11 @@ class BotApprovalIO(WebSocketIO):
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.
-        return {"phase": "approval" if self.approval else self._phase,
-                "elapsed_seconds": int(time.monotonic() - self._started)}
+        progress = {"phase": "approval" if self.approval else self._phase,
+                    "elapsed_seconds": int(time.monotonic() - self._started)}
+        if not self.approval and (consulting := self.consulting):
+            progress.update(phase=consulting[0], target=consulting[1])
+        return progress
 
     def send(self, event):
         if event.get("type") == "approval_needed":
