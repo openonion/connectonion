@@ -213,3 +213,6 @@ attach another page or authorize an action. References remain explicit.
 ### Specialist receipts on personal handoffs (#4160)
 
 A verified consultation adds consultation_id, consulted_bot and consultation_status to the personal row. The assigned manager stays responsible. No external actions or change of ownership are authorized. A refused consultation returns blocked=interrupted, can_reply=true, response and revision. Only followup accepts that revision. An accepted or uncertain dispatch stays busy without redelivery. A matching late specialist answer returns consultation_status=late and specialist_reply in review. The projection stores receipt metadata only. Historical receipt events survive later ordinary follow-ups. A lost or permanently missing reply still needs investigation.
+
+### Stable receipt after a voice edit (#4173)
+For an outlined task, title remains the submitted title used for matching the local pending command. Render display_title and the numbered notes when outlined is true. The compose receipt includes the post-handoff edit revision when projection succeeds. Only owner review of a matched consultation can include specialist_reply (up to 4000 characters). Never copy the specialist's answer into list metadata or treat it as consent.

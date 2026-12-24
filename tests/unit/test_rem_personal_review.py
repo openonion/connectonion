@@ -400,10 +400,16 @@ def test_spoken_task_formatted_before_first_dispatch(case):
         "1. 产品首页太乱了", "2. 请把待办整理一下", "3. 不要发布。", "4. 保留原始记录。"]
     task = task_records.read(case.root, row["id"])
     assert dict(task["history"][0]["keys"])["notes"] == raw
-    assert row["title"] == row["display_title"]
+    assert row["title"] == request["title"] and row["outlined"] is True
     assert calls == [("bot-code", work.handoff_prompt(task))]
-    assert calls[0][1].startswith(row["title"]+"\n"+row["notes"])
+    assert calls[0][1].startswith(row["display_title"]+"\n"+row["notes"])
     assert text[:40] not in calls[0][1]
+    work.command(case.root, dict(action="edit_task", task=row["id"], title="整理首页",
+                                 revision=row["edit_revision"]))
+    updated = next(item for item in work.rows(case.root) if item["id"] == row["id"])
+    assert updated["display_title"] == "整理首页"
+    assert (updated["title"], updated["request_key"], updated["bot"]) == (
+        request["title"], request["key"], request["bot"])
     assert work.command(case.root, request, send)["id"] == row["id"]
     assert len(calls) == 1
 
@@ -467,6 +473,7 @@ def test_specialist_receipt_on_same_task(case, status):
         assert work.rows(case.root)[0]["stage"] == "review"
     elif status == "answered":
         assert row["stage"] == "review" and case.run()["action"] == "finish"
+        assert case.run()["specialist_reply"] == "Advice"
     else:
         assert row["stage"] == "interrupted"
         failed = case.run()

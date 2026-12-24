@@ -228,3 +228,18 @@ def test_outline_refuses_reversed_restrictions(monkeypatch):
     monkeypatch.setattr(task_outline, "_suggest", lambda *a, **k: dict(
         title="处理草稿", points=["发送，不要保存。"]))
     assert task_outline.summarize("1. 不要发送，只能保存。") == {}
+
+
+def test_voice_timeout_prefers_the_question_over_reply_format(monkeypatch):
+    from connectonion.rem import task_outline
+
+    def unavailable(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(task_outline, "_suggest", unavailable)
+    raw = ("呃我现在有一个想法，就是首页呢，按钮太多了，有添加任务，有日历，还有设置，用户很难第一眼看清应该先点哪里。"
+           "然后这个事情啊，麻烦你咨询一下产品大师 product，首页应该怎么精简按钮？等他回答后，给我一句话的建议，不要执行任何其他操作。")
+    voice = task_outline.outline(raw)
+    task = task_outline.format_intake(voice["outlineTitle"], voice["outlineNotes"])
+    assert voice["outlineTitle"] == task["display_title"] == "首页应该怎么精简按钮？"
+    assert "不要执行任何其他操作" in task["outline"]

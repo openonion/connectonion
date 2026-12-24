@@ -64,7 +64,7 @@ def _consultation(storage, sid, record, receipt):
                   and turn["content"].strip()):
                 if status != "answered":
                     return dict(fields, consultation_status="late", specialist_reply=turn["content"][:4000])
-                return dict(fields, consultation_status="answered")
+                return dict(fields, consultation_status="answered", specialist_reply=turn["content"][:4000])
     if status not in ("accepted", "unknown", "failed", "busy", "unavailable", "invalid", "limit"):
         status = "unverified"
     return dict(fields, consultation_status=status)
