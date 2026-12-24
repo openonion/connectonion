@@ -63,6 +63,12 @@ def outline(text: str, *, root: Path | None = None) -> dict[str, str]:
                         _previews[_key(root, title, raw)] = preview
                         if len(_previews) > 32:
                             _previews.popitem(last=False)
+            elif title.startswith(("呃", "嗯", "就是", "我现在")):
+                # Prefer the owner's actual question over a reply-format instruction.
+                candidates = (part.strip() for line in points for part in re.split("[，,]", line))
+                title = next((p for p in candidates if 6 <= len(p) <= 28 and
+                              p.endswith(("?", "？")) and re.search("怎么|如何|是否|哪", p)
+                              and not re.search(r"[@#:/\[［]", p)), title)
             return {"outlineTitle": title, "outlineNotes": raw}
         proposal = _suggest(text)
         candidate = proposal["points"]

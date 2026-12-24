@@ -66,7 +66,7 @@ def _row(root, task):
         if fields.get(key):
             row[key] = fields[key]
     if fields.get("outline"):
-        row.update(title=row.get("display_title", task["title"]), notes=fields["outline"])
+        row.update(outlined=True, notes=fields["outline"])
     if task["about"]:
         row["refs"] = task["about"]
     if fields.get("target"):
@@ -139,6 +139,8 @@ def _project_acceptance(root, task, target):
                     "bot": target, "instance": receipt["instance"], "host": receipt["host"]}))
                 tasks._save(root, current)
             _receipt(root, task["id"]).unlink(missing_ok=True)
+            # The hand event changes the edit revision before compose returns.
+            return _row(root, tasks.read(root, task["id"]))
     except (RemError, OSError):
         logging.getLogger(__name__).debug("Initial Bot handoff projection pending")
 
@@ -176,8 +178,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
     if intent.get("host") != host:
         return row
     if row["delivery"] == "accepted":
-        _project_acceptance(root, task, target)
-        return row
+        return _project_acceptance(root, task, target) or row
     if row["delivery"] != "queued" or intent["state"] != "queued":
         return row
     if not _eligible(root, target, intent, host, authorized):
@@ -217,8 +218,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
     except (RemError, OSError, RuntimeError):
         accepted = None
     if acknowledged:
-        _project_acceptance(root, task, target)
-        return dict(row, sent=True, delivery="accepted", stage="accepted")
+        return _project_acceptance(root, task, target) or dict(row, sent=True, delivery="accepted", stage="accepted")
     if accepted is False:
         _record(root, task, intent, "queued")
         return row
