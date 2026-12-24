@@ -15,6 +15,7 @@ from rich.console import Console
 from ...network.host import phones
 from ...network.trust.tools import get_self_address
 from ...project import project_co_dir
+from .trust_commands import _print_targeted_tip
 
 console = Console()
 
@@ -61,16 +62,18 @@ def handle_phone_pair(co_dir=None, wait: bool = True) -> None:
 def handle_phone_list(co_dir=None) -> None:
     paired = phones.load(_directory(co_dir))
     if not paired:
-        console.print("No phone is paired. Next: co trust phone")
+        console.print("No phone is paired.")
+        _print_targeted_tip("Pair one: co trust phone", co_dir)
         return
     for number, (address, entry) in enumerate(paired.items(), 1):
         day = time.strftime("%Y-%m-%d", time.localtime(entry["paired_at"]))
         console.print(f"{number}  {entry['name']}  code {phones.check_code(entry['approval_key'])}  "
                       f"paired {day}  {address}", markup=False, soft_wrap=True)
+    _print_targeted_tip("Stop one from answering: co trust phone remove <row>", co_dir)
 
 
 def handle_phone_remove(phone: str, co_dir=None) -> None:
-    co_dir = _directory(co_dir)
+    chosen, co_dir = co_dir, _directory(co_dir)
     paired = phones.load(co_dir)
     addresses = list(paired)
     if phone.isdigit() and 1 <= int(phone) <= len(addresses):
@@ -82,3 +85,4 @@ def handle_phone_remove(phone: str, co_dir=None) -> None:
         raise typer.Exit(1)
     phones.remove(co_dir, found[0])
     console.print(f"[green]✓[/green] Removed: {paired[found[0]]['name']}. It can't see or answer questions any more.")
+    _print_targeted_tip("See who is left: co trust phone list", chosen)
