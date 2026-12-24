@@ -400,7 +400,15 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a5
+## Current Version: 1.9.9a6
+
+Preview 1.9.9a6 ships what landed on main after 1.9.9a5, including the handoff send that no longer waits on a managed model (#4117). The calling agent writes the report and passes `--report`. From a plain terminal, `send` fills a short report from the conversation.
+
+It also carries experimental connectors, `co gsc`, `co gmail send --at`, Gmail and Outlook `--since` listing the whole window, `co browser` tab and typing fixes, and REM notebook, catchup, citation and Bot recovery work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a6.md).
+
+- 1.9.9a6 (handoff report #4117, #4019; connectors #3932, #3933, #3934, #3926; `co gsc` #3972; mail #3996, #4062; browser #4034, #4040, #4050, #4063, #4064; REM and Host work merged since 1.9.9a5).
+
+## Previous preview: 1.9.9a5
 
 Preview 1.9.9a5 fixes what a real-account smoke test of 1.9.9a4 found (#3786):
 - A WhatsApp send with no text now says so instead of failing as `'text'`.

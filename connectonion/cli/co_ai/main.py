@@ -236,6 +236,7 @@ def start_server(
 
     session_agent.bot_engine_restricted = lambda: native_host.configured_restriction(co_dir) is not None
     session_agent.per_session = True
+    session_agent.started_by = 'co ai'   # what the port-taken message tells the owner to run
     session_agent.rem_root = global_config_dir() / 'rem'
 
     def run_watch_turn(event):

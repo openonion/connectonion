@@ -197,6 +197,10 @@ class FakeContext:
         self.closed = False
         self.cookies_added = []
         self.storage_paths = []
+        self.service_workers = []   # a real context lists its extension workers; this one loaded none
+
+    async def wait_for_event(self, event, predicate=None, timeout=None):
+        raise TimeoutError(f"no {event} within {timeout} ms")
 
     async def new_page(self):
         page = self.page_factory(len(self.pages_created) + 1)
@@ -896,6 +900,7 @@ async def test_keyboard_type_uses_runtime_clipboard_lock_and_exact_result(monkey
     browser = async_mod.AsyncBrowserCore()
     browser.browser = FakeContext()
     browser._pages[None] = FakePage()
+    browser._pages[None].focused = {"tag": "input", "is_editable": True, "sensitive": False}
     calls = []
 
     async def type_text(page, text, lock, human):
@@ -1671,3 +1676,137 @@ async def test_bound_close_releases_only_that_session_tab():
     assert browser._pages["A"] is page_a
     assert page_a.closed is False
     assert browser.browser is not None
+
+
+class FocusPage(FakePage):
+    """A page that answers the #2899 focus-mark scripts like a browser would."""
+
+    def __init__(self):
+        super().__init__()
+        self.focused = {"tag": "input", "is_editable": True, "sensitive": False}
+        self.mark = None
+        self.focus_moved = False
+
+    async def evaluate(self, script, arg=None):
+        if "__coFocusMark = " in script:
+            if not self.focused.get("is_editable"):
+                return False
+            self.mark = arg
+            self.focus_moved = False
+            return True
+        if "const mark = window.__coFocusMark" in script:
+            return self.mark == arg and not self.focus_moved
+        return await super().evaluate(script, arg)
+
+
+def _focus_browser(monkeypatch, page):
+    browser = async_mod.AsyncBrowserCore()
+    browser.browser = FakeContext()
+    browser._pages[None] = page
+    typed = []
+
+    async def click(_page, x, y, **_kwargs):
+        return None
+
+    async def type_text(_page, text, lock, human):
+        typed.append(text)
+        return "pasted"
+
+    async def sleep(_delay):
+        return None
+
+    monkeypatch.setattr(async_mod.humanize, "click", click)
+    monkeypatch.setattr(async_mod.humanize, "type_text", type_text)
+    monkeypatch.setattr(async_mod.asyncio, "sleep", sleep)
+    return browser, typed
+
+
+@pytest.mark.asyncio
+async def test_keyboard_type_refuses_when_focus_is_not_editable(monkeypatch):
+    page = FocusPage()
+    page.focused = {"tag": "body", "is_editable": False, "sensitive": False}
+    browser, typed = _focus_browser(monkeypatch, page)
+
+    result = await browser.keyboard_type("hello")
+
+    assert result.startswith("Refused to type: the focused element is not editable")
+    assert typed == []
+
+
+@pytest.mark.asyncio
+async def test_keyboard_type_after_click_types_when_focus_stayed(monkeypatch):
+    page = FocusPage()
+    browser, typed = _focus_browser(monkeypatch, page)
+
+    assert await browser.mouse_click(20, 30) == "Clicked at (20, 30)"
+    assert page.mark
+    result = await browser.keyboard_type("hello")
+
+    assert result.startswith("Typed: 'hello'")
+    assert typed == ["hello"]
+
+
+@pytest.mark.asyncio
+async def test_keyboard_type_after_click_refuses_when_focus_moved(monkeypatch):
+    page = FocusPage()
+    browser, typed = _focus_browser(monkeypatch, page)
+
+    await browser.mouse_click(20, 30)
+    page.focus_moved = True  # another field took focus before the text went in
+    result = await browser.keyboard_type("hello")
+
+    assert result.startswith("Refused to type: focus moved away from the field you just clicked")
+    assert typed == []
+    # The refusal does not linger: clicking the field again lets typing through.
+    await browser.mouse_click(20, 30)
+    assert (await browser.keyboard_type("hello")).startswith("Typed: 'hello'")
+
+
+@pytest.mark.asyncio
+async def test_keyboard_type_skips_mark_check_when_another_step_came_between(monkeypatch):
+    page = FocusPage()
+    browser, typed = _focus_browser(monkeypatch, page)
+
+    await browser.mouse_click(20, 30)
+    await browser.keyboard_press("Tab")  # a deliberate move to the next field
+    page.focus_moved = True
+    result = await browser.keyboard_type("hello")
+
+    assert result.startswith("Typed: 'hello'")
+    assert typed == ["hello"]
+
+
+class CdpContext(FakeContext):
+    def __init__(self):
+        super().__init__()
+        self.cdp_calls = []
+
+    async def new_cdp_session(self, page):
+        context = self
+
+        class Session:
+            async def send(self, method, params):
+                context.cdp_calls.append((page, method, params))
+
+        return Session()
+
+
+@pytest.mark.asyncio
+async def test_background_tabs_keep_focus_on_system_chrome_only():
+    browser = async_mod.AsyncBrowserCore()
+    page = FakePage()
+    page.context = CdpContext()
+
+    await browser._keep_focus_in_background(page)
+    assert page.context.cdp_calls == [
+        (page, "Emulation.setFocusEmulationEnabled", {"enabled": True})
+    ]
+
+    browser._paid_run = object()
+    page.context.cdp_calls.clear()
+    await browser._keep_focus_in_background(page)
+    assert page.context.cdp_calls == []
+
+    browser._paid_run = None
+    page.context = FakeContext()  # a driver without CDP sessions
+    await browser._keep_focus_in_background(page)

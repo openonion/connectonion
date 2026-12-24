@@ -1,4 +1,5 @@
 """Previously a transient workspace lookup ended the night before a turn started."""
+import ssl
 from unittest.mock import Mock
 
 import pytest
@@ -86,3 +87,15 @@ def test_retry_respects_overnight_cutoff(monkeypatch, tmp_path):
     with pytest.raises(runner.WorkspaceUnavailable, match='deferred'):
         schedule._run_one(tmp_path, Mock(TaskFault=ValueError), runner, task, {}, {})
     work.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", [ConnectionResetError(), TimeoutError(), ssl.SSLEOFError()])
+def test_gmail_profile_retries_socket_failures(monkeypatch, failure):
+    from connectonion.useful_tools.gmail import Gmail
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    gmail = Gmail.__new__(Gmail)
+    gmail._get_service = Mock()
+    fetch = gmail._get_service().users().getProfile.return_value.execute
+    fetch.side_effect = [failure, {'emailAddress': 'me@example.test'}]
+    assert gmail.get_account_email() == 'me@example.test'
+    assert fetch.call_count == 2

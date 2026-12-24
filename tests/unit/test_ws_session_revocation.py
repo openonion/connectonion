@@ -13,6 +13,7 @@ from connectonion.network.connect import RemoteAgent
 from connectonion.network.host.auth import extract_and_authenticate
 from connectonion.network.host.session import ActiveSessionRegistry, SessionStorage
 from connectonion.network.host.ws_router import control_center as dashboard, run_ws_session
+from connectonion.network.host.ws_router import session as ws_session
 from connectonion.network.trust import TrustAgent
 
 REVOKED = "Your access to this agent was revoked by its admin."
@@ -321,7 +322,10 @@ async def test_relay_revocation_discards_the_authenticated_logical_session(host)
 
 
 @pytest.mark.asyncio
-async def test_block_waits_for_requesters_next_frame_before_stopping_running_turn(host):
+@pytest.mark.parametrize("revoke", [handle_trust_block, handle_trust_remove])
+async def test_someone_who_only_listens_is_cut_off_without_sending_anything(host, monkeypatch, revoke):
+    """They sent no frame, so they kept receiving a running answer until the next heartbeat (#3269)."""
+    monkeypatch.setattr(ws_session, "REVOKE_CHECK_SECONDS", .05)
     client, _, _ = host
     received = []
 
@@ -334,16 +338,61 @@ async def test_block_waits_for_requesters_next_frame_before_stopping_running_tur
         await socket.incoming.put(client._build_input_message("wait", "one"))
         waiting = await socket.until("waiting")
         active = registry.get(waiting["session_id"])
-        handle_trust_block(client._keys["address"])
-        # Let the reader run: editing a file alone does not wake recv_msg.
-        await asyncio.sleep(0)
-        assert not task.done()
-        assert active.thread.is_alive()
-        assert received == []
-        # Any next frame triggers revocation, even a heartbeat.
-        await socket.incoming.put(client._build_command_message({"type": "PING"}))
+        await asyncio.sleep(.2)   # several looks at unchanged lists: nothing happens
+        assert not task.done() and active.thread.is_alive() and received == []
+        revoke(client._keys["address"])
         assert (await socket.until("ERROR"))["code"] == "ACCESS_REVOKED"
         await asyncio.wait_for(task, 3)
         await asyncio.to_thread(active.thread.join, 3)
         assert not active.thread.is_alive()
         assert received == [{"type": "INTERRUPT"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["admin.block", "admin.remove"])
+async def test_the_control_center_buttons_cut_off_that_person_and_nobody_else(host, monkeypatch, action):
+    from connectonion.network.host.ws_router import admin_home
+
+    monkeypatch.setattr(ws_session, "REVOKE_CHECK_SECONDS", .05)
+    client, trust, storage = host
+    admin, other = address.generate(), address.generate()
+    trust.promote_to_contact(other["address"])
+    trust.add_admin(admin["address"])
+    monkeypatch.setattr(admin_home, "_trust_agent", trust)
+
+    def ws_input(storage, prompt, io, session, images, files, requester_address=None):
+        return {"result": "done", "session": session, "duration_ms": 1}
+
+    bystander = RemoteAgent(HOST, keys=other)
+    async with connected_socket(host, ws_input) as (socket, _, task):
+        async with connected_socket((bystander, trust, storage), ws_input) as (theirs, _, their_task):
+            admin_home.run(action, {"client_id": client._keys["address"]}, admin["address"])
+            assert (await socket.until("ERROR"))["code"] == "ACCESS_REVOKED"
+            await asyncio.wait_for(task, 3)
+            await asyncio.sleep(.2)
+            assert not their_task.done()
+            await theirs.incoming.put(bystander._build_input_message("still here", "one"))
+            await theirs.until("OUTPUT")
+
+
+@pytest.mark.asyncio
+async def test_a_frame_that_arrives_while_the_lists_are_checked_is_not_lost(monkeypatch, tmp_path):
+    monkeypatch.setattr(ws_session, "REVOKE_CHECK_SECONDS", .01)
+    trust = TrustAgent("careful", co_dir=tmp_path)
+    queue, got = asyncio.Queue(), []
+    frames = ws_session._Frames(queue.get, {"authenticated": True}, trust)
+
+    async def read():
+        while len(got) < 20:
+            frame = await frames.next()
+            if frame is not ws_session._ACCESS_CHANGED:
+                got.append(frame)
+
+    reader = asyncio.create_task(read())
+    for number in range(20):
+        (tmp_path / "contacts.txt").write_text("x" * number)
+        await asyncio.sleep(.015)
+        await queue.put(number)
+    await asyncio.wait_for(reader, 5)
+    await frames.close()
+    assert got == list(range(20))

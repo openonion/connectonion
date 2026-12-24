@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import yaml
 
-from . import quota, runner, service
+from . import page_store, quota, runner, service
 from .config import read_config, saved as saved_config
 from .daily import record_cap_stop
 from ..environment import selected_command
@@ -118,6 +118,13 @@ EVIDENCE_LIMITS = {"items_per_batch", "input_chars_per_batch", "extract_items_pe
                    "extract_chars_per_batch", "investigation_rounds"}
 
 
+def _saved_hash(root, path):
+    """`_hash`, but of the saved page when `path` is its Markdown copy: a copy may still wait to be written."""
+    book = Notebook(root)
+    record = path.relative_to(book.root).as_posix() if path.is_relative_to(book.root) else ""
+    return book.digest(record) if page_store.stored(book.root, record) else _hash(path)
+
+
 def _config_hash(config, *, include_languages=False, include_models=False, include_notify=False):
     # Prepared material (including its language and local dates) is already saved.
     # Reader translation targets do not change page-task material.
@@ -135,7 +142,7 @@ def _config_hash(config, *, include_languages=False, include_models=False, inclu
 
 
 def _input_hash(root, path):
-    digest = _hash(path)
+    digest = _saved_hash(root, path)
     return _config_hash(read_config(root)) if path == root / "config.yaml" and digest is not None else digest
 
 
@@ -196,10 +203,6 @@ def _inputs(root, task, directory, *, handler):
             paths.add(book.path(item["record"]))
         if str(item.get("source", "")).startswith("reflection:"):
             paths.add(state_path(root, "reflections/" + item["source"].split(":", 1)[1] + ".json"))
-        if item.get("_mail_id"):
-            from .mail_archive import message_path, observed_message_path
-            provider = item["source"].partition(":")[0]
-            paths.update((message_path(root, provider, item["_mail_id"]), observed_message_path(root, provider, item["_mail_id"])))
         for key in ("file", "originals"):
             path = Path(item[key]) if item.get(key) else None
             if path and path.is_file():
@@ -1531,8 +1534,8 @@ def _promoted(root, task):
         return False
     receipt = read_json(Path(task["directory"]) / "promotion.json", {})
     if "pages" in receipt:
-        return all(_hash(Notebook(root).path(record)) == digest for record, digest in receipt["pages"].items())
-    return bool(receipt) and _hash(Notebook(root).path(receipt["record"])) == receipt["sha256"]
+        return all(Notebook(root).digest(record) == digest for record, digest in receipt["pages"].items())
+    return bool(receipt) and Notebook(root).digest(receipt["record"]) == receipt["sha256"]
 
 
 def _accept(root, cursor, task, result):
@@ -1542,6 +1545,9 @@ def _accept(root, cursor, task, result):
     review = read_json(Path(task["directory"]) / "review.json", {})
     audit = {key: review[key] for key in ("sources_unavailable", "factual_quality")
              if review.get("sources_unavailable")}
+    # Which quotes were corrected or left out, and why (#2836): the task folder is scrubbed, the run stays.
+    if quotes := result.get("quotes") or {key: rows for key, rows in (review.get("quotes") or {}).items() if rows}:
+        audit["quotes"] = quotes
     from .page_runs import added_counts
     before = _before_pages(task["task"])
     changed = result.get("changed", [])

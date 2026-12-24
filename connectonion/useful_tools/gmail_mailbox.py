@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import time
 from urllib.parse import quote
 from uuid import uuid4
@@ -141,7 +142,8 @@ def retry_mailbox_read(read, *args, **kwargs):
     """Allow one transport retry on reads, including initial account discovery."""
     try:
         return read(*args, **kwargs)
-    except (ProviderCredentialError, requests.ConnectionError, requests.Timeout) as error:
+    except (ProviderCredentialError, requests.ConnectionError, requests.Timeout,
+            ConnectionError, TimeoutError, ssl.SSLEOFError) as error:
         if isinstance(error, ProviderCredentialError) and error.code != "network_error":
             raise
     time.sleep(1)

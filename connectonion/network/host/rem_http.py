@@ -289,7 +289,17 @@ async def _source(scope, send, root):
     Only what REM itself retained is read (the same readers as the snapshot), by a source id
     of a known kind; never a path the request names."""
     from ...rem.reader_model import SOURCE, cited_context
-    value = parse_qs(scope.get('query_string', b'').decode('utf-8')).get('id', [''])[0]
+    query = parse_qs(scope.get("query_string", b"").decode("utf-8"))
+    value = query.get("id", [""])[0]
+    if query.get("view") == ["wechat"]:
+        from ...rem.source_messages import wechat_history
+        window = await asyncio.to_thread(wechat_history, root, value, private=True,
+                                         cursor=query.get("cursor", [""])[0], side=query.get("side", [""])[0])
+        if window is None:
+            await _reply(send, 404, 'not found')
+            return
+        await _reply(send, 200, json.dumps(window, ensure_ascii=False), 'application/json')
+        return
     match = SOURCE.search(f"- [1] {value}") if value and len(value) <= 512 and "\n" not in value else None
     if not match or match[2] != value:
         await _reply(send, 404, 'not found')
@@ -421,8 +431,13 @@ def _bot_view(routes, bot: str) -> dict:
     if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
         raise RemError("No such Bot")
     active = routes["bot_registry"].get(session_id)
-    return bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
+    from .ws_router.agent_io import BotApprovalIO
+    view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
                              root=root, session_id=session_id)
+    io = getattr(active, "io", None)
+    if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
+        view["progress"] = io.bot_progress()
+    return view
 
 
 def bot_file(routes, bot: str, key: str) -> dict:

@@ -46,7 +46,7 @@ uploads, or submits. Open only the intended URL with generic primitives:
 
 ```bash
 CO_WHO=creator co browser tab ls
-CO_WHO=creator co browser tab open creator-tiktok --for "TikTok readiness" --needs 10m
+CO_WHO=creator co browser tab open creator-tiktok --who creator --for "TikTok readiness" --needs 10m
 CO_WHO=creator co browser -t creator-tiktok go_to https://www.tiktok.com/tiktokstudio/upload
 CO_WHO=creator co tiktok inspect --tab creator-tiktok --json
 ```

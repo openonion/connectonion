@@ -132,10 +132,22 @@ async def watch_session_changes(
     include_archived,
     interval=1.0,
 ) -> None:
+    """Tell one page about changed or expired sessions, looking once per interval.
+
+    A look at an unchanged store is two stat() calls. It used to re-read and
+    re-parse the whole history, on every open page, every second: ten idle
+    pages over a 69 MB history held a CPU core and 680 MB (#2852).
+    """
     service = SessionSyncService(storage)
     current = cursor
+    seen = None
     try:
         while True:
+            stamp = storage.sync_stamp()
+            expiry = service.next_expiry
+            if stamp == seen and (expiry is None or service.clock() < expiry):
+                await asyncio.sleep(interval)
+                continue
             result = await asyncio.to_thread(
                 _drain_changes,
                 service,
@@ -144,6 +156,7 @@ async def watch_session_changes(
                 include_archived,
             )
             current = result["cursor"]
+            seen = stamp
             if result["sessions"] or result["removed_session_ids"]:
                 await send_msg({"type": "SESSION_CHANGED", **result})
             await asyncio.sleep(interval)

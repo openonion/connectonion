@@ -697,7 +697,7 @@ def finish_exec(root, result, *, stage=None, say=None):
 
 
 def _exec_round(root, *, scheduled, stage=None, say=None):
-    from . import native, runner
+    from . import native, round_voice, runner
     from .codex_schedule import CodexNative
     from .config import read_config
     if scheduled and CodexNative().recent_desktop_fire(root):
@@ -710,7 +710,12 @@ def _exec_round(root, *, scheduled, stage=None, say=None):
                 return {"outcome": "skipped", "reason": "desktop automation fired in the last 10 minutes"}
             from .inquiry import stage_config
             config = stage_config(root, read_config(root), task["stage"].removesuffix(" (repair)"))
-            task = _run_one(root, native, runner, task, config, refused)
+            given = task
+            if say:
+                say(round_voice.started(given))
+            task = _run_one(root, native, runner, given, config, refused)
+            if say:
+                say(round_voice.ended(given, task))
         faults = faults + 1 if task.get("fault") else 0
         if task.get("outcome") == "parked":
             parked.append({key: task.get(key) for key in ("record", "reason", "candidate")})

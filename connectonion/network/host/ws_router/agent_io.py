@@ -11,6 +11,7 @@ LLM-Note:
 import asyncio
 import logging
 import threading
+import time
 import uuid
 
 from rich.console import Console
@@ -321,6 +322,17 @@ class BotApprovalIO(WebSocketIO):
         self.root, self.session_id = root, session_id
         self.approval = None
         self.last_approval_id = None
+        self._started = time.monotonic()
+        self._phase = "working"
+
+    def set_bot_phase(self, phase: str) -> None:
+        if phase in ("connecting", "working", "tool"):
+            self._phase = phase
+
+    def bot_progress(self) -> dict:
+        # The roster needs a stage, never a command, provider text or approval body.
+        return {"phase": "approval" if self.approval else self._phase,
+                "elapsed_seconds": int(time.monotonic() - self._started)}
 
     def send(self, event):
         if event.get("type") == "approval_needed":

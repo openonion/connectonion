@@ -7,6 +7,9 @@ name: blog-gate
 # Waiver: a maintainer applies the `no-blog` label for genuinely trivial
 # changes (typo, lockfile, CI plumbing). The label is the maintainer's
 # call, not the author's.
+#
+# Each post the PR adds or changes is then audited for AI language by
+# scripts/blog_audit.py, the English half of the ai-language-fix scan.
 
 on:
   pull_request:
@@ -44,3 +47,20 @@ jobs:
           echo ""
           echo "Genuinely trivial change? Ask a maintainer to apply the 'no-blog' label."
           exit 1
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Audit each changed post for AI language
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          posts=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | select(.status != "removed") | .filename' \
+            | grep -E '^docs/blog/[^/]+[.]md$' || true)
+          if [ -z "$posts" ]; then
+            echo "No post to audit."
+            exit 0
+          fi
+          python3 scripts/blog_audit.py $posts

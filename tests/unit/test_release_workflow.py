@@ -359,6 +359,21 @@ def test_an_empty_diff_is_not_a_release():
     assert ONLY.version_only("") is False
 
 
+def test_a_diff_with_non_utf8_bytes_is_answered_not_crashed(tmp_path, monkeypatch, capsys):
+    """Deleting the example agents' binary keys crashed the scope job with UnicodeDecodeError."""
+    import subprocess
+    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)
+    git("init", "-q"); git("config", "user.email", "t@example.com"); git("config", "user.name", "t")
+    (tmp_path / "agent.key").write_bytes(b"\xfa\x01binary\n")
+    git("add", "."); git("commit", "-qm", "a")
+    (tmp_path / "agent.key").unlink()
+    git("commit", "-qam", "b")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["version_only.py", "HEAD^1", "HEAD"])
+    assert ONLY.main() == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+
 def _runs(sha, status="completed", conclusion="success"):
     run = dict(RECORDED_RUNS["workflow_runs"][0], head_sha=sha, status=status, conclusion=conclusion)
     return {"total_count": 1, "workflow_runs": [run]}

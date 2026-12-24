@@ -113,3 +113,67 @@ cache during a rolling upgrade. Release and template checks still apply in
 each environment. The stable file URL, Bot Host discovery and owner edit
 signal remain shared per notebook. This does not duplicate the database or
 change device trust. Each installation builds its own first snapshot.
+
+## Reading a citation during a connection interruption
+
+The live HTTP reader can ask its existing local Host for a retained excerpt with
+`GET /rem/source?id=…`. It reuses a successful answer in the current reader.
+Temporary failures back off while the card is open. Closing the panel or selecting
+a different source cancels the outstanding read. A denied read does not trigger a
+retry. A missing copy remains unavailable for that opening. Reopening can pick up
+a newly retained original.
+
+The file reader and Apple private URL scheme rely on the excerpts supplied in
+the payload. This change adds no paired-device permissions or new endpoints.
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.
+
+### Paired device names
+
+After authentication, signature and owner checks, OIP reader v1 `settings` adds
+`devices` with a `primary` display name and an `others` array of names backed
+by verified owner edges. Names are labels, never stable identities or evidence
+of reachability. SSH discovery does not establish ownership. An absent field
+(older Host) or null (metadata unavailable) should preserve cached pairing.
+The field is omitted from the general reader and shared snapshots.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
+
+### Mail preview cost
+
+A live To Do read uses the same saved draft for its revision and original preview.
+Keep the sender, source, version and privacy checks. Only the editor needs sample
+replies and the original message's attachment inventory. Opening the list must
+not look up either. Draft attachment names and sizes remain available for review.
+### Session mentions during publication
+
+A mention only counts in the owner's typed section. Prepare the folded text
+and any dotted or dotless I fallback once per session, independently of the
+number of people and aliases. Confirm matches with the original name pattern
+and return each session once per person in the existing newest-first order.
+### Relationship candidates
+
+When publishing a memory graph, consider only names that can start at a legal
+word boundary in the visible prose. Keep the full name expression as the
+authority. Preserve explicit links, longest-name priority, evidence lines,
+citations and privacy labels. Never use hidden local records to build remote links.
+### Building a reader generation
+
+The reader merges topic aliases from the entire notebook before collecting
+evidence for filed topics. Unfiled proposals still participate in alias
+merges. Discovery outside the reader continues to evaluate all candidates.
+One investigation status pass shares a single owner lookup and run history
+across all its pages. Each render still applies its own privacy rules.
+The private Settings sheet uses a single labeled Connections row linking
+to the connections view. Its translated title belongs to the same label
+column as Interface language and Theme. The source action is separate.
