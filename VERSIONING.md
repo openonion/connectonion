@@ -400,7 +400,13 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a6
+## Current Version: 1.9.9a7
+
+Preview 1.9.9a7 extends WeChat search across local history and reports unfinished REM work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a7.md).
+
+- 1.9.9a7 (WeChat local history #4059, REM catchup recovery and per-contact progress #3981, skills discovery #4121 and #4122).
+
+## Previous preview: 1.9.9a6
 
 Preview 1.9.9a6 ships what landed on main after 1.9.9a5, including the handoff send that no longer waits on a managed model (#4117). The calling agent writes the report and passes `--report`. From a plain terminal, `send` fills a short report from the conversation.
 
