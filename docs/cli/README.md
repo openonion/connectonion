@@ -55,6 +55,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Personal:** `co ticktick`, `co anki`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Chats, profiles and posts:** `co instagram` (your own account, against Instagram's terms; read its page first)
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 

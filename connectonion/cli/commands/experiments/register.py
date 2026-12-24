@@ -10,6 +10,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
+from .instagram import instagram_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -49,6 +50,7 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "instagram": instagram_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
