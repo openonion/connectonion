@@ -280,8 +280,22 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
     from .bot_files import visible
-    messages = [{"role": m["role"], "text": m["content"], **({"files": files} if (files := visible(m)) else {})}
-                for m in session.get("messages", [])
+
+    def visible_message(m):
+        note = m.get("rem_consultation")
+        if isinstance(note, dict) and m["role"] == "user":
+            return {"role": "assistant", "text": f"↪ {note.get('from')} · {note.get('text')}",
+                    "from_bot": note.get("from"), "message_id": note.get("id")}
+        item = {"role": m["role"], "text": m["content"]}
+        if m["role"] == "user" and m.get("rem_client_message_id"):
+            item["client_message_id"] = m["rem_client_message_id"]
+        if files := visible(m):
+            item["files"] = files
+        if m.get("rem_receipt") and m["role"] == "assistant":
+            item["consultation"] = m["rem_receipt"]
+        return item
+
+    messages = [visible_message(m) for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
     from . import tasks

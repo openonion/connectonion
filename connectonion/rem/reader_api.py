@@ -296,7 +296,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         elif name == "todo":
             cards = todo.todo(root)
             result = {"cards": cards, "personal": work.rows(root),
-                      "actions": ["compose", "create", "finish", "followup", "reopen", "review", "revise_mail", "transcribe"]}
+                      "actions": ["compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "transcribe"]}
             if any(c.get("draft") for c in cards):
                 result["reply_previews"] = True
         else:

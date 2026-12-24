@@ -379,3 +379,27 @@ def test_bot_attachment_batch_reaches_one_turn_with_exact_contents(choice):
     assert not turns and not list(root.rglob("chat-files"))
     assert submit("notes.txt")["result"]["sent"]
     assert turns == [("bot-code", "Compare both", [("Plan.txt", b"one"), ("notes.txt", b"two")])]
+
+
+def test_signed_say_keeps_message_id_outside_prompt(choice):
+    root, _ = choice
+    calls = []
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'),
+                  ensure_bot_owner=lambda sid: sid == 'bot-code',
+                  bot_turn=lambda sid, text, **kw: calls.append((sid, text, kw)))
+
+    def send(value):
+        replies = []
+
+        async def capture(msg):
+            replies.append(msg)
+
+        cmd = dict(type='REM_BOT_SAY', request_id='m1', bot='bots/code', text='Hello', client_message_id=value)
+        conn = dict(authenticated=True, signed_commands=True, agent_address='owner')
+        asyncio.run(rem.handle_rem_answer(cmd, capture, conn, routes))
+        return replies[0]
+
+    for bad in ('bad', 'f'*33, {}, 'x'*32, None):
+        assert not send(bad)['ok']
+    assert send('b'*32)['result']['sent']
+    assert calls == [('bot-code', 'Hello', dict(local=True, client_message_id='b'*32))]

@@ -204,6 +204,10 @@ class _CodingAgentPlugin(list):
         return ToolFailure(result) if terminal == "failed" or error else result
 
 
+def _internal_consultation(agent) -> bool:
+    return getattr(agent, "_rem_consultation", False) is True
+
+
 class CodexPlugin(_CodingAgentPlugin):
     """Install a Codex tool whose workspace and authority are operator-owned."""
 
@@ -254,6 +258,8 @@ class CodexPlugin(_CodingAgentPlugin):
         )
 
     def _policy(self, agent) -> tuple[str, str, PermissionMode]:
+        if _internal_consultation(agent):
+            return "read-only", "deny", PermissionMode.READ_ONLY
         if not self.use_host_permissions:
             sandbox, approval = {
                 PermissionMode.READ_ONLY: ("read-only", "manual"),
@@ -349,6 +355,8 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
         )
 
     def _policy(self, agent) -> tuple[str, PermissionMode]:
+        if _internal_consultation(agent):
+            return "manual", PermissionMode.READ_ONLY
         if self.restriction is not None:
             return "dontAsk", self.permission_mode
         if self.ask_owner:
@@ -437,6 +445,8 @@ class AntigravityPlugin(_CodingAgentPlugin):
         )
 
     def _policy(self, agent) -> PermissionMode:
+        if _internal_consultation(agent):
+            return PermissionMode.READ_ONLY
         if not self.use_host_permissions:
             return self.permission_mode
         session = getattr(agent, "current_session", {}) or {}
