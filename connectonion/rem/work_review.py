@@ -1,6 +1,7 @@
 """Explicit owner review of a personal handoff. Never submit a Bot turn here."""
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import approvals, bots, task_questions
@@ -37,6 +38,36 @@ def _latest_belongs_to(task, messages):
     latest = inputs[-1]
     return (latest == prompt or followup_reference(latest) == (task["id"], task["bot"])
             or (decision_reference(latest) or "").startswith(task["id"] + "#"))
+
+
+def _consultation(storage, sid, record, receipt):
+    from ..network.host.session.storage import session_owner
+
+    if not isinstance(receipt, dict):
+        return {"consultation_status": "unverified"}
+    target, key, status = (receipt.get(field) for field in ("to", "id", "status"))
+    if (not isinstance(target, str) or not bots.SLUG.fullmatch(target) or len(target) > 128
+            or "bot-" + target == sid or not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key)):
+        return {"consultation_status": "unverified"}
+    fields = {"consulted_bot": "bots/" + target, "consultation_id": key}
+    if status in ("answered", "accepted", "unknown"):
+        other = storage.get("bot-" + target)
+        owner = session_owner(record)
+        turns = (other.session.get("messages", []) if owner and session_owner(other) == owner else [])
+        pending = False
+        for turn in turns:
+            if turn.get("role") == "user":
+                note = turn.get("rem_consultation")
+                pending = isinstance(note, dict) and note.get("id") == key and note.get("from") == sid
+            elif (pending and turn.get("role") == "assistant" and not turn.get("internal")
+                  and not turn.get("tool_calls") and isinstance(turn.get("content"), str)
+                  and turn["content"].strip()):
+                if status != "answered":
+                    return dict(fields, consultation_status="late", specialist_reply=turn["content"][:4000])
+                return dict(fields, consultation_status="answered")
+    if status not in ("accepted", "unknown", "failed", "busy", "unavailable", "invalid", "limit"):
+        status = "unverified"
+    return dict(fields, consultation_status=status)
 
 
 def inspect(root, task, storage, registry, host, *, progress=False):
@@ -91,6 +122,7 @@ def inspect(root, task, storage, registry, host, *, progress=False):
         return _blocked("unverified")
     # Only an explicitly bound exchange belongs to this task. A later free-form
     # chat with the same Bot could concern an entirely different assignment.
+    consultation = {}
     answer = suggestion = None
     conversation = []
     bound = True
@@ -107,6 +139,8 @@ def inspect(root, task, storage, registry, host, *, progress=False):
             if bound:
                 conversation.append({"role": "user", "text": display(text)[:1200]})
         elif bound:
+            consultation = (_consultation(storage, sid, record, message["rem_receipt"])
+                            if "rem_receipt" in message else {})
             if conversation:
                 conversation.append({"role": "assistant", "text": text[:1200]})
             else:
@@ -137,7 +171,13 @@ def inspect(root, task, storage, registry, host, *, progress=False):
     revision = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
     if read_json(state_path(root, "task-followups/" + task["id"] + ".json"), {}).get("revision") == revision:
         return _blocked("busy")
+    if task["status"] == "open" and consultation and consultation["consultation_status"] not in ("answered", "late"):
+        pending = consultation["consultation_status"] in ("accepted", "unknown")
+        return {"blocked": "busy" if pending else "interrupted", **consultation,
+                "revision": revision, "response": answer[:4000], "conversation": conversation[-6:],
+                "can_reply": not pending}
     return {"action": "reopen" if task["status"] == "done" else "finish",
+            **consultation,
             **({"suggested_title": suggestion} if suggestion else {}),
             "revision": revision, "response": answer[:4000], "conversation": conversation[-6:],
             "truncated": len(answer) > 4000 or len(conversation) > 6 or
@@ -178,7 +218,7 @@ def followup(root, request, send, storage, registry, host, requester):
 
     def valid(task):
         view = inspect(root, task, storage, registry, host)
-        return view.get("action") == "finish" and view.get("revision") == revision
+        return (view.get("action") == "finish" or view.get("can_reply")) and view.get("revision") == revision
 
     with maintenance_lock(root, wait=3.0):
         task = task_records.read(root, request["task"])
