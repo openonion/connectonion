@@ -168,12 +168,18 @@ def test_someone_else_s_remote_browser_command_is_refused_before_the_daemon():
 
 
 class Request:
-    method, resource_type, headers, failure = "POST", "xhr", {}, "aborted"
+    method, resource_type, failure = "POST", "xhr", "aborted"
+    headers = {"referer": f"https://app.acme.example/login?p={SECRET}"}
 
     def __init__(self, began):
         self.url = f"https://app.acme.example/session?p={SECRET}"
         self.post_data = f"password={SECRET}"
         self.timing = {"startTime": began * 1000} if began else {}
+
+    async def response(self):
+        async def all_headers():
+            return {"location": f"/invoices?p={SECRET}"}
+        return SimpleNamespace(status=303, status_text="", ok=False, all_headers=all_headers)
 
 
 @pytest.mark.asyncio
@@ -186,6 +192,7 @@ async def test_the_network_log_leaves_out_what_a_sign_in_sent():
         pass
     for request in (Request(during), Request(None)):
         await log._on_failed(request, "billing")
+        await log._on_finished(request, "billing")
     assert SECRET not in repr(log._by_tab)
     assert log._by_tab["billing"][0]["req_body"] == LEFT_OUT
     await log._on_failed(Request(during - 100), "billing")

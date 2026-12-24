@@ -65,6 +65,11 @@ _FIND = "() => {" + _WALK + r"""
             filled: user ? user.value : ''};
 }"""
 
+# Asked of the page, not of the field: after a new page loads, asking the old field is an error.
+_FILLED_FIELD_SHOWS = "() => {" + _WALK + """
+    return all.some(el => el.getAttribute('data-co-login') === 'password' && el.getClientRects().length > 0);
+}"""
+
 _EMPTY = "secret => {" + _WALK + r"""
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     for (const el of all) {
@@ -166,7 +171,7 @@ async def sign_in(page, allowed, account: str, secret: str) -> str:
     try:
         await _type(field, secret, "password")
         await _send(page, form, field)
-        left = await _until(lambda: _gone(field))
+        left = await _until(lambda: _gone(page))
         if left:
             await _until(lambda: _loaded(page))
     finally:
@@ -182,8 +187,8 @@ async def sign_in(page, allowed, account: str, secret: str) -> str:
     return page.url.split("?", 1)[0].split("#", 1)[0]
 
 
-async def _gone(field) -> bool:
-    return not await field.is_visible()
+async def _gone(page) -> bool:
+    return not await page.evaluate(_FILLED_FIELD_SHOWS)
 
 
 async def _loaded(page) -> bool:

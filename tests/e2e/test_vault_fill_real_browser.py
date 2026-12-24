@@ -52,6 +52,8 @@ PAGES = {
 
 
 class Site(BaseHTTPRequestHandler):
+    timeout = 5  # Chrome opens connections it never uses
+
     def log_message(self, *args):
         pass
 
@@ -83,8 +85,10 @@ class Site(BaseHTTPRequestHandler):
 @pytest.fixture
 def acme(monkeypatch, tmp_path):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    server.daemon_threads = False  # so server_close() waits for them
     server.got = []
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
     server.address = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setattr(vault_fill.entries, "get", lambda name: Entry(name, "Acme", "mira", server.address))
     monkeypatch.setattr(ask, "ask", lambda *question: ask.YES)
@@ -93,6 +97,8 @@ def acme(monkeypatch, tmp_path):
     monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
     yield server
     server.shutdown()
+    server.server_close()
+    serving.join()
 
 
 async def _nowhere(browser, tmp_path):

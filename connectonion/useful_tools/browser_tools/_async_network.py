@@ -218,7 +218,8 @@ class NetworkLog:
             record["status"] = response.status
             record["status_text"] = getattr(response, "status_text", "") or ""
             record["ok"] = response.ok
-            record["resp_headers"] = dict(await response.all_headers())
+            if not record["left_out"]:
+                record["resp_headers"] = dict(await response.all_headers())
             await self._capture_body(record, response, key)
         except Exception as exc:  # a lost body must not lose the record
             record["error"] = f"{type(exc).__name__}: {exc}"
@@ -243,7 +244,8 @@ class NetworkLog:
         url = getattr(request, "url", "")
         signing_in = self._in_sign_in(request, key)
         if signing_in:
-            post, url = post and LEFT_OUT, url.split("?", 1)[0]
+            # Referer and Location can repeat an address, query and all.
+            post, url, headers = post and LEFT_OUT, url.split("?", 1)[0], {}
         return {
             "n": None,
             "at": time.time(),
