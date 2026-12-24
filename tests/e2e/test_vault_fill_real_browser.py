@@ -99,9 +99,6 @@ def acme(monkeypatch, tmp_path):
     server.shutdown()
     server.server_close()
     serving.join()
-    for thread in threading.enumerate():  # on Python 3.11 asyncio waits for the browser's driver in a thread
-        if thread.name.startswith("asyncio-waitpid"):
-            thread.join(timeout=20)
 
 
 async def _nowhere(browser, tmp_path):
@@ -152,6 +149,7 @@ async def test_signing_in_leaves_the_value_nowhere(acme, tmp_path):
         assert ok is False and "change this password" in text
         await _nowhere(browser, tmp_path)
     finally:
+        browser._bind_session(None)  # bound to a tab, close() closes only that tab
         await browser.close()
 
 
@@ -171,4 +169,5 @@ async def test_a_form_that_is_not_this_sites_sign_in_gets_nothing(acme, monkeypa
             assert ok is False and why in text, (path, text)
             assert acme.got == []
     finally:
+        browser._bind_session(None)  # bound to a tab, close() closes only that tab
         await browser.close()
