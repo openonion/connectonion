@@ -1,6 +1,6 @@
 """`co` keeps the WTF Browser a person can click at the build it runs (#2932).
 
-`co browser --engine wtf` downloads its pinned build under ~/.onionwright and
+`co browser --engine wtf` downloads a compatible build under ~/.onionwright and
 launches it from there. Nothing ever updated /Applications/WTF Browser.app, so
 after an upgrade the copy a person double-clicks was months old and the server
 refused it. The launch path now makes that copy the build it just started.
@@ -247,7 +247,7 @@ def ready_resolution(executable: str):
             artifact=SimpleNamespace(artifact_id="chrome/154.0.8037.100/darwin-x86_64.tar.zst"),
         ),
     )
-    client = SimpleNamespace(client_version=engine.MIN_ONIONWRIGHT_VERSION, prepare=lambda revision: prepared)
+    client = SimpleNamespace(client_version=engine.MIN_ONIONWRIGHT_VERSION, latest_revision=lambda: NEW, prepare=lambda revision: prepared)
     return engine.resolve(engine.ONION, token_loader=lambda: "token", client_factory=lambda token, home: client)
 
 
@@ -289,7 +289,7 @@ async def test_the_async_launch_the_daemon_uses_installs_the_app_too(mac, monkey
     assert revision_of(mac.app) == NEW
 
 
-def test_a_copy_that_fails_cannot_fail_the_launch(mac, monkeypatch):
+def test_a_copy_that_fails_cannot_fail_the_launch(mac, monkeypatch, capsys):
     bundle(mac.applications, OLD)
     monkeypatch.setattr(engine, "APPLICATIONS", mac.applications)
     monkeypatch.setitem(sys.modules, "onionwright", SimpleNamespace(launch_paid=lambda *a, **k: "paid-run"))
@@ -306,7 +306,8 @@ def test_a_copy_that_fails_cannot_fail_the_launch(mac, monkeypatch):
 
     assert launched == "paid-run"                       # the paid session is up and handed back
     assert revision_of(mac.app) == OLD                  # the old app was not moved before the copy existed
-    assert [type(error) for error in reported] == [OSError]     # and the failure was shown, not swallowed
+    assert not reported
+    assert "No space left on device" in capsys.readouterr().err
 
 
 def test_off_macos_the_launch_starts_no_copy(mac, monkeypatch):
@@ -362,17 +363,11 @@ def test_status_names_the_channels_too_when_they_differ(mac):
     assert "next time" in line
 
 
-def test_status_compares_against_the_pinned_revision_before_any_wtf_launch(mac, monkeypatch):
-    # A daemon on the free engine has no runtime to read; the pin is what co would run.
-    monkeypatch.setattr(engine, "BROWSER_REVISION", NEW)
+def test_status_before_launch_reports_only_the_installed_revision(mac):
     bundle(mac.applications, OLD)
-
-    assert f"co runs {NEW}" in status_line(mac)
-
-    shutil.rmtree(mac.app)
-    bundle(mac.applications, NEW)
-
-    assert "the build co runs" in status_line(mac)
+    line = status_line(mac)
+    assert OLD in line and "compatible update" in line
+    assert "co runs" not in line
 
 
 def test_status_says_a_newer_app_is_left_alone(mac):
@@ -485,3 +480,41 @@ def test_real_process_list_sees_a_process_started_from_inside_the_bundle(tmp_pat
     finally:
         running.kill()
         running.wait()
+
+
+def test_upgrade_both_copies_and_keep_both_backups(mac, monkeypatch):
+    monkeypatch.setattr(engine, "APPLICATIONS", mac.applications)
+    user = Path.home() / "Applications"
+    for folder in (mac.applications, user):
+        bundle(folder, OLD)
+    engine._refresh_applications_app_beside_the_launch(SimpleNamespace(executable=mac.executable))
+    finish_the_copy()
+    assert revision_of(mac.app) == revision_of(user / engine.APP_NAME) == NEW
+    assert len(list((Path.home() / ".Trash").glob("*.app"))) == 2
+
+
+def test_user_install_is_updated_even_if_system_copy_fails(mac, monkeypatch, tmp_path, capsys):
+    home = tmp_path / "test-home"
+    user = bundle(home / "Applications", OLD)
+    original = engine._ditto
+
+    def copy(source, target):
+        if target.parent == mac.applications:
+            raise PermissionError("system directory denied")
+        original(source, target)
+
+    monkeypatch.setattr(engine, "_ditto", copy)
+    engine._refresh_installed_copies(mac.executable, mac.applications, home)
+    assert "system directory denied" in capsys.readouterr().err
+    assert revision_of(user) == NEW
+
+
+def test_no_second_app_created_or_link_replaced(mac, tmp_path):
+    home = tmp_path / "test-home"
+    user = home / "Applications" / engine.APP_NAME
+    assert engine.app_directories(mac.applications, home) == [mac.applications]
+    user.parent.mkdir(parents=True)
+    destination = bundle(tmp_path / "elsewhere", OLD)
+    user.symlink_to(destination, target_is_directory=True)
+    engine._refresh_installed_copies(mac.executable, mac.applications, home)
+    assert user.is_symlink() and revision_of(destination) == OLD
