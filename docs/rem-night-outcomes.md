@@ -238,3 +238,10 @@ A WeChat batch can use the remaining space for the oldest messages from the next
 contact. Each contact retains a separate cursor. The WeChat count measures newly
 saved message IDs. Session summaries count coding sessions, while WeChat updates
 appear on the corresponding people pages.
+
+In catchup JSON, `wechat_summaries` lists distinct people pages with changed
+claims citing the current batch. A page with an unchanged draft adds nothing
+to that list. When an update to a cited direct contact reaches the repair
+limit, REM can spend one additional writer turn on History alone. It checks
+the new claims against that chat and leaves the prior page intact if review
+fails. Check `parked` for a held page and its `recovery` command when available.

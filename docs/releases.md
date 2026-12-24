@@ -29,6 +29,12 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a10** gives a refused WeChat update one more chance to add a cited History entry. The [preview notes](releases/1.9.9a10.md) explain how to tell which pages changed.
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a10'
+```
+
 Preview **1.9.9a9** lets Finder and scripts open the same verified WTF Browser on macOS.
 [Preview notes](releases/1.9.9a9.md).
 
