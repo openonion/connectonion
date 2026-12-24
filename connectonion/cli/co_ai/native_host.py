@@ -102,6 +102,15 @@ class _NativeHostAgent(Agent):
 
     def _run_native(self, prompt, thread):
         from ...rem.bot_files import output_folder
+        from ...rem.work_supervisor import title_task
+        self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
+        if self._label_task:
+            prompt += ("\n\nAfter your answer, append a final line: REM_TITLE: <short title>. "
+                       "Use the request language and at most 28 characters. Name the action and distinguishing "
+                       "subject from the request, including relevant expressions. Omit routing, private details, "
+                       "the result and markdown. Never repeat a previous task's title. "
+                       "Do not name the Bot. Describe the actual work instead. "
+                       "For example, use ‘核对预算差额’ for ‘请向财务助手询问预算差额’。")
         with output_folder(hasattr(self, 'bot_card')) as folder:
             if folder:
                 prompt = (f'REM output folder: {json.dumps(str(folder))}\n'
@@ -115,6 +124,7 @@ class _NativeHostAgent(Agent):
     def _finish_native(self, prompt, thread, folder):
         from ...rem.bot_files import capture
         from ...rem.files import RemError
+        label = None
         files = []
         result = self.execute_tool(self.tool, {
             'prompt': prompt, 'model': self.native_model, 'session_id': thread,
@@ -127,6 +137,10 @@ class _NativeHostAgent(Agent):
                 self.current_session['bot_card_rev'] = self.bot_card[1]
             if folder:
                 text = text.replace(str(folder), '[REM]')
+            if text and getattr(self, '_label_task', None):
+                from ...rem.work_supervisor import split_label
+                text, label = split_label(text, self._label_task)
+            if folder:
                 try:
                     files = capture(self.bot_card[3], folder)
                 except (RemError, OSError):
@@ -138,6 +152,8 @@ class _NativeHostAgent(Agent):
         message = {'role': 'assistant', 'content': text, 'id': self._next_trace_id()}
         if files:
             message['rem_files'] = files
+        if label:
+            message['rem_task_label'] = label
         self.current_session['messages'].append(message)
         return text
 
