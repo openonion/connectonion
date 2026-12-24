@@ -61,3 +61,28 @@ def test_manifest_error_keeps_its_reason_and_does_not_download():
         choose(SimpleNamespace(client_version=engine.MIN_ONIONWRIGHT_VERSION,
                                latest_revision=invalid, prepare=lambda _: pytest.fail("download")))
     assert caught.value.reason == "manifest_invalid"
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "download_failed", "checksum_mismatch"])
+def test_retry_only_interrupted_transfers_before_session_creation(failure):
+    from http.client import IncompleteRead
+
+    calls = []
+
+    def prepare(revision):
+        calls.append(revision)
+        if len(calls) == 1:
+            if failure == "disconnect":
+                raise IncompleteRead(b"partial")
+            return SimpleNamespace(ready=False, capability=SimpleNamespace(reason=failure))
+        return SimpleNamespace(ready=True)
+
+    client = SimpleNamespace(client_version=engine.MIN_ONIONWRIGHT_VERSION,
+                             latest_revision=lambda: "155.1.2.3", prepare=prepare)
+    if failure == "checksum_mismatch":
+        with pytest.raises(engine.BrowserEngineError) as caught:
+            choose(client)
+        assert caught.value.reason == failure and len(calls) == 1
+    else:
+        assert choose(client).browser_revision == "155.1.2.3"
+        assert calls == ["155.1.2.3"] * 2

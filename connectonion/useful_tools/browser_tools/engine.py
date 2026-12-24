@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass
+from http.client import IncompleteRead
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -222,6 +223,17 @@ def _unavailable(requested: str, reason: str, next_action: str) -> Resolution:
     return _system(requested, reason, next_action)
 
 
+def _prepare_browser(client, revision):
+    """Retry one interrupted transfer. Both attempts run the driver's checks before billing."""
+    try:
+        prepared = client.prepare(revision)
+    except (IncompleteRead, ConnectionError, TimeoutError):
+        return client.prepare(revision)
+    if getattr(getattr(prepared, "capability", None), "reason", None) == "download_failed":
+        return client.prepare(revision)
+    return prepared
+
+
 def resolve(
     requested: str = AUTO,
     *,
@@ -314,13 +326,14 @@ def resolve(
                 "artifact_unavailable",
                 "No compatible WTF Browser is available for this host and driver.",
             )
-        prepared = client.prepare(browser_revision)
+        prepared = _prepare_browser(client, browser_revision)
     except BrowserEngineError:
         raise
     except Exception as exc:
         reason = getattr(exc, "code", Reason.PREFLIGHT_FAILED)
         message = getattr(exc, "message", None) or (
-            "Paid browser preflight failed before session creation; use system Chrome."
+            f"Paid browser preflight failed before session creation ({type(exc).__name__}). "
+            "Retry or use system Chrome."
         )
         return _unavailable(requested, reason, message)
 
