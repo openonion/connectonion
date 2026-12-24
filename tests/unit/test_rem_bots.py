@@ -747,6 +747,15 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
                 break
             await asyncio.sleep(0.01)
         assert sender.io.consulting == ('consulting', 'code')
+        from connectonion.network.host.ws_router.rem import _conversation
+        routes.update(bot_storage=storage, bot_registry=registry)
+        live = _conversation(routes, 'bots/context-manager', '', True)
+        if client_id:
+            assert live['messages'] == [
+                {'role': 'user', 'text': 'Consult code', 'client_message_id': client_id}
+            ]
+            again = _conversation(routes, 'bots/context-manager', live['message_cursor'], True)
+            assert again['messages'] == []
         registry.mark_session_connected('bot-code')
     await asyncio.to_thread(sender.thread.join, 10)
     assert not sender.thread.is_alive()
@@ -765,6 +774,10 @@ async def test_internal_consultation_returns_to_manager_without_answering_owner_
     routes.update(bot_storage=storage, bot_registry=registry)
     history = _conversation(routes, 'bots/context-manager', '', True)
     assert history['client_message_ids']
+    if overlap and client_id:
+        delta = _conversation(routes, 'bots/context-manager', live['message_cursor'], True)
+        assert delta['messages'] == history['messages'][1:]
+        assert len(history['messages']) == 2
     assert history['messages'][-2].get('client_message_id') == client_id
     assert all('d'*32 not in prompt for prompt in prompts)
     outgoing = bots.session_view(storage.get('bot-context-manager'))['messages'][-1]
