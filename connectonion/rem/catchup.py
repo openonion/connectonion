@@ -84,15 +84,20 @@ def _counts(root, night):
     cursor = read_json(state_path(root, 'round.json'), {})
     if cursor.get('catchup_night') != night:
         cursor = {}
-    runs = [row for row in service.run_logs(root) if row.get('catchup_night') == night]
-    changed = set(cursor.get('changed', []))
-    changed.update(record for row in runs for record in row.get('changed', []))
+    logs = service.run_logs(root)
+    runs = [row for row in logs if row.get('catchup_night') == night]
+    # An interrupted audit can finish in a later night. Keep its charge on the original run.
+    summaries = {r['wechat_summary'] for r in logs if r.get('wechat_summary')
+                 and r.get('wechat_summary_night', r.get('catchup_night')) == night}
+    changed = set(cursor.get('changed', [])) | summaries
+    changed.update(record for row in runs for record in row.get('changed', [])
+                   if record != row.get('wechat_summary') or record in summaries)
     sessions = cursor.get('sessions', {})
     imported = sessions.get('imported', 0) + sessions.get('updated', 0)
     changed.update(sessions.get('changed', []))
     return {'mail': _mail(root, cursor.get('batch', {}).get('record', {})),
             **({'wechat_reviews': reviews} if (reviews := service.wechat_reviews(runs)) else {}),
-            'wechat_summaries': sorted({r['wechat_summary'] for r in runs if r.get('wechat_summary')}),
+            'wechat_summaries': sorted(summaries),
             'review_waiting': any(row.get('pending_review') and row.get('outcome') == 'pending' for row in runs),
             'sessions': imported, 'written': len(changed),
             'decisions': sum(record.startswith('decisions/') for record in changed),
@@ -106,7 +111,7 @@ def _counts(root, night):
                               for row in runs),
             'drafts': len({row['draft'] for row in runs if row.get('phase') == 'reply-draft'
                            and row.get('draft') and row.get('outcome') == 'completed'}),
-            'changed': sorted(changed), 'parked': _parked(root, night, runs=service.run_logs(root)),
+            'changed': sorted(changed), 'parked': _parked(root, night, runs=logs),
             # A used share is work that waits, said in the night's line; it is not a stop reason.
             'shares': waiting_shares(root, night=f'catchup:{night}'),
             # So is a spent weekly investigation budget: the night's other stages ran.

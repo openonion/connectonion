@@ -1371,3 +1371,16 @@ def test_history_numbering_preserves_old_labels_and_rejects_ambiguous_patches():
                 patch.replace('Answer', 'Answer [3]'), patch.replace('Answer', '[1](url)')):
         with pytest.raises(RemError):
             runner._number_history(before, bad, allowed)
+
+
+def test_resumed_wechat_review_counts_on_the_night_it_saved_the_page(book):
+    from connectonion.rem import catchup
+
+    record = 'people/mara.md'
+    write_json(state_path(book.root, 'runs/run_resumed.json'),
+               {'id': 'run_resumed', 'started_at': service.now().isoformat(), 'phase': 'sync',
+                'catchup_night': 1, 'outcome': 'completed', 'changed': [record],
+                'wechat_summary': record, 'wechat_summary_night': 2})
+    assert not catchup._counts(book.root, 1)['wechat_summaries']
+    row = catchup._counts(book.root, 2)
+    assert row['wechat_summaries'] == [record] and record in row['changed']
