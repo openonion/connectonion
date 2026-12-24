@@ -26,7 +26,20 @@ def _pending(root, task, bot, sid):
     return False
 
 
-def inspect(root, task, storage, registry, host):
+def _latest_belongs_to(task, messages):
+    """Session status belongs only to the last explicitly bound user turn."""
+    from .work import decision_reference, followup_reference, handoff_prompt
+
+    inputs = [m["content"] for m in messages if m["role"] == "user"]
+    prompt = handoff_prompt(task)
+    if inputs.count(prompt) != 1:
+        return False
+    latest = inputs[-1]
+    return (latest == prompt or followup_reference(latest) == (task["id"], task["bot"])
+            or (decision_reference(latest) or "").startswith(task["id"] + "#"))
+
+
+def inspect(root, task, storage, registry, host, *, progress=False):
     """Read under the same notebook lock as the eventual owner transition."""
     from .work import _personal, handoff_prompt, display, decision_reference, followup_reference
 
@@ -44,6 +57,12 @@ def inspect(root, task, storage, registry, host):
             or current.get("delivery_instance") != receipt["instance"]):
         return _blocked("unverified")
     if _pending(root, task, bot, sid):
+        # A session-wide safety hold still blocks completion. Only a matching
+        # task or request may change the corresponding task's progress label.
+        if progress and not (task["asking"] or task.get("draft") or any(
+                task["id"] in (item.get("task"), item.get("task_id"))
+                for item in approvals.pending(root))):
+            return _blocked("unverified")
         return _blocked("decision")
     # A decision may already be answered while its continuation is still
     # queued for delivery to a busy Bot.
@@ -51,20 +70,28 @@ def inspect(root, task, storage, registry, host):
         run = read_json(path, {})
         if (run.get("bot_session") == sid or run.get("decision_task") == task["id"]) and (
                 run.get("result") in ("queued", "starting", "running")):
+            if progress and run.get("decision_task") != task["id"]:
+                return _blocked("unverified")
             return _blocked("busy")
     record = storage.get(sid)
-    if not record or record.status != "done":
-        return _blocked("busy" if record and record.status == "running" else "unverified")
+    if not record:
+        return _blocked("unverified")
     messages = [m for m in (record.session or {}).get("messages", [])
                 if not m.get("internal") and m.get("role") in ("user", "assistant")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
+    if record.status != "done":
+        if not _latest_belongs_to(task, messages):
+            return _blocked("unverified")
+        if record.status in ("failed", "interrupted"):
+            return _blocked("interrupted")
+        return _blocked("busy" if record.status == "running" else "unverified")
     prompt = handoff_prompt(task)
     starts = [i for i, m in enumerate(messages) if m["role"] == "user" and m["content"] == prompt]
     if len(starts) != 1 or messages[-1]["role"] != "assistant":
         return _blocked("unverified")
     # Only an explicitly bound exchange belongs to this task. A later free-form
     # chat with the same Bot could concern an entirely different assignment.
-    answer = None
+    answer = suggestion = None
     conversation = []
     bound = True
     for message in messages[starts[0]+1:]:
@@ -84,22 +111,34 @@ def inspect(root, task, storage, registry, host):
                 conversation.append({"role": "assistant", "text": text[:1200]})
             else:
                 answer = text
+                candidate = message.get("rem_task_label")
+                if progress and isinstance(candidate, dict) and candidate.get("task") == task["id"]:
+                    suggestion = candidate.get("title")
     if conversation and conversation[-1]["role"] == "user":
         return _blocked("unverified")
     if not answer:
         return _blocked("unverified")
     active = registry.get(sid)
     if active is not None:
+        if progress and not _latest_belongs_to(task, messages) and (
+                active.status != "connected" or getattr(getattr(active, "io", None), "approval", None)):
+            return _blocked("unverified")
         if getattr(getattr(active, "io", None), "approval", None):
             return _blocked("decision")
         if active.status != "connected":
             return _blocked("busy")
-    identity = [task["id"], receipt["instance"], [event["text"] for event in task["history"]],
+    # Display-only progress and title edits must not invalidate a pending
+    # follow-up receipt, or it could be delivered twice.
+    history = [event["text"] for event in task["history"]
+               if not (event["verb"] == "context" and
+                       (event["who"] == "supervisor" or "display_title" in dict(event["keys"])))]
+    identity = [task["id"], receipt["instance"], history,
                 [(m["role"], m["content"]) for m in messages]]
     revision = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
     if read_json(state_path(root, "task-followups/" + task["id"] + ".json"), {}).get("revision") == revision:
         return _blocked("busy")
     return {"action": "reopen" if task["status"] == "done" else "finish",
+            **({"suggested_title": suggestion} if suggestion else {}),
             "revision": revision, "response": answer[:4000], "conversation": conversation[-6:],
             "truncated": len(answer) > 4000 or len(conversation) > 6 or
                          any(len(m["text"]) == 1200 for m in conversation[-6:])}

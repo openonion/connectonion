@@ -107,6 +107,9 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         if isinstance(io, BotApprovalIO) and io.internal_reply is not None:
             io.finish_consultation(result_holder[0])
         io.mark_agent_done()
+        if session_id and session_id.startswith("bot-") and route_handlers.get("rem_root"):
+            from ....rem.work_supervisor import after_turn
+            after_turn(route_handlers, session_id)
 
 
 async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holder=None, conn=None, storage=None, start=None):

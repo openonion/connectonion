@@ -202,3 +202,185 @@ def test_loopback_review_and_finish_require_cookie(case, monkeypatch):
     status, _, raw = call(routes, "POST", "/rem/bots", cookie=cookie, body=finish)
     assert status == 200 and json.loads(raw)["done"] and changes == [case.root]
     assert case.turns == ["bot-code"]
+
+
+def test_supervisor_reconciles_without_accepting_or_replaying(case):
+    from connectonion.rem import work_supervisor
+    def reconcile():
+        work_supervisor.reconcile(case.root, case.storage, case.registry, "", "bot-code")
+        return work.rows(case.root)[0]
+    assert work.rows(case.root)[0]["stage"] == "accepted"
+    case.record.status = "running"
+    assert reconcile()["stage"] == "working"
+    case.record.status = "done"
+    row = reconcile()
+    assert row["stage"] == "review" and not row["done"]
+    assert row["display_title"] == "Report"
+    before = task_records.read(case.root, case.task)["history"]
+    assert reconcile() == row
+    assert task_records.read(case.root, case.task)["history"] == before
+    edit = dict(action="edit_task", task=case.task, revision=row["edit_revision"], title="Updated")
+    assert work.command(case.root, edit)["display_title"] == "Updated"
+    with pytest.raises(RemError):
+        work.command(case.root, dict(edit, title="Stale"))
+    assert reconcile()["display_title"] == "Updated"
+    assert case.run()["response"] == "Report a"
+    assert case.turns == ["bot-code"]
+
+
+def test_intake_keeps_original_prompt_and_normalizes_long_request(case):
+    text = "请帮我整理一下周报。然后核对这周的数字和上周的所有数据，最后把变动逐项列出。"
+    req = dict(action="compose", key="f"*32, title=text, bot="bots/code")
+    prompts = []
+    def send(sid, prompt):
+        prompts.append(prompt)
+        return True
+    result = work.command(case.root, req, send)
+    assert result["display_title"] == "整理一下周报"
+    assert text in prompts[0] and result["id"] in prompts[0]
+    assert work.command(case.root, req, send)["id"] == result["id"]
+    assert len(prompts) == 1
+
+
+def test_display_edits_do_not_replay_pending_followup(case):
+    from connectonion.rem import work_supervisor
+    row = work.rows(case.root)[0]
+    review = case.run()
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    write_json(state_path(case.root, "task-followups/" + case.task + ".json"),
+               {"revision": review["revision"]})
+    work.command(case.root, dict(action="edit_task", task=case.task,
+                                 title="Display only", revision=row["edit_revision"]))
+    assert case.run() == {"blocked": "busy"}
+    assert len(case.turns) == 1
+
+
+def test_supervisor_does_not_move_other_tasks_when_bot_is_busy(case):
+    from connectonion.rem import work_supervisor
+
+    def sync():
+        work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+        return {row["id"]: row["stage"] for row in work.rows(case.root)}
+
+    assert sync()[case.task] == "review"
+    second = case.create("b")
+    case.messages.pop()
+    case.record.status = "running"
+    assert sync() == {case.task: "review", second: "working"}
+    case.record.status = "failed"
+    assert sync() == {case.task: "review", second: "interrupted"}
+    case.record.status = "done"
+    case.messages.append(dict(role="assistant", content="Second result"))
+    assert sync() == {case.task: "review", second: "review"}
+    assert case.turns == ["bot-code", "bot-code"]
+
+
+def test_supervisor_does_not_transfer_another_tasks_question(case):
+    from connectonion.rem import work_supervisor
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    task_records._save(case.root, task_questions.new_task(
+        "When", "When?", ["Today", "Later"], who="bots/code", source=["pending"], from_="bot-code"))
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert work.rows(case.root)[0]["stage"] == "review"
+    assert case.run()["blocked"] == "decision"
+
+
+def test_supervisor_does_not_leave_failed_followup_in_review(case):
+    from connectonion.rem import work_supervisor
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    case.messages.append(dict(role="user", content=f"REM followup {case.task} · bots/code\nReply: More"))
+    case.record.status = "interrupted"
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert work.rows(case.root)[0]["stage"] == "interrupted"
+    assert case.run().get("action") is None
+    assert case.turns == ["bot-code"]
+
+
+def test_provisional_titles_preserve_subject_and_expression(case):
+    from connectonion.rem.work_supervisor import intake
+
+    for expression in ("2**6", "2**8"):
+        label = intake(f"请通过 REM 内部咨询向代码高手询问 Python 的 {expression} 是多少。然后告诉我结果。")
+        assert label == f"Python 的 {expression} 是多少"
+    assert intake("Check the contractor's reimbursement for installation") == "Check the contractor's…"
+
+
+@pytest.mark.parametrize("edited", [True, False])
+def test_supervisor_binds_label_once_and_owner_wins(case, edited):
+    from connectonion.rem import work_supervisor
+    row = work.rows(case.root)[0]
+    other = case.create("b")
+    original = task_records.read(case.root, case.task)
+    case.messages[1]["rem_task_label"] = {"task": case.task, "title": "Summarize costs"}
+    case.messages[3]["rem_task_label"] = {"task": case.task, "title": "Wrong task"}
+    edit = dict(action="edit_task", task=case.task, revision=row["edit_revision"], title="My report")
+    if edited:
+        work.command(case.root, edit)
+    reconcile = lambda: work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    reconcile()
+    rows = {r["id"]: r for r in work.rows(case.root)}
+    assert rows[case.task]["display_title"] == ("My report" if edited else "Summarize costs")
+    assert rows[other]["display_title"] == "Report"
+    assert task_records.read(case.root, case.task)["title"] == original["title"]
+    assert case.run()["response"] == "Report a"
+    assert not reconcile()
+    if not edited:
+        assert work.command(case.root, edit)["display_title"] == "My report"
+        assert not reconcile()
+    assert len(case.turns) == 2
+
+
+def test_native_title_is_bound_to_the_exact_request_and_hidden_from_chat(case, monkeypatch):
+    import json
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.plugins import coding_agents
+    from connectonion.rem import work_supervisor
+
+    sid = "bot-code"
+    prompt = case.messages[0]["content"]
+    assert work_supervisor.title_task(case.root, sid, prompt) == case.task
+    assert work_supervisor.title_task(case.root, sid, "Copied " + prompt) is None
+    assert work_supervisor.title_task(case.root, "bot-research", prompt) is None
+    received = []
+
+    def provider(**kw):
+        received.append(kw["prompt"])
+        return json.dumps({"last_message": "Prepared\nREM_TITLE: Compare quarterly costs"})
+
+    monkeypatch.setattr(coding_agents, "_run_codex", provider)
+    factory = host_agent_factory(case.root, case.root, model="codex", rem_root=case.root)
+    agent = factory(sid)
+    assert agent.input(prompt) == "Prepared"
+    assert len(received) == 1 and "REM_TITLE:" in received[0]
+    message = agent.current_session["messages"][-1]
+    assert message["content"] == "Prepared"
+    assert message["rem_task_label"] == {"task": case.task, "title": "Compare quarterly costs"}
+    case.messages[1] = message
+    assert work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    assert work.rows(case.root)[0]["display_title"] == "Compare quarterly costs"
+    assert case.run()["response"] == "Prepared"
+    from connectonion.rem import bot_files
+
+    def broken_capture(*args):
+        raise OSError("attachment unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bot_files, "capture", broken_capture)
+        reply = agent.input(prompt)
+    assert "REM_TITLE" not in reply and "could not attach" in reply
+    assert agent.input("Just chat") == "Prepared\nREM_TITLE: Compare quarterly costs"
+    assert "rem_task_label" not in agent.current_session["messages"][-1]
+
+
+@pytest.mark.parametrize("label", ["x"*29, "a@b.co", "https://example.com", "wait…", "bad\x00data"])
+def test_unusable_label_does_not_replace_answer(label):
+    from connectonion.rem.work_supervisor import split_label
+    assert split_label("Report ready\nREM_TITLE: " + label, "task") == ("Report ready", None)
+
+
+@pytest.mark.parametrize("label", ["计算 Python", "计算 Python 2**8", "咨询代码高手 Python 2**6"])
+def test_suggestion_cannot_lose_the_requested_expression(label):
+    from connectonion.rem.work_supervisor import relevant_label
+    request = "请向代码高手询问 Python 的 2**6 是多少"
+    assert not relevant_label(label, request)
+    assert relevant_label("核对 Python 2**6", request)

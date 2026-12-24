@@ -522,7 +522,7 @@ async def _action(scope, receive, send, root, headers, routes):
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
-    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "transcribe"):
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "edit_task", "finish", "followup", "reopen", "review", "transcribe"):
         from ...rem import work
         operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
                                          storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
@@ -949,6 +949,8 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, r
                 from ...rem.tasks import retry_bot_queue
                 from ...rem.work import InitialSender, retry_initial
                 try:
+                    from ...rem.work_supervisor import after_turn
+                    await asyncio.to_thread(after_turn, routes)
                     await asyncio.to_thread(retry_chat_answers, root)
                     if registry := routes.get("bot_registry"):
                         await asyncio.to_thread(expire_runtime_asks, root, registry)
