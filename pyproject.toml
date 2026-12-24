@@ -50,6 +50,8 @@ dependencies = [
     "requests>=2.33.0",
     "rich>=13.0.0",
     "PyNaCl>=1.6.2",
+    # A phone's security chip signs with P-256, which NaCl doesn't have. Already here through google-auth.
+    "cryptography>=44.0.0",
     "qrcode>=8.2",
     "mnemonic>=0.20",
     "questionary>=2.0.0",

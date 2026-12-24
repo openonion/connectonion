@@ -369,6 +369,9 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
     result_holder = [None]
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     agent_thread = threading.Thread(
         target=_agent_thread_body,

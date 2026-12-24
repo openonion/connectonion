@@ -102,6 +102,9 @@ class WebSocketIO(IO):
         # did not answer first still shows a request that is over, and its
         # answer must not become the answer to whatever the agent asks next.
         self._pending_request: Dict[str, Any] | None = None
+        # Told when the agent stops to ask, on the agent's own thread (the
+        # Host wakes the owner's phone from it).
+        self.on_question = None
         self._interrupt_requested = False
 
     # ═══════════════════════════════════════════════════════
@@ -149,7 +152,16 @@ class WebSocketIO(IO):
         if answer_type is None or self.is_persisted_trace_event(message):
             return
         with self._client_condition:
-            self._pending_request = {"id": message["id"], "answer_type": answer_type}
+            self._pending_request = {"id": message["id"], "answer_type": answer_type, "event": message}
+        if self.on_question is not None:
+            self.on_question()
+
+    def waiting_for(self) -> Dict[str, Any] | None:
+        """The question the agent is blocked on, or None once it is answered or stopped."""
+        with self._client_condition:
+            if self._pending_request is None or self._interrupt_requested:
+                return None
+            return self._pending_request["event"]
 
     def _track_provider_invocation(self, message: Dict[str, Any]) -> None:
         """Keep the transport-side index aligned with typed provider lifecycle frames."""
