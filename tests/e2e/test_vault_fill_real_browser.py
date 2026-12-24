@@ -27,7 +27,7 @@ SECRET = "made up/Secret&42"
 FIELDS = '<input name="user" autocomplete="username"><input name="pw" type="password">'
 PAGES = {
     "/plain": f'<form method="post" action="/session">{FIELDS}<button>Sign in</button></form>',
-    "/name-first": '<form method="post" action="/name"><input type="email" name="email"><button>Next</button></form>',
+    "/name-first": '<form method="post" action="/name"><input name="email"><button>Next</button></form>',
     # A page that stays: it says no, keeps the form, and copies the value into the attribute as React does.
     "/stays": f"""<form>{FIELDS}<button>Sign in</button><p id=said></p></form><script>
         const form = document.forms[0], pw = form.elements.pw;
