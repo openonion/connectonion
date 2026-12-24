@@ -12,6 +12,10 @@ from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, st
 _locks = [Lock() for _ in range(32)]
 
 
+class BusyBeforeAdmission(RemError):
+    """The Host refused this attempt before calling the Bot."""
+
+
 def _record(root, receipt, sid, files):
     """Index a confirmed chat message without copying its contents into the task."""
     from . import task_records
@@ -94,8 +98,12 @@ def send(root: Path, packet: dict, turn, ensure_owner) -> dict:
                 body = work.with_files(root, text, packet.get("files"))
                 prompt = (f"REM clarification {card['task']}#{card['q']} {context}\n"
                           f"Keep the question open. This is neither a decision nor authorization.\nMessage: {body}")
-                # Reuse the same attachment paths for a retry after an uncertain receipt.
-                write_json(path, dict(**binding, prompt=prompt))
+            # Clear a previous refusal before admission. A crash during this attempt
+            # leaves an uncertain receipt, never permission for automatic replay.
+            draft = dict(**binding, prompt=prompt)
+            retryable = not saved or saved.get("busy") is True
+            if retryable:
+                write_json(path, draft)
 
         admitted = time_ns()
 
@@ -108,7 +116,14 @@ def send(root: Path, packet: dict, turn, ensure_owner) -> dict:
                 return (task_questions.is_bot_choice(current) and current["revision"] == card["revision"]
                         and current["session"] == sid and ensure_owner(sid) == owner)
 
-        if not turn(sid, prompt, verify=verify, message_id=mid):
+        try:
+            accepted = turn(sid, prompt, verify=verify, message_id=mid)
+        except BusyBeforeAdmission:
+            if not retryable:
+                raise
+            write_json(path, dict(draft, busy=True))
+            return dict(receipt, sent=False, blocked="busy")
+        if not accepted:
             raise RemError("Bot did not accept the message")
         binding.update(accepted_at=admitted, files="files" in packet, task=packet["task"], revision=packet["revision"])
         # A retry after an interrupted index write can repair it without a second turn.
