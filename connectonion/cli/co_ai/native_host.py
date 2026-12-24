@@ -86,6 +86,8 @@ class _NativeHostAgent(Agent):
         self._rem_consultation = isinstance(self.io, BotApprovalIO) and self.io.internal_reply is not None
         if self._rem_consultation:
             self.current_session['messages'][-1]['rem_consultation'] = self.io.consultation
+        elif isinstance(self.io, BotApprovalIO) and (client_id := getattr(self.io, 'client_message_id', None)):
+            self.current_session['messages'][-1]['rem_client_message_id'] = client_id
         thread = '' if self._rem_consultation else self._native_thread()
         steerable = (not self._rem_consultation and self.provider == 'codex'
                      and hasattr(self, 'bot_card') and self.io is not None)
@@ -101,7 +103,10 @@ class _NativeHostAgent(Agent):
         return text, 'natural'
 
     def record_bot_input(self, message):
-        self.current_session['messages'].append({'role': 'user', 'content': message['prompt']})
+        row = {'role': 'user', 'content': message['prompt']}
+        if message.get('client_message_id'):
+            row['rem_client_message_id'] = message['client_message_id']
+        self.current_session['messages'].append(row)
         self._record_trace({'type': 'user_input', 'id': message['id'], 'content': message['prompt'],
                             'runtime_input': True, 'turn': self.current_session['turn']})
 

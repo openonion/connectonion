@@ -27,6 +27,7 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
     from ..rem_http import bot_conversation
 
     view = bot_conversation(routes, bot)
+    view["client_message_ids"] = True
     if not isinstance(cursor, str):
         return view
 
@@ -262,6 +263,10 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         return
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
+        import re
+        client_id = data.get("client_message_id")
+        if "client_message_id" in data and not (isinstance(client_id, str) and re.fullmatch("[a-f0-9]{32}", client_id)):
+            return await send_msg({**reply, "error": "Invalid message ID"})
         bot, text = data.get("bot"), data.get("text")
         if (not _text(bot, 128) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:])
                 or not _text(text, 16000) or not text.strip() or not routes.get("ensure_bot_owner")):
@@ -272,7 +277,8 @@ async def handle_rem_answer(data, send_msg, conn, routes):
                 raise RemError("Unknown Bot")
             from ....rem.work import with_files
             prompt = await asyncio.to_thread(with_files, root, text.strip(), data.get("files"))
-            result = await asyncio.to_thread(task_questions.say, root, sid, prompt, local_bot_sender(routes))
+            sender = local_bot_sender(routes, client_message_id=client_id)
+            result = await asyncio.to_thread(task_questions.say, root, sid, prompt, sender)
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Message unavailable"})
         return await send_msg({**reply, "ok": True, "result": result})
