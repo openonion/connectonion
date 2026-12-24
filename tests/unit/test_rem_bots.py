@@ -946,3 +946,44 @@ def test_direct_mention_needs_one_unambiguous_recipient():
     for text in ['@代码高手 hi', '@code hi', '@removed hi', '@news', 'quote @news hi',
                  '@news hi @code there', '@news ' + 'a'*4001]:
         assert addressed_question(text, targets) is None
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_direct_question_replay_after_shared_refusal(root, monkeypatch, active):
+    from types import SimpleNamespace
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.ws_router import agent_io
+
+    store = SessionStorage(root.parent / 'duplicate.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    sid = 'bot-context-manager'
+    prompt = '@bots/code Check patch'
+    mid = 'a' * 32
+    io = agent_io.BotApprovalIO(root, sid)
+    io.accepted_message = dict(role='user', text=prompt, client_message_id=mid)
+    registry = {}
+    calls = []
+    monkeypatch.setattr(io, 'push_runtime_input', lambda packet: calls.append(packet))
+    monkeypatch.setattr(agent_io, 'launch_session_turn', lambda *a, **kw: calls.append(kw))
+    if active:
+        registry[sid] = SimpleNamespace(status='running', owner='fern', io=io)
+    else:
+        row = store.get(sid)
+        row.session['messages'] = [dict(role='user', content=prompt, rem_client_message_id=mid)]
+        store.save(row)
+        store = SessionStorage(store.path)
+
+    routes = dict(trust_agent=SimpleNamespace(is_admin=lambda who: who == 'fern'))
+    def send(text, tag):
+        return agent_io.bot_turn(routes, store, registry, sid, text, local=True, client_message_id=tag)
+
+    assert send(prompt, mid)
+    assert not calls
+    assert not send('@bots/code Different question', mid)
+    assert not calls
+    if active:
+        assert not send(prompt, 'b' * 32)
+        assert not calls
+    else:
+        assert send(prompt, 'b' * 32)
+        assert len(calls) == 1
