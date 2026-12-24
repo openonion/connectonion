@@ -85,7 +85,7 @@ def _secrets(url, token, params, headers, auth, form) -> list:
 
     values = [token] + [value for _, value in parse_qsl(urlparse(url).query)]
     values += [str(value) for value in (params or {}).values() if value is not None]
-    values += [str(value) for value in (headers or {}).values()]
+    values += [part for value in (headers or {}).values() for part in (str(value), str(value).split(" ")[-1])]
     values += [str(value) for value in (form or {}).values()] if isinstance(form, dict) else []
     if auth is not None:
         values += [getattr(auth, "_auth_header", "")]
