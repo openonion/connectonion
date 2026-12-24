@@ -8,22 +8,32 @@ LLM-Note:
 """
 
 import asyncio
+import logging
 
 from ..phones import PhoneError
 
 FRAMES = ("PHONE_PAIR", "PHONE_WATCH", "PHONE_ANSWER", "PHONE_PUSH", "PHONE_LEAVE")
 LOOK_SECONDS = 0.5
 
+logger = logging.getLogger(__name__)
+
 
 async def _watch(phones, phone, send_msg):
     """Send the open questions now, and again each time they change."""
     shown = None
     while True:
-        if phones.paired(phone) is None:
+        # A phone that says "connected" must also be told what is asked, so a look
+        # that fails is tried again and never ends the watch.
+        try:
+            paired, questions = phones.paired(phone) is not None, phones.questions()
+        except Exception:
+            logger.exception("Could not read the open questions for a phone")
+            await asyncio.sleep(LOOK_SECONDS)
+            continue
+        if not paired:
             await send_msg({"type": "PHONE_RESULT", "ok": False, "code": "unpaired",
                             "error": "This phone is not paired with this computer."})
             return
-        questions = phones.questions()
         ids = [question["id"] for question in questions]
         if ids != shown:
             shown = ids

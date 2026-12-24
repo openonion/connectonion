@@ -214,7 +214,130 @@ class TestWhatThePhoneSees:
         assert host.questions() == []
 
 
+def body_of(host):
+    return json.loads(host.questions()[0]["body"])
+
+
+class TestAYesIsForOneQuestionOnly:
+    """The agent can leave a question without an answer: a message typed into the
+    Work Room or a Stop wakes it as well. A yes given to it then must go nowhere."""
+
+    def test_a_question_the_agent_has_left_is_not_open(self, host, phone):
+        io = ask(host, APPROVAL)
+        left = host.questions()[0]
+        io.send_to_agent({"type": "PROVIDER_INPUT", "text": "wait"})
+        assert io.receive()["type"] == "PROVIDER_INPUT"
+        assert host.questions() == []
+        with pytest.raises(PhoneError) as refused:
+            host.answer(phone.address, phone.answer(left, "approve"))
+        assert refused.value.code == "stale"
+
+    def test_a_yes_that_came_too_late_does_not_allow_the_next_one(self, host, phone):
+        io = ask(host, APPROVAL)
+        io.send_to_agent({"type": "PROVIDER_INPUT", "text": "wait"})
+        host.answer(phone.address, phone.answer(host.questions()[0], "approve"))
+        assert io.receive()["type"] == "PROVIDER_INPUT"
+        io.send({"type": "approval_needed", "tool": "bash", "arguments": {"command": "rm -rf ~/work"}})
+        assert io.receive_all() == []
+        assert len(host.questions()) == 1
+
+
+class TestTheTextIsWhatItLooksLike:
+
+    def test_hidden_letters_are_written_out(self, host):
+        ask(host, {**APPROVAL, "arguments": {"to": "sam@example.com\u202emoc.live", "a\u200bb": "x\x1b[2K"}})
+        assert body_of(host)["arguments"] == {"to": "sam@example.com⟨U+202E⟩moc.live", "a⟨U+200B⟩b": "x⟨U+001B⟩[2K"}
+
+    def test_ordinary_text_stays_as_it_is(self, host):
+        text = "Hi Sam,\n\n\t周二见 👩\u200d💻 می\u200cخواهم"
+        ask(host, {**APPROVAL, "arguments": {"body": text.replace("\n", "\r\n")}})
+        assert body_of(host)["arguments"] == {"body": text}
+
+    @pytest.mark.parametrize("arguments, kind", [
+        ({"text": "\ud83d"}, "approval"), ({"n": float("nan")}, "approval"), ({1: "a", "b": 2}, "elsewhere"),
+        (["rm", "-rf"], "approval")])
+    def test_an_odd_question_hides_no_other(self, host, arguments, kind):
+        ask(host, {**APPROVAL, "arguments": arguments})
+        ask(host, CHOICE, session="s2")
+        assert [json.loads(q["body"])["kind"] for q in host.questions()] == [kind, "choice"]
+
+    def test_a_list_of_arguments_is_shown(self, host):
+        ask(host, {**APPROVAL, "arguments": ["rm", "-rf"]})
+        assert body_of(host)["arguments"] == {"arguments": ["rm", "-rf"]}
+
+    def test_the_files_a_coding_agent_wants_to_change_are_shown(self, host):
+        shown = {"action": "Make workspace file changes", "allowOnce": True, "files": ["notes.md"]}
+        ask(host, {**APPROVAL, "arguments": {"action": shown["action"]}, "providerApproval": shown})
+        assert body_of(host)["arguments"]["files"] == ["notes.md"]
+
+    def test_no_yes_is_offered_where_the_host_would_refuse_it(self, host):
+        ask(host, {**APPROVAL, "providerApproval": {"action": "Expand", "allowOnce": False}})
+        assert body_of(host)["kind"] == "elsewhere"
+
+
+class TestAwayFromTheComputer:
+
+    def test_a_turn_that_waits_for_its_owner_is_not_cleaned_up(self, host, phone):
+        io = ask(host, APPROVAL)
+        host.registry.get("s1").last_ping -= 5 * 3600
+        host.registry.cleanup_expired()
+        assert len(host.questions()) == 1
+        io.receive_all()
+        host.answer(phone.address, phone.answer(host.questions()[0], "approve"))
+        host.registry.cleanup_expired()
+        assert host.registry.get("s1") is None
+
+    def test_a_removed_phone_does_not_come_back(self, host, phone):
+        """`co trust phone remove` is another process than the Host that saves push addresses."""
+        import subprocess
+        import sys
+
+        other = Phone(host.address)
+        host.pair(other.address, other.pairing(mint(phones_module.pairing_root(host.co_dir))))
+        stop = threading.Event()
+
+        def keep_saving():
+            count = 0
+            while not stop.is_set():
+                count += 1
+                host.set_push(phone.address, "apns", f"token-{count}")
+                host.set_push(other.address, "apns", f"token-{count}")
+
+        saving = threading.Thread(target=keep_saving)
+        saving.start()
+        subprocess.run([sys.executable, "-c", "import sys; from connectonion.network.host.phones import remove; "
+                        "assert remove(sys.argv[1], sys.argv[2])", str(host.co_dir), phone.address], check=True)
+        time.sleep(0.2)
+        stop.set()
+        saving.join()
+        assert list(phones_module.load(host.co_dir)) == [other.address]
+
+
 class TestWakingThePhone:
+
+    def test_a_phone_without_the_app_keeps_no_other_asleep(self, host, phone, monkeypatch):
+        import httpx
+
+        from connectonion.network.host import push
+        woken = []
+
+        def answer(request):
+            if request.url.path.endswith("/auth"):
+                return httpx.Response(200, json={"token": "t"})
+            token = json.loads(request.content)["token"]
+            woken.append(token)
+            return httpx.Response(410 if token == "old" else 204)
+
+        client = httpx.Client
+        monkeypatch.setattr(httpx, "Client", lambda **k: client(**k, transport=httpx.MockTransport(answer)))
+        other = Phone(host.address)
+        host.pair(other.address, other.pairing(mint(phones_module.pairing_root(host.co_dir))))
+        host.set_push(phone.address, "apns", "old")
+        host.set_push(other.address, "fcm", "new")
+        host._push = lambda targets: push.wake(host.identity, targets)
+        host._wake([entry["push"] for entry in phones_module.load(host.co_dir).values()])
+        assert woken == ["old", "new"]
+        assert ["push" in entry for entry in phones_module.load(host.co_dir).values()] == [False, True]
 
     def test_the_wake_carries_nothing_about_the_question(self, host, phone):
         sent = []

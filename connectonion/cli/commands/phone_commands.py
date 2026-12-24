@@ -37,7 +37,7 @@ def handle_phone_pair(co_dir=None, wait: bool = True) -> None:
     if not address:
         console.print("[red]✗ This folder has no agent address yet.[/red] Run `co init` first, or use --global.")
         raise typer.Exit(1)
-    before = phones.load(co_dir)
+    before = {phone: entry["paired_at"] for phone, entry in phones.load(co_dir).items()}
     link = pair_link(address, mint(phones.pairing_root(co_dir)))
     print(terminal_qr(link, border=2), end="")
     console.print("Scan this with OpenOnion Auth on your phone. It works once, for "
@@ -48,7 +48,7 @@ def handle_phone_pair(co_dir=None, wait: bool = True) -> None:
     deadline = time.monotonic() + PAIR_TTL
     while time.monotonic() < deadline:
         now = phones.load(co_dir)
-        new = [entry for phone, entry in now.items() if before.get(phone) != entry]
+        new = [entry for phone, entry in now.items() if before.get(phone) != entry["paired_at"]]
         if new:
             console.print(f"[green]✓[/green] Paired: {new[0]['name']}. "
                           f"The phone must show the same code: [bold]{phones.check_code(new[0]['approval_key'])}[/bold]")

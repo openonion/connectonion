@@ -29,6 +29,10 @@ class _PersistedTraceEvent(dict):
     """Cooperative Host-local provenance; never an extra wire field or sandbox."""
 
 
+class _Answer(dict):
+    """An approval or answer in the mailbox: worth something to one question only."""
+
+
 @dataclass(frozen=True)
 class ProviderInterruptResult:
     """Host decision for one correlated provider Stop request.
@@ -152,6 +156,9 @@ class WebSocketIO(IO):
         if answer_type is None or self.is_persisted_trace_event(message):
             return
         with self._client_condition:
+            # An answer still lying here was given to an earlier question that the
+            # agent has left. It must not become the answer to this one.
+            self._msgs_from_client[:] = [m for m in self._msgs_from_client if not isinstance(m, _Answer)]
             self._pending_request = {"id": message["id"], "answer_type": answer_type, "event": message}
         if self.on_question is not None:
             self.on_question()
@@ -201,7 +208,7 @@ class WebSocketIO(IO):
         with self._client_condition:
             while not self._msgs_from_client:
                 self._client_condition.wait()
-            return self._msgs_from_client.pop(0)
+            return self._take_next()
 
     def receive_interruptibly(self, cancel_event) -> Dict[str, Any]:
         """Receive one message without letting a cancelled caller steal later input."""
@@ -210,7 +217,17 @@ class WebSocketIO(IO):
                 self._client_condition.wait(timeout=0.05)
             if cancel_event.is_set():
                 return {"type": "INTERRUPT"}
-            return self._msgs_from_client.pop(0)
+            return self._take_next()
+
+    def _take_next(self) -> Dict[str, Any]:
+        """The next message ends the wait, whatever it is, so the question is over too.
+
+        A message typed into a Work Room, or a Stop, ends it as well as an answer.
+        Still listed as open, that question could be approved on a phone, and the
+        approval would be taken by the next one (caller holds the lock).
+        """
+        self._pending_request = None
+        return self._msgs_from_client.pop(0)
 
     def receive_all_interruptibly(self, cancel_event, msg_type: str = None):
         """Atomically refuse mailbox access after an invocation is cancelled."""
@@ -437,7 +454,7 @@ class WebSocketIO(IO):
             self._pending_request = None
             if response.get("type") == "APPROVAL_RESPONSE":
                 response = self._normalized_legacy_permission(response)
-            self._msgs_from_client.append(response)
+            self._msgs_from_client.append(_Answer(response))
             self._client_condition.notify_all()
             return None
 

@@ -467,6 +467,9 @@ async def start_provider_workroom_turn(
     if existing and existing.status == "running":
         return None, "not_active"
     io = WebSocketIO()
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     def worker() -> None:
         try:

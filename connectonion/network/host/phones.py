@@ -1,7 +1,7 @@
 """
 Purpose: The owner's phones: which ones are paired, what waits for the owner, and whether a phone's yes is real
 LLM-Note:
-  Dependencies: imports from [hashlib, json, os, threading, time, cryptography (P-256), rem.pairing (one-time code), approvals (the record)] | imported by [network/host/server.py, network/host/ws_router/phone.py, cli/commands/phone_commands.py] | tested by [tests/unit/test_phone_approvals.py]
+  Dependencies: imports from [hashlib, json, os, threading, time, unicodedata, cryptography (P-256), env_file.env_lock, rem.pairing (one-time code), approvals (the record)] | imported by [network/host/server.py, network/host/ws_router/phone.py, cli/commands/phone_commands.py] | tested by [tests/unit/test_phone_approvals.py]
   Data flow: `co trust phone` mints a code → the phone sends it with its approval key → pair() saves one entry in <co_dir>/phones.json → questions() lists what running sessions of the owner wait for → answer() checks the phone's signature against that exact question → WebSocketIO.answer_request
   State/Effects: <co_dir>/phones.json (0600) and one line per answer in <co_dir>/approvals.jsonl | questions are not stored: they are the pending requests of live sessions
   Security: a phone is not an admin. It can read and answer the owner's open questions and nothing else
@@ -17,9 +17,12 @@ import json
 import os
 import threading
 import time
+import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 
 from ... import approvals
+from ...env_file import env_lock
 
 FILE = "phones.json"
 # Above this the phone can't show the whole question, and nobody should sign
@@ -92,19 +95,72 @@ def _save(co_dir, phones: dict) -> None:
     os.replace(temporary, path)
 
 
+@contextmanager
+def _changing(co_dir):
+    """The saved phones, to change. `co trust phone remove` is another process than
+    the Host: without one lock for both, a push address saved at the same moment
+    would bring the removed phone back."""
+    with env_lock(Path(co_dir) / FILE):
+        phones = load(co_dir)
+        before = json.dumps(phones)
+        yield phones
+        if json.dumps(phones) != before:
+            _save(co_dir, phones)
+
+
 def remove(co_dir, address: str) -> bool:
-    phones = load(co_dir)
-    if address not in phones:
-        return False
-    del phones[address]
-    _save(co_dir, phones)
-    return True
+    with _changing(co_dir) as phones:
+        return phones.pop(address, None) is not None
 
 
 # ----------------------------------------------------------------- one question
 
+def _visible(value):
+    """The same value with nothing in it that a screen hides or turns around.
+
+    A right-to-left mark or a zero-width letter makes a command or an address look
+    like another one, and the owner would sign what it looks like. Each is written
+    out, as ⟨U+202E⟩. Joiners stay where a script or an emoji needs them.
+    """
+    if isinstance(value, dict):
+        if not all(isinstance(key, str) for key in value):
+            raise TypeError("a name that isn't text")
+        return {_visible(key): _visible(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_visible(item) for item in value]
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    text = (value if isinstance(value, str) else str(value)).replace("\r\n", "\n")
+    shown = []
+    for place, letter in enumerate(text):
+        hidden = letter not in "\n\t" and unicodedata.category(letter) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        if hidden and letter in "\u200c\u200d" and place and ord(text[place - 1]) > 0x24F:
+            hidden = False
+        shown.append(f"⟨U+{ord(letter):04X}⟩" if hidden else letter)
+    return "".join(shown)
+
+
 def describe(event: dict, session_id: str, agent: str) -> str:
-    """The text the phone is sent, shows and signs. The same event always gives the same text."""
+    """The text the phone is sent, shows and signs. The same event always gives the same text.
+
+    A question that can't be shown whole comes back as `elsewhere`: the phone says
+    that it is there, and it is answered on the computer. It never raises, because
+    one odd question must not hide the others.
+    """
+    try:
+        text = json.dumps(_visible(_body(event, session_id, agent)), ensure_ascii=False, sort_keys=True)
+        if len(text.encode("utf-8")) <= MAX_BODY:
+            return text
+    except (TypeError, ValueError, RecursionError):
+        pass
+    tool = event.get("tool")
+    return json.dumps(_visible({
+        "v": 1, "id": event["id"], "asked_at": int(event.get("ts") or 0), "agent": agent, "session": session_id,
+        "kind": "elsewhere", "question": "", "tool": tool[:200] if isinstance(tool, str) else ""}),
+        ensure_ascii=False, sort_keys=True)
+
+
+def _body(event: dict, session_id: str, agent: str) -> dict:
     body = {"v": 1, "id": event["id"], "asked_at": int(event.get("ts") or 0), "agent": agent, "session": session_id}
     if event["type"] == "ask_user":
         body.update(kind="choice", question=event.get("question") or "",
@@ -114,14 +170,18 @@ def describe(event: dict, session_id: str, agent: str) -> str:
         if event.get("fields"):
             body.update(kind="elsewhere", options=[])
     else:
+        arguments = event.get("arguments") or {}
+        arguments = dict(arguments) if isinstance(arguments, dict) else {"arguments": arguments}
+        # What Codex or Claude Code asks for comes with the files it is about.
+        presentation = event.get("providerApproval") or {}
+        if presentation.get("files"):
+            arguments.setdefault("files", presentation["files"])
         body.update(kind="approval", question=event.get("description") or "", tool=event.get("tool") or "",
-                    arguments=event.get("arguments") or {})
-    text = json.dumps(body, ensure_ascii=False, sort_keys=True, default=str)
-    if len(text.encode("utf-8")) > MAX_BODY:
-        text = json.dumps({"v": 1, "id": body["id"], "asked_at": body["asked_at"], "agent": agent,
-                           "session": session_id, "kind": "elsewhere", "question": "", "tool": body.get("tool", "")},
-                          ensure_ascii=False, sort_keys=True)
-    return text
+                    arguments=arguments)
+        # The Host refuses this one whatever the owner says, so no yes is offered.
+        if presentation and not presentation.get("allowOnce"):
+            body["kind"] = "elsewhere"
+    return body
 
 
 class Phones:
@@ -147,23 +207,19 @@ class Phones:
         with self._lock:
             if not redeem(pairing_root(self.co_dir), code):
                 raise PhoneError("code", "This code was used or has expired. Run `co trust phone` for a new one.")
-            phones = load(self.co_dir)
-            phones[phone] = {"name": name[:64], "approval_key": key, "paired_at": int(time.time())}
-            _save(self.co_dir, phones)
+            with _changing(self.co_dir) as phones:
+                phones[phone] = {"name": _visible(name)[:64], "approval_key": key, "paired_at": int(time.time())}
         return {"host": self.address, "name": self.name, "check": check_code(key)}
 
     def set_push(self, phone: str, platform, token) -> None:
         if platform not in ("apns", "apns-sandbox", "fcm") or not isinstance(token, str) or not 1 <= len(token) <= 4096:
             raise PhoneError("invalid", "Unknown push address.")
-        with self._lock:
-            phones = load(self.co_dir)
+        with _changing(self.co_dir) as phones:
             if phone in phones:
                 phones[phone]["push"] = {"platform": platform, "token": token}
-                _save(self.co_dir, phones)
 
     def leave(self, phone: str) -> None:
-        with self._lock:
-            remove(self.co_dir, phone)
+        remove(self.co_dir, phone)
 
     # -- questions
 
@@ -223,4 +279,13 @@ class Phones:
             return
         targets = [entry["push"] for entry in load(self.co_dir).values() if entry.get("push")]
         if targets:
-            threading.Thread(target=self._push, args=(targets,), name="phone-push", daemon=True).start()
+            threading.Thread(target=self._wake, args=(targets,), name="phone-push", daemon=True).start()
+
+    def _wake(self, targets: list) -> None:
+        """An app that is no longer on its phone has no address any more: forget it."""
+        gone = self._push(targets)
+        if gone:
+            with _changing(self.co_dir) as phones:
+                for entry in phones.values():
+                    if entry.get("push") in gone:
+                        del entry["push"]
