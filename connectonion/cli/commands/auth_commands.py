@@ -631,7 +631,7 @@ def handle_microsoft_transcripts() -> None:
               "Next: co auth microsoft, then co auth microsoft --transcripts")
         raise typer.Exit(1)
     if record.path is None:
-        print("The Microsoft sign-in comes from shell variables, so co cannot save to it. Next: co env")
+        print("The Microsoft sign-in comes from shell variables, so there is nothing saved to add to. Next: co env")
         raise typer.Exit(1)
     saved = [scope for scope in (record.get("SCOPES") or "").split(",") if scope]
     if TRANSCRIPT_SCOPE in saved:
@@ -649,7 +649,7 @@ def handle_microsoft_transcripts() -> None:
         _print_admin_link("transcripts")
         raise typer.Exit(1) from None
     if granted["microsoft_email"].casefold() != email.casefold():
-        print(f"You approved as {granted['microsoft_email']}, but co is signed in to Microsoft as {email}. "
+        print(f"You approved as {granted['microsoft_email']}, but the saved Microsoft sign-in is {email}. "
               f"{unchanged} Next: co auth microsoft --transcripts, and pick {email}")
         raise typer.Exit(1)
     if TRANSCRIPT_SCOPE not in granted["scopes"].split(","):
