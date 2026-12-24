@@ -94,7 +94,12 @@ def inspect(root, task, storage, registry, host):
             return _blocked("decision")
         if active.status != "connected":
             return _blocked("busy")
-    identity = [task["id"], receipt["instance"], [event["text"] for event in task["history"]],
+    # Display-only progress and title edits must not invalidate a pending
+    # follow-up receipt, or it could be delivered twice.
+    history = [event["text"] for event in task["history"]
+               if not (event["verb"] == "context" and
+                       (event["who"] == "supervisor" or "display_title" in dict(event["keys"])))]
+    identity = [task["id"], receipt["instance"], history,
                 [(m["role"], m["content"]) for m in messages]]
     revision = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
     if read_json(state_path(root, "task-followups/" + task["id"] + ".json"), {}).get("revision") == revision:

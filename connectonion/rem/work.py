@@ -57,6 +57,8 @@ def _row(root, task):
     fields = dict(task["history"][0]["keys"])
     row = dict(id=task["id"], title=task["title"], done=task["status"] == "done")
     if _personal(task):
+        from .work_supervisor import projection
+        row.update(projection(task))
         request_key = task["source"][0].removeprefix(PREFIX)
         if re.fullmatch("[0-9a-f]{32}", request_key):
             row["request_key"] = request_key
@@ -272,11 +274,19 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
                             or any(fields.get(k, "") != details[k] for k in ("target", "planned", "notes"))):
                         raise RemError("Task already exists")
                     return _row(root, task)
+            if details["target"]:
+                from .work_supervisor import intake
+                details["display_title"] = intake(title.strip())
             line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source], **details})
             task = dict(id=tasks._new_id(), history=[line], context=[])
             if details["target"]:
                 # An intent can only be claimed with its committed creation event.
                 _queue(root, task, details["target"], host, requester)
+        elif action == "edit_task" and isinstance(request.get("task"), str):
+            from .work_supervisor import edit
+            task = tasks.read(root, request["task"])
+            edit(root, task, request)
+            return _row(root, tasks.read(root, task["id"]))
         elif action in ("review", "finish", "reopen") and isinstance(request.get("task"), str):
             task = tasks.read(root, request["task"])
             if action == "review" or task["bot"]:

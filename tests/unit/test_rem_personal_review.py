@@ -202,3 +202,53 @@ def test_loopback_review_and_finish_require_cookie(case, monkeypatch):
     status, _, raw = call(routes, "POST", "/rem/bots", cookie=cookie, body=finish)
     assert status == 200 and json.loads(raw)["done"] and changes == [case.root]
     assert case.turns == ["bot-code"]
+
+
+def test_supervisor_reconciles_without_accepting_or_replaying(case):
+    from connectonion.rem import work_supervisor
+    def reconcile():
+        work_supervisor.reconcile(case.root, case.storage, case.registry, "", "bot-code")
+        return work.rows(case.root)[0]
+    case.record.status = "running"
+    assert reconcile()["stage"] == "working"
+    case.record.status = "done"
+    row = reconcile()
+    assert row["stage"] == "review" and not row["done"]
+    assert row["display_title"] == "Report"
+    before = task_records.read(case.root, case.task)["history"]
+    assert reconcile() == row
+    assert task_records.read(case.root, case.task)["history"] == before
+    edit = dict(action="edit_task", task=case.task, revision=row["edit_revision"], title="Updated")
+    assert work.command(case.root, edit)["display_title"] == "Updated"
+    with pytest.raises(RemError):
+        work.command(case.root, dict(edit, title="Stale"))
+    assert reconcile()["display_title"] == "Updated"
+    assert case.run()["response"] == "Report a"
+    assert case.turns == ["bot-code"]
+
+
+def test_intake_keeps_original_prompt_and_normalizes_long_request(case):
+    text = "请帮我整理一下周报。然后核对这周的数字和上周的所有数据，最后把变动逐项列出。"
+    req = dict(action="compose", key="f"*32, title=text, bot="bots/code")
+    prompts = []
+    def send(sid, prompt):
+        prompts.append(prompt)
+        return True
+    result = work.command(case.root, req, send)
+    assert result["display_title"] == "整理一下周报"
+    assert text in prompts[0] and result["id"] in prompts[0]
+    assert work.command(case.root, req, send)["id"] == result["id"]
+    assert len(prompts) == 1
+
+
+def test_display_edits_do_not_replay_pending_followup(case):
+    from connectonion.rem import work_supervisor
+    row = work.rows(case.root)[0]
+    review = case.run()
+    work_supervisor.reconcile(case.root, case.storage, case.registry, "")
+    write_json(state_path(case.root, "task-followups/" + case.task + ".json"),
+               {"revision": review["revision"]})
+    work.command(case.root, dict(action="edit_task", task=case.task,
+                                 title="Display only", revision=row["edit_revision"]))
+    assert case.run() == {"blocked": "busy"}
+    assert len(case.turns) == 1
