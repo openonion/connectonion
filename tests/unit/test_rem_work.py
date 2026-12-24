@@ -157,3 +157,29 @@ def test_interrupted_batch_is_removed(tmp_path, monkeypatch):
         work.with_files(tmp_path, "Review", json.dumps([
             dict(name=name, data="YQ==") for name in ("one", "two")]))
     assert not list(next(tmp_path.rglob("chat-files")).iterdir())
+
+
+@pytest.mark.parametrize("kind,code", [
+    ("ASRUnavailable", "asr_unavailable"), ("ASRLoginRequired", "asr_login"), ("ASRError", "asr_invalid")
+])
+def test_signed_transcription_failure_is_scoped(tmp_path, monkeypatch, kind, code):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion import audio_asr
+    from connectonion.network.host.ws_router import rem
+
+    def transcribe(path):
+        raise getattr(audio_asr, kind)("private upstream details")
+
+    replies = []
+    async def capture(frame):
+        replies.append(frame)
+
+    monkeypatch.setattr(audio_asr, "asr", transcribe)
+    routes = dict(rem_root=tmp_path, trust_agent=SimpleNamespace(is_admin=lambda address: address == "owner"))
+    conn = dict(authenticated=True, signed_commands=True, agent_address="owner")
+    msg = dict(request_id="1", type="REM_WORK", action="transcribe",
+               audio=base64.b64encode(b"0000ftypdata").decode())
+    asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
+    assert replies[0]["code"] == code and not replies[0]["ok"]
+    assert "private" not in str(replies)
