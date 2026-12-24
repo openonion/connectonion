@@ -1203,6 +1203,12 @@ def test_a_bot_page_reads_and_writes_its_session(host, tmp_path, monkeypatch):
     assert view["steps"] == [{"status": "completed", "provider": "codex"}]
     status, reply = post(action="say", bot="bots/correspondence", text="  明天下午有空吗？ ")
     assert status == 200 and reply == {"sent": True} and sent == [("bot-correspondence", "明天下午有空吗？", True)]
+    tagged = []
+    host.routes['bot_turn'] = lambda sid, prompt, **kw: tagged.append((sid, prompt, kw)) or True
+    assert post(action="say", bot="bots/correspondence", text="@code help")[1]["sent"]
+    sid, prompt, meta = tagged.pop()
+    assert (sid, prompt) == ('bot-correspondence', '@code help')
+    assert meta['local'] and len(meta['client_message_id']) == 32
     assert post(action="say", bot="bots/correspondence", text=" ")[0] == 400
     assert post(action="session", bot="bots/nobody")[0] == 404
     reader.owner_changed.assert_not_called()                  # a chat rebuilds no notebook page

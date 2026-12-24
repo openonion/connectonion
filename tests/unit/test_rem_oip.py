@@ -103,6 +103,13 @@ def test_owner_bot_history_cursor_only_trims_an_exact_visible_prefix(tmp_path, m
     assert request(tmp_path, **ask)["result"] == conversation(None, ask["bot"])
     first = read("")
     assert "attachment_upload" not in first
+
+    assert "client_message_ids" not in first
+    paged = request(tmp_path, **ask, message_cursor="", message_page=True)["result"]
+    assert paged["client_message_ids"] is True
+    assert paged["attachment_upload"] == 1
+    assert paged["consult_targets"] == []
+    assert paged["message_cursor"] == first["message_cursor"]
     base = first["message_cursor"]
     assert first["messages"] == messages and "after" not in first
     events.append({"delivery": "held"})
