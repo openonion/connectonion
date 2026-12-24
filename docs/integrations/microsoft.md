@@ -83,6 +83,33 @@ meeting transcripts and recordings. Each needs an administrator's consent, and
 one such scope makes the whole sign-in fail for most school and company
 accounts.
 
+### Teams meeting transcripts, added on their own
+
+Someone who wants Teams transcripts (for `co teams-meeting`) adds them to the
+sign-in they already have, in a separate step:
+
+```bash
+co auth microsoft --transcripts
+```
+
+It asks Microsoft for `OnlineMeetingTranscript.Read.All` alone; everything else
+the account approved stays as it is, and the plain `co auth microsoft` (full,
+`--core` or `--read-only`) still asks for exactly the list above. Work or school
+accounts only; Microsoft offers transcripts to no personal account.
+
+This permission needs an administrator's approval. When Microsoft asks for it,
+the command prints the link to send them, which approves transcripts and
+nothing else, so the standard link below never grows:
+
+```
+https://oo.openonion.ai/api/v1/oauth/microsoft/admin-consent?profile=transcripts
+```
+
+If the approval is refused, or you approve with another account, nothing is
+saved and your sign-in keeps working. A tenant can also switch off Graph access
+to transcripts in the Teams admin center; Graph then answers 403 with
+`GraphAccessToTranscriptsDisabled`, whatever was approved.
+
 ### When the full sign-in is refused
 
 Microsoft's consent screen is all or nothing: Accept or Cancel. Some
