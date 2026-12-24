@@ -92,6 +92,7 @@ def _counts(root, night):
     changed.update(sessions.get('changed', []))
     return {'mail': _mail(root, cursor.get('batch', {}).get('record', {})),
             **({'wechat_reviews': reviews} if (reviews := service.wechat_reviews(runs)) else {}),
+            'wechat_summaries': sorted({r['wechat_summary'] for r in runs if r.get('wechat_summary')}),
             'review_waiting': any(row.get('pending_review') and row.get('outcome') == 'pending' for row in runs),
             'sessions': imported, 'written': len(changed),
             'decisions': sum(record.startswith('decisions/') for record in changed),
@@ -122,13 +123,27 @@ def _parked(root, night, *, runs):
     found = [(row.get('record'), row.get('reason', ''), row.get('cause'), row.get('candidate'))
              for row in sorted(runs, key=lambda row: row.get('finished_at') or '')
              if row.get('outcome') == 'parked' and row.get('parked_night') == night]
+    held = refused_pages(root)
     listed = {record for record, *_ in found}
-    found += [(record, entry['parked'], None, entry.get('candidate')) for record, entry in refused_pages(root).items()
+    found += [(record, entry['parked'], None, entry.get('candidate')) for record, entry in held.items()
               if entry.get('parked_night') == night and record not in listed]
     return [{'record': record, 'why': why.removeprefix('parked: '),
              'cause': cause or short_cause(why.removeprefix('parked: ')),
-             'candidate': candidate if candidate and Path(candidate).is_file() else None}
+             'candidate': candidate if candidate and Path(candidate).is_file() else None,
+             **_wechat_recovery(root, record, held.get(record, {}))}
             for record, why, cause, candidate in found]
+
+
+def _wechat_recovery(root, record, held):
+    from .files import Notebook
+    from .runner import _wechat_supplement
+    items = held.get("material") or []
+    if not items or not record or not record.startswith("people/"):
+        return {}
+    book = Notebook(root)
+    if book.exists(record) and _wechat_supplement("maintain", record, book.read(record), items):
+        return {"recovery": ["catchup", "--retry-wechat", record]}
+    return {}
 
 
 def _stop(result, row, index):
@@ -310,6 +325,7 @@ def _result(root, rows, reason, failed, held):
                'not_deepened')}
     causes = (cause for row in rows for cause in re.split(r'; (?=enrich )', row['not_deepened_reason']) if cause)
     totals['wechat'] = sum(row.get('wechat', 0) for row in rows)
+    totals['wechat_summaries'] = sorted({p for row in rows for p in row.get('wechat_summaries', [])})
     totals['tagged'] = sum(row.get('tagged', 0) for row in rows)
     return {'nights': rows, 'reason': reason, 'failed': failed, 'held': held,
             'parked': [page for row in rows for page in row['parked']], 'candidates': str(state_path(root, 'tasks')),
