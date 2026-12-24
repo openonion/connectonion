@@ -437,6 +437,12 @@ def _bot_view(routes, bot: str) -> dict:
     io = getattr(active, "io", None)
     if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
         view["progress"] = io.bot_progress()
+        # History can lag until the model finishes. Keep an identical cursor prefix
+        # across that handoff, including when storage wins the race with cleanup.
+        accepted = io.accepted_message
+        if accepted and not any(row.get("client_message_id") == accepted["client_message_id"]
+                                for row in view["messages"]):
+            view["messages"].append(accepted.copy())
     return view
 
 
@@ -456,7 +462,12 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": events, "bot": bot}
 
 
-def local_bot_sender(routes, *, retry=False):
+def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=None):
+    # Web and older signed chat clients can address a peer without minting
+    # their own receipt. Task answers and background jobs never set chat_text.
+    if not client_message_id and chat_text and chat_text.lstrip().startswith("@"):
+        from uuid import uuid4
+        client_message_id = uuid4().hex
     loop = asyncio.get_running_loop()
 
     async def submit(session_id, prompt, verify, acknowledge):
@@ -474,7 +485,8 @@ def local_bot_sender(routes, *, retry=False):
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
             return False
-        accepted = routes["bot_turn"](session_id, prompt, local=True)
+        extra = {"client_message_id": client_message_id} if client_message_id else {}
+        accepted = routes["bot_turn"](session_id, prompt, local=True, **extra)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.
             # Default workers can all be waiting for this event loop.
@@ -721,7 +733,8 @@ async def _action(scope, receive, send, root, headers, routes):
                 if not isinstance(text, str) or not text.strip():
                     await _reply(send, 400, json.dumps({"error": "Write a message first"}), "application/json")
                     return
-                say = local_bot_sender(routes)
+                plain = not any(body.get(key) for key in ("task", "revision", "files"))
+                say = local_bot_sender(routes, chat_text=text if plain else None)
                 from ...rem import task_questions
                 from ...rem.work import with_files
                 operation = lambda: task_questions.say(root, session_id, with_files(root, text.strip(), body.get("files")), say,
