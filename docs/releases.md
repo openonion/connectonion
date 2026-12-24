@@ -29,6 +29,36 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a9** lets Finder and scripts open the same verified WTF Browser on macOS.
+[Preview notes](releases/1.9.9a9.md).
+
+```bash
+python -m pip install --upgrade 'connectonion[wtf]==1.9.9a9'
+```
+
+Preview **1.9.9a8** picks the newest compatible WTF Browser on each platform. A long first download gets its own time and macOS keeps both installed copies current.
+[Preview notes](releases/1.9.9a8.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a8'
+```
+
+Preview **1.9.9a7** searches older WeChat messages on your Mac and reports unfinished REM tasks.
+The [preview notes](releases/1.9.9a7.md) explain where to find chat updates and how to resume a round.
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a7'
+```
+
+Preview **1.9.9a6** lets the calling agent write the handoff report, so `co handoff send` no longer waits on a managed
+model ([#4117](https://github.com/openonion/connectonion/pull/4117)). It also ships experimental connectors, `co gsc`,
+scheduled Gmail send, and the browser, mail and REM work merged since 1.9.9a5.
+[Preview notes](releases/1.9.9a6.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a6'
+```
+
 Preview **1.9.9a5** fixes what a real-account test of 1.9.9a4 found: a WhatsApp send with no text says why, Outlook
 previews drop invisible padding and `--mailbox` keeps your sign-in, and `co rem doctor`, `status`, `sync --dry-run` and
 `sources` say what is true ([#3863](https://github.com/openonion/connectonion/pull/3863),

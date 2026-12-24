@@ -1,0 +1,18 @@
+version: v1.9.9a8
+images:
+- file: apps-a7.png
+  alt: Status lists only the system app and a fixed revision
+  caption: Preview a7 expects Chromium 154 despite a newer system app.
+  scenario: Check installed versions before opening a paid session
+  viewport: 1080x194, dark terminal
+  commit: e5d274fe75fc0fb07abf46be96c6e51e018a1fb7
+  source_run: Local Apple Silicon co 1.9.9a7 status output filtered to app rows. Home
+    path abbreviated.
+- file: apps-a8.png
+  alt: Status lists both installed copies of WTF Browser 160
+  caption: Preview a8 checks for compatible builds at launch and reports both copies.
+  scenario: Check installed versions before opening a paid session
+  viewport: 1080x250, dark terminal
+  commit: afd06a5411524b9af62493fa498ccbad57024f16
+  source_run: Local Apple Silicon co 1.9.9a8 status output filtered to app rows. Home
+    path abbreviated.

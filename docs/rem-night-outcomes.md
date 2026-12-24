@@ -224,3 +224,17 @@ second failure they wait for the next round.
 The catchup summary counts the pages still waiting in the notebook, also when a
 night was interrupted. It names the limit only when the round's page limit is
 what stopped it.
+
+## Recovering an interrupted catchup
+
+A Codex workspace lookup can fail before the worker starts. REM keeps that task
+pending, waits five minutes and retries it once if the overnight schedule still
+allows the stage. A second outage leaves the same task pending. After connectivity
+returns, use `co rem exec` to resume the round. A new `co rem catchup` allocates
+another simulated night. A failed Gmail read gets one transport retry. Authorization
+denials still require attention.
+
+A WeChat batch can use the remaining space for the oldest messages from the next
+contact. Each contact retains a separate cursor. The WeChat count measures newly
+saved message IDs. Session summaries count coding sessions, while WeChat updates
+appear on the corresponding people pages.

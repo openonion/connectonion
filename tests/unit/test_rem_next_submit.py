@@ -3080,6 +3080,21 @@ def test_long_translation_resumes_by_section_and_counts_only_complete_pages(tria
     assert 'History' not in outputs[0] and 'Notes' not in outputs[1]
 
 
+def test_driven_claim_audit_receipt_tracks_the_selected_worker(trial, monkeypatch):
+    from connectonion.rem import inquiry
+    original = inquiry.stage_config
+    def routed(root, config, stage):
+        value = original(root, config, stage)
+        return dict(value, model='gpt-6.3-astra') if stage == 'claim-audit' else value
+    monkeypatch.setattr(inquiry, 'stage_config', routed)
+    record, source = _feedback(trial)
+    task = native.next_task(trial, in_round=True)
+    _candidate(trial, task, record, source)
+    audit = native.submit(trial, task['id'])
+    assert audit['stage'] == 'claim-audit'
+    receipt, = [row for row in service.run_logs(trial) if row.get('native_step') == 'claim-audit']
+    assert receipt['model'] == 'gpt-6.3-astra'
+
 
 def test_resumed_legacy_translation_bounds_manifest_without_losing_pages(trial, monkeypatch):
     from connectonion.rem import translate
