@@ -252,7 +252,12 @@ is not.
 ## Logging in
 
 The default is a **visible** window — exactly what you want for a first login.
-Never automate credentials: open the login page, tell the user, then check with
+Never type a password yourself and never ask the user for one. On a Mac, if
+`co vault find <site>` lists the login, open the sign-in page and run
+`co vault fill <name> -t <tab> --for "<why>"`: the user says yes on their screen,
+and co types it in (experimental). A no is final: don't look for another way in.
+
+Otherwise open the login page, tell the user, then check with
 short waits — one short check per tool call, not one long blocking loop (a long
 loop hits the tool timeout, and every poll refreshes your claim on the tab,
 locking other agents out for its whole duration):

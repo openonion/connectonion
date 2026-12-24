@@ -461,6 +461,9 @@ NEXT = {
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    # co vault: the first entry that can be filled, or the tab that was signed in.
+    "co vault find": HANDLER,
+    "co vault fill": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,

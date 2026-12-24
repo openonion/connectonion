@@ -22,6 +22,7 @@ import json
 import re
 import time
 import urllib.parse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -53,6 +54,9 @@ HAR_CONTENT = ("text", "all", "none")
 # would grow without a limit. Past this the oldest entries are dropped and the
 # HAR says how many.
 HAR_MAX_ENTRIES = 5000
+
+# In place of what a request carried while `co vault fill` signed in.
+LEFT_OUT = "(left out: co vault fill was signing in)"
 
 _TEXTUAL = re.compile(
     r"application/(json|javascript|xml|x-www-form-urlencoded|graphql)"
@@ -124,6 +128,8 @@ class NetworkLog:
         # Entries are the same record dicts as the list, so a body read for one
         # is there for the other; the list's 500 cap does not cut a recording.
         self._har: Dict[Optional[str], Dict[str, Any]] = {}
+        # key -> [start, end] of each sign-in co filled in; end is None while it runs.
+        self._sign_ins: Dict[Optional[str], List[List[Optional[float]]]] = {}
 
     # ---- capture ----------------------------------------------------------
 
@@ -157,6 +163,29 @@ class NetworkLog:
         self._by_tab.pop(key, None)
         self._counters.pop(key, None)
         self._har.pop(key, None)
+        self._sign_ins.pop(key, None)
+
+    @contextmanager
+    def leaving_out_bodies(self, key: Optional[str]):
+        """Requests this tab sends in here are listed without what they carried.
+
+        `co vault fill` keeps what it sends out of this log. The
+        request finishes after the block does, so it is told by when it went out.
+        """
+        window: List[Optional[float]] = [time.time() - 1, None]
+        self._sign_ins.setdefault(key, []).append(window)
+        try:
+            yield
+        finally:
+            window[1] = time.time() + 1
+
+    def _in_sign_in(self, request, key: Optional[str]) -> bool:
+        now, began = time.time(), _began(request)
+        for start, end in self._sign_ins.get(key, ()):
+            # Without a known start, a request that ends within a minute may be the one.
+            if start <= began <= (end or now) if began else now <= (end or now) + 60:
+                return True
+        return False
 
     # ---- HAR recording ------------------------------------------------------
 
@@ -189,7 +218,8 @@ class NetworkLog:
             record["status"] = response.status
             record["status_text"] = getattr(response, "status_text", "") or ""
             record["ok"] = response.ok
-            record["resp_headers"] = dict(await response.all_headers())
+            if not record["left_out"]:
+                record["resp_headers"] = dict(await response.all_headers())
             await self._capture_body(record, response, key)
         except Exception as exc:  # a lost body must not lose the record
             record["error"] = f"{type(exc).__name__}: {exc}"
@@ -211,6 +241,11 @@ class NetworkLog:
             post = request.post_data
         except Exception:
             post = None
+        url = getattr(request, "url", "")
+        signing_in = self._in_sign_in(request, key)
+        if signing_in:
+            # Referer and Location can repeat an address, query and all.
+            post, url, headers = post and LEFT_OUT, url.split("?", 1)[0], {}
         return {
             "n": None,
             "at": time.time(),
@@ -218,7 +253,8 @@ class NetworkLog:
             # is when it finished and was recorded.
             "started": _started(request),
             "method": getattr(request, "method", ""),
-            "url": getattr(request, "url", ""),
+            "url": url,
+            "left_out": signing_in,
             "kind": getattr(request, "resource_type", ""),
             "status": None,
             "status_text": "",
@@ -244,6 +280,8 @@ class NetworkLog:
         would carry), `all` to binary too, `none` changes nothing — the list
         still wants its xhr bodies.
         """
+        if record.get("left_out"):
+            return None
         har = self._har.get(key)
         if har is not None and har["content"] == "all":
             return "any"
@@ -403,12 +441,17 @@ def parse_status(spec) -> Optional[Any]:
 def _started(request) -> float:
     """Epoch seconds when the request went out. Playwright's startTime is epoch
     milliseconds; without timing, the moment we saw it is the honest fallback."""
+    return _began(request) or time.time()
+
+
+def _began(request) -> Optional[float]:
+    """Epoch seconds when the request went out, or None when the driver doesn't say."""
     try:
         timing = request.timing or {}
-    except Exception:  # Playwright raises once the request is gone; same fallback
-        return time.time()
+    except Exception:  # Playwright raises once the request is gone
+        return None
     start = timing.get("startTime")
-    return start / 1000.0 if start and start > 0 else time.time()
+    return start / 1000.0 if start and start > 0 else None
 
 
 def _duration_ms(request) -> Optional[int]:
