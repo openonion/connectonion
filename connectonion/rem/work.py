@@ -267,6 +267,9 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
     if action == "followup":
         from .work_review import followup
         return followup(root, request, send, storage, registry, host, requester)
+    if action == "outline_task":
+        from .task_dictation import edit
+        return edit(root, requester, request)
     if action == "transcribe":
         from ..audio_asr import asr
         audio = _decode(request.get("audio"))
@@ -277,6 +280,9 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
             path.write_bytes(audio)
             result = asr(path)
         if request.get("purpose") == "task" and result.get("text", "").strip():
+            if request.get("split") == "1":
+                from .task_dictation import recognize
+                return {**result, "outlineTicket": recognize(root, requester, result["text"])}
             from .task_outline import outline
             return {**result, **outline(result["text"], root=root)}
         return result

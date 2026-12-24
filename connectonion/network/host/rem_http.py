@@ -544,7 +544,7 @@ async def _action(scope, receive, send, root, headers, routes):
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
-    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "mail_status", "transcribe"):
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "mail_status", "transcribe", "outline_task"):
         from ...rem import work
         operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
                                          storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
@@ -818,7 +818,7 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
             or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
-            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "mail_status", "transcribe") and not result.get("answered")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "mail_status", "transcribe", "outline_task") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request",
                              "/rem/task-mark", "/rem/todo-mark") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
