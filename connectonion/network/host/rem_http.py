@@ -497,10 +497,15 @@ def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=N
         ensure = routes.get("ensure_bot_owner")
         if verify and not ensure:
             return False
-        if (retry or verify) and ensure and not ensure(session_id):
+        owner = ensure(session_id) if (retry or verify) and ensure else None
+        if (retry or verify) and ensure and not owner:
             return False
         registry = routes.get("bot_registry")
         if (retry or (verify and message_id)) and registry and (active := registry.get(session_id)) and active.status != "connected":
+            if (verify and message_id and active.status == "running" and getattr(active, "owner", None) == owner
+                    and verify(routes.get("initial_delivery_host", ""), getattr(routes.get("trust_agent"), "is_admin", None))):
+                from ...rem.task_clarification import BusyBeforeAdmission
+                raise BusyBeforeAdmission("Turn not admitted")
             return False
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
