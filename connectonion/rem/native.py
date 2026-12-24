@@ -618,14 +618,13 @@ def _offer_pending(root, task, *, preparer=None, takeover=False, driven=False):
     # Whoever offers the task now drives it: a task a stopped exec left is the scheduled agent's to run.
     redriven = bool(task.get("driven")) != driven
     task["driven"] = driven
-    if redriven:
-        task["run"].update(_worker(root, task))
     if task.get("review_unreserved"):
         return _offer_review(root, task)
     claim = task.get("claimed_by")
     if not takeover and claim and claim["pid"] != preparer and _alive(claim["pid"]):
         return {"outcome": "claimed", "reason": f"task {task['id']} is being worked on since {claim['started_at']}; "
                 "co rem next --discard to take it over"}
+    task["run"].update(_worker(root, task))
     if task["handler"] == "translate":
         from .translate import resume_batch
         resume_batch(task["task"])
@@ -1584,7 +1583,7 @@ def _offer_review(root, task):
     task.setdefault("runs", []).append(task["run"]["id"])
     task["run"], _ = _reserve(root, task["phase"], 1, meter, moment=service.now())
     task["usage"] = None
-    task["run"].update(task_id=task["id"], native_step="claim-audit")
+    task["run"].update(task_id=task["id"], native_step="claim-audit", **_worker(root, task))
     task["review_unreserved"] = False
     _claim(task)
     _log(root, task, "pending", stage="claim-audit")

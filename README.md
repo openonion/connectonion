@@ -19,6 +19,8 @@ work, keep it on your machine, and carry it into the next task.
 
 [Website](https://www.connectonion.com) · [Docs](https://docs.connectonion.com) · [Get started](#install-and-start) · [co rem](#co-rem--decentralized-context-flow) · [Releases](https://github.com/openonion/connectonion/releases) · [Discord](https://discord.gg/4xfD9k8AUF)
 
+For enterprise internal development and FDE deployments, ConnectOnion is a new architecture that replaces both MCP and Skills, and the CLI is the gold standard: [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp).
+
 </div>
 
 <p align="center">
@@ -421,6 +423,32 @@ tasks you approved. In the morning every unfinished item in the reader has
 work while you watch the row, Stop and Undo stay one click away, and the result
 opens in place. Replies to people you trust can go on their own through a
 10-minute hold. See [the 1.9.3 notes](docs/releases/1.9.3.md).
+
+## Use with Meta Muse / Muse Code and Manus Cue
+
+These skills require the ConnectOnion CLI (`pip install connectonion`).
+
+**Meta Muse / Muse Code**
+
+Paste a folder link below into Muse chat and ask it to install the skill. Or run the first two commands and the copy command for each skill you want.
+
+```bash
+git clone https://github.com/openonion/connectonion.git
+mkdir -p ~/.muse/skills
+cp -R connectonion/skills/connectonion-cli ~/.muse/skills/
+cp -R connectonion/skills/rem-memory ~/.muse/skills/
+cp -R connectonion/skills/session-handoff ~/.muse/skills/
+cp -R connectonion/skills/wechat-reader ~/.muse/skills/
+```
+
+**Manus Cue**
+
+Go to **Settings → Skills → Add → Import from GitHub** and paste one folder URL at a time. Choose the folder containing `SKILL.md` to avoid “SKILL.md not found in zip file”.
+
+- `connectonion-cli` · <https://github.com/openonion/connectonion/tree/main/skills/connectonion-cli>
+- `rem-memory` · <https://github.com/openonion/connectonion/tree/main/skills/rem-memory>
+- `session-handoff` · <https://github.com/openonion/connectonion/tree/main/skills/session-handoff>
+- `wechat-reader` · <https://github.com/openonion/connectonion/tree/main/skills/wechat-reader>
 
 ## Project
 

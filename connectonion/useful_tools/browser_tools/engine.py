@@ -19,6 +19,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any, Callable
 
@@ -36,16 +37,9 @@ MODES = (AUTO, SYSTEM, ONION)
 # What a person or an agent may type. `onion` is kept and answered.
 ACCEPTED_MODES = (AUTO, SYSTEM, WTF, ONION)
 ENGINE_SETTING = "CO_BROWSER_ENGINE"
-# 154 carries the headless identity fix (openonion/browser#139): a headless
-# session sends the same UA, Client Hints and headers as a headed one. Artifact
-# keys are immutable per revision, so the fix could only ship by moving the pin.
-# Every platform listed here must be in oo-api's catalogue at this revision
-# before this ships: a client asks for exactly this revision and nothing else.
-# macOS moved to .100 for the renewal fix (openonion/browser#145): before it,
-# every macOS renewal reused one Idempotency-Key and paid sessions ended after
-# 15 minutes. Linux renews through Onionwright, never had that bug, and stays.
-BROWSER_REVISION = "154.0.8037.100" if sys.platform == "darwin" else "154.0.8037.58"
-MIN_ONIONWRIGHT_VERSION = "0.0.16"  # 0.0.16 is the first with Windows artifacts
+# Onionwright selects a compatible release from the signed catalogue on each
+# new WTF launch. Older clients do not have latest_revision().
+MIN_ONIONWRIGHT_VERSION = "0.0.18"
 # The copy of the browser a person double-clicks. Onionwright downloads and runs
 # its own under ~/.onionwright and never looks here, so until #2932 this one
 # stayed at whatever revision someone once dragged in, and the server refused it.
@@ -142,7 +136,7 @@ class Resolution:
     resolved: str
     reason: str
     next_action: str
-    browser_revision: str = BROWSER_REVISION
+    browser_revision: str | None = None
     client: Any | None = None
     prepared: Any | None = None
 
@@ -243,10 +237,21 @@ def _unavailable(requested: str, reason: str, next_action: str) -> Resolution:
     return _system(requested, reason, next_action)
 
 
+def _prepare_browser(client, revision):
+    """Retry one interrupted transfer. Both attempts run the driver's checks before billing."""
+    try:
+        prepared = client.prepare(revision)
+    except (IncompleteRead, ConnectionError, TimeoutError):
+        return client.prepare(revision)
+    if getattr(getattr(prepared, "capability", None), "reason", None) == "download_failed":
+        return client.prepare(revision)
+    return prepared
+
+
 def resolve(
     requested: str = AUTO,
     *,
-    browser_revision: str = BROWSER_REVISION,
+    browser_revision: str | None = None,
     token_loader: Callable[[], str] = _default_token,
     client_factory: Callable[[str, Path], Any] = _default_client,
     home: Path | None = None,
@@ -312,11 +317,22 @@ def resolve(
         )
 
     try:
-        prepared = client.prepare(browser_revision)
+        if browser_revision is None:
+            browser_revision = client.latest_revision()
+        if not browser_revision:
+            return _unavailable(
+                requested,
+                "artifact_unavailable",
+                "No compatible WTF Browser is available for this host and driver.",
+            )
+        prepared = _prepare_browser(client, browser_revision)
+    except BrowserEngineError:
+        raise
     except Exception as exc:
         reason = getattr(exc, "code", Reason.PREFLIGHT_FAILED)
         message = getattr(exc, "message", None) or (
-            "Paid browser preflight failed before session creation; use system Chrome."
+            f"Paid browser preflight failed before session creation ({type(exc).__name__}). "
+            "Retry or use system Chrome."
         )
         return _unavailable(requested, reason, message)
 
@@ -407,7 +423,7 @@ def _install_or_replace(runtime_app: Path, app: Path, trash: Path) -> str | None
     wanted, found = _our_build(runtime_app), _our_build(app)
     if found == wanted:
         return None
-    if app.exists() and found is None:
+    if app.is_symlink() or (app.exists() and found is None):
         return f"{app} is not OpenOnion's build, so co left it alone"
     if found and _newer(found, wanted):
         return f"{app.parent} has {found[0]}, newer than the {wanted[0]} co runs, so co left it"
@@ -423,10 +439,15 @@ def _install_or_replace(runtime_app: Path, app: Path, trash: Path) -> str | None
     said = f"co put WTF Browser {wanted[0]} in {app.parent}"
     if found:
         trash.mkdir(exist_ok=True)
-        kept = trash / f"WTF Browser {found[0]} {datetime.now():%Y-%m-%d %H.%M.%S}.app"
+        kept = trash / f"WTF Browser {found[0]} {datetime.now():%Y-%m-%d %H.%M.%S.%f}.app"
         shutil.move(app, kept)
         said += f"; the {found[0]} that was there is in the Trash as {kept.name!r}"
-    staged.rename(app)
+    try:
+        staged.rename(app)
+    except OSError:
+        if found and not app.exists():
+            shutil.move(kept, app)
+        raise
     return said
 
 
@@ -454,6 +475,23 @@ def _refresh_applications_app_and_say(executable: str, applications: Path, trash
         print(f"WTF Browser app: {said}", file=sys.stderr)
 
 
+def app_directories(applications: Path, home: Path) -> list[Path]:
+    """Install system-wide and also maintain an existing per-user copy."""
+    user = home / "Applications"
+    targets = [applications]
+    if (user / APP_NAME).is_dir() and not user.is_symlink() and user != applications:
+        targets.append(user)
+    return targets
+
+
+def _refresh_installed_copies(executable: str, applications: Path, home: Path) -> None:
+    for folder in app_directories(applications, home):
+        try:
+            _refresh_applications_app_and_say(executable, folder, home / ".Trash")
+        except (OSError, subprocess.CalledProcessError, plistlib.InvalidFileException) as exc:
+            print(f"WTF Browser update in {folder} failed: {exc}", file=sys.stderr)
+
+
 def _refresh_applications_app_beside_the_launch(resolution: Resolution) -> None:
     """After a WTF launch on macOS, bring /Applications to the build just started.
 
@@ -464,8 +502,8 @@ def _refresh_applications_app_beside_the_launch(resolution: Resolution) -> None:
     if sys.platform != "darwin" or not resolution.executable:
         return
     threading.Thread(
-        target=_refresh_applications_app_and_say,
-        args=(resolution.executable, APPLICATIONS, Path.home() / ".Trash"),
+        target=_refresh_installed_copies,
+        args=(resolution.executable, APPLICATIONS, Path.home()),
         name="wtf-browser-app",
     ).start()
 
@@ -473,17 +511,19 @@ def _refresh_applications_app_beside_the_launch(resolution: Resolution) -> None:
 def applications_app_line(executable: str | None, applications: Path) -> str | None:
     """What `co browser status` says about the WTF Browser a person can click.
 
-    `executable` is the paid runtime this daemon runs. Without one, the pinned
-    revision stands in for it and the channel is taken as matching.
+    `executable` is the paid runtime this daemon runs. Status stays offline
+    until a launch resolves the signed catalogue.
     """
     if sys.platform != "darwin":
         return None
     app = applications / APP_NAME
     found = _our_build(app)
-    if app.exists() and found is None:
+    if app.is_symlink() or (app.exists() and found is None):
         return f"WTF Browser app: {app} is not OpenOnion's build, so co leaves it alone"
     wanted = executable and _our_build(Path(executable).parent.parent.parent)
-    wanted = wanted or (BROWSER_REVISION, found[1] if found else "")
+    if not wanted:
+        have = f"{applications} has {found[0]}" if found else f"none in {applications}"
+        return f"WTF Browser app: {have} — co checks for a compatible update next time it starts WTF Browser"
     if found == wanted:
         return f"WTF Browser app: {applications} has {found[0]}, the build co runs"
     if found and _newer(found, wanted):

@@ -343,7 +343,7 @@ wheels = [
 
 [[package]]
 name = "connectonion"
-version = "1.9.9a5"
+version = "1.9.9a8"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -445,7 +445,7 @@ requires-dist = [
     { name = "mnemonic", specifier = ">=0.20" },
     { name = "neonize", marker = "extra == 'whatsapp'", specifier = "==0.10.0" },
     { name = "numpy", marker = "extra == 'asr'", specifier = ">=1.26" },
-    { name = "onionwright", marker = "extra == 'wtf'", specifier = ">=0.0.16" },
+    { name = "onionwright", marker = "extra == 'wtf'", specifier = ">=0.0.18" },
     { name = "openai", specifier = ">=1.0.0" },
     { name = "openpyxl", marker = "extra == 'dev'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'rem'", specifier = ">=3.1.0" },
@@ -1452,16 +1452,16 @@ wheels = [
 
 [[package]]
 name = "onionwright"
-version = "0.0.16"
+version = "0.0.18"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "playwright" },
     { name = "pynacl" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/40/a060291a8338c32d9845fda976437cca785608101c6c180524727175ad4e/onionwright-0.0.16.tar.gz", hash = "sha256:f5bf987fb4f9bdbc5687433bd1105ae2ed18ed870258bcede1f2b180e4e0d0fd", size = 174876, upload_time = "2026-11-19T11:04:00.762Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/79/357f2bdf6aa725be52af98737b21bcb3310254553dd8e6bc1d8d817635ad/onionwright-0.0.18.tar.gz", hash = "sha256:a81e0906bf24af760d94b2f3933d55396eddf4ee90db7966c0b13bd4679a3b15", size = 182411, upload_time = "2026-12-18T14:50:34.252Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c1/ab/96dcdae899779397b786f0310d0c8f794d85c76cae252cedb39416d918e7/onionwright-0.0.16-py3-none-any.whl", hash = "sha256:0104231cb2fc5b65ddad630d64305449086f43e289a87968181284e81f7b9fee", size = 77143, upload_time = "2026-11-19T11:03:59.258Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/e1/d7fbf77bdbeba777bea139ba7adf6ef333b7a42e39edd42443899e165354/onionwright-0.0.18-py3-none-any.whl", hash = "sha256:85255e4df8bfa8ea20a221b656f059263e027ac2792f6ec17e683d5dc4765994", size = 80123, upload_time = "2026-12-18T14:50:32.598Z" },
 ]
 
 [[package]]

@@ -169,3 +169,12 @@ def test_a_replacement_daemons_files_are_left_alone(short_dir):
         reaper.join(timeout=10)
 
     assert all(os.path.exists(f) for f in files)
+
+
+def test_only_paid_launch_gets_download_time():
+    # The default opens the paid browser too, so it may have one to download.
+    for engine in ("onion", "auto"):
+        assert client._reply_deadline(["go_to", "https://example.org"], engine=engine) >= 1030
+    assert client._reply_deadline(["go_to", "https://example.org"], engine="system") == 130
+    assert client._reply_deadline(["status"], engine="onion") == client.QUICK_REPLY_DEADLINE
+    assert client._reply_deadline(["get_text"], engine="onion") == 130

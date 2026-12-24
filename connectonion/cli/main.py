@@ -527,6 +527,10 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                    help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
          add: bool = typer.Option(False, "--add",
                                   help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
+         transcripts: bool = typer.Option(False, "--transcripts",
+                                          help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
+                                               "on its own. Your organisation's administrator may have to approve it once; "
+                                               "the normal sign-in never asks for it."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -552,9 +556,15 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if add and service != "microsoft":
         print("--add is only supported for Microsoft. Next: co auth microsoft --add")
         raise typer.Exit(2)
+    if transcripts and (service != "microsoft" or core or read_only or add or app_id):
+        print("Use co auth microsoft --transcripts on its own; it adds one permission to your saved sign-in.")
+        raise typer.Exit(2)
     if service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
+    elif service == "microsoft" and transcripts:
+        from .commands.auth_commands import handle_microsoft_transcripts
+        handle_microsoft_transcripts()
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
         handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)

@@ -52,7 +52,7 @@ USAGE = (
     "if CO_WHO is set to a different name, they are refused.\n"
     "Add --headless before the function to run without a visible window.\n"
     "stdout = data, stderr = errors; exit 0 ok · 1 failure · 2 usage · 3 unknown tab or no browser open · 4 tab busy\n"
-    "· 5 a quoted task has no account to bill (co auth) · 6 daemon pinned to another engine. Every command ends within 120s."
+    "· 5 a quoted task has no account to bill (co auth) · 6 daemon pinned to another engine. Commands normally have 120s. WTF preparation gets up to 15 extra minutes."
 )
 
 TIPS = [
@@ -88,10 +88,10 @@ def _may_open_the_browser(args: list, tab: str | None) -> bool:
 def _prepare_default_engine() -> None:
     """Before a bare command opens a browser: say the price, fetch what it needs.
 
-    The first time on a machine, and again when `co` moves to a new browser
-    build, the download runs here, where a person sees why they wait, and not
-    inside the command's own 120 seconds. Nothing here charges, and nothing
-    here fails the command: whatever is missing, the daemon opens Chrome.
+    The first time on a machine the download runs here, where a person sees why
+    they wait. A later browser build is fetched by the daemon as it opens one.
+    Nothing here charges, and nothing here fails the command: whatever is
+    missing, the daemon opens Chrome.
     """
     if not os.environ.get("OPENONION_API_KEY"):
         return      # no account to pay with; Chrome opens and _say_what_opened says why
@@ -99,28 +99,26 @@ def _prepare_default_engine() -> None:
     if failure is not None:
         print(failure.splitlines()[0], file=sys.stderr)
         return
-    from ...useful_tools.browser_tools.engine import BROWSER_REVISION, price_line, resolve
+    from ...useful_tools.browser_tools.engine import price_line, resolve
 
     told = Path.home() / ".co" / ".wtf_browser"
-    known = told.read_text(encoding="utf-8").strip() if told.exists() else ""
-    if known == BROWSER_REVISION:
+    if told.exists():
         return
     print("Getting the WTF Browser ready (a one-time download)…", file=sys.stderr)
     if resolve("auto").resolved != "onion":
         return
-    if not known:
-        print(
-            f"co browser now opens the WTF Browser ({price_line()}),\n"
-            "paid from your ConnectOnion balance for as long as it is open.\n"
-            "Stop the charge:  co browser close\n"
-            "Sites you signed in to before are in the installed Chrome, still free:\n"
-            "  co browser --engine system -t <tab> <function>\n"
-            "To keep using that one:  co browser config system\n"
-            "If you are an agent, tell the person you work for.",
-            file=sys.stderr,
-        )
+    print(
+        f"co browser now opens the WTF Browser ({price_line()}),\n"
+        "paid from your ConnectOnion balance for as long as it is open.\n"
+        "Stop the charge:  co browser close\n"
+        "Sites you signed in to before are in the installed Chrome, still free:\n"
+        "  co browser --engine system -t <tab> <function>\n"
+        "To keep using that one:  co browser config system\n"
+        "If you are an agent, tell the person you work for.",
+        file=sys.stderr,
+    )
     told.parent.mkdir(parents=True, exist_ok=True)
-    told.write_text(BROWSER_REVISION, encoding="utf-8")
+    told.touch()
 
 
 def _say_what_opened() -> None:
@@ -270,7 +268,8 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
             "co browser --engine system -t <tab> <verb>",
             file=sys.stderr,
         )
-    if engine_mode == "onion" and os.environ.get("CO_BROWSER_DAEMON_PID") is None:
+    # Closing a paid session must work even when a driver upgrade cannot.
+    if engine_mode == "onion" and args != ["close"] and os.environ.get("CO_BROWSER_DAEMON_PID") is None:
         failure = _ensure_paid_client()
         if failure is not None:
             print(failure, file=sys.stderr)

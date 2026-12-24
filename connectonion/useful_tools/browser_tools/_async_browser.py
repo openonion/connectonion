@@ -35,6 +35,7 @@ from . import _async_humanize as humanize
 from . import _async_network as network_log
 from . import _async_scroll as async_scroll
 from . import _async_terminal as terminal
+from connectonion import _browser_preparation as preparation
 from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
@@ -1086,9 +1087,9 @@ class AsyncBrowserCore:
             policy = self._launch_policy
             self._preparing_engine = True
             try:
-                resolution = await asyncio.to_thread(
-                    self._engine_resolver, engine or self._engine_mode
-                )
+                mode = engine or self._engine_mode
+                with preparation.measure(mode):
+                    resolution = await asyncio.to_thread(self._engine_resolver, mode)
             except BaseException as exc:
                 self._preparing_engine = False
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
@@ -1358,7 +1359,7 @@ class AsyncBrowserCore:
                 "fallback": False,
                 "reason": "not_started",
                 "next_action": "Open the browser to resolve an engine.",
-                "browser_revision": browser_engine.BROWSER_REVISION,
+                "browser_revision": None,
                 "onionwright_version": None,
                 "artifact_id": None,
             }

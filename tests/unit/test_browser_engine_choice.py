@@ -17,6 +17,9 @@ class Client:
         self.calls = []
         self.client_version = engine.MIN_ONIONWRIGHT_VERSION
 
+    def latest_revision(self):
+        return "150.0.0.0"
+
     def prepare(self, revision):
         self.calls.append(revision)
         return self.result
@@ -47,7 +50,7 @@ def test_explicit_onion_selects_exact_prepared_artifact(tmp_path):
     assert result.resolved == engine.ONION
     assert result.client is client
     assert result.artifact_id == "chrome/150.0/linux-x86_64.tar.zst"
-    assert client.calls == [engine.BROWSER_REVISION]
+    assert client.calls == ["150.0.0.0"]
 
 
 def test_the_default_opens_the_wtf_browser_when_it_is_ready(tmp_path):
