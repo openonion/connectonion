@@ -104,10 +104,9 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # A failed run is finished too. Leaving it marked "running" routes the
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
-        io.mark_agent_done()
         if isinstance(io, BotApprovalIO) and io.internal_reply is not None:
-            reply = io.internal_reply
-            reply.get_loop().call_soon_threadsafe(lambda: None if reply.done() else reply.set_result(result_holder[0]))
+            io.finish_consultation(result_holder[0])
+        io.mark_agent_done()
 
 
 async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holder=None, conn=None, storage=None, start=None):
@@ -328,6 +327,20 @@ class BotApprovalIO(WebSocketIO):
         self.last_approval_id = None
         self._started = time.monotonic()
         self._phase = "working"
+
+    def finish_consultation(self, result):
+        reply = self.internal_reply
+
+        def deliver():
+            if not reply.done():
+                reply.set_result(result)
+
+        try:
+            reply.get_loop().call_soon_threadsafe(deliver)
+        except RuntimeError:
+            # A late answer can outlive the Host loop. Still finish the session.
+            if not reply.get_loop().is_closed():
+                raise
 
     def push_runtime_input(self, msg):
         if self.internal_reply is not None:
