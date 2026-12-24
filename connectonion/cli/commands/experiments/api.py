@@ -241,7 +241,8 @@ def require_scopes(provider: str, any_of: tuple, missing: str) -> None:
 
     scopes = resolve_provider_credentials(provider).scopes
     if scopes and not scopes.intersection(any_of):
-        raise ExperimentError(f"{missing} Report it if you need this: {ISSUES}")
+        # A missing scope co can ask for names the command; one it can't, the issues page.
+        raise ExperimentError(missing if "Next:" in missing else f"{missing} Report it if you need this: {ISSUES}")
 
 
 def google(url: str, *, need: tuple = None, missing: str = "", **kwargs):
