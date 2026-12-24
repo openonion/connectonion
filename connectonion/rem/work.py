@@ -65,6 +65,8 @@ def _row(root, task):
     for key in ("planned", "notes"):
         if fields.get(key):
             row[key] = fields[key]
+    if fields.get("outline"):
+        row.update(title=row.get("display_title", task["title"]), notes=fields["outline"])
     if task["about"]:
         row["refs"] = task["about"]
     if fields.get("target"):
@@ -100,7 +102,7 @@ def _details(root, request):
         if (not isinstance(path, str) or not path.isprintable() or not path.endswith(".md")
                 or not book.exists(path)):
             raise RemError("Missing memory")
-    return dict(target=target, notes=" ".join(notes.split()), planned=planned, about=list(dict.fromkeys(refs)))
+    return dict(target=target, notes="\n".join(" ".join(line.split()) for line in notes.splitlines() if line.strip()), planned=planned, about=list(dict.fromkeys(refs)))
 
 
 def _queue(root, task, target, host, requester):
@@ -160,7 +162,8 @@ def _eligible(root, target, intent, host, authorized):
 
 def handoff_prompt(task):
     fields = dict(task["history"][0]["keys"])
-    return "\n".join(filter(None, [task["title"], fields.get("notes"), fields.get("planned"),
+    title = fields["display_title"] if fields.get("outline") else task["title"]
+    return "\n".join(filter(None, [title, fields.get("outline") or fields.get("notes"), fields.get("planned"),
         *["#" + path for path in task["about"]], f"REM Task {task['id']} · {fields['target']}"]))
 
 
@@ -255,7 +258,11 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "voice.m4a"
             path.write_bytes(audio)
-            return asr(path)
+            result = asr(path)
+        if request.get("purpose") == "task" and result.get("text", "").strip():
+            from .task_outline import outline
+            return {**result, **outline(result["text"], root=root)}
+        return result
     # Wait out a short write without replaying a Bot dispatch.
     with maintenance_lock(root, wait=3.0):
         if action in ("create", "compose"):
@@ -276,7 +283,9 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
                     return _row(root, task)
             if details["target"]:
                 from .work_supervisor import intake
+                from .task_outline import format_intake
                 details["display_title"] = intake(title.strip())
+                details.update(format_intake(title.strip(), details["notes"], root=root))
             line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source], **details})
             task = dict(id=tasks._new_id(), history=[line], context=[])
             if details["target"]:

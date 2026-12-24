@@ -194,3 +194,14 @@ across all its pages. Each render still applies its own privacy rules.
 The private Settings sheet uses a single labeled Connections row linking
 to the connections view. Its translated title belongs to the same label
 column as Interface language and Theme. The source action is separate.
+
+### Dictated tasks before delivery
+
+Only transcription with purpose=task requests an outline. Regular dictation
+returns the original ASR result. For long recordings the Host can retain a
+short display proposal in a bounded process cache until the matching title
+and numbered input return. On a cache miss it can format locally. No model
+runs under the notebook write lock. The creation event retains the original
+title and notes. The manager sees the summary first and receives the source
+separately for checking constraints. The formatter cannot select a recipient,
+attach another page or authorize an action. References remain explicit.

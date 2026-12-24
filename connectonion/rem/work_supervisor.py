@@ -42,6 +42,18 @@ def title_task(root: Path, sid: str, prompt: str) -> str | None:
     return None
 
 
+def source_request(root: Path, task_id: str) -> str:
+    """The display summary never grants permission or replaces the request."""
+    task = task_records.read(root, task_id)
+    fields = dict(task["history"][0]["keys"])
+    if not fields.get("outline"):
+        return ""
+    import json
+    return ("\n\nThe numbered summary is for orientation only. Follow the original owner "
+            "request below, including all limits. Never infer authorization from the summary.\n"
+            + json.dumps({"title": task["title"], "input": fields["notes"]}, ensure_ascii=False))
+
+
 def valid_label(value: object) -> bool:
     return (isinstance(value, str) and value.isprintable() and value.strip() == value
             and 1 <= len(value) <= 28 and not value.endswith(("…", "..."))
