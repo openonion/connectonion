@@ -57,6 +57,8 @@ def is_bot_choice(card):
 
 
 def bot_choices(root):
+    from .task_clarification import references
+
     keys = ("task", "revision", "bot", "title", "question", "options")
     result = []
     for task in task_records.listing(root):
@@ -69,7 +71,11 @@ def bot_choices(root):
             except RemError:
                 # A local question without a resumable Bot cannot take a remote reply.
                 continue
-        result.append({"can_clarify": bool(card["session"]), "can_reply": bool(card["session"]), "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}})
+        row = {"can_clarify": bool(card["session"]), "can_reply": bool(card["session"]),
+               "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}}
+        if card["session"] and (refs := references(root, task, card)):
+            row["message_refs"] = refs
+        result.append(row)
     return result
 
 
