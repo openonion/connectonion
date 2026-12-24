@@ -15,7 +15,58 @@ def intake(title: str) -> str:
         return title
     first = re.split(r"[。！？；]|[.!?;]\s", title, maxsplit=1)[0]
     first = re.sub(r"^(?:麻烦你|请你|请)?帮我\s*", "", first).strip() or title
-    return first if len(first) <= 28 else first[:27].rstrip() + "…"
+    # Drop an introductory delegation only when it leaves an actual question.
+    first = re.sub(r"^(?:请)?(?:通过.{1,18}?)?向[^，。！？]{1,12}?(?:询问|咨询)\s*(?=\S)", "", first)
+    if len(first) <= 28:
+        return first
+    prefix = first[:27].rstrip()
+    if re.match(r"[A-Za-z0-9_]", first[27]) and re.search(r"[A-Za-z0-9_]$", first[:27]):
+        prefix = re.sub(r"[A-Za-z0-9_./*+^=-]+$", "", prefix).rstrip() or prefix
+    return prefix + "…"
+
+
+def title_task(root: Path, sid: str, prompt: str) -> str | None:
+    """Only decorate the original verified handoff, never a free-form follow-up."""
+    from .work import _personal, handoff_prompt
+    marker = re.search(r"\nREM Task (t-[0-9A-Z]{26}) · bots/([a-z0-9-]+)\Z", prompt)
+    if not marker or sid != "bot-" + marker[2]:
+        return None
+    try:
+        task = task_records.read(root, marker[1])
+    except (OSError, RemError, ValueError):
+        return None
+    if (_personal(task) and task["status"] == "open"
+            and dict(task["history"][0]["keys"]).get("target") == "bots/" + marker[2]
+            and handoff_prompt(task) == prompt):
+        return task["id"]
+    return None
+
+
+def valid_label(value: object) -> bool:
+    return (isinstance(value, str) and value.isprintable() and value.strip() == value
+            and 1 <= len(value) <= 28 and not value.endswith(("…", "..."))
+            and not any(ch in value for ch in ("@", "://", "<", ">")))
+
+
+def relevant_label(label: str, request: str) -> bool:
+    if not valid_label(label):
+        return False
+    # Never turn a reference, version, date or calculation into a different one.
+    tokens = r"[0-9]+(?:[./*^+:-]+[0-9]+)*"
+    original = set(re.findall(tokens, request))
+    proposed = set(re.findall(tokens, label))
+    if proposed - original or (original and not proposed):
+        return False
+    # A delegation preamble is already represented by the assigned Bot.
+    return not re.match(r"^(?:请)?(?:咨询|询问|请教|转交|委托|交给)", label)
+
+
+def split_label(text: str, task_id: str) -> tuple[str, dict | None]:
+    answer, marker, label = text.rstrip().rpartition("\nREM_TITLE: ")
+    if not marker or not answer.strip():
+        return text, None
+    label = label.strip()
+    return answer.rstrip(), ({"task": task_id, "title": label} if valid_label(label) else None)
 
 
 def projection(task: dict) -> dict:
@@ -26,7 +77,7 @@ def projection(task: dict) -> dict:
         if event["verb"] != "context":
             continue
         fields = dict(event["keys"])
-        if event["who"] == "owner" and fields.get("display_title"):
+        if event["who"] in ("owner", "supervisor") and fields.get("display_title"):
             title = fields["display_title"]
         if event["who"] == "supervisor" and fields.get("stage"):
             stage = fields["stage"]
@@ -78,8 +129,15 @@ def reconcile(root: Path, storage, registry, host: str, sid: str = "") -> bool:
                 view = work_review.inspect(root, task, storage, registry, host, progress=True)
                 stage = "review" if view.get("action") == "finish" else {
                     "decision": "decision", "busy": "working", "interrupted": "interrupted"}.get(view.get("blocked"))
-                if stage and stage != projection(task).get("stage"):
-                    _append(root, task, "supervisor", {"stage": stage})
+                current = projection(task)
+                changes = {"stage": stage} if stage and stage != current.get("stage") else {}
+                label = view.get("suggested_title")
+                if (relevant_label(label, task["title"]) and label != current["display_title"]
+                        and not any(e["verb"] == "context" and "display_title" in dict(e["keys"])
+                                    for e in task["history"])):
+                    changes["display_title"] = label
+                if changes:
+                    _append(root, task, "supervisor", changes)
                     changed = True
         except (RemError, OSError, ValueError):
             logging.getLogger(__name__).debug("Task reconciliation deferred")

@@ -91,7 +91,7 @@ def inspect(root, task, storage, registry, host, *, progress=False):
         return _blocked("unverified")
     # Only an explicitly bound exchange belongs to this task. A later free-form
     # chat with the same Bot could concern an entirely different assignment.
-    answer = None
+    answer = suggestion = None
     conversation = []
     bound = True
     for message in messages[starts[0]+1:]:
@@ -111,6 +111,9 @@ def inspect(root, task, storage, registry, host, *, progress=False):
                 conversation.append({"role": "assistant", "text": text[:1200]})
             else:
                 answer = text
+                candidate = message.get("rem_task_label")
+                if progress and isinstance(candidate, dict) and candidate.get("task") == task["id"]:
+                    suggestion = candidate.get("title")
     if conversation and conversation[-1]["role"] == "user":
         return _blocked("unverified")
     if not answer:
@@ -135,6 +138,7 @@ def inspect(root, task, storage, registry, host, *, progress=False):
     if read_json(state_path(root, "task-followups/" + task["id"] + ".json"), {}).get("revision") == revision:
         return _blocked("busy")
     return {"action": "reopen" if task["status"] == "done" else "finish",
+            **({"suggested_title": suggestion} if suggestion else {}),
             "revision": revision, "response": answer[:4000], "conversation": conversation[-6:],
             "truncated": len(answer) > 4000 or len(conversation) > 6 or
                          any(len(m["text"]) == 1200 for m in conversation[-6:])}
