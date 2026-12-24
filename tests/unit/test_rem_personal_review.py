@@ -384,3 +384,56 @@ def test_suggestion_cannot_lose_the_requested_expression(label):
     request = "请向代码高手询问 Python 的 2**6 是多少"
     assert not relevant_label(label, request)
     assert relevant_label("核对 Python 2**6", request)
+
+
+def test_spoken_task_formatted_before_first_dispatch(case):
+    text = "呃我现在就有一个问题，就是我觉得产品首页太乱了，然后请把待办整理一下，最后不要发布。"
+    raw = "1. " + text + "\n2. 还有，保留原始记录。"
+    request = dict(action="compose", key="e"*32, title=text[:40], notes=raw, bot="bots/code")
+    calls = []
+    def send(sid, prompt):
+        calls.append((sid, prompt))
+        return True
+    row = work.command(case.root, request, send)
+    assert len(row["display_title"]) <= 28 and not row["display_title"].startswith("呃")
+    assert row["notes"].splitlines() == [
+        "1. 产品首页太乱了", "2. 请把待办整理一下", "3. 不要发布。", "4. 保留原始记录。"]
+    task = task_records.read(case.root, row["id"])
+    assert dict(task["history"][0]["keys"])["notes"] == raw
+    assert row["title"] == row["display_title"]
+    assert calls == [("bot-code", work.handoff_prompt(task))]
+    assert calls[0][1].startswith(row["title"]+"\n"+row["notes"])
+    assert text[:40] not in calls[0][1]
+    assert work.command(case.root, request, send)["id"] == row["id"]
+    assert len(calls) == 1
+
+
+def test_prepared_voice_keeps_original_limits_and_never_reformats_on_submit(case, monkeypatch):
+    from connectonion.rem import task_outline, work_supervisor
+    raw = "我想重新梳理一下首页的资料流和事项列表，" * 6 + "先做原型，不要发布。"
+    calls = []
+    def suggest(text, **kw):
+        calls.append(text)
+        return {"title":"梳理首页信息架构", "points":["统一资料流和事项列表。", "先做原型，不要发布。"]}
+    monkeypatch.setattr(task_outline, "_suggest", suggest)
+    formatted = task_outline.outline(raw, root=case.root)
+    req = dict(action="compose", key="c"*32, title=formatted["outlineTitle"],
+               notes=formatted["outlineNotes"], bot="bots/code")
+    sent = []
+    def send(sid, text):
+        sent.append(text)
+        return True
+    row = work.command(case.root, req, send)
+    assert row["display_title"] == "梳理首页信息架构"
+    assert row["notes"] == "1. 统一资料流和事项列表。\n2. 先做原型，不要发布。"
+    assert row["notes"] in sent[0]
+    assert raw in work_supervisor.source_request(case.root, row["id"])
+    assert work.command(case.root, req, send)["id"] == row["id"]
+    assert len(sent) == len(calls) == 1
+
+
+def test_no_external_formatter_for_manually_numbered_notes(case, monkeypatch):
+    from connectonion.rem import task_outline
+    monkeypatch.setattr(task_outline, "_suggest", lambda *a, **kw: pytest.fail("unexpected inference"))
+    req = dict(action="compose", key="e"*32, title="仅检查", notes="1. " + "核对每一条记录" * 20, bot="bots/code")
+    work.command(case.root, req, lambda *args: True)

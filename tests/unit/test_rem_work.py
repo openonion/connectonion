@@ -183,3 +183,40 @@ def test_signed_transcription_failure_is_scoped(tmp_path, monkeypatch, kind, cod
     asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
     assert replies[0]["code"] == code and not replies[0]["ok"]
     assert "private" not in str(replies)
+
+
+def test_task_outline_is_opt_in_and_cannot_change_actions(tmp_path, monkeypatch):
+    from connectonion import audio_asr
+    from connectonion.rem import task_outline
+    speech = "看看邮件。不要发送。"
+    monkeypatch.setattr(audio_asr, "asr", lambda path: {"text": speech})
+    request = dict(action="transcribe", audio=base64.b64encode(b"0000ftypdata").decode())
+    assert work.command(tmp_path, request) == {"text": speech}
+    request["purpose"] = "task"
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(
+        title="处理邮件", points=["看看邮件。", "不要发送。"], bot="other"))
+    result = work.command(tmp_path, request)
+    assert result == dict(text=speech, outlineTitle="处理邮件", outlineNotes="1. 看看邮件。\n2. 不要发送。")
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(title="发送", points=["发送"]))
+    assert work.command(tmp_path, request)["outlineNotes"] == result["outlineNotes"]
+
+
+@pytest.mark.parametrize("separator", ["",",","，","。"])
+def test_offline_outline_splits_spoken_transitions(monkeypatch, separator):
+    from connectonion.rem import task_outline
+
+    def offline(text):
+        raise TimeoutError()
+
+    monkeypatch.setattr(task_outline, "_suggest", offline)
+    points = ["今天需要整理会议记录", "然后核对下周的日期", "最后列出需要跟进的三件事。"]
+    result = task_outline.outline(separator.join(points))
+    assert result["outlineTitle"] == points[0]
+    assert len(result["outlineNotes"].splitlines()) == 3
+
+
+def test_outline_refuses_reversed_restrictions(monkeypatch):
+    from connectonion.rem import task_outline
+    monkeypatch.setattr(task_outline, "_suggest", lambda *a, **k: dict(
+        title="处理草稿", points=["发送，不要保存。"]))
+    assert task_outline.summarize("1. 不要发送，只能保存。") == {}

@@ -159,9 +159,10 @@ class _NativeHostAgent(Agent):
 
     def _run_native(self, prompt, thread):
         from ...rem.bot_files import output_folder
-        from ...rem.work_supervisor import title_task
+        from ...rem.work_supervisor import source_request, title_task
         self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
         if self._label_task:
+            prompt += source_request(self.bot_card[3], self._label_task)
             prompt += ("\n\nAfter your answer, append a final line: REM_TITLE: <short title>. "
                        "Use the request language and at most 28 characters. Name the action and distinguishing "
                        "subject from the request, including relevant expressions. Omit routing, private details, "
