@@ -311,6 +311,7 @@ NEXT = {
     "co email share": HANDLER,
     "co email unshare": "See remaining grants:  co email share --list",
     "co email upgrade": "See the new balance:  co status",
+    "co report": 'Only if there is more to add later:  co report <code> "<what changed>"',
     "co handoff send": HANDLER,
     "co handoff status": HANDLER,
     "co handoff contact": HANDLER,
