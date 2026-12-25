@@ -65,9 +65,9 @@ class Phone:
     def __init__(self, name: str, platform: str, missing: str):
         self.name, self.platform, self.missing = name, platform, missing
 
-    def ask(self, *args: str, text: str = None) -> str:
+    def ask(self, *args: str, text: str = None, seconds: int = 300) -> str:
         """One agent-device command."""
-        result = _run([*_program(), *args], text=text)
+        result = _run([*_program(), *args], seconds=seconds, text=text)
         if result.returncode:
             raise self.explain(result.stderr or result.stdout)
         return result.stdout
@@ -151,6 +151,10 @@ class Phone:
         """
         if mutation(yes, f"{what} on {self.name}", body, target={"device": device} if device else None):
             one = self.choose(device)
+            if "--udid" in one:
+                # Not in use yet. The first time, Xcode builds a helper app, which outlasts what open would wait for.
+                typer.echo("Getting the iPhone ready. The first time takes a few minutes.", err=True)
+                self.ask("prepare", "ios-runner", "--timeout", "900000", *one, seconds=960)
             for step in steps:
                 self.ask(*step, *one, text=text if "--text-stdin" in step else None)
             self.show(one)
@@ -224,14 +228,14 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
     @app.command("open", epilog=f"Example: {co} open {example_app} --yes")
     def open_app(app_or_url: str = typer.Argument(..., metavar="APP_OR_URL", help="App ID from apps, or a link"),
                  device: Optional[str] = Which, yes: bool = Yes):
-        """Open an app or a link on the phone only with --yes, then print its first screen."""
+        """Open an app or a link on the phone only with --yes, then print its first screen. Changes what the phone shows."""
         phone.act(yes, "Open", {"open": app_or_url}, device, ["open", app_or_url, "--no-snapshot"])
 
     @app.command("tap", epilog=f'Example: {co} tap @e5 --yes  |  {co} tap "{example_text}" --yes  |  {co} tap 540,1200 --yes')
     def tap(target: str = typer.Argument(..., help="A ref from screen (@e5), the exact words on it, or a point (x,y)"),
             hold: bool = typer.Option(False, "--hold", help="Press and hold instead"),
             device: Optional[str] = Which, yes: bool = Yes):
-        """Tap one thing only with --yes, then print the new screen. A tap can send, buy or delete."""
+        """Tap one thing only with --yes, then print the new screen. Runs what it hits: it can send, buy or delete."""
         phone.act(yes, "Press and hold" if hold else "Tap", {"target": target, "note": NOTE}, device,
                   ["longpress" if hold else "press", *_target(target), "--settle"])
 
@@ -241,7 +245,7 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
                                                                 "one in use"),
                   enter: bool = typer.Option(False, "--enter", help="Then press Enter, which can search, submit or send"),
                   device: Optional[str] = Which, yes: bool = Yes):
-        """Fill in one field only with --yes, then print the new screen. Works in any language."""
+        """Fill in one field only with --yes, then print the new screen. Changes that field, in any language."""
         field = _target(into) if into else ["focused=true editable=true"]
         phone.act(yes, "Type", {"text": text, "into": into or "the field in use", "enter": enter}, device,
                   ["fill", *field, "--text-stdin", "--settle"], *([["keyboard", "enter"]] if enter else []), text=text)
@@ -249,17 +253,17 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
     @app.command("swipe", epilog=f"Example: {co} swipe down --yes")
     def swipe(direction: Direction = typer.Argument(..., help="Where to go: down shows what is further down"),
               device: Optional[str] = Which, yes: bool = Yes):
-        """Scroll the screen only with --yes, then print what came into view."""
+        """Scroll the screen only with --yes, then print what came into view. Changes only what the phone shows."""
         phone.act(yes, "Scroll", {"direction": direction.value}, device, ["scroll", direction.value, "--settle"])
 
     @app.command("back", epilog=f"Example: {co} back --yes")
     def back(device: Optional[str] = Which, yes: bool = Yes):
-        """Go back one step only with --yes, then print the screen."""
+        """Go back one step only with --yes, then print the screen. Changes what the phone shows."""
         phone.act(yes, "Go back", {}, device, ["back", "--settle"])
 
     @app.command("home", epilog=f"Example: {co} home --yes")
     def home(device: Optional[str] = Which, yes: bool = Yes):
-        """Go to the home screen only with --yes. Open the next app with open."""
+        """Go to the home screen only with --yes. Changes what the phone shows; apps keep running."""
         if mutation(yes, f"Go to the home screen on {phone.name}", {}, target={"device": device} if device else None):
             phone.ask("home", *phone.choose(device))
             # No look at the screen here: on an iPhone, looking brings the last opened app back to the front.

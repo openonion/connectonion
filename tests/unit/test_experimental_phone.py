@@ -177,6 +177,19 @@ def test_failures_name_a_next_step_in_co_words(desk, message, says):
     assert says in error and "snapshot" not in error and "/tmp/x.ndjson" not in error
 
 
+def test_the_first_open_on_an_iphone_builds_the_helper_app_first(desk):
+    # Seen on a simulator: open came back at once, then the read behind it gave up while Xcode was still building.
+    desk.answers["session"] = FREE
+    desk.answers["devices"] = found({**PHONE, "platform": "ios", "id": "U1", "name": "Mine"})
+    assert runner.invoke(app, ["iphone", "open", "com.apple.Preferences", "--yes"]).exit_code == 0
+    assert [asked[0] for asked in desk.asked()] == ["prepare", "open", "snapshot"]
+    assert desk.asked()[0][-2:] == ["--udid", "U1"]
+    desk.calls.clear()
+    desk.answers["session"] = HELD
+    runner.invoke(app, ["iphone", "back", "--yes"])
+    assert [asked[0] for asked in desk.asked()] == ["back", "snapshot"]
+
+
 def test_home_does_not_look_because_looking_would_bring_the_app_back(desk):
     # Seen on an iPhone simulator: the read after home printed Settings again, now in front once more.
     assert "On the home screen" in runner.invoke(app, ["iphone", "home", "--yes"]).stdout
