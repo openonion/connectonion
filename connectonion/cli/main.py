@@ -3722,6 +3722,10 @@ app.add_typer(linear_app, name="linear")
 from .commands.vault_commands import vault_app
 app.add_typer(vault_app, name="vault",
               short_help="Experimental: sign in with a saved password the agent never sees.")
+# MuJoCo: a robot simulator an agent can work in, one small command at a time.
+from .commands.mujoco_commands import mujoco_app
+app.add_typer(mujoco_app, name="mujoco",
+              short_help="Experimental: move, film and test a robot in the MuJoCo physics simulator.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")

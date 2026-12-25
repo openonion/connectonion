@@ -324,6 +324,30 @@ On an iPhone, `screen` reads the app you opened with `co iphone open`, so start 
 
 [Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub).
 
+## Servers in your home
+
+### hass
+
+Home Assistant puts the lights, air conditioning, sensors and locks of a home behind one local API. Set `HASS_URL`, such as `http://homeassistant.local:8123`, and `HASS_TOKEN`, a long-lived access token you create on your Home Assistant profile's Security page.
+
+```bash
+co hass states --domain light                  # every light: ID, on or off, name
+co hass state climate.bedroom                  # one device and its attributes
+co hass call light.turn_off light.study        # preview
+co hass call light.turn_off light.study --yes  # do it, then print the new state
+echo '{"temperature": 21}' | co hass call climate.set_temperature climate.bedroom --input-file - --yes
+```
+
+`states` keeps the ID, state and name of each device, because a whole home with every attribute is too long to read. `state` prints everything about one. `call` names one device and one service. `--input-file` takes the service's fields and refuses anything that would add a second device or a whole room. Home Assistant's Developer tools > Actions page lists each service and its fields.
+
+After a call, `changed` is false when Home Assistant accepted it but reported nothing new: the device was already that way, or it is slow to answer.
+
+**Locks, alarms and garage doors use the same `call`.** `co hass call lock.unlock lock.front_door --yes` opens a real door, so read the preview. The token can do whatever its Home Assistant user can.
+
+`HASS_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the token is not sent in the clear.
+
+[Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
+
 ## Official CLI adapters
 
 

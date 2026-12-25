@@ -140,9 +140,11 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#android"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/android.svg" width="80" height="80" alt="Android" title="Android · co android"></a>
 <a href="docs/cli/experimental-integrations.md#iphone"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/iphone.svg" width="80" height="80" alt="iPhone" title="iPhone · co iphone"></a>
 <a href="docs/cli/experimental-integrations.md#watch"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/watch.svg" width="80" height="80" alt="Apple Watch" title="Apple Watch · co watch"></a>
+<a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
-<a href="docs/cli/schedule.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/schedule.svg" width="80" height="80" alt="Schedules" title="Schedules · co schedule"></a></p>
+<a href="docs/cli/schedule.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/schedule.svg" width="80" height="80" alt="Schedules" title="Schedules · co schedule"></a>
+<a href="docs/cli/mujoco.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mujoco.svg" width="80" height="80" alt="MuJoCo" title="MuJoCo · co mujoco"></a></p>
 
 <p><a href="docs/cli/README.md">Every command</a> · <code>co commands</code> lists them all.</p>
 <!-- /connections -->
