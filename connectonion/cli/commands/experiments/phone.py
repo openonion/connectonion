@@ -129,9 +129,12 @@ class Phone:
         if "adb not found" in said:
             return ExperimentError("adb, Google's tool for reaching an Android phone, is missing. "
                                    "Next: brew install --cask android-platform-tools")
+        if "focused=true" in said:
+            return ExperimentError(f"No field is in use. Name one with --into. Next: co {self.name} screen")
         if "Selector did not match" in said:
             return ExperimentError(f"Nothing on the screen says exactly that. Next: co {self.name} screen")
         said = re.sub(r"`?(?:agent-device )?snapshot(?: -i)?`?", f"co {self.name} screen", said)
+        said = said.replace("Act on one ref with a command that takes refs, such as press:", "use one of these:")
         said = re.sub(r"agent-device apps --platform \w+", f"co {self.name} apps --all", said)
         return ExperimentError(said if "Next:" in said else f"{said} Next: co {self.name} screen")
 
@@ -256,8 +259,11 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
 
     @app.command("home", epilog=f"Example: {co} home --yes")
     def home(device: Optional[str] = Which, yes: bool = Yes):
-        """Go to the home screen only with --yes, then print it."""
-        phone.act(yes, "Go to the home screen", {}, device, ["home"])
+        """Go to the home screen only with --yes. Open the next app with open."""
+        if mutation(yes, f"Go to the home screen on {phone.name}", {}, target={"device": device} if device else None):
+            phone.ask("home", *phone.choose(device))
+            # No look at the screen here: on an iPhone, looking brings the last opened app back to the front.
+            typer.echo(f"On the home screen. Open an app with {co} open.")
 
     @app.command("close", epilog=f"Example: {co} close")
     def close(device: Optional[str] = Which):

@@ -166,12 +166,21 @@ def test_no_phone_says_what_to_do_on_the_phone(desk, adb, says):
 @pytest.mark.parametrize("message, says", [
     ("adb not found in PATH.", "brew install --cask android-platform-tools"),
     ('Selector did not match: text="x". Not dispatched.', "Next: co android screen"),
+    ("Selector did not match: focused=true editable=true.", "Name one with --into"),
+    ('Selector matched 2 distinct actionable elements: text="Search". Next: Act on one ref with a command that takes refs, '
+     'such as press: @e13-s2 [cell] "Search"; @e16-s2 [search] "Search"', 'use one of these: @e13-s2 [cell] "Search"'),
     ("The app is gone. Run snapshot -i to see it.", "Run co android screen to see it."),
 ])
 def test_failures_name_a_next_step_in_co_words(desk, message, says):
     desk.answers["press"] = fails("COMMAND_FAILED", message)
     error = failure("android", "tap", "x", "--yes")
     assert says in error and "snapshot" not in error and "/tmp/x.ndjson" not in error
+
+
+def test_home_does_not_look_because_looking_would_bring_the_app_back(desk):
+    # Seen on an iPhone simulator: the read after home printed Settings again, now in front once more.
+    assert "On the home screen" in runner.invoke(app, ["iphone", "home", "--yes"]).stdout
+    assert [asked[0] for asked in desk.asked()] == ["home"]
 
 
 def test_a_missing_tool_names_its_install(desk):

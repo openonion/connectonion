@@ -281,7 +281,7 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 
 ## Your phone
 
-`co android` and `co iphone` take the same commands. Reading runs at once. `open`, `tap`, `type`, `swipe`, `back` and `home` preview until `--yes`, and then print the screen that came of them, so an agent sees what its tap did without a second command.
+`co android` and `co iphone` take the same commands. Reading runs at once. `open`, `tap`, `type`, `swipe`, `back` and `home` preview until `--yes`. All but `home` then print the screen that came of them, so an agent sees what its tap did without a second command.
 
 ```bash
 co android devices                                # real phones first, then simulators
@@ -313,6 +313,8 @@ Android's own limits: an app can mark a screen as private, such as a bank's, and
 1. You need a Mac with Xcode. Pair the iPhone in Device Hub, or in Devices and Simulators before Xcode 27.
 2. On the iPhone, turn on Developer Mode in Settings > Privacy & Security.
 3. Give your Apple team ID: `co env set AGENT_DEVICE_IOS_TEAM_ID ABCDE12345`. It signs a small helper app that Apple's test system needs on the phone. The first command builds and installs it, which takes a while.
+
+On an iPhone, `screen` reads the app you opened with `co iphone open`, so start with that. When a tap leads into another app, open that one the same way.
 
 `live` opens Device Hub, part of Xcode 27, on iOS 27 or later. The iPhone shows which Mac is in control, and its owner can end it there. Apple's limits: apps cannot use the camera or microphone while Device Hub shows the phone, and a call stops the picture.
 
