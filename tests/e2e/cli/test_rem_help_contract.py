@@ -75,7 +75,9 @@ def test_every_command_and_subcommand_has_a_page():
     for command in [*ROOT_COMMANDS, *BY_HAND, "config models", *(f"catchup --only {stage}" for stage in NIGHT_STAGES)]:
         assert f"co rem {command}" in names, command
     for group in ("task", "sources", "config", "projects", "import", "policy", "fleet", "devices"):
-        for sub in REM.commands[group].commands:
+        for sub, command in REM.commands[group].commands.items():
+            if command.hidden:  # an old name: it works and says the new one, and has no page (#4165)
+                continue
             assert f"co rem {group} {sub}" in names, (group, sub)
 
 

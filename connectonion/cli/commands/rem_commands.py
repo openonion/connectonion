@@ -3232,22 +3232,62 @@ def make_rem_app(factory):
     @policy_app.callback(invoke_without_command=True)
     def policy_overview(ctx: typer.Context):
         if ctx.invoked_subcommand is None:
-            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "show", "--flows", "--owner"])
 
-    @policy_app.command("list", cls=V("co rem policy list"))
-    def policy_list(ctx: typer.Context):
-        _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
-
+    # Three commands (#4165): show reads, write is what an agent may put down, set is the owner's own choice.
+    # That line stays a line between two commands, so no flag turns an agent's note into the owner's word.
     @policy_app.command("show", cls=V("co rem policy show"))
-    def policy_show(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE")):
-        _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "flows", "--to", _named(node)])
+    def policy_show(ctx: typer.Context, node: str = typer.Argument("", metavar="[NODE]"),
+                    flows: bool = typer.Option(False, "--flows"),
+                    owner: bool = typer.Option(False, "--owner"),
+                    pending: bool = typer.Option(False, "--pending"),
+                    last: int = typer.Option(50, "--last", min=1)):
+        if flows or owner or pending:
+            following = ["policy", "show", *([_named(node)] if node else [])]
+            _policy(ctx, "flows", lambda policy, root: policy.flows(root, node, owner, last, pending), following)
+        elif node:
+            _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "show", _named(node), "--flows"])
+        else:
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "show", "--flows", "--owner"])
 
-    @policy_app.command("flows", cls=V("co rem policy flows"))
-    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
-                     owner: bool = typer.Option(False, "--owner"),
-                     last: int = typer.Option(50, "--last", min=1),
-                     pending: bool = typer.Option(False, "--pending")):
-        _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+    @policy_app.command("write", cls=V("co rem policy write"))
+    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
+                     identity: List[str] = typer.Option([], "--identity"),
+                     edge: List[str] = typer.Option([], "--edge"),
+                     seen: str = typer.Option("", "--seen"),
+                     topic: str = typer.Option("", "--open"),
+                     evidence: str = typer.Option("", "--evidence"),
+                     level: str = typer.Option("personal", "--level"),
+                     why: str = typer.Option("", "--why"),
+                     ask: str = typer.Option("", "--ask"),
+                     by: str = typer.Option("me", "--by"),
+                     tag: List[str] = typer.Option([], "--tag")):
+        if topic and ask:
+            raise typer.BadParameter("a topic either opens or asks first: give --open or --ask, not both")
+
+        def call(policy, root):
+            if topic:
+                return policy.settled(root, policy.open_topic(root, node, topic, tag, level, evidence, why))
+            if ask:
+                return policy.settled(root, policy.ask(root, node, ask, tag, by, seen))
+            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
+            return policy.settled(root, policy.write(root, node, body, identity, edge, seen))
+        _policy(ctx, "open" if topic else "ask" if ask else "write", call, ["policy", "show", _named(node)])
+
+    @policy_app.command("set", cls=V("co rem policy set"))
+    def policy_set(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                   topic: str = typer.Argument("", metavar="[TOPIC]"),
+                   mode: str = typer.Option("", "--mode"),
+                   tag: List[str] = typer.Option([], "--tag"),
+                   by: str = typer.Option("me", "--by"),
+                   level: str = typer.Option("", "--level")):
+        if bool(topic) != bool(mode) or bool(topic) == bool(level):
+            raise typer.BadParameter("give a TOPIC with --mode auto, ask, never or lift, or --level LEVEL for the node")
+        verb, call = (("level", lambda policy, root: policy.level(root, node, level)) if level else
+                      ("never", lambda policy, root: policy.never(root, node, topic, True)) if mode == "lift" else
+                      ("topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by)))
+        _policy(ctx, verb, call, ["policy", "show", _named(node)])
 
     @policy_app.command("migrate", cls=V("co rem policy migrate"))
     def policy_migrate(ctx: typer.Context, dry_run: bool = typer.Option(False, "--dry-run")):
@@ -3265,58 +3305,77 @@ def make_rem_app(factory):
                     f"Unbound open: {report['unbound_open']}. Cache-only never: {report['cache_only_never']}.")
         _handle(ctx, lambda root: (policy_migration.dry_run(root), command), command, draw=draw)
 
-    @policy_app.command("write", cls=V("co rem policy write"))
-    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
-                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
-                     identity: List[str] = typer.Option([], "--identity"),
-                     edge: List[str] = typer.Option([], "--edge"),
-                     seen: str = typer.Option("", "--seen")):
-        def call(policy, root):
-            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
-            return policy.write(root, node, body, identity, edge, seen)
-        _policy(ctx, "write", call, ["policy", "compile"])
+    # The old names, each with the arguments it had. They do what the new spelling does.
+    def _was(name, new):
+        """An old `co rem policy NAME`: hidden, still working, and it says what it is called now."""
+        return policy_app.command(name, hidden=True, help=f"Old name for `co rem policy {new}`; retained as a compatibility alias.")
 
-    @policy_app.command("open", cls=V("co rem policy open"))
+    def _flags(name, values):
+        return [word for value in values for word in (name, value)]
+
+    @_was("list", "show")
+    def policy_list(ctx: typer.Context):
+        _moved(ctx, "policy list", ["policy", "show"])
+        policy_show(ctx, "", False, False, False, 50)
+
+    @_was("flows", "show NODE --flows")
+    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
+                     owner: bool = typer.Option(False, "--owner"),
+                     last: int = typer.Option(50, "--last", min=1),
+                     pending: bool = typer.Option(False, "--pending")):
+        _moved(ctx, "policy flows", ["policy", "show", *([_named(to)] if to else []), "--flows",
+                                     *(["--owner"] if owner else []), *(["--pending"] if pending else [])])
+        policy_show(ctx, to, True, owner, pending, last)
+
+    @_was("open", "write NODE --open TOPIC")
     def policy_open(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                     topic: str = typer.Option(..., "--topic"),
                     evidence: str = typer.Option("", "--evidence"),
                     tag: List[str] = typer.Option([], "--tag"),
                     level: str = typer.Option("personal", "--level"),
                     why: str = typer.Option("", "--why")):
-        _policy(ctx, "open", lambda policy, root: policy.open_topic(root, node, topic, tag, level, evidence, why),
-                ["policy", "compile"])
+        _moved(ctx, "policy open", ["policy", "write", _named(node), "--open", topic, *_flags("--tag", tag),
+                                    *(["--evidence", evidence] if evidence else [])])
+        policy_write(ctx, node, None, [], [], "", topic, evidence, level, why, "", "me", tag)
 
-    @policy_app.command("ask", cls=V("co rem policy ask"))
+    @_was("ask", "write NODE --ask TOPIC")
     def policy_ask(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                    topic: str = typer.Option(..., "--topic"),
                    tag: List[str] = typer.Option([], "--tag"),
                    by: str = typer.Option("me", "--by"),
                    seen: str = typer.Option("", "--seen")):
-        _policy(ctx, "ask", lambda policy, root: policy.ask(root, node, topic, tag, by, seen), ["policy", "compile"])
+        _moved(ctx, "policy ask", ["policy", "write", _named(node), "--ask", topic, *_flags("--tag", tag),
+                                   *(["--by", by] if by != "me" else [])])
+        policy_write(ctx, node, None, [], [], seen, "", "", "personal", "", topic, by, tag)
 
-    @policy_app.command("topic", cls=V("co rem policy topic"))
+    @_was("topic", "set NODE TOPIC --mode MODE")
     def policy_topic(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      topic: str = typer.Argument(..., metavar="TOPIC"),
                      mode: str = typer.Option(..., "--mode"),
                      tag: List[str] = typer.Option([], "--tag"),
                      by: str = typer.Option("me", "--by")):
-        _policy(ctx, "topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by),
-                ["policy", "show", _named(node)])
+        _moved(ctx, "policy topic", ["policy", "set", _named(node), topic, "--mode", mode, *_flags("--tag", tag),
+                                     *(["--by", by] if by != "me" else [])])
+        policy_set(ctx, node, topic, mode, tag, by, "")
 
-    @policy_app.command("compile", cls=V("co rem policy compile"))
-    def policy_compile(ctx: typer.Context):
-        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "list"])
-
-    @policy_app.command("never", cls=V("co rem policy never"))
+    @_was("never", "set NODE TOPIC --mode never")
     def policy_never(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      words: str = typer.Argument(..., metavar="WORDS"),
                      lift: bool = typer.Option(False, "--lift")):
+        _moved(ctx, "policy never", ["policy", "set", _named(node), words, "--mode", "lift" if lift else "never"])
         _policy(ctx, "never", lambda policy, root: policy.never(root, node, words, lift), ["policy", "show", _named(node)])
 
-    @policy_app.command("level", cls=V("co rem policy level"))
+    @_was("level", "set NODE --level LEVEL")
     def policy_level(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      level: str = typer.Argument(..., metavar="LEVEL")):
-        _policy(ctx, "level", lambda policy, root: policy.level(root, node, level), ["policy", "show", _named(node)])
+        _moved(ctx, "policy level", ["policy", "set", _named(node), "--level", level])
+        policy_set(ctx, node, "", "", [], "me", level)
+
+    @_was("compile", "show")
+    def policy_compile(ctx: typer.Context):
+        """Every write compiles; after an edit by hand this still reads the files again."""
+        _moved(ctx, "policy compile", ["policy", "show"])
+        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "show"])
 
     # --------------------------------------------------------------- Settings
 
