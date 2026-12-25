@@ -52,7 +52,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Chat bots:** `co line`, `co qq`
-- **Personal:** `co ticktick`, `co anki`
+- **Personal:** `co ticktick`, `co anki`, `co meituan` (美团, read-only)
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 

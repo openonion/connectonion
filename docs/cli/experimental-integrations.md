@@ -296,6 +296,22 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
+### meituan
+
+Search 美团 for hotels, sights, trains, flights and holiday packages in China.
+
+1. Install Meituan's own CLI: `npm install -g @meituan-travel/ht-ai-open@0.0.4` (Node.js 18 or later).
+2. On [developer.meituan.com](https://developer.meituan.com/), open the console, choose personal developer, and create a token. It is shown once. Meituan's individual developer agreement asks for an ID check and limits the account to mainland Chinese citizens aged 18 or over.
+3. Save it with `co env set MEITUAN_HT_TOKEN <token> --secret`.
+
+`co meituan search "外滩附近的酒店" --city 上海` prints Meituan's answer as JSON. It can take two minutes. It books and pays for nothing.
+
+It does not find restaurants, sports venues, gaming places or group deals. `co` does not use Meituan's other sign-in route, `pt-passport`: the package it bundles, by its own description, keeps a background process that reports a device fingerprint.
+
+If something goes wrong, open an issue or write to aaron@openonion.ai.
+
+[Package on npm](https://www.npmjs.com/package/@meituan-travel/ht-ai-open).
+
 ## Feedback
 
 Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.

@@ -13,6 +13,7 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
+from .meituan import meituan_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
@@ -29,6 +30,7 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "meituan": meituan_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
