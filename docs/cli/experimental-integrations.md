@@ -273,6 +273,29 @@ Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` 
 
 Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
 
+### octoprint
+
+Sends a sliced file to a 3D printer through [OctoPrint](https://octoprint.org), prints it, and watches the job. Set `OCTOPRINT_URL`, such as `http://octopi.local`, and `OCTOPRINT_API_KEY`, a key you create under Application Keys in OctoPrint's user settings. OctoPrint is removing its old global key, so do not use that one.
+
+```bash
+co octoprint status                      # state, file, percent done, seconds left
+co octoprint upload bracket.gcode        # send the file; it does not print yet
+co octoprint print bracket.gcode         # preview: what will happen, and how to stop it
+co octoprint print bracket.gcode --yes   # print, and check that the job really started
+co octoprint pause                       # and resume
+co octoprint cancel --yes                # end the job for good
+```
+
+It takes sliced `.gcode` files made for your printer. A 3D model such as an `.stl` must be sliced first. `upload` keeps an existing file of the same name unless you pass `--yes`.
+
+OctoPrint can accept a command that the printer then does not follow. `print`, `pause`, `resume` and `cancel` wait up to 15 seconds for the printer to get there, and fail with the state it reports if it does not.
+
+`OCTOPRINT_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the key is not sent in the clear.
+
+Bambu Lab printers do not go through OctoPrint and are not covered.
+
+[OctoPrint REST API](https://docs.octoprint.org/en/main/api/).
+
 ### ticktick
 
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.

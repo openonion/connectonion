@@ -54,6 +54,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Chat bots:** `co line`, `co qq`
 - **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
+- **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
