@@ -279,6 +279,31 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
+### luckin
+
+Order a coffee from Luckin Coffee (瑞幸) in mainland China. It talks to Luckin's own MCP server, so there is nothing of Luckin's to install.
+
+Setup: sign in at [open.lkcoffee.com/mcp](https://open.lkcoffee.com/mcp) with your phone number and copy the token, then run `co env set LUCKIN_TOKEN <token> --secret`. A token lasts about a month. It can place orders on your account, so keep it private.
+
+```bash
+co luckin stores 116.392435,39.982376                     # stores near a point: deptId, address, hours
+co luckin search 245062453 生椰拿铁                        # drinks at that store: productId, price after coupons
+co luckin product 245062453 17443                         # sizes, temperatures, sugar levels
+co luckin order 245062453 17443 --option 热               # preview: store, drink, coupons, final price
+co luckin order 245062453 17443 --option 热 --yes         # place it, then print the WeChat payment code
+co luckin status 7639308439653908490                      # state, and takeMealCodeInfo.code to pick it up
+co luckin cancel 7639308439653908490 --yes
+```
+
+- **Preview:** unlike most writes here, `order` signs in and asks Luckin for the final price before it shows the preview. Nothing is ordered until `--yes`.
+- **Paying:** Luckin takes payment in WeChat. `order --yes` prints a code on stderr for a person to scan, and `--qr pay.png` also saves it as a picture, for an agent whose user cannot see the terminal. When coupons bring the price to 0, Luckin may start on the drink with no payment step; `needs_payment` says which it was.
+- **Options:** `--option` takes a word from `product` and repeats. The command reads the choices back and stops if Luckin did not keep them all.
+- **Place:** Luckin searches around a point, even with `--name`. Longitude and latitude work in either order. Coordinates from Amap (高德) are the safest; a raw GPS reading can be some hundred metres off a Chinese map.
+- **Pickup only:** Luckin's order call has no address to deliver to.
+- **No answer:** if Luckin does not answer an order, it may still exist. Luckin has no call that lists orders, so look in its app before ordering again.
+
+[Luckin's tool docs](https://open.lkcoffee.com/docs) (Chinese).
+
 ## Official CLI adapters
 
 

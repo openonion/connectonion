@@ -117,6 +117,10 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co luckin stores": "co luckin search <store-id> <drink>   (store-id is deptId above)",
+    "co luckin search": "co luckin order <store-id> <product-id>   (previews the final price)",
+    "co luckin product": "co luckin order <store-id> <product-id> --option <word>",
+    "co luckin order": HANDLER,       # the preview names --yes; a placed order names its status command
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery

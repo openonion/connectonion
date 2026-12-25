@@ -291,12 +291,18 @@ def emit(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
 
-def mutation(yes: bool, operation: str, body, target: dict = None) -> bool:
-    """Print what --yes would do, naming the item it acts on, and return whether to do it."""
+def mutation(yes: bool, operation: str, body, target: dict = None, note: str = None) -> bool:
+    """Print what --yes would do, naming the item it acts on, and return whether to do it.
+
+    note tells the agent what happens in the real world and how to stop or undo it, so it can judge
+    whether to ask its user first.
+    """
     if not yes:
         preview = {"preview": operation}
         if target:
             preview["target"] = target
+        if note:
+            preview["note"] = note
         emit({**preview, "body": body, "next": "Repeat the same command with --yes to apply."})
     return yes
 
