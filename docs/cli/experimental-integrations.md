@@ -273,11 +273,58 @@ Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` 
 
 Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
 
+### octoprint
+
+Sends a sliced file to a 3D printer through [OctoPrint](https://octoprint.org), prints it, and watches the job. Set `OCTOPRINT_URL`, such as `http://octopi.local`, and `OCTOPRINT_API_KEY`, a key you create under Application Keys in OctoPrint's user settings. OctoPrint is removing its old global key, so do not use that one.
+
+```bash
+co octoprint status                      # state, file, percent done, seconds left
+co octoprint upload bracket.gcode        # send the file; it does not print yet
+co octoprint print bracket.gcode         # preview: what will happen, and how to stop it
+co octoprint print bracket.gcode --yes   # print, and check that the job really started
+co octoprint pause                       # and resume
+co octoprint cancel --yes                # end the job for good
+```
+
+It takes sliced `.gcode` files made for your printer. A 3D model such as an `.stl` must be sliced first. `upload` keeps an existing file of the same name unless you pass `--yes`.
+
+OctoPrint can accept a command that the printer then does not follow. `print`, `pause`, `resume` and `cancel` wait up to 15 seconds for the printer to get there, and fail with the state it reports if it does not.
+
+`OCTOPRINT_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the key is not sent in the clear.
+
+Bambu Lab printers do not go through OctoPrint and are not covered.
+
+[OctoPrint REST API](https://docs.octoprint.org/en/main/api/).
+
 ### ticktick
 
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
+
+## Servers in your home
+
+### hass
+
+Home Assistant puts the lights, air conditioning, sensors and locks of a home behind one local API. Set `HASS_URL`, such as `http://homeassistant.local:8123`, and `HASS_TOKEN`, a long-lived access token you create on your Home Assistant profile's Security page.
+
+```bash
+co hass states --domain light                  # every light: ID, on or off, name
+co hass state climate.bedroom                  # one device and its attributes
+co hass call light.turn_off light.study        # preview
+co hass call light.turn_off light.study --yes  # do it, then print the new state
+echo '{"temperature": 21}' | co hass call climate.set_temperature climate.bedroom --input-file - --yes
+```
+
+`states` keeps the ID, state and name of each device, because a whole home with every attribute is too long to read. `state` prints everything about one. `call` names one device and one service. `--input-file` takes the service's fields and refuses anything that would add a second device or a whole room. Home Assistant's Developer tools > Actions page lists each service and its fields.
+
+After a call, `changed` is false when Home Assistant accepted it but reported nothing new: the device was already that way, or it is slow to answer.
+
+**Locks, alarms and garage doors use the same `call`.** `co hass call lock.unlock lock.front_door --yes` opens a real door, so read the preview. The token can do whatever its Home Assistant user can.
+
+`HASS_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the token is not sent in the clear.
+
+[Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
 
 ## Official CLI adapters
 
