@@ -22,7 +22,8 @@ from .api import ExperimentError, emit, group, mutation
 INSTALL = "npm install -g agent-device"
 NOTE = "This acts on the phone at once, as its owner. A tap can send, buy or delete, and co cannot undo it."
 # Lines that only help someone running agent-device by hand.
-NOISE = ("Opened: ", "Session state: ", "Page: ", "Snapshot: ", "Collapsed ", "Building Apple runner")
+NOISE = ("Opened: ", "Session state: ", "Page: ", "Snapshot: ", "Collapsed ", "Building Apple runner", "Warning: ios snapshots are slow",
+         "Warning: Simulator AX snapshot")
 
 Which = typer.Option(None, "--device", "-d", help="Which one, by its name in devices; needed only when several are connected")
 Yes = typer.Option(False, "--yes", help="Do it; otherwise preview")
@@ -102,6 +103,7 @@ class Phone:
         if "Selector did not match" in said:
             return ExperimentError(f"Nothing on the screen says exactly that. Next: co {self.name} screen")
         said = re.sub(r"`?(?:agent-device )?snapshot(?: -i)?`?", f"co {self.name} screen", said)
+        said = re.sub(r"agent-device apps --platform \w+", f"co {self.name} apps --all", said)
         return ExperimentError(said if "Next:" in said else f"{said} Next: co {self.name} screen")
 
     def show(self, device: str = None, printed: str = None) -> None:
