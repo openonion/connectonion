@@ -12,6 +12,7 @@ in the link's #k= part, and once both agents know each other, inbox messages are
 other's key.
 """
 
+import base64
 import html
 import hashlib
 import json
@@ -338,23 +339,48 @@ def page_bundle(page: dict) -> dict:
     return page["bundle"]
 
 
+# What the backend takes in one drop body, and in one part of what does not fit there (oo-api messages/drops.py).
+BODY_BYTES = 5_000_000
+PART_BYTES = 4 * 1024 * 1024
+
+
+class NotStored(Exception):
+    """The backend would not hold this handoff, so nobody was told about it. The message says why."""
+
+
 def drop(drop_id: str, page: dict, held: dict, outer: str, meta: dict, secret: str, key: bytes) -> str:
     """Hold the handoff on the backend until the recipient accepts, sealed with `key`; returns the drop id.
 
     A first recipient has no agent address until they install co, so the agent inbox cannot hold it
     for them (#2459). `page` ({bundle, prompt, code}) is what the link opens: the browser shows it,
-    accept takes the code from it. `held` ({code: patches, context: the session copy}) is read only
+    accept takes the code from it. `held` ({code: patches, context: the session copy, files}) is read only
     with the code's secret, whose hash alone goes to the server (#2496), so nothing waits on the
     sender's machine being online. The backend gets both as ciphertext, `outer` (the prompt without
-    the title or the code) for the agent that reads the page, and `meta` for a link preview."""
-    body = {"v": 2, "meta": meta, "prompt": outer, "page": sealing.lock(key, page, f"{drop_id}:page"),
-            "held": sealing.lock(key, held, f"{drop_id}:held")}
-    return _put_drop(json.dumps(body), drop_id, hashlib.sha256(secret.encode()).hexdigest())
+    the title or the code) for the agent that reads the page, and `meta` for a link preview.
+
+    A `held` that does not fit the body (files, a large patch) follows it in parts, and the body says how
+    many. One that fits goes as it always has, so any co and any backend that took it still does."""
+    body = {"v": 2, "meta": meta, "prompt": outer, "page": sealing.lock(key, page, f"{drop_id}:page")}
+    key_hash = hashlib.sha256(secret.encode()).hexdigest()
+    sealed = sealing.lock_bytes(key, held, f"{drop_id}:held")
+    whole = json.dumps({**body, "held": base64.b64encode(sealed).decode()})
+    if len(whole) <= BODY_BYTES:   # json.dumps writes ASCII, so characters are bytes
+        return _put_drop(whole, drop_id, key_hash)
+    parts = [sealed[i:i + PART_BYTES] for i in range(0, len(sealed), PART_BYTES)]
+    _put_drop(json.dumps({**body, "parts": len(parts)}), drop_id, key_hash)
+    try:
+        for n, part in enumerate(parts):
+            _put_part(drop_id, n, part)
+    except BaseException:   # Ctrl-C too: half a handoff must not wait there for a week
+        _delete_drop(drop_id)
+        raise
+    return drop_id
 
 
 def pickup(code: dict) -> dict:
-    """{bundle, code, context} for `code`: refused unless the bundle is exactly what the sender approved
-    and each patch matches the digest the approved bundle records."""
+    """{bundle, code, context, files} for `code`: refused unless the bundle is exactly what the sender approved
+    and each patch and file matches the digest the approved bundle records."""
+    from . import files
     from .bundle import seal
     from .sessions import patch_digest
     held = _get_drop(code["drop"], code["secret"])
@@ -362,21 +388,29 @@ def pickup(code: dict) -> dict:
         return {"gone": True}
     if not held:       # another agent read it first and claimed it (oo-api#267)
         return {"taken": True}
-    body = _opened(json.loads(held), code)
+    held = json.loads(held)
+    if held.get("parts"):
+        parts = [_get_part(code["drop"], n, code["secret"]) for n in range(held["parts"])]
+        if None in parts:   # files are kept a week, whoever accepted them
+            return {"gone": True}
+        held["held"] = b"".join(parts)
+    body = _opened(held, code)
     if seal(body["bundle"])["content_hash"] != code["hash"]:
         raise ValueError(f"the handoff {code['id']} on the server differs from what the sender approved")
     for entry, patch in zip(body["bundle"].get("code") or [], body.get("code") or []):
         if patch and patch_digest(patch)["sha256"] != (entry.get("patch") or {}).get("sha256"):
             raise ValueError(f"the code for {code['id']} on the server differs from what the sender approved")
-    return {"bundle": body["bundle"], "code": body.get("code") or [], "context": body.get("context", "")}
+    return {"bundle": body["bundle"], "code": body.get("code") or [], "context": body.get("context", ""),
+            "files": files.unpack(body["bundle"], body.get("files") or [])}
 
 
 def _opened(body: dict, code: dict) -> dict:
-    """A drop as {bundle, code, context}: a sealed one (v2) opened with the code's key, an older one as it is."""
+    """A drop as {bundle, code, context, files}: a sealed one (v2) opened with the code's key, an older one as it is."""
     if body.get("v") != 2:
         return body
     key = sealing.key_from(code["key"])
-    held = sealing.unlock(key, body["held"], f"{code['drop']}:held")
+    unlock = sealing.unlock_bytes if isinstance(body["held"], bytes) else sealing.unlock
+    held = unlock(key, body["held"], f"{code['drop']}:held")
     return {**held, "bundle": sealing.unlock(key, body["page"], f"{code['drop']}:page")["bundle"]}
 
 
@@ -388,6 +422,46 @@ def _put_drop(body: str, drop_id: str, key_hash: str | None) -> str:
                              headers={"Authorization": f"Bearer {require_ambient_api_key()}"}, timeout=30)
     response.raise_for_status()
     return response.json()["id"]
+
+
+def _patient():
+    """A session that tries a part again after a dropped connection or a restarting server: a part sent twice
+    replaces itself, and starting 50 MB over because of one lost request would be worse."""
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util import Retry
+    session = requests.Session()
+    again = HTTPAdapter(max_retries=Retry(total=4, backoff_factor=1, status_forcelist=(502, 503, 504),
+                                          allowed_methods=("GET", "PUT"), raise_on_status=False))
+    session.mount("https://", again)
+    session.mount("http://", again)
+    return session
+
+
+def _part_url(drop_id: str, n: int) -> str:
+    from ..backend import backend_url
+    return f"{backend_url()}/api/v1/drops/{drop_id}/held/{n}"
+
+
+def _put_part(drop_id: str, n: int, part: bytes) -> None:
+    from ..credentials import require_ambient_api_key
+    response = _patient().put(_part_url(drop_id, n), data=part, timeout=120, headers={
+        "Authorization": f"Bearer {require_ambient_api_key()}", "Content-Type": "application/octet-stream"})
+    if response.status_code == 404:   # a backend from before parts
+        raise NotStored("the server does not hold handoffs over 5 MB yet")
+    if response.status_code in (400, 413):
+        raise NotStored(response.json()["detail"])
+    response.raise_for_status()
+
+
+def _get_part(drop_id: str, n: int, key: str) -> bytes | None:
+    from ..credentials import require_ambient_api_key
+    response = _patient().get(_part_url(drop_id, n), timeout=120, headers={
+        "Authorization": f"Bearer {require_ambient_api_key()}", "X-Drop-Key": key})
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.content
 
 
 def _delete_drop(drop_id: str) -> None:
