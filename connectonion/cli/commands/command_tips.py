@@ -117,6 +117,14 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co jianying status": "co jianying drafts",
+    "co jianying drafts": 'co jianying edit "<what to change>" --draft <project_id>',
+    "co jianying edit": HANDLER,      # the preview names --yes; a started edit names its task command
+    "co jianying task": HANDLER,      # depends on the answer: wait on, answer a question, or export
+    "co jianying cancel": HANDLER,
+    "co jianying export": HANDLER,    # an unfinished export names the --request-id to repeat
+    "co jianying tools": HANDLER,
+    "co jianying call": HANDLER,
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
