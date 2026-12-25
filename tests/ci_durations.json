@@ -436,7 +436,6 @@
 "tests/unit/test_handoff_sealing.py": 6.87,
 "tests/unit/test_handoff_skill.py": 4.28,
 "tests/unit/test_heartbeat_must_be_signable.py": 0.23,
-"tests/unit/test_help_gate_says_when_the_review_did_not_run.py": 0.21,
 "tests/unit/test_home_isolation.py": 0.05,
 "tests/unit/test_host_auth.py": 0.66,
 "tests/unit/test_host_handoff_ownership.py": 0.42,

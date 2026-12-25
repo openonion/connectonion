@@ -141,6 +141,13 @@ connectonion/
    make test          # the same selection CI runs
    make cov           # with the coverage report CI gates on
    ```
+   If you added or changed a `co` command, also have a model read its help
+   page, and paste the result into the PR's Testing section with what you did
+   about each finding. CI checks the rules but runs no model.
+   ```bash
+   co audit co <group> --review --model claude-code   # or: --model codex
+   ```
+   This uses your own Claude Code or Codex sign-in. See `docs/cli/audit.md`.
 
 4. **Commit Your Changes**
    ```bash

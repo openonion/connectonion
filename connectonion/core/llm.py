@@ -1786,6 +1786,13 @@ def create_llm(model: str, api_key: Optional[str] = None, *, base_url: Optional[
             raise ValueError("Use a raw model name with base_url; co/ selects managed routing")
         return OpenAICompatibleLLM(model=model, api_key=api_key, base_url=base_url, **kwargs)
 
+    # The coding agent on this machine, on its own sign-in. Before the name
+    # inference below, which would send "claude-code" to Anthropic's API.
+    if model.partition("/")[0] in ("claude-code", "codex"):
+        from .local_agent_llm import ClaudeCodeLLM, CodexLLM
+        local = ClaudeCodeLLM if model.startswith("claude-code") else CodexLLM
+        return local(model=model, api_key=api_key, **kwargs)
+
     # Check if it's a co/ model (OpenOnion managed keys)
     if model.startswith("co/"):
         return OpenOnionLLM(api_key=api_key, model=model, **kwargs)
