@@ -188,11 +188,11 @@ def _listing(path: str, limit: int, after: Optional[str], **params):
 
 @reddit_app.command("search", epilog='Example: co reddit search "cli tools" --subreddit Python --time week')
 def reddit_search(
-    query: str,
+    query: str = typer.Argument(..., help="Search terms"),
     subreddit: Optional[str] = typer.Option(None, help="Restrict search to one subreddit"),
     sort: str = typer.Option("relevance", help="relevance, top, new or comments"),
     time: str = typer.Option("all", help="hour, day, week, month, year or all"),
-    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100),
+    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100, help="Maximum items per page"),
     after: Optional[str] = typer.Option(None, help="Previous page's data.after cursor"),
 ):
     """Search Reddit posts. Read-only."""
@@ -209,9 +209,9 @@ def reddit_search(
 
 @reddit_app.command("sub", epilog="Example: co reddit sub Python --sort new --limit 5")
 def reddit_sub(
-    name: str,
+    name: str = typer.Argument(..., help="Subreddit name, with or without r/"),
     sort: str = typer.Option("hot", help="hot, new, top or rising"),
-    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100),
+    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100, help="Maximum items per page"),
     after: Optional[str] = typer.Option(None, help="Previous page's data.after cursor"),
 ):
     """Browse a subreddit. Read-only."""
@@ -226,19 +226,19 @@ def reddit_read(
     comments: int = typer.Option(25, "--comments", "--limit", min=0, max=500, help="Comment limit"),
     depth: int = typer.Option(5, min=1, max=10, help="Levels of replies"),
 ):
-    """Read a post and its nested comments as two Reddit listings."""
+    """Read a post and its nested comments as two Reddit listings. Read-only."""
     emit(_reddit(f"comments/{_post_id(post_id_or_url)}", params={"limit": comments, "depth": depth, "raw_json": 1}))
 
 
 @reddit_app.command("user", epilog="Example: co reddit user spez --posts")
 def reddit_user(
-    name: str,
+    name: str = typer.Argument(..., help="Username, with or without u/"),
     posts: bool = typer.Option(False, "--posts", help="List submitted posts"),
     comments: bool = typer.Option(False, "--comments", help="List comments"),
-    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100),
+    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100, help="Maximum items per page"),
     after: Optional[str] = typer.Option(None, help="Previous page's data.after cursor"),
 ):
-    """Read a profile, or list that user's posts or comments."""
+    """Read a profile, or list that user's posts or comments. Read-only."""
     if posts and comments:
         raise ExperimentError("Choose either --posts or --comments. Next: co reddit user --help")
     path = "user/" + segment(_reddit_name(name, "u/"))
@@ -250,16 +250,16 @@ def reddit_user(
 
 @reddit_app.command("inbox", epilog="Example: co reddit inbox --limit 5")
 def reddit_inbox(
-    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100),
+    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100, help="Maximum items per page"),
     after: Optional[str] = typer.Option(None, help="Previous page's data.after cursor"),
 ):
-    """List inbox items without marking them as read."""
+    """List inbox items without marking them as read. Read-only."""
     _listing("message/inbox", limit, after, mark="false")
 
 
 @reddit_app.command("subscriptions", epilog="Example: co reddit subscriptions --limit 10")
 def reddit_subscriptions(
-    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100),
+    limit: int = typer.Option(25, "--limit", "-n", min=1, max=100, help="Maximum items per page"),
     after: Optional[str] = typer.Option(None, help="Previous page's data.after cursor"),
 ):
     """List the subreddits you subscribe to. Read-only."""
@@ -296,36 +296,36 @@ def _comment(target: str, text: Optional[str], input_file: Optional[str], yes: b
 
 @reddit_app.command("comment", epilog='Example: co reddit comment t3_abc123 --text "Thanks!"')
 def reddit_comment(
-    post_id: str,
+    post_id: str = typer.Argument(..., help="Post ID, with or without t3_"),
     text: Optional[str] = typer.Option(None, help="Comment body"),
     input_file: Optional[str] = typer.Option(None, help="UTF-8 file or - for stdin instead of --text"),
     yes: bool = typer.Option(False, "--yes", help="Publish the comment; otherwise preview"),
 ):
-    """Comment on a post only with --yes."""
+    """Publishes a comment on a post only with --yes."""
     _comment("t3_" + _reddit_id(post_id, "t3_"), text, input_file, yes)
 
 
 @reddit_app.command("reply", epilog='Example: co reddit reply t1_def456 --text "Thanks!"')
 def reddit_reply(
-    comment_id: str,
+    comment_id: str = typer.Argument(..., help="Comment ID, with or without t1_"),
     text: Optional[str] = typer.Option(None, help="Reply body"),
     input_file: Optional[str] = typer.Option(None, help="UTF-8 file or - for stdin instead of --text"),
     yes: bool = typer.Option(False, "--yes", help="Publish the reply; otherwise preview"),
 ):
-    """Reply to a comment only with --yes."""
+    """Publishes a reply to a comment only with --yes."""
     _comment("t1_" + _reddit_id(comment_id, "t1_"), text, input_file, yes)
 
 
 @reddit_app.command("subscribe", epilog="Example: co reddit subscribe Python")
-def reddit_subscribe(subreddit: str, yes: bool = typer.Option(False, "--yes", help="Subscribe; otherwise preview")):
-    """Subscribe to a subreddit only with --yes."""
+def reddit_subscribe(subreddit: str = typer.Argument(..., help="Community name, with or without r/"), yes: bool = typer.Option(False, "--yes", help="Subscribe; otherwise preview")):
+    """Changes subscriptions by joining a subreddit only with --yes."""
     form = {"action": "sub", "sr_name": _reddit_name(subreddit, "r/")}
     _reddit_write("api/subscribe", "Subscribe to subreddit", form, yes)
 
 
 @reddit_app.command("unsubscribe", epilog="Example: co reddit unsubscribe Python")
-def reddit_unsubscribe(subreddit: str, yes: bool = typer.Option(False, "--yes", help="Unsubscribe; otherwise preview")):
-    """Unsubscribe from a subreddit only with --yes."""
+def reddit_unsubscribe(subreddit: str = typer.Argument(..., help="Community name, with or without r/"), yes: bool = typer.Option(False, "--yes", help="Unsubscribe; otherwise preview")):
+    """Removes a subreddit from subscriptions only with --yes."""
     form = {"action": "unsub", "sr_name": _reddit_name(subreddit, "r/")}
     _reddit_write("api/subscribe", "Unsubscribe from subreddit", form, yes)
 
