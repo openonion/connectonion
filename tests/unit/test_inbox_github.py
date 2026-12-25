@@ -354,7 +354,7 @@ def test_the_help_says_it_is_experimental_and_where_to_report():
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())
     assert "Experimental:" in text
-    assert "Not yet tested against a real account; report problems at https://github.com/openonion/connectonion/issues" in text
+    assert "Problems? Write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues" in text
     assert "never writes" in text
 
 

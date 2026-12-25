@@ -11,6 +11,7 @@ import typer
 
 
 ISSUES = "https://github.com/openonion/connectonion/issues"
+CONTACT = "aaron@openonion.ai"
 
 
 class ExperimentError(ValueError):
@@ -307,7 +308,7 @@ def group(name: str, description: str, setup: str, example: str) -> typer.Typer:
     return typer.Typer(
         cls=_OneSuggestion,
         no_args_is_help=True,
-        help=f"Experimental: {description} Not yet tested against a real account; report problems at {ISSUES}. "
+        help=f"Experimental: {description} Problems? Write to {CONTACT} or open {ISSUES}. "
         f"Read-only unless a write is explicitly confirmed with --yes. "
         f"Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
         short_help=f"Experimental: {description}",
