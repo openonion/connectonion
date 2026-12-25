@@ -16,6 +16,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
+from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
@@ -60,6 +61,7 @@ APPS = {
     "line": line_app,
     "qq": qq_app,
     "anki": anki_app,
+    "octoprint": octoprint_app,
     "ticktick": ticktick_app,
 }
 
