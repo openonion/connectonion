@@ -22,6 +22,6 @@ The screen had been still for long enough to count as settled, and the new page 
 
 So `co android tap` does not pass on the list of changes. It waits for the same quiet moment, then reads the whole screen again and prints that. The second look costs under a second on the emulator. It can still be early on a slow phone, and then `co android screen` is there to look once more.
 
-The person has a way to watch, too. `co android live` opens the phone's screen in a window with scrcpy, and `co iphone live` opens Apple's Device Hub. The agent keeps tapping while you look on, and your own mouse works in the same window.
+The person has a way to watch, too. `co android live` opens the phone's screen in a window with scrcpy. The agent keeps tapping while you look on, and your own mouse works in the same window. `co iphone live` opens Apple's Device Hub.
 
 Both commands are experimental. If a tap on your phone does something this post did not prepare you for, write to aaron@openonion.ai with the command and what it printed.
