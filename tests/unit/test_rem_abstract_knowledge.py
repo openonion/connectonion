@@ -207,12 +207,12 @@ def test_abstract_reports_three_counts_and_keeps_decisions_status(book, monkeypa
 
     monkeypatch.setattr(runner, 'run_task', model)
     cli = CliRunner()
-    result = cli.invoke(app, ['rem', '--root', str(book.root), '--json', 'abstract', '--rounds', '1'])
+    result = cli.invoke(app, ['rem', '--root', str(book.root), '--json', 'catchup', '--only', 'abstract', '--rounds', '1'])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)['data']
     assert data['pages'] == {'decisions': 1, 'knowledge': 1, 'principles': 1}
     assert data['written'] == 3 and 'knowledge/storage.md' in data['rounds'][0]['changed']
-    again = cli.invoke(app, ['rem', '--root', str(book.root), 'abstract', '--rounds', '1'])
+    again = cli.invoke(app, ['rem', '--root', str(book.root), 'catchup', '--only', 'abstract', '--rounds', '1'])
     assert 'Pages: 1 decisions · 1 knowledge · 1 principles' in again.output
     status = cli.invoke(app, ['rem', '--root', str(book.root), 'status'])
     lines = status.output.splitlines()
@@ -287,12 +287,12 @@ def test_abstract_knowledge_reader_shows_learning_once_and_gathers_appendix_sour
 
 def test_abstract_help_plain_contract_and_offline_audit():
     from connectonion.cli.audit import Page, check
-    result = CliRunner().invoke(app, ['rem', 'abstract', '--help'])
+    result = CliRunner().invoke(app, ['rem', 'catchup', '--only', 'abstract', '--help'])
     assert result.exit_code == 0, result.output
     for text in ['decisions, knowledge, and principles, in that order', 'at least two pages',
                  'at least three decisions', 'Flags:', '--rounds N', '--help',
-                 'Example:  co rem abstract --rounds 2', 'Next:     co rem list decisions']:
+                 'Example:  co rem catchup --only abstract --rounds 2', 'Next:     co rem list decisions']:
         assert text in result.output
     assert result.output.count('Example:') == 1
     assert 'Legacy session quotes' not in result.output and 'VERDICT' not in result.output
-    assert check('co rem abstract', Page(0, result.output), {}) == []
+    assert check('co rem catchup --only abstract', Page(0, result.output), {}) == []
