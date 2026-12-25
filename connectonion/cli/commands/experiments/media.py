@@ -37,7 +37,7 @@ def _dropbox_app_form(**fields) -> dict:
 
 @dropbox_app.command("connect", epilog="Example: co dropbox connect  |  co dropbox connect <code>")
 def connect(code: Optional[str] = typer.Argument(None, help="Code Dropbox shows after you approve; omit to get the link")):
-    """Stay signed in: prints the approval link, then trades the code for a renewable sign-in saved encrypted."""
+    """Writes a sign-in that renews itself to the encrypted store. Without a code, only prints the approval link."""
     from ....environment import global_config_dir
     from ....secret_store import put
 
