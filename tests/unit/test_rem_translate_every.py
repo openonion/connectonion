@@ -163,8 +163,7 @@ def test_the_stage_is_named_on_the_root_help_page_not_only_under_advanced():
     assert "--only translate   Translate every page not yet in your language, or one page." in night
     page = CliRunner().invoke(app, ["rem", "catchup", "--only", "translate", "--help"], terminal_width=200).stdout
     assert "one model turn per page" in page and "quota floor" in page
-    advanced = CliRunner().invoke(app, ["rem", "advanced", "--help"], terminal_width=200).stdout
-    assert "  translate " not in advanced
+    assert "  translate " not in root
 
 
 def test_without_a_terminal_bare_translate_asks_for_all_before_spending(notebook, monkeypatch):

@@ -21,15 +21,16 @@ from connectonion.cli.main import app
 runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "investigate", "catchup",
-                 "open", "show", "search", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
-                 "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet", "devices"]
-ADVANCED = ["import", "headlines", "privacy-migrate", "merge", "person", "policy", "reflect", "propose", "review", "capture",
-            "projects"]
+                 "open", "show", "search", "merge", "person", "reflect", "start", "stop", "status", "task", "bots",
+                 "exec", "next", "submit", "policy",
+                 "sources", "config", "upgrade", "logs", "morning", "doctor", "fleet", "devices"]
+BY_HAND = ["import", "projects", "headlines", "privacy-migrate", "history", "propose", "review", "capture"]
 OLD_NAMES = {"unfinished": "investigate", "people": "search --in people --aliases", "daily": "sync",
              "subscriptions": "sources", "subscribe": "sources add", "unsubscribe": "sources remove",
              "route": "config set", "usage": "logs --usage",
              "list": "search", "decisions": "search --in decisions", "reflections": "reflect",
              "scan": "map people --scan", "map-skills": "map skills", "backfill": "map topics", "stub": "investigate KIND NAME --email ADDRESS",
+             "models": "config models",
              "deepen": "investigate all --deepen", "enrich": "investigate KIND NAME --enrich",
              "muse": "investigate KIND NAME --insights",
              **{stage: f"catchup --only {stage}" for stage in NIGHT_STAGES}}
@@ -71,7 +72,7 @@ def test_every_page_is_what_its_command_prints(name):
 
 def test_every_command_and_subcommand_has_a_page():
     names = set(pages())
-    for command in [*ROOT_COMMANDS, *ADVANCED, "advanced", *(f"catchup --only {stage}" for stage in NIGHT_STAGES)]:
+    for command in [*ROOT_COMMANDS, *BY_HAND, "config models", *(f"catchup --only {stage}" for stage in NIGHT_STAGES)]:
         assert f"co rem {command}" in names, command
     for group in ("task", "sources", "config", "projects", "import", "policy", "fleet", "devices"):
         for sub in REM.commands[group].commands:
@@ -83,19 +84,19 @@ def test_config_help_describes_speed_default_and_override():
     assert "speed                          standard (default) | fast: Codex's Fast (priority) tier" in pages()["co rem config"]
 
 
-def test_every_command_is_on_the_root_page_the_advanced_page_or_is_an_old_name():
+def test_every_command_is_on_the_root_page_or_is_an_old_name():
     """Nothing is hidden (`co commands` lists all of it, #1643); the root page
-    lists the everyday ones, and the rest are one page away or say what replaced them."""
+    lists the everyday ones first, then those run by hand, and the rest say what replaced them."""
     listed = re.findall(r"^  ([a-z][a-z-]*)\s{2,}\S", pages()["co rem"], re.M)
-    assert listed == ROOT_COMMANDS
-    assert re.findall(r"^  ([a-z][a-z-]*)\s{2,}\S", pages()["co rem advanced"], re.M) == ADVANCED
-    assert set(REM.commands) == {*ROOT_COMMANDS, *ADVANCED, "advanced", *OLD_NAMES, "sync"}
+    assert listed == [*ROOT_COMMANDS, *BY_HAND]
+    assert set(REM.commands) == {*ROOT_COMMANDS, *BY_HAND, "advanced", *OLD_NAMES, "sync"}
+    assert runner.invoke(app, ["rem", "advanced"]).stdout == help_of([])
     assert "until 1.9.0" not in help_of([])
     assert REM.commands["sync"].help.startswith("Collect, then investigate what is unfinished;")
     assert "co rem catchup --only collect for new material only, co rem catchup for a whole day" in help_of(["sync"])
     for old, new in OLD_NAMES.items():
         assert REM.commands[old].help.startswith(f"Old name for `co rem {new.split(' --')[0]}"), old
-    for name in [*ROOT_COMMANDS, *ADVANCED]:
+    for name in [*ROOT_COMMANDS, *BY_HAND]:
         assert REM.commands[name].help and "\n" not in REM.commands[name].help, name
 
 
@@ -155,9 +156,9 @@ def test_day_stage_groups_are_in_order_and_machinery_is_apart():
     headings = ["Investigate — fill pages from originals",
                 "Run the night's work now", "Background machinery"]
     assert [text.index(heading) for heading in headings] == sorted(text.index(heading) for heading in headings)
-    machinery = text.split("Background machinery\n")[1].split("Settings\n")[0]
+    machinery = text.split("Background machinery\n")[1].split("What may go out\n")[0]
     assert re.findall(r"^  ([a-z-]+)\s{2,}", machinery, re.M) == ['exec', 'next', 'submit']
-    verbs = [name for name in REM.commands if name in ROOT_COMMANDS and name not in ('task', 'bots', 'sources', 'config')]
+    verbs = [name for name in REM.commands if name in ROOT_COMMANDS and name not in ('task', 'bots', 'policy', 'sources', 'config')]
     assert verbs == [name for name in ROOT_COMMANDS if name in verbs]
 
 
