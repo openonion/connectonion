@@ -44,7 +44,7 @@ def calls(monkeypatch):
     (["meet", "transcripts", "abc"], "https://meet.googleapis.com/v2/conferenceRecords/abc/transcripts"),
     (["teams-meeting", "transcripts", "m1"], "https://graph.microsoft.com/v1.0/me/onlineMeetings/m1/transcripts"),
     (["maps", "place", "Marina Bay Sands"], "https://places.googleapis.com/v1/places:searchText"),
-    (["maps", "route", "A", "B", "--mode", "transit"], "https://routes.googleapis.com/directions/v2:computeRoutes"),
+    (["maps", "route", "A", "B", "--mode", "walk"], "https://routes.googleapis.com/directions/v2:computeRoutes"),
     (["hostaway", "reservations", "--from", "2027-01-01"], "https://api.hostaway.com/v1/reservations"),
     (["guesty", "listings"], "https://open-api.guesty.com/v1/listings"),
     (["xero", "pnl", "2026-07-01", "2026-12-31"], "https://api.xero.com/api.xro/2.0/Reports/ProfitAndLoss"),
