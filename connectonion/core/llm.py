@@ -1461,8 +1461,7 @@ MODEL_REGISTRY = {
     # Google Gemini models
     # Gemini 4, each verified answering on a real key with tool calls,
     # structured output and reasoning_effort (Argon 2026-10-15, Carbon and
-    # Hydrogen 2026-11-13). All cost more than 3.8 Flash, so DEFAULT_MODEL
-    # stays there.
+    # Hydrogen 2026-11-13). None is the default; see DEFAULT_MODEL.
     "gemini-4-carbon": "google",
     "gemini-4-argon": "google",
     "gemini-4-hydrogen": "google",
