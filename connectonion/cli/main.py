@@ -1629,6 +1629,11 @@ from .commands.rem_commands import make_rem_app
 app.add_typer(make_rem_app(_typer_app), name="rem",
               short_help="Experimental: co rem — map first, investigate next. Targets 1.9.0.")
 
+from .commands.project_commands import make_project_app
+
+app.add_typer(make_project_app(_typer_app), name="project",
+              short_help="Experimental: REM's projects: where one stands, search, and record progress.")
+
 
 @app.command("wiki", hidden=True, add_help_option=False,
              context_settings={"allow_extra_args": True, "ignore_unknown_options": True})

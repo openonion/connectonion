@@ -761,6 +761,12 @@ A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 validates the file, and `co schedule run|pause|resume <name>` control one
 entry without editing the file. Full reference: [schedule.md](schedule.md).
 
+### `co project`: where a project stands, and what changed
+
+Experimental. An agent runs `co project show` before it starts, looks up earlier decisions with
+`co project find`, and records what it did with `co project update < update.json`.
+Full reference: [project.md](project.md).
+
 #### `co status` - Check Credentials and Account
 
 Shows redacted provider credential availability and source paths, followed by your
@@ -1618,6 +1624,7 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
+| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress — [project.md](project.md) | No | ✅ Yes (`update` writes to the notebook) |
 | `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
