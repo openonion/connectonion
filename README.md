@@ -91,7 +91,8 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#elevenlabs"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/elevenlabs.svg" width="80" height="80" alt="ElevenLabs" title="ElevenLabs · co elevenlabs"></a>
 <a href="docs/cli/experimental-integrations.md#minimax"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/minimax.svg" width="80" height="80" alt="MiniMax" title="MiniMax · co minimax"></a>
 <a href="docs/cli/experimental-integrations.md#airtable"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/airtable.svg" width="80" height="80" alt="Airtable" title="Airtable · co airtable"></a>
-<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a></p>
+<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a>
+<a href="docs/cli/experimental-integrations.md#planes"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/planes.svg" width="80" height="80" alt="Planes overhead" title="Planes overhead (adsb.lol) · co planes"></a></p>
 
 <p><b>Issues &amp; feedback</b><br>
 <a href="docs/cli/linear.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/linear.svg" width="80" height="80" alt="Linear" title="Linear · co linear"></a>

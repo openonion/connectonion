@@ -147,6 +147,24 @@ Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/o
 
 Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643).
 
+### planes
+
+Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
+
+```bash
+co planes overhead --lat 22.308 --lon 113.918   # the plane highest in the sky there, and its likely route
+co planes near --lat -33.87 --lon 151.21 --km 40 # every plane in the air around a place, closest first
+co planes overhead "Bondi Beach"                 # a place name, looked up with co maps
+```
+
+- **Where to look:** `look` is the compass direction and `angle_up` how high, from 0 at the horizon to 90 straight up. The angle counts height from sea level, so on high ground the plane stands a little lower than it says.
+- **Likely route:** a plane sends its flight number, not where it is going. The route is a lookup by that number. It is `null` when adsb.lol does not know it, or when the plane is nowhere near that route.
+- **An empty answer** means no volunteer's receiver heard a plane, not that none is there. Coverage is good around cities such as Sydney and Hong Kong and thin in others: it heard nothing around Shanghai when this was written.
+- **Parked planes** are left out and counted in `on_the_ground`.
+- **Limits and terms:** adsb.lol answers 500 requests a day for each internet address without a key. Each command uses one. A key from adsb.lol raises that: save it as `ADSBLOL_API_KEY`. Its data is free to reuse, also commercially, under the Open Database License, which asks you to credit adsb.lol.
+
+[adsb.lol API](https://www.adsb.lol/docs/open-data/api/), #4304.
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).

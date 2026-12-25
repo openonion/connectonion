@@ -154,6 +154,9 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
     if not response.is_success:
         status = response.status_code
         hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
+        wait = response.headers.get("retry-after")
+        if status == 429 and wait:
+            hint = f"The provider is rate limiting this account. It says when to try again (seconds, or a date): {wait}."
         reason = provider_reason(response, _secrets(url, token, params, headers, auth, form))
         said = f" The provider said: {reason}" if reason else ""
         retry = "" if method == "GET" else " Inspect provider state before retrying a write."
