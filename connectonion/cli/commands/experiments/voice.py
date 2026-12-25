@@ -117,7 +117,7 @@ def elevenlabs_clone(
     clean: bool = typer.Option(False, help="Remove background noise; makes a quiet recording worse"),
     yes: bool = typer.Option(False, help="Upload the recording and create the voice; otherwise preview"),
 ):
-    """Copies a voice only with --yes, and only if its owner agreed. One to two clear minutes is enough; --sample repeats."""
+    """Uploads a recording and copies its voice only with --yes. Its owner must have agreed. One to two clear minutes is enough; --sample repeats."""
     files = [_sample(path) for path in sample]
     form = {"name": name, "remove_background_noise": str(clean).lower()}
     if not mutation(yes, "Copy a voice into ElevenLabs", {**form, "samples": [str(file) for file in files]},
@@ -140,7 +140,7 @@ def elevenlabs_say(
     model: str = typer.Option("eleven_multilingual_v2", help="ElevenLabs model ID, such as eleven_v4"),
     yes: bool = typer.Option(False, help="Make the recording and use credit; otherwise preview"),
 ):
-    """Makes one mp3 only with --yes. It opens by saying the voice is AI-made, unless --label none."""
+    """Writes one mp3 and uses credit only with --yes. It opens by saying the voice is AI-made, unless --label none."""
     file = _output(output)
     text, sentence = _script(input_file, label)
     body = {"text": text, "model_id": model}
@@ -186,7 +186,7 @@ def minimax_clone(
     clean: bool = typer.Option(False, help="Reduce background noise"),
     yes: bool = typer.Option(False, help="Upload the recording and create the voice; otherwise preview"),
 ):
-    """Copies a voice only with --yes, and only if its owner agreed. Takes 10 seconds to 5 minutes of audio, 20 MB at most."""
+    """Uploads a recording and copies its voice only with --yes. Its owner must have agreed. Takes 10 seconds to 5 minutes, 20 MB at most."""
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{6,254}[A-Za-z0-9]", voice):
         raise ExperimentError(f"{voice} cannot be a voice ID. Use 8 to 256 letters, digits, - or _, starting with a "
                               "letter and not ending in - or _.")
@@ -217,7 +217,7 @@ def minimax_say(
     model: str = typer.Option("speech-2.8-hd", help="MiniMax speech model; speech-2.8-turbo is cheaper"),
     yes: bool = typer.Option(False, help="Make the recording and use credit; otherwise preview"),
 ):
-    """Makes one mp3 only with --yes. It opens by saying the voice is AI-made, unless --label none."""
+    """Writes one mp3 and uses credit only with --yes. It opens by saying the voice is AI-made, unless --label none."""
     file = _output(output)
     text, sentence = _script(input_file, label)
     if len(text) >= 10_000:

@@ -1,6 +1,7 @@
 """`co elevenlabs` and `co minimax`, offline: what is sent, what is saved, and what is said when it fails."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -223,4 +224,5 @@ def test_voices_can_show_only_the_copies(service):
 def test_help_says_a_voice_needs_its_owners_consent():
     for command in ("elevenlabs", "minimax"):
         page = runner.invoke(app, [command, "--help"], env={"COLUMNS": "400"}).output
+        page = re.sub(r"\x1b\[[0-9;]*m", "", page)  # Rich forces colour on GitHub Actions
         assert "owner's consent" in page and "--label none" in page
