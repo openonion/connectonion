@@ -183,9 +183,9 @@ handoffs each acceptor took.
 
 Each is a small base64 block sent to the other agent's inbox (see
 [Transport](#transport)). While the sender's agent is hosted, however it was
-started (`co host`, `python agent.py`, `co deploy`, `co ai`), it reads the
-mailbox and the agent inbox every minute when a handoff sent in the last 14 days
-is waiting, and prints
+started (the Host `co init` leaves running, `co host`, `python agent.py`,
+`co deploy`, `co ai`), it reads the mailbox and the agent inbox every minute when
+a handoff sent in the last 14 days is waiting, and prints
 `[handoff] ho-… accepted by …`, each new question, and `[handoff] ho-… done: …` once.
 
 ### Questions are answered automatically
@@ -210,7 +210,11 @@ left open, so each new question is also mailed to you once, at your
 `git config --global user.email` when it is set, with the
 `co handoff answer <id> "…"` line that answers it, and the recipient is told a
 person may still answer and to keep `status --wait` running. Handoffs drafted from a notes file
-(`--from-file`) have no session to copy and are not answered automatically.
+(`--from-file`) have no session to copy, so nothing is answered automatically and
+each question is mailed to you as "Waiting on you". When the work is done, one more
+mail says so: its subject is `Done:` and the title you gave the handoff, and what
+they wrote is in the body. A mail that does not go is tried again a minute later,
+and goes from your agent's mailbox when your own Gmail or Outlook refuses it.
 
 ## What is sent
 
@@ -468,4 +472,4 @@ the whole brief on stdin.
   running with full auto-approval can still pass `--yes` itself.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
-  an acceptance, question or answer arrives; `co ai` also prints them.
+  an acceptance, question or answer arrives; the Host also prints them.
