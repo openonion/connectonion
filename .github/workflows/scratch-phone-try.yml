@@ -30,7 +30,9 @@ jobs:
           tail -40 emu.log; df -h / | tail -1; [ -n "$ok" ]
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
       - run: npm install -g agent-device@0.22.14
+      - run: pip install -q -e .
       - name: try
+        timeout-minutes: 6
         run: bash scratch/android.sh 2>&1 | tee out.txt
       - uses: actions/upload-artifact@v4
         if: always()
@@ -43,7 +45,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: {persist-credentials: false}
       - run: npm install -g agent-device@0.22.14
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip install -q -e . && echo /tmp/v/bin >> $GITHUB_PATH
       - name: try
+        timeout-minutes: 25
         run: bash scratch/apple.sh 2>&1 | tee out.txt
       - uses: actions/upload-artifact@v4
         if: always()

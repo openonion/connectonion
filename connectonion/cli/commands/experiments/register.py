@@ -16,6 +16,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
+from .phone import android_app, iphone_app, watch_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
@@ -29,6 +30,9 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "android": android_app,
+    "iphone": iphone_app,
+    "watch": watch_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,

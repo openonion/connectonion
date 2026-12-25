@@ -1,41 +1,37 @@
 r(){ echo; echo "\$ $*"; s=$(date +%s%N); "$@"; c=$?; echo "[exit $c, $(( ($(date +%s%N)-s)/1000000 )) ms]"; }
-A="agent-device --platform android --session co-android"
-ime(){ echo "ime: $(adb shell settings get secure default_input_method)"; }
-ime
-r $A open com.android.settings --no-test-ime --no-snapshot; ime
-r $A press "Search settings" --settle > /dev/null; $A snapshot -i
-r $A type "咖啡 latte"; ime
-r $A type "plain & \$HOME 'q'"; ime
-$A snapshot -i | grep text-field
-r $A fill 'role=text-field' "拿铁"; ime
-r $A fill 'role=text-field' ""
-r $A open --test-ime; ime
-r $A open com.android.settings.intelligence --test-ime --no-snapshot; ime
-$A snapshot -i
-r $A type "咖啡 latte"; ime
-$A snapshot -i | grep text-field
-r $A close; ime
-echo "--- close, ime, type, close, keeping focus"
-r $A snapshot -i; ime
-r $A close
-r $A open --test-ime; ime
-r $A type "拿铁"; ime
-r $A close; ime
-$A snapshot -i | grep text-field
-r $A clipboard write "你好"; r adb shell input keyevent 279; $A snapshot -i | grep text-field
-r $A --device phone snapshot -i
-r $A --device nophone snapshot -i
-r agent-device --platform android --session co-android-b snapshot -i
-r $A close
-echo "--- live"
-sudo apt-get install -y -q scrcpy xvfb x11-utils imagemagick > /dev/null 2>&1; scrcpy --version | head -1
-Xvfb :7 -screen 0 1280x1024x24 & export DISPLAY=:7; sleep 1
-SDL_VIDEODRIVER=x11 scrcpy > scr.log 2>&1 & sleep 8
-xwininfo -root -tree | grep -i -E 'SDK|scrcpy'; cat scr.log
-r $A open com.android.settings --no-snapshot
-r $A press "Network & internet" --settle > /dev/null
-import -window root out-live.png; convert out-live.png -resize 25% -quality 40 l.jpg; echo LIVE; base64 -w0 l.jpg; echo; echo END
-kill %2; adb kill-server; adb devices; 
+r co android devices
+r co android screen
+r co android open com.android.settings
+r co android open com.android.settings --yes
+r co android tap "Network & internet" --yes
+r co android back --yes
+r co android swipe down --yes
+r co android swipe up --yes
+r co android tap "Search settings" --yes
+r co android type "网络" --yes
+r co android type 'plain & $HOME "q"' --yes
+r co android type "wifi" --into "plain & \$HOME \"q\"" --enter --yes
+r co android tap "nothing here" --yes
+r co android tap @e99 --yes
+r co android screen --device phone
+r co android screenshot shot.png; file shot.png
+r co android apps; co android apps --all | wc -l
+r co android open no.such.app --yes
+r co android home --yes
+r co android tap "Gallery" --hold --yes
+r co android live
+r co android close
+(Xvfb :7 -screen 0 700x1000x24 > /dev/null 2>&1 &) ; export DISPLAY=:7; sleep 1
+sudo apt-get install -y -q scrcpy xvfb imagemagick > /dev/null 2>&1
+(Xvfb :7 -screen 0 700x1000x24 > /dev/null 2>&1 &) ; sleep 1
+export SDL_RENDER_DRIVER=software
+r co android live
+r co android open com.android.settings --yes > /dev/null
+r co android tap "Network & internet" --yes > /dev/null
+sleep 1; import -window root out-live.png; convert out-live.png -resize 60% -quality 45 l.jpg; echo LIVE; base64 -w0 l.jpg | fold -w 3000; echo; echo END
+pkill scrcpy; pkill Xvfb
+co android close
 adb emu kill; sleep 6
-r $A snapshot -i
-r agent-device devices --platform android --json
+r co android screen
+r co android devices
+r co android live
