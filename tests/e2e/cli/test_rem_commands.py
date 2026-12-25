@@ -999,10 +999,10 @@ def test_default_lists_are_titles_and_paths_json_remains_machine_readable(tmp_pa
 
 
 @pytest.mark.parametrize('kind,rows,tail', [
-    ('projects', [{'name': 'Atlas', 'path': '/tmp/atlas project'}], ['stub', 'project', 'Atlas', '--path', '/tmp/atlas project']),
+    ('projects', [{'name': 'Atlas', 'path': '/tmp/atlas project'}], ['investigate', 'project', 'Atlas', '--path', '/tmp/atlas project']),
     ('people', [{'name': 'Mira', 'address': 'mira@example.org', 'mails': 4}],
-     ['stub', 'person', 'Mira', '--email', 'mira@example.org', '--handle', 'mira@example.org']),
-    ('orgs', [{'domain': 'example.org'}], ['stub', 'org', 'example.org', '--domain', 'example.org']),
+     ['investigate', 'person', 'Mira', '--email', 'mira@example.org', '--handle', 'mira@example.org']),
+    ('orgs', [{'domain': 'example.org'}], ['investigate', 'org', 'example.org', '--domain', 'example.org']),
 ])
 def test_scan_tips_use_observed_values(tmp_path, monkeypatch, kind, rows, tail):
     import shlex
@@ -1011,7 +1011,7 @@ def test_scan_tips_use_observed_values(tmp_path, monkeypatch, kind, rows, tail):
     monkeypatch.setattr('connectonion.rem.scan.scan_people', lambda *a, **kw: rows if kind == 'people' else [])
     monkeypatch.setattr('connectonion.rem.scan.scan_orgs', lambda *a, **kw: rows)
     monkeypatch.setattr('connectonion.rem.scan.scan_projects', lambda *a, **kw: rows)
-    result = invoke(tmp_path, 'scan', kind)
+    result = invoke(tmp_path, 'map', kind, '--scan')
     assert result.exit_code == 0, result.output
     assert shlex.split(result.output.split('Next: ')[1].strip())[4:] == tail
 
@@ -1132,7 +1132,7 @@ def test_json_investigate_discovery_and_missing_selection(tmp_path):
     result = invoke(tmp_path, '--json', 'investigate', 'person', 'missing')
     failed = json.loads(result.stdout)
     assert result.exit_code == 1 and not failed['ok']
-    assert failed['data'] == "No person is named 'missing'. Find it with: co rem search 'missing'"
+    assert failed['data'].startswith("No person is named 'missing'. Find it with: co rem search 'missing'. If it has no page yet")
     assert failed['next'].endswith(' investigate')
 
 

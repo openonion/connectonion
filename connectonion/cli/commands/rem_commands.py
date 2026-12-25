@@ -307,6 +307,20 @@ def _map_summary(report: dict, dry_run: bool) -> str:
     return "\n".join(lines) or "No enabled source yields that kind."
 
 
+def _new_page(root, kind, name, *, handle=(), path=(), domain=(), person=(), email=""):
+    """(record, created) for a subject the map did not find: its page with every section Unknown. An existing page is left alone."""
+    from ...rem.files import Notebook, RemError
+    slug = re.sub(r"[^a-z0-9一-鿿]+", "-", name.lower()).strip("-") or "page"
+    notebook = Notebook(root)
+    if kind == "person":
+        return f"people/{slug}.md", notebook.stub_person(f"people/{slug}.md", name, handle, email=email)
+    if kind == "project":
+        return f"projects/{slug}.md", notebook.stub_project(f"projects/{slug}.md", name, path)
+    if kind == "org":
+        return f"orgs/{slug}.md", notebook.stub_org(f"orgs/{slug}.md", name, domain, people=person)
+    raise RemError("A page made by hand is a person, an org or a project")
+
+
 def _handle(ctx, operation, recovery, *, retry=None, draw=None, resume=None):
     """Run a command's operation and print its result; `resume` is the Next line after Ctrl-C."""
     from ...rem.files import RemError
@@ -1828,6 +1842,10 @@ def make_rem_app(factory):
                          accept_rewrite: bool = typer.Option(False, "--accept-rewrite"),
                          discard_rewrite: bool = typer.Option(False, "--discard-rewrite"),
                          undo: bool = typer.Option(False, "--undo"),
+                         email: str = typer.Option("", "--email"),
+                         domain: List[str] = typer.Option([], "--domain"),
+                         path: List[str] = typer.Option([], "--path"),
+                         person: List[str] = typer.Option([], "--person"),
                          source: str = typer.Option("", "--source"),
                          new_only: bool = typer.Option(False, "--new"),
                          existing_only: bool = typer.Option(False, "--existing"),
@@ -2039,6 +2057,10 @@ def make_rem_app(factory):
                 raise RemError("--quick goes with me or one page: co rem investigate me --quick, or person \"NAME\" --quick")
             if retry_refused and not one_page:
                 raise RemError("--retry-refused needs one page: co rem investigate person \"NAME\" --retry-refused")
+            belongs = {"--email": (email, "person"), "--domain": (domain, "org"), "--person": (person, "org"), "--path": (path, "project")}
+            for flag, (given, kind) in belongs.items():
+                if given and not (target == kind and name):
+                    raise RemError(f"{flag} goes with one {kind}: co rem investigate {kind} \"NAME\" {flag} …")
             if budget and target not in runnable and target not in ("tags", "topics"):
                 raise RemError("--budget goes with a category: co rem investigate all --budget 10")
             if list_only and target not in runnable and target not in ("tags", "topics"):
@@ -2080,8 +2102,18 @@ def make_rem_app(factory):
                 return by_category(root, target, effective_workers)
             notebook = Notebook(root)
             # KIND NAME is one page (owner, 2026-11-19: a bare name is ambiguous); a path is the old form.
-            record = (named_pages.resolve(root, target, name) if target in named_pages.KINDS
-                      else _resolve_page(notebook, target, next_args=["investigate"]))
+            try:
+                record = (named_pages.resolve(root, target, name) if target in named_pages.KINDS
+                          else _resolve_page(notebook, target, next_args=["investigate"]))
+            except named_pages.NoSuchPage as missing:
+                known = {"person": email, "org": domain, "project": path}
+                if target not in known:
+                    raise
+                if not known[target]:
+                    raise RemError(f"{missing}. If it has no page yet, say how to recognise it and it gets one: "
+                                   + {"person": "--email ADDRESS", "org": "--domain DOMAIN", "project": "--path DIR"}[target])
+                record, _ = _new_page(root, target, name, handle=handle, path=path, domain=domain, person=person, email=email)
+                rem_look.step(f"Created {record}")
             if (insights or deepen) and not record.startswith(("people/", "orgs/", "projects/")):
                 raise RemError(f"{'--deepen' if deepen else '--insights'} applies to people, orgs and projects pages")
             if deepen:
@@ -2389,10 +2421,73 @@ def make_rem_app(factory):
                 bool(report["failed"])
         _handle(ctx, operation, ["status"])
 
+    def scan_sources(ctx, what, *, days=150, min_mails=3, min_people=2, mine=()):
+        """What the raw sources hold, before any page is made or any source approved. No model."""
+        from ...rem.files import RemError
+        from ...rem.scan import scan_orgs, scan_people, scan_projects
+        from ...rem.service import mail_client, subscriptions
+
+        def run(root):
+            if what == 'topics':
+                from ...rem.topic_map import scan_topics
+                from ...rem.files import Notebook
+                return scan_topics(Notebook(root), backfill=True), ['investigate', 'topics', '--list']
+            if what == "projects":
+                rows = scan_projects(subscriptions(root), days, root)
+                return rows, (["stub", "project", rows[0]["name"], "--path", rows[0]["path"]]
+                              if rows else ["sources"])
+            if what not in ("people", "orgs"):
+                raise RemError("--scan takes people, orgs, projects or topics")
+            clients = {k: mail_client(k) for k in ("outlook", "gmail")}
+            rows = [p for p in scan_people(clients, days, set(mine)) if p["mails"] >= min_mails]
+            if what == "orgs":
+                own = set(mine) | {a for c in clients.values() for a in c.my_addresses()}
+                orgs = scan_orgs(rows, min_people=min_people, own_addresses=own)
+                return orgs, (["stub", "org", orgs[0]["domain"], "--domain", orgs[0]["domain"]]
+                              if orgs else ["sources"])
+            return rows, (["stub", "person", rows[0]["name"] or rows[0]["address"],
+                           "--email", rows[0]["address"], "--handle", rows[0]["address"]]
+                          if rows else ["sources"])
+        _handle(ctx, run, ["status"])
+
+    def map_skill_pages(ctx, skills_dir):
+        from ...rem.files import Notebook
+        from ...rem.skill_map import map_skills
+        _handle(ctx, lambda root: (map_skills(Notebook(root), skills_dir or None), ["list", "skills"]), ["status"])
+
+    def map_topic_pages(ctx, *, dry_run, propose):
+        from ...rem.files import Notebook
+        from ...rem.topic_map import backfill_topics
+        _handle(ctx, lambda root: (backfill_topics(Notebook(root), dry_run=dry_run, propose=propose),
+                                  ["investigate", "topics", "--list"]), ["status"])
+
     @rem.command("map", cls=V("co rem map"))
     def map_source(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                    source: str = typer.Option("", "--source"),
-                   dry_run: bool = typer.Option(False, "--dry-run")):
+                   dry_run: bool = typer.Option(False, "--dry-run"),
+                   skills_dir: List[Path] = typer.Option([], "--skills-dir"),
+                   propose: bool = typer.Option(False, "--propose"),
+                   scan: bool = typer.Option(False, "--scan"),
+                   days: Optional[int] = typer.Option(None, "--days", min=1),
+                   min_mails: Optional[int] = typer.Option(None, "--min-mails"),
+                   min_people: Optional[int] = typer.Option(None, "--min-people"),
+                   mine: List[str] = typer.Option([], "--mine")):
+        thresholds = {"--days": days, "--min-mails": min_mails, "--min-people": min_people, "--mine": mine or None}
+        for flag, given, fits, where in (
+                ("--skills-dir", skills_dir, kind == "skills", "co rem map skills --skills-dir DIR"),
+                ("--propose", propose, kind == "topics", "co rem map topics --propose"),
+                ("--source", source, kind not in ("skills", "topics") and not scan, "co rem map people --source NAME"),
+                ("--dry-run", dry_run, kind != "skills" and not scan, "co rem map people --dry-run"),
+                *((flag, value is not None, scan, f"co rem map people --scan {flag} …") for flag, value in thresholds.items())):
+            if given and not fits:
+                raise typer.BadParameter(f"{flag} does not fit here; use it as in: {where}")
+        if scan:
+            return scan_sources(ctx, kind or "people", days=days or 150, min_mails=3 if min_mails is None else min_mails,
+                                min_people=2 if min_people is None else min_people, mine=mine)
+        if kind == "skills":
+            return map_skill_pages(ctx, skills_dir)
+        if kind == "topics":
+            return map_topic_pages(ctx, dry_run=dry_run, propose=propose)
         # One source's pages, by the kinds it yields (#3331). No model; adds pages and handles only.
         from ...rem import onboard
         from ...rem.files import MAP_DAYS, RemError
@@ -2402,7 +2497,7 @@ def make_rem_app(factory):
             if kind == "devices":
                 return _map_devices(ctx, root, source, dry_run)
             if kind and kind not in onboard.KIND_WORDS:
-                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, devices: co rem map people --source wechat")
+                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, skills, topics, devices: co rem map people --source wechat")
             if not kind and not source:
                 raise RemError("Name a source or a kind: co rem map people --source wechat, or co rem map people")
             subs = subscriptions(root)
@@ -3537,89 +3632,6 @@ def make_rem_app(factory):
     def advanced(ctx: typer.Context):
         show("co rem advanced")
 
-    @rem.command("scan", cls=V("co rem scan"))
-    def scan_sources(ctx: typer.Context,
-                     what: str = typer.Argument("people"),
-                     days: int = typer.Option(150, "--days", min=1),
-                     min_mails: int = typer.Option(3, "--min-mails"),
-                     min_people: int = typer.Option(2, "--min-people"),
-                     mine: List[str] = typer.Option([], "--mine")):
-        from ...rem.files import RemError
-        from ...rem.scan import scan_orgs, scan_people, scan_projects
-        from ...rem.service import mail_client, subscriptions
-
-        def run(root):
-            if what == 'topics':
-                from ...rem.topic_map import scan_topics
-                from ...rem.files import Notebook
-                return scan_topics(Notebook(root), backfill=True), ['investigate', 'topics', '--list']
-            if what == "projects":
-                rows = scan_projects(subscriptions(root), days, root)
-                return rows, (["stub", "project", rows[0]["name"], "--path", rows[0]["path"]]
-                              if rows else ["sources"])
-            if what not in ("people", "orgs"):
-                raise RemError("scan takes people, orgs, projects or topics")
-            clients = {k: mail_client(k) for k in ("outlook", "gmail")}
-            rows = [p for p in scan_people(clients, days, set(mine)) if p["mails"] >= min_mails]
-            if what == "orgs":
-                own = set(mine) | {a for c in clients.values() for a in c.my_addresses()}
-                orgs = scan_orgs(rows, min_people=min_people, own_addresses=own)
-                return orgs, (["stub", "org", orgs[0]["domain"], "--domain", orgs[0]["domain"]]
-                              if orgs else ["sources"])
-            return rows, (["stub", "person", rows[0]["name"] or rows[0]["address"],
-                           "--email", rows[0]["address"], "--handle", rows[0]["address"]]
-                          if rows else ["sources"])
-        _handle(ctx, run, ["status"])
-
-    @rem.command("backfill", cls=V("co rem backfill"))
-    def backfill(ctx: typer.Context,
-                 what: str = typer.Argument(...),
-                 dry_run: bool = typer.Option(False, "--dry-run"),
-                 propose: bool = typer.Option(False, "--propose")):
-        from ...rem.files import Notebook, RemError
-        from ...rem.topic_map import backfill_topics
-
-        def run(root):
-            if what != "topics":
-                raise RemError("backfill takes topics")
-            return backfill_topics(Notebook(root), dry_run=dry_run, propose=propose), ["investigate", "topics", "--list"]
-        _handle(ctx, run, ["status"])
-
-    @rem.command("map-skills", cls=V("co rem map-skills"))
-    def map_skill_pages(ctx: typer.Context, skills_dir: List[Path] = typer.Option([], "--skills-dir")):
-        from ...rem.files import Notebook
-        from ...rem.skill_map import map_skills
-        _handle(ctx, lambda root: (map_skills(Notebook(root), skills_dir or None), ["list", "skills"]), ["status"])
-
-    @rem.command("stub", cls=V("co rem stub"))
-    def stub_page(ctx: typer.Context,
-                  kind: str = typer.Argument(...),
-                  name: str = typer.Argument(...),
-                  handle: List[str] = typer.Option([], "--handle"),
-                  path: List[str] = typer.Option([], "--path"),
-                  domain: List[str] = typer.Option([], "--domain"),
-                  person: List[str] = typer.Option([], "--person"),
-                  email: str = typer.Option("", "--email")):
-        import re
-        from ...rem.files import Notebook, RemError
-
-        def run(root):
-            slug = re.sub(r"[^a-z0-9一-鿿]+", "-", name.lower()).strip("-") or "page"
-            notebook = Notebook(root)
-            if kind == "person":
-                record = f"people/{slug}.md"
-                made = notebook.stub_person(record, name, handle, email=email)
-            elif kind == "project":
-                record = f"projects/{slug}.md"
-                made = notebook.stub_project(record, name, path)
-            elif kind == "org":
-                record = f"orgs/{slug}.md"
-                made = notebook.stub_org(record, name, domain, people=person)
-            else:
-                raise RemError("stub takes person, org or project")
-            return {"record": record, "created": made}, ["investigate", record, *sum((["--handle", h] for h in handle), [])]
-        _handle(ctx, run, ["investigate"])
-
     def reflection_records(ctx, subject, compact):
         from ...rem.reflections import compress, records
         _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
@@ -3717,6 +3729,43 @@ def make_rem_app(factory):
             return pages, ["investigate", pages[0]["path"]] if pages else ["list"]
         _handle(ctx, operation, ["status"])
 
+    @rem.command("scan", help="Old name for `co rem map people --scan`; retained as a compatibility alias.")
+    def old_scan(ctx: typer.Context, what: str = typer.Argument("people"),
+                 days: int = typer.Option(150, "--days", min=1),
+                 min_mails: int = typer.Option(3, "--min-mails"),
+                 min_people: int = typer.Option(2, "--min-people"),
+                 mine: List[str] = typer.Option([], "--mine")):
+        _moved(ctx, "scan", ["scan", what])
+        scan_sources(ctx, what, days=days, min_mails=min_mails, min_people=min_people, mine=mine)
+
+    @rem.command("map-skills", help="Old name for `co rem map skills`; retained as a compatibility alias.")
+    def old_map_skills(ctx: typer.Context, skills_dir: List[Path] = typer.Option([], "--skills-dir")):
+        _moved(ctx, "map-skills", ["map-skills"])
+        map_skill_pages(ctx, skills_dir)
+
+    @rem.command("backfill", help="Old name for `co rem map topics`; retained as a compatibility alias.")
+    def old_backfill(ctx: typer.Context, what: str = typer.Argument("topics"),
+                     dry_run: bool = typer.Option(False, "--dry-run"),
+                     propose: bool = typer.Option(False, "--propose")):
+        if what != "topics":
+            raise typer.BadParameter("backfill takes topics")
+        _moved(ctx, "backfill", ["backfill", "topics"])
+        map_topic_pages(ctx, dry_run=dry_run, propose=propose)
+
+    @rem.command("stub", help="Old name for `co rem investigate KIND NAME --email ADDRESS`; retained as a compatibility alias.")
+    def old_stub(ctx: typer.Context, kind: str = typer.Argument(...), name: str = typer.Argument(...),
+                 handle: List[str] = typer.Option([], "--handle"),
+                 path: List[str] = typer.Option([], "--path"),
+                 domain: List[str] = typer.Option([], "--domain"),
+                 person: List[str] = typer.Option([], "--person"),
+                 email: str = typer.Option("", "--email")):
+        def run(root):
+            known = [("--email", email), *(("--domain", each) for each in domain), *(("--path", each) for each in path)]
+            _moved(ctx, "stub", ["stub", kind, name, *(word for flag, given in known if given for word in (flag, given))])
+            record, made = _new_page(root, kind, name, handle=handle, path=path, domain=domain, person=person, email=email)
+            return {"record": record, "created": made}, ["investigate", record, *sum((["--handle", h] for h in handle), [])]
+        _handle(ctx, run, ["investigate"])
+
     @rem.command("list", help="Old name for `co rem search --in CATEGORY`; retained as a compatibility alias.")
     def list_records(ctx: typer.Context, category: str = typer.Argument(""),
                      aliases: bool = typer.Option(False, "--aliases"),
@@ -3795,7 +3844,7 @@ def make_rem_app(factory):
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
     order = ("init map investigate headlines privacy-migrate catchup open show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
-             "advanced scan backfill map-skills stub merge person reflect propose review capture "
-             "collect abstract translate tag deepen enrich muse list decisions reflections unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+             "advanced merge person reflect propose review capture "
+             "collect abstract translate tag deepen enrich muse list decisions reflections scan map-skills backfill stub unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem

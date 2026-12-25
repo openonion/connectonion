@@ -197,6 +197,7 @@ EMPTY = {
     'reflections': 'No reflections recorded.',
     'search': 'No pages found. Try another phrase, or run init to build the map.',
     'scan': 'No matching sources found in this window.',
+    'map': 'No matching sources found in this window.',
 }
 
 

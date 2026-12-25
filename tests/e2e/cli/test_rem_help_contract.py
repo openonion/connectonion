@@ -23,12 +23,13 @@ REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "investigate", "catchup",
                  "open", "show", "search", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
                  "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet", "devices"]
-ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "headlines", "privacy-migrate", "merge", "person", "policy", "reflect", "propose", "review", "capture",
+ADVANCED = ["import", "headlines", "privacy-migrate", "merge", "person", "policy", "reflect", "propose", "review", "capture",
             "projects"]
 OLD_NAMES = {"unfinished": "investigate", "people": "search --in people --aliases", "daily": "sync",
              "subscriptions": "sources", "subscribe": "sources add", "unsubscribe": "sources remove",
              "route": "config set", "usage": "logs --usage",
              "list": "search", "decisions": "search --in decisions", "reflections": "reflect",
+             "scan": "map people --scan", "map-skills": "map skills", "backfill": "map topics", "stub": "investigate KIND NAME --email ADDRESS",
              "deepen": "investigate all --deepen", "enrich": "investigate KIND NAME --enrich",
              "muse": "investigate KIND NAME --insights",
              **{stage: f"catchup --only {stage}" for stage in NIGHT_STAGES}}
@@ -131,10 +132,11 @@ def test_help_never_runs_the_command(tmp_path, monkeypatch):
     assert not (tmp_path / ".state").exists()
 
 
-# enrich and muse name the page they were given: tests/e2e/cli/test_rem_investigate_modes.py.
-@pytest.mark.parametrize("old,new", sorted((old, new) for old, new in OLD_NAMES.items() if old not in ("enrich", "muse")))
+# enrich, muse and stub name the page they were given: tests/e2e/cli/test_rem_investigate_modes.py.
+@pytest.mark.parametrize("old,new", sorted((old, new) for old, new in OLD_NAMES.items() if old not in ("enrich", "muse", "stub")))
 def test_an_old_name_still_works_and_says_its_new_name(tmp_path, old, new):
-    args = {"subscribe": ["codex"], "unsubscribe": ["codex"]}.get(old, [])
+    args = {"subscribe": ["codex"], "unsubscribe": ["codex"], "backfill": ["topics", "--dry-run"],
+            "map-skills": ["--skills-dir", str(tmp_path / "none")]}.get(old, [])
     result = runner.invoke(app, ["rem", "--root", str(tmp_path), old, *args])
     assert "works until" not in result.stderr
     assert "works until" not in help_of([old])
@@ -248,3 +250,13 @@ def test_search_and_reflect_refuse_options_that_do_not_fit(tmp_path, words, said
     result = runner.invoke(app, ["rem", "--root", str(tmp_path), *words])
     text = " ".join(re.sub(r"[│╭╰─╮╯]", " ", re.sub(r"\x1b\[[0-9;]*m", "", result.output)).split())
     assert result.exit_code != 0 and said in text, text
+
+
+@pytest.mark.parametrize("words", [["map", "people", "--skills-dir", "x"], ["map", "people", "--days", "30"],
+                                   ["map", "skills", "--source", "gmail"], ["map", "people", "--scan", "--dry-run"],
+                                   ["map", "orgs", "--propose"]])
+def test_map_refuses_an_option_of_another_kind_before_reading_anything(tmp_path, words):
+    """#4165: scan, map-skills and backfill became map; an option that would be ignored is an error."""
+    result = runner.invoke(app, ["rem", "--root", str(tmp_path / "none"), *words])
+    assert result.exit_code == 2 and "does not fit here" in " ".join(result.output.split())
+    assert not (tmp_path / "none").exists()

@@ -197,8 +197,8 @@ first source and patching with the rest loses that.
   does) and never a title. A mailbox provider names no employer — pages had
   "Company: Gmail".
 - **Org pages.** Institutional detail lives on the org page so it is written
-  once; two people from one domain with no page is what `co rem scan orgs` /
-  `co rem stub org` are for.
+  once; two people from one domain with no page is what `co rem map orgs --scan` /
+  `co rem investigate org NAME --domain DOMAIN` are for.
 - **Attachments are where the terms are.** The mail says "please see
   attached"; the attachment says 7.5% of Net Booking Revenue. An unreadable file
   is a known gap, not an absence.
