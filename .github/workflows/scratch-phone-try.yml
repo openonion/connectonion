@@ -52,3 +52,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: apple, path: "out*"}
+  listing:
+    if: contains(github.event.head_commit.message, 'listing')
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - run: |
+          U=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k,v in d.items() if 'iOS' in k for x in v][-1])")
+          xcrun simctl boot $U
+          xcrun devicectl list devices --json-output l.json
+          python3 -c "import json;d=json.load(open('l.json'))['result']['devices'][0];d.pop('capabilities',0);print(json.dumps(d,indent=1))"
