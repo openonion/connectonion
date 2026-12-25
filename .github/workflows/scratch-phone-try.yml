@@ -16,11 +16,11 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME
           SM=$ANDROID_HOME/cmdline-tools/latest/bin
-          $SM/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null | tail -3
+          $SM/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null > sdk.log 2>&1 || tail -5 sdk.log
           echo no | $SM/avdmanager create avd -n phone -k "system-images;android-35;default;x86_64" -d pixel_6
-          cat $HOME/.android/avd/phone.avd/config.ini 2>/dev/null | grep -i partition; find $HOME -maxdepth 4 -name 'phone.avd'
-          echo "disk.dataPartition.size=2G" >> $(find $HOME -maxdepth 5 -name phone.avd | head -1)/config.ini
+          echo "disk.dataPartition.size=2G" >> $ANDROID_AVD_HOME/phone.avd/config.ini
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > emu.log 2>&1 &
           for i in $(seq 60); do
             pgrep -f qemu-system > /dev/null || [ $i -lt 4 ] || { echo "emulator exited"; break; }
