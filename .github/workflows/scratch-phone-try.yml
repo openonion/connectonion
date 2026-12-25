@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   android:
+    if: contains(github.event.head_commit.message, 'android')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -18,8 +19,15 @@ jobs:
           SM=$ANDROID_HOME/cmdline-tools/latest/bin
           $SM/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null | tail -3
           echo no | $SM/avdmanager create avd -n phone -k "system-images;android-35;default;x86_64" -d pixel_6
+          cat $HOME/.android/avd/phone.avd/config.ini 2>/dev/null | grep -i partition; find $HOME -maxdepth 4 -name 'phone.avd'
+          echo "disk.dataPartition.size=2G" >> $(find $HOME -maxdepth 5 -name phone.avd | head -1)/config.ini
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > emu.log 2>&1 &
-          timeout 400 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          for i in $(seq 60); do
+            pgrep -f qemu-system > /dev/null || [ $i -lt 4 ] || { echo "emulator exited"; break; }
+            [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { echo "booted after $((i*3)) s"; ok=1; break; }
+            sleep 3
+          done
+          tail -40 emu.log; df -h / | tail -1; [ -n "$ok" ]
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
       - run: npm install -g agent-device@0.22.14
       - name: try
@@ -28,6 +36,7 @@ jobs:
         if: always()
         with: {name: android, path: "out*"}
   apple:
+    if: contains(github.event.head_commit.message, 'apple')
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
