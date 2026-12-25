@@ -801,6 +801,7 @@ Credential Sources
 └────────────┴───────────────────┴─────────────────────────┴─────────────────────┘
 
 ConnectOnion Account Status
+============================
 
 Address:  0x7a9f3b2c8d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a
 Email:    0x7a9f3b2c@mail.openonion.ai
