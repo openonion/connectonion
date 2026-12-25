@@ -1214,6 +1214,8 @@ A file edited by hand is still held to that: an open entry without the owner's r
 ignored, a level above contact counts as contact, and a never line that left the file stays
 until the owner lifts it. Each is listed under Problems.
 Each write is in force at once; there is nothing to compile.
+Old names:    list, flows, open, ask, topic, never, level and compile remain compatibility
+              aliases and print their new name.
 
 Example: co rem policy
          co rem policy show people/mira-osei
