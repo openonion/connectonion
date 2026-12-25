@@ -2847,13 +2847,59 @@ app.add_typer(_slack_app, name="slack",
 # iMessage on the Mac co runs on: the local Messages database, read-only, and
 # the Messages app through osascript. Experimental: never run against a real
 # Apple ID, only a fake chat.db and a fake osascript (#1919).
-app.add_typer(
-    _inbox_group("imessage", "Experimental: iMessage on this Mac as an inbox: listen, receive, send, reply. "
-                             "Reads the local Messages database (read-only). Sends through the Messages app "
-                             "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
-                             "then co imessage check. Problems? Write to aaron@openonion.ai or open "
-                             "https://github.com/openonion/connectonion/issues"),
-    name="imessage", short_help="Experimental: iMessage on a Mac as an inbox (macOS only).")
+_imessage_app = _inbox_group(
+    "imessage", "Experimental: iMessage on this Mac: read and search your chats (recent, read, search), and an "
+                "inbox: listen, receive, send, reply. "
+                "Reads the local Messages database (read-only). Sends through the Messages app "
+                "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
+                "then co imessage check. Problems? Write to aaron@openonion.ai or open "
+                "https://github.com/openonion/connectonion/issues")
+_IMESSAGE_READ = "Read the history on this Mac"
+_IMESSAGE_WHO = "a phone number, an email, a group's name, or a chat id from `co imessage recent` (quote it: it has semicolons)"
+
+
+@_imessage_app.command("recent", rich_help_panel=_IMESSAGE_READ,
+                       epilog="Example:  co imessage recent  |  co imessage recent -n 50 --json")
+def _imessage_recent(
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many chats, newest first"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """List your recent iMessage and SMS chats on this Mac, newest first: chat id, direct or group, local time, name, last message. Read-only. Unlike `chats`, which lists only what `listen` received."""
+    from .commands.imessage_commands import handle_recent
+    handle_recent(last, json_output)
+
+
+@_imessage_app.command("read", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage read +61412345678  |  co imessage read "Climbing" -n 100  |  '
+                              'co imessage read "iMessage;+;chat123456789" --since 7d --json')
+def _imessage_read(
+    who: str = typer.Argument(..., help="Which chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(30, "--last", "-n", min=1, max=10000, help="How many of the newest messages"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Show one chat's newest messages, oldest first: local time, sender (me is you), text. Read-only; needs no listener and leaves messages unread in Messages. Exits 1 when no chat, or more than one, fits."""
+    from .commands.imessage_commands import handle_read
+    handle_read(who, last, since, json_output)
+
+
+@_imessage_app.command("search", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage search "invoice"  |  '
+                              'co imessage search "invoice" --chat +61412345678 --since 30d  |  co imessage search 合同 --json')
+def _imessage_search(
+    words: str = typer.Argument(..., help="Text to look for, in messages and file names; upper and lower case match"),
+    chat: Optional[str] = typer.Option(None, "--chat", help="Only this chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many matches, newest first"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Find messages that contain your words, across all your chats on this Mac, newest first: local time, chat id, chat name, sender, text. Read-only. Says when some text could not be decoded, and searches only what is on this Mac."""
+    from .commands.imessage_commands import handle_search
+    handle_search(words, chat, last, since, json_output)
+
+
+app.add_typer(_imessage_app, name="imessage",
+              short_help="Experimental: iMessage on a Mac: read and search chats, and an inbox (macOS only).")
 _whatsapp_app = _inbox_group("whatsapp", "WhatsApp as an inbox: listen, receive, send, reply. Sends as your linked account.",
                              writes=True, media=True)
 _whatsapp_groups = _typer_app(
@@ -3722,6 +3768,10 @@ app.add_typer(linear_app, name="linear")
 from .commands.vault_commands import vault_app
 app.add_typer(vault_app, name="vault",
               short_help="Experimental: sign in with a saved password the agent never sees.")
+# MuJoCo: a robot simulator an agent can work in, one small command at a time.
+from .commands.mujoco_commands import mujoco_app
+app.add_typer(mujoco_app, name="mujoco",
+              short_help="Experimental: move, film and test a robot in the MuJoCo physics simulator.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")

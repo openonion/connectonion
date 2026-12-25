@@ -51,8 +51,11 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Chat bots:** `co line`, `co qq`
+- **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
+- **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
@@ -264,7 +267,7 @@ from connectonion import llm_do
 # Use co/ prefix
 response = llm_do("Hello", model="co/gpt-5")
 response = llm_do("Hello", model="co/claude-sonnet-4")
-response = llm_do("Hello", model="co/gemini-4-hydrogen")
+response = llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
 **Available models:**
@@ -462,6 +465,9 @@ See [github.md](github.md).
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
 
 ```bash
+co imessage recent                     # your chats on this Mac, newest first
+co imessage read +61412345678          # one chat's newest messages
+co imessage search "invoice"           # every chat on this Mac
 co imessage check                      # macOS, Full Disk Access, Messages signed in
 co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
 co imessage receive                    # next message as one JSON line
@@ -470,8 +476,7 @@ echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
 
 Experimental and macOS only: the same verbs, reading the local Messages
 database read-only and sending through the Messages app as your own Apple ID.
-Needs Full Disk Access for the app `co` runs in. Never run against a real
-account yet. See [imessage.md](imessage.md).
+Needs Full Disk Access for the app `co` runs in. See [imessage.md](imessage.md).
 
 ---
 
@@ -1631,6 +1636,7 @@ See [server.md](server.md).
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
 | `co vault` | Experimental: sign in with a login from REM's Keys page after your yes on your phone; the agent never sees the password — [vault.md](vault.md) | No | ✅ Yes (`fill`, after your yes) |
+| `co mujoco` | Experimental: work on a robot in the MuJoCo physics simulator: load, step, run a controller, look at it, go back — [mujoco.md](mujoco.md) | No | ✅ Yes (its own `.sim` file and pictures) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |
