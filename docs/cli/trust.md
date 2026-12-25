@@ -32,6 +32,9 @@ Replace `<address>` with the full `0x` address shown by `list`.
 | `unblock <address>` | Remove the block; other memberships and Host policy decide access | `co trust unblock <address> --global` |
 | `admin add <address>` | Grant admin access | `co trust admin add <address> --global` |
 | `admin remove <address>` | Remove an added admin (the identity's own address remains admin) | `co trust admin remove <address> --global` |
+| `phone` | Pair your phone, so it can answer what the agent asks | `co trust phone --global` |
+| `phone list` | Show the paired phones | `co trust phone list --global` |
+| `phone remove <row>` | Stop a phone from answering | `co trust phone remove 1 --global` |
 
 For a Host with its own identity directory, use that same target throughout:
 
@@ -94,3 +97,30 @@ How it judges, in this order:
    [host.yaml](../network/host-config.md#trust-agent), else `model:`.
 3. **You.** Also when there is no matching policy, no model is set, or the
    model fails or takes longer than 60 seconds.
+
+## Your phone
+
+`co trust phone` shows a QR code. Scan it with OpenOnion Auth and look at the
+phone once: your face signs the pairing. The code works once, for ten minutes.
+Both screens then show the same six characters.
+
+From then on, a question that a running turn of yours stops at (a tool approval,
+or an `ask_user` that your rules don't settle) also shows on the phone. The first
+answer counts, wherever it is given.
+
+- **A yes is one signature for one question.** The key is in the phone's security
+  chip, which uses it only after your face or finger. The Host checks it against
+  the exact text the phone was sent, so it is worth nothing for a changed text or
+  a later question. A no needs no signature.
+- **The text is what it looks like.** Letters a screen hides or turns around are
+  written out, like `⟨U+202E⟩`, so a command can't pass for another one.
+- **A phone is not an admin.** It sees and answers your open questions, and
+  nothing else. It gets no chat, no files and no REM.
+- **The relay can't read it.** Everything travels in the sealed channel.
+- **The notification says nothing** about the question.
+- A password form, or a question over 64 KB, is answered on the computer.
+- Questions from other people's sessions are not shown.
+
+Lost phone: `co trust phone remove`. It takes effect within a second, also on an
+app that is open. The paired phones are in `phones.json` beside the trust lists,
+and each answer is a line in `co approvals`.

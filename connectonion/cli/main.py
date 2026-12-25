@@ -1857,6 +1857,50 @@ def admin_remove(
     handle_admin_remove(address, co_dir=trust_target(co_dir, global_))
 
 
+# Phone subcommand group. `co trust phone` (no args) pairs one.
+phone_app = _typer_app(help="Your phones that may answer what this agent asks, with OpenOnion Auth. "
+                            "Bare 'co trust phone' shows a QR code to pair one.",
+                       epilog="Example:  co trust phone --global  |  co trust phone list  |  co trust phone remove 1")
+trust_app.add_typer(phone_app, name="phone")
+
+
+@phone_app.callback(invoke_without_command=True)
+def phone_callback(
+    ctx: typer.Context,
+    wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait until the phone has scanned the code"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Pair a phone: shows a QR code that works once, for ten minutes. Writes .co/phones.json when the phone answers."""
+    if ctx.invoked_subcommand is None:
+        from .commands.phone_commands import handle_phone_pair
+        from .commands.trust_commands import trust_target
+        handle_phone_pair(co_dir=trust_target(co_dir, global_), wait=wait)
+
+
+@phone_app.command("list", epilog="Example:  co trust phone list  |  co trust phone list --global")
+def phone_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the paired phones. Read-only."""
+    from .commands.phone_commands import handle_phone_list
+    from .commands.trust_commands import trust_target
+    handle_phone_list(co_dir=trust_target(co_dir, global_))
+
+
+@phone_app.command("remove", epilog="Example:  co trust phone remove 1  |  co trust phone remove 0x3f5a --global")
+def phone_remove(
+    phone: str = typer.Argument(..., help="Row number from 'co trust phone list', or the start of the phone's address"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Stop a phone from answering. Removes it from .co/phones.json; an open app is cut off within a second."""
+    from .commands.phone_commands import handle_phone_remove
+    from .commands.trust_commands import trust_target
+    handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
+
+
 # SMS command group. `co sms` (no args) shows the inbox without changing state.
 sms_app = _typer_app(
     help="Pair an Android phone and read the text messages it forwards to this Agent, encrypted. "

@@ -461,6 +461,8 @@ NEXT = {
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    "co trust phone list": HANDLER,  # handler retains the selected trust directory
+    "co trust phone remove": HANDLER,  # handler retains the selected trust directory
     # co vault: the first entry that can be filled, or the tab that was signed in.
     "co vault find": HANDLER,
     "co vault fill": HANDLER,
