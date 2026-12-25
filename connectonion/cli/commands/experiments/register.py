@@ -23,7 +23,9 @@ from .personal import anki_app, line_app, qq_app, ticktick_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
+from .zapier import zapier_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -51,6 +53,8 @@ APPS = {
     "dropbox": dropbox_app,
     "figma": figma_app,
     "shopify": shopify_app,
+    "elevenlabs": elevenlabs_app,
+    "minimax": minimax_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,
@@ -71,6 +75,7 @@ APPS = {
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
+    "zapier": zapier_app,
 }
 
 
@@ -80,4 +85,4 @@ def register(app):
 
     for name, experiment in APPS.items():
         app.add_typer(experiment, name=name, rich_help_panel=EXPERIMENTS_PANEL)
-        NEXT[f"co {name} *"] = f"co {name} --help"
+        NEXT.setdefault(f"co {name} *", f"co {name} --help")
