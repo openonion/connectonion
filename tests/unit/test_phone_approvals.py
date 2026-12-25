@@ -341,7 +341,7 @@ class TestWakingThePhone:
         host.set_push(phone.address, "apns", "old")
         host.set_push(other.address, "fcm", "new")
         host._push = lambda targets: push.wake(host.identity, targets)
-        host._wake([entry["push"] for entry in phones_module.load(host.co_dir).values()])
+        phones_module._wake(host.co_dir, host._push, [entry["push"] for entry in phones_module.load(host.co_dir).values()])
         assert woken == ["old", "new"]
         assert ["push" in entry for entry in phones_module.load(host.co_dir).values()] == [False, True]
 
