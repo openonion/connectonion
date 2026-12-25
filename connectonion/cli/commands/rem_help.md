@@ -66,7 +66,7 @@ Use co rem init to rebuild; a terminal prints its summary, undo block and estima
 Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
-Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
+Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
               reflections, propose, review, capture, projects, policy, headlines,
               privacy-migrate)
 Old names:    collect, abstract, translate, tag, unfinished, people, daily, subscriptions,
