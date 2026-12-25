@@ -3307,8 +3307,8 @@ def make_rem_app(factory):
 
     # The old names, each with the arguments it had. They do what the new spelling does.
     def _was(name, new):
-        """An old `co rem policy NAME`: hidden, still working, and it says what it is called now."""
-        return policy_app.command(name, hidden=True, help=f"Old name for `co rem policy {new}`; retained as a compatibility alias.")
+        """An old `co rem policy NAME`: it still works, and it says what it is called now."""
+        return policy_app.command(name, help=f"Old name for `co rem policy {new}`; retained as a compatibility alias.")
 
     def _flags(name, values):
         return [word for value in values for word in (name, value)]
