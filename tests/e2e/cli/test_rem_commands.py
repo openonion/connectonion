@@ -1467,10 +1467,10 @@ def test_doctor_and_status_name_a_stalled_init_archive_and_the_command_that_resu
     assert 'background updates resume it from saved bodies when enabled' in status.output
 
 
-def test_the_overview_help_names_projects_among_the_advanced_commands(tmp_path):
+def test_the_overview_help_lists_projects_among_the_commands_run_by_hand(tmp_path):
     result = invoke(tmp_path, "--help")
-    advanced = result.output[result.output.index("Advanced:"):result.output.index("Old names:")]
-    assert "projects" in advanced
+    by_hand = result.output[result.output.index("By hand"):result.output.index("Options (before the command):")]
+    assert "  projects " in by_hand
 
 
 def test_status_ends_on_the_step_its_first_line_names(tmp_path, monkeypatch):
