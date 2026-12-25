@@ -268,6 +268,28 @@ def hosted(name: str, suffix: str) -> str:
     return value
 
 
+def own_server(name: str) -> str:
+    """The address of a server the user runs. Plain http only inside a home network, so a key never crosses
+    the internet unencrypted."""
+    import ipaddress
+
+    value = key(name).rstrip("/")
+    parsed = urlparse(value)
+    host = parsed.hostname or ""
+    if parsed.scheme not in ("http", "https") or not host or parsed.username or parsed.password or parsed.query \
+            or parsed.fragment:
+        raise ExperimentError(f"{name} must be an address such as http://192.168.1.20:8123, without a login or query. "
+                              f"Next: co env set {name} <address>")
+    try:
+        at_home = not ipaddress.ip_address(host).is_global
+    except ValueError:
+        at_home = "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
+    if parsed.scheme == "http" and not at_home:
+        raise ExperimentError(f"{name} is a public address, so it must start with https://. "
+                              f"Next: co env set {name} https://<address>")
+    return value
+
+
 def text_file(path: str) -> str:
     if path == "-":
         return sys.stdin.read()
@@ -291,12 +313,18 @@ def emit(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
 
-def mutation(yes: bool, operation: str, body, target: dict = None) -> bool:
-    """Print what --yes would do, naming the item it acts on, and return whether to do it."""
+def mutation(yes: bool, operation: str, body, target: dict = None, note: str = None) -> bool:
+    """Print what --yes would do, naming the item it acts on, and return whether to do it.
+
+    note tells the agent what happens in the real world and how to stop or undo it, so it can judge
+    whether to ask its user first.
+    """
     if not yes:
         preview = {"preview": operation}
         if target:
             preview["target"] = target
+        if note:
+            preview["note"] = note
         emit({**preview, "body": body, "next": "Repeat the same command with --yes to apply."})
     return yes
 
