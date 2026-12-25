@@ -24,6 +24,7 @@ Replace `<address>` with the full `0x` address shown by `list`.
 | --- | --- | --- |
 | `list` | Show admins, whitelist, handoffs, contacts and blocked addresses | `co trust list --global` |
 | `level <address>` | Show current trust and file paths | `co trust level <address> --global` |
+| `ask "<question>"` | Test what the Trust Agent answers: yes, no or ask. Changes nothing | `co trust ask "May I send Mira the demo schedule?" --global` |
 | `add <address>` | Add a contact | `co trust add <address> --global` |
 | `add <address> -w` | Add to the whitelist | `co trust add <address> -w --global` |
 | `remove <address>` | Remove contact and whitelist membership | `co trust remove <address> --global` |
@@ -52,3 +53,44 @@ turn and stops it there. A step already
 running finishes first. Every edit (`add`, `remove`, `block`, `unblock`,
 `admin add/remove`) prints `Updated: <file>` for each list it wrote, and
 `level` prints the files it read.
+
+## Test a decision: `co trust ask`
+
+On a Host, an agent's `ask_user` goes to the Trust Agent first, and to you only
+when your rules don't settle it ([design](https://github.com/openonion/connectonion/issues/4163)).
+`co trust ask` gives the same verdict for a question you type. It asks no person
+and does nothing.
+
+```console
+$ co trust ask "May I send Mira the demo schedule?" --global
+yes  people/mira-osei.policy.md: "demo schedule: flows by itself, the owner chose that"
+
+$ co trust ask "May I tell Mira Osei her grades?" --global
+no  the owner said never to people/mira-osei: grades
+
+$ co trust ask "May I renew the domain for $18?" --global
+ask  always the owner's to answer: it is about money
+```
+
+| Option | Effect |
+| --- | --- |
+| `--option <answer>` | An answer to choose from; repeat it for each. Default: Yes and No |
+| `--who <address>` | Judge it as a request from this address instead of from your own agent |
+| `--json` | Print `says`, `outcome`, `answer`, `basis` and `by` |
+
+The exit code is 0 for yes or a chosen option, 1 for no and 3 for ask.
+
+How it judges, in this order:
+
+1. **Fast rules, by code.** A blocked address or a stranger gets no. Money,
+   permanent deletion, passwords and changes of trust always go to you. A
+   "never" line about the person the question names is a no. A request from
+   another admin is a yes. Your own agent never gets that yes, although its
+   address counts as an admin.
+2. **Your policies, by a model.** It reads your own trust policy (a file named
+   by `trust:`), `policy.md` in the REM notebook and the policy files of the
+   people and places the question names. It must quote the rule it goes by, and
+   the quote is checked against the files. The model is `trust_model:` in
+   [host.yaml](../network/host-config.md#trust-agent), else `model:`.
+3. **You.** Also when there is no matching policy, no model is set, or the
+   model fails or takes longer than 60 seconds.

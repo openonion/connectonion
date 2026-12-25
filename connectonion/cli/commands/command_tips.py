@@ -454,12 +454,16 @@ NEXT = {
     "co telegram consume": "co telegram ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
+    "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
     "co trust add": HANDLER,  # handler retains the selected trust directory
     "co trust remove": HANDLER,  # handler retains the selected trust directory
     "co trust block": HANDLER,  # handler retains the selected trust directory
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    # co vault: the first entry that can be filled, or the tab that was signed in.
+    "co vault find": HANDLER,
+    "co vault fill": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,

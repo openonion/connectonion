@@ -49,7 +49,10 @@ Small connectors that have not been run against a real account yet. Each one's `
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Chat bots:** `co line`, `co qq`
+- **Personal:** `co ticktick`, `co anki`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
@@ -1620,6 +1623,7 @@ See [server.md](server.md).
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
+| `co vault` | Experimental: sign in with a login from REM's Keys page after your yes on the Mac's screen; the agent never sees the password — [vault.md](vault.md) | No | ✅ Yes (`fill`, after your yes) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |

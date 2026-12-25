@@ -20,7 +20,7 @@ Example:  co wechat  |  co wechat read 1  |  co wechat search 合同  |  co wech
 
 Read
   read          One chat's recent messages, oldest first.
-  search        Messages that contain your words, across your chats, newest first.
+  search        Messages that contain your words, across all your chats, newest first.
   contacts      Count and find your contacts: friends, groups, accounts.
 Set up and check
   doctor        Whether chats can be read: macOS, folder access, saved keys.
@@ -61,8 +61,10 @@ Usage:    co wechat read WHO [--limit N]
 Example:  co wechat read 1  |  co wechat read 妈妈 --limit 50
           WHO       a number from the last co wechat list (for 15 minutes), or a name
           --limit   how many recent messages (default 30)
-Effects:  Read-only. Reads the message databases that have a key; a database
-          without one is skipped, so after migrating chat history run co wechat key capture.
+Effects:  Read-only. Reads the chat from every message database on this Mac that has
+          one of its messages, history migrated from the phone included.
+Coverage: when a database has no key, its text comes from WeChat's own search index.
+          The last lines say so, or say what is missing. The fix is co wechat key capture.
 Next:     co wechat search 合同
 Back:     co wechat --help
 ```
@@ -70,14 +72,17 @@ Back:     co wechat --help
 ## co wechat search
 
 ```
-Find text messages that contain your words, across your chats, newest first. Read-only.
+Find messages that contain your words, across all your chats, newest first. Read-only.
+It looks at what people wrote, quoted replies included, and at link and file names.
 
 Usage:    co wechat search WORDS [--limit N]
 Example:  co wechat search 合同  |  co wechat search invoice --limit 50
           WORDS     the text to look for
-          --limit   how many results (default 20)
-Effects:  Read-only. Searches the message databases that have a key; a database
-          without one is skipped, so after migrating chat history run co wechat key capture.
+          --limit   how many results (default 20); it says how many there are in all
+Effects:  Read-only. Searches the whole history on this Mac, however old. Chats still
+          only on your phone are not here until you migrate them to the Mac.
+Coverage: when a database has no key, its text comes from WeChat's own search index.
+          The last lines say so, or say what is missing. The fix is co wechat key capture.
 Next:     co wechat read 1
 Back:     co wechat --help
 ```

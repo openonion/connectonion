@@ -31,6 +31,7 @@ from connectonion.network.oip.framing import (
     recv_socket_frame,
 )
 
+from connectonion import _browser_preparation as preparation
 from . import transport
 from .artifacts import ArtifactReceiver, ArtifactTransferError
 
@@ -136,7 +137,7 @@ def _warn_if_headed(sock_path: str) -> None:
     )
 
 
-def _reply_deadline(argv: list) -> float:
+def _reply_deadline(argv: list, *, engine="auto") -> float:
     """How long to wait for this command's answer before calling the daemon stuck."""
     if argv[:1] == ["status"] or argv[:2] in (["tab", "ls"], ["tab", "list"]):
         return QUICK_REPLY_DEADLINE
@@ -152,7 +153,10 @@ def _reply_deadline(argv: list) -> float:
         except ValueError:
             continue  # the daemon answers a bad value with a usage error
         asked = max(asked, seconds / 1000 if name != "--timeout" else seconds)
-    return max(OPERATION_TIMEOUT, asked + OPERATION_MARGIN) + ANSWER_SLACK
+    budget = max(OPERATION_TIMEOUT, asked + OPERATION_MARGIN) + ANSWER_SLACK
+    if engine == "onion" and argv and argv[0] in preparation.LAUNCH_VERBS:
+        budget += preparation.ALLOWANCE
+    return budget
 
 
 # How long `co browser close` waits for the daemon to answer before it stops
@@ -537,6 +541,9 @@ def _caller_account() -> str:
     return str((data or {}).get("address") or "")
 
 
+# What `co vault fill` sends (vault_fill.VERB; spelled out here so a direct verb
+# never imports the daemon's side of it).
+VAULT_VERB = "vault-fill"
 # Verbs that never launch Chrome: no point provisioning a browser for them.
 PAGELESS_VERBS = {
     "status", "engine_status", "tab", "help", "use", "switch", "close", "closetab",
@@ -549,7 +556,7 @@ READ_VERBS = {
     "cookies", "take_screenshot", "save_page_context", "get_focused_element",
     "extract_items_by_selector", "extract_data", "get_links_from_page",
     "count_elements_by_selector", "get_element_text_by_selector",
-    "run_page_script", "run_frame_script",
+    "run_page_script", "run_frame_script", VAULT_VERB,
 }
 
 # The Host adapters still return OIP 0.1 text to their remote caller. Returning
@@ -566,6 +573,8 @@ def _remote_artifact_unavailable(line: str) -> tuple | None:
         verb = shlex.split(line)[:1]
     except ValueError:
         return None
+    if verb and verb[0] == VAULT_VERB:
+        return 7, "co vault fill works for the owner's own agents on this computer only."
     if verb and verb[0] in _REMOTE_ARTIFACT_VERBS:
         return 7, (
             "REMOTE_BROWSER_ARTIFACT_STREAM_UNAVAILABLE: this Host will not return "
@@ -723,7 +732,7 @@ def _request_with_identity(
             os.unlink(transport.tabs_path(sock_path))
     watched = []
     spawned = False
-    reply_deadline = _reply_deadline(list(request_frame.command.argv))
+    reply_deadline = _reply_deadline(list(request_frame.command.argv), engine=effective_engine)
     try:
         conn = _connection
         _check_managed_daemon(sock_path, pinned_pid, conn)
@@ -915,8 +924,11 @@ def _request_with_identity(
             conn.send_bytes(request)
         else:
             conn.sendall(request)
-        if (not transport.IS_WINDOWS and hasattr(conn, "settimeout")
-                and line.split()[:1] and line.split()[0] in READ_VERBS):
+        argv = request_frame.command.argv
+        watch = argv and (argv[0] in READ_VERBS or (
+            effective_engine == "onion" and argv[0] in preparation.LAUNCH_VERBS
+        ))
+        if not transport.IS_WINDOWS and hasattr(conn, "settimeout") and watch:
             first = _answer_while_alive(
                 receive_frame, conn, reply_deadline,
                 alive=lambda: _daemon_answers_status(caller, account, target))
@@ -1050,7 +1062,7 @@ def _with_older_daemon_note(line: str, code: int, payload):
 
 
 def _answer_while_alive(receive, conn, deadline: float, *, alive):
-    """The first frame of a read verb's answer, waited for in LIVENESS_WINDOW
+    """The first frame of a read or paid launch answer, waited for in LIVENESS_WINDOW
     slices; between slices `alive()` must say the daemon still answers, or the
     wait ends with the TimeoutError a frozen daemon deserves."""
     end = time.monotonic() + deadline

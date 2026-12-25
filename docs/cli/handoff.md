@@ -8,7 +8,7 @@ Code) continues from it, and asks you for anything that is missing.
 ```bash
 # You, in the directory where you discussed the task with Codex
 co handoff contact corin corin@example.com          # once per person
-co handoff send corin "the login token task"      # preview; nothing is sent
+co handoff send corin "the login token task" --report report.json  # preview; nothing is sent
 co handoff send corin --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
 co handoff status ho-98fb1cb3 --wait            # returns when they accept or ask
 co handoff answer ho-98fb1cb3 "30 days"
@@ -230,11 +230,12 @@ client injects (AGENTS.md, skill bodies, environment context), and the session
 file. The first automatic answer brings the session copy; for anything else the
 recipient's agent asks (`co handoff ask`).
 
-Drafting makes one model call: the report on top, written by your own coding agent
-(the same one that reads for private sentences, below) from the newest 400,000
-characters of the quoted conversation, or 90,000 bytes with Claude Code. Nothing
-else is summarised. When no model can read it (your agent is signed out), `send`
-says so and drafts nothing.
+The report on top is written by the calling agent (Codex, Claude Code, or
+whoever ran `send`), and passed with `--report`. `co handoff` does not call a
+model to summarise, and does not start a nested Codex or Claude Code. Inside
+Codex or Claude Code, `send` without `--report` stops and asks for that file.
+From a plain terminal, `send` fills a short report from the conversation
+itself. Nothing else is summarised.
 
 A message containing anything credential-shaped (API keys, tokens, private key
 blocks, JWTs, `PASSWORD=…`, ConnectOnion invite codes) or any value of a KEY /
@@ -352,18 +353,14 @@ named in what they will read; `--mentions <name>` lists each place and sends
 nothing. Masking removes contact details, not what the session says about the
 person reading it.
 
-Before the preview, your own coding agent reads every sentence that would go,
-yours and the AI's, the whole reply and not only the quoted part, and the report
-on top: Codex for a Codex session, Claude Code for a Claude Code one, on your own
-plan (the other one if that one is not installed, ConnectOnion's default model if
-neither is). Each sentence about someone's health, family, personal travel or
-home, money, visa or legal matters, or a third party's own business or contact
-details (also one cut short, like `name@gmail`, which no address rule matches) is replaced
-with `[removed: <why>]`, in the page and in the session copy, and a person's name
-no rule caught becomes `[person]`. It removes when unsure. The preview says how
-many went and from which messages; put any back with `--edit`. When the session
-read your mail or your co rem pages, the preview says so: that is where the AI's
-replies pick up private details.
+The calling agent reads every sentence that would go and replaces private ones
+(health, family, personal travel or home, money, visa or legal matters, a third
+party's own business) with `[removed: <why>]` before the user approves.
+`co handoff` still masks other people's email addresses, phone numbers, IP
+addresses and co rem names, and refuses credentials. The preview names each
+message that still mentions health, visas, the law or money; `--edit` removes
+them. When the session read your mail or your co rem pages, the preview says
+so: that is where the AI's replies pick up private details.
 
 A message you change with `--edit` goes into the session copy as you changed it,
 not as the session had it. The preview also names each message that still

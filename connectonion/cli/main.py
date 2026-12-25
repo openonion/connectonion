@@ -527,6 +527,10 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                    help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
          add: bool = typer.Option(False, "--add",
                                   help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
+         transcripts: bool = typer.Option(False, "--transcripts",
+                                          help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
+                                               "on its own. Your organisation's administrator may have to approve it once; "
+                                               "the normal sign-in never asks for it."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -552,9 +556,15 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if add and service != "microsoft":
         print("--add is only supported for Microsoft. Next: co auth microsoft --add")
         raise typer.Exit(2)
+    if transcripts and (service != "microsoft" or core or read_only or add or app_id):
+        print("Use co auth microsoft --transcripts on its own; it adds one permission to your saved sign-in.")
+        raise typer.Exit(2)
     if service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
+    elif service == "microsoft" and transcripts:
+        from .commands.auth_commands import handle_microsoft_transcripts
+        handle_microsoft_transcripts()
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
         handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
@@ -1757,6 +1767,20 @@ def trust_level(
     """Show whether an address is a stranger, contact, whitelisted or blocked. Read-only."""
     from .commands.trust_commands import handle_trust_level, trust_target
     handle_trust_level(address, co_dir=trust_target(co_dir, global_))
+
+
+@trust_app.command("ask", epilog=f'Example:  co trust ask "May I send Mira the demo schedule?" --global  |  co trust ask "Which report?" --option Short --option Long  |  co trust ask "May they read the calendar?" --who {EXAMPLE_ADDRESS} --json')
+def trust_ask(
+    question: str = typer.Argument(..., help="The question, as an agent would put it to you"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    who: Optional[str] = typer.Option(None, "--who", help="Judge it as a request from this address instead of from your own agent"),
+    json_output: bool = typer.Option(False, "--json", help="Print outcome, answer, basis and by as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    from .commands.trust_commands import handle_trust_ask, trust_target
+    handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
 
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
@@ -3644,6 +3668,11 @@ app.add_typer(wechat_app, name="wechat")
 # Linear (#2049): our own commands on Linear's GraphQL API, with LINEAR_API_KEY.
 from .commands.linear_commands import linear_app
 app.add_typer(linear_app, name="linear")
+# The vault agents may use and never see. Experimental: tested with a made-up
+# Keychain and dialog, never yet with the real ones.
+from .commands.vault_commands import vault_app
+app.add_typer(vault_app, name="vault",
+              short_help="Experimental: sign in with a saved password the agent never sees.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")

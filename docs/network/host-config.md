@@ -231,6 +231,19 @@ When this names `codex`, `claude-code` or `antigravity` and the Host serves an `
 `co/` default), the Host refuses to start rather than send every message
 through that other model first.
 
+### Trust Agent
+
+```yaml
+# Which provider the Trust Agent judges with. Same values as model:.
+# Default: what model: says. With neither set, you are asked.
+trust_model: codex
+```
+
+An agent's `ask_user` in your own session goes to the Trust Agent first. It
+answers from your rules, and asks you when none settles the question. The
+policies that bear on the question are sent to this provider. Test it with
+[`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
+
 ### Restricted Claude Code
 
 `model: claude-code/<model>` alone gives Claude Code your own permissions in

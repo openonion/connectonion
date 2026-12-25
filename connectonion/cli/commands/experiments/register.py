@@ -7,6 +7,8 @@ they are holding before they rely on it.
 
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
+from .developer import cloudflare_app, gitlab_app
+from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
@@ -14,8 +16,10 @@ from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
+from .personal import anki_app, line_app, qq_app, ticktick_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .wecom import wecom_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -39,6 +43,7 @@ APPS = {
     "figma": figma_app,
     "shopify": shopify_app,
     "dingtalk": dingtalk_app,
+    "wecom": wecom_app,
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,
@@ -46,6 +51,16 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "cloudflare": cloudflare_app,
+    "gitlab": gitlab_app,
+    "clickup": clickup_app,
+    "servicenow": servicenow_app,
+    "salesforce": salesforce_app,
+    "ga4": ga4_app,
+    "line": line_app,
+    "qq": qq_app,
+    "anki": anki_app,
+    "ticktick": ticktick_app,
 }
 
 

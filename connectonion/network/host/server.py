@@ -446,6 +446,8 @@ def _create_route_handlers(
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
+        # ask_user puts its question to this first, and to the owner when no rule settles it.
+        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.

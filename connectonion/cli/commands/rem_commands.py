@@ -2762,7 +2762,11 @@ def make_rem_app(factory):
 
         def wechat_text(value):
             count = value.get('wechat', 0)
-            return f" · {count} new WeChat message{'s' if count != 1 else ''}" if count or show_wechat else ''
+            pages = value.get('wechat_summaries', [])
+            if count or show_wechat or pages:
+                return (f" · {count} new WeChat message{'s' if count != 1 else ''}"
+                        f" · {len(pages)} {'page' if len(pages) == 1 else 'pages'} updated with WeChat citations")
+            return ''
 
         def written_text(value):
             """Decision pages are among the pages written: "81 pages written · 66 decisions written" read as 147."""
@@ -2816,8 +2820,10 @@ def make_rem_app(factory):
             where = kept or (f"{'candidate' if count == 1 else 'first candidate'} kept at {candidate}"
                              if candidate else 'no candidate is kept')
             named = f"{rows[0]['record'] or 'a task'}: " if count == 1 else ''
+            actions = ''.join(f" · {row['record']} held, retry with {row['recovery']}"
+                              for row in rows if row.get('recovery'))
             return (f" · {count} {'page' if count == 1 else 'pages'} parked "
-                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)")
+                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)" + actions)
 
         def shares_text(row):
             from ...rem.native_round import shares_in_words
@@ -2837,6 +2843,9 @@ def make_rem_app(factory):
         def progress(number, row):
             from ...rem.fetch_stalls import NAMES, PHRASES
             _WRITTEN.extend(row['changed'])
+            for page in row['parked']:
+                if isinstance(page.get('recovery'), list):
+                    page['recovery'] = _next(ctx, page['recovery'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
                 if row.get('review_waiting'):

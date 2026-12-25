@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
@@ -765,7 +766,20 @@ def _run_one(root, native, runner, task, config, refused):
     round: they are raised, and catchup reports them and starts no further night."""
     used = None
     try:
-        used = runner.run_task(Path(task["material"]), native.driven_prompt(task), config, task["stage"]).get("usage")
+        args = Path(task["material"]), native.driven_prompt(task), config, task["stage"]
+        try:
+            used = runner.run_task(*args).get("usage")
+        except runner.WorkspaceUnavailable as error:
+            # Only this error guarantees that no provider turn began. Keep
+            # the same task under the round lock, then propagate a second outage.
+            print(f"{error} Retrying this pending task once in five minutes.", file=sys.stderr, flush=True)
+            time.sleep(300)
+            from .native_round import OVERNIGHT_LIGHT_STAGES, overnight_wave_policy
+            policy = overnight_wave_policy(config)
+            stage = task["stage"].removesuffix(" (repair)")
+            if policy == "stop" or (policy == "light_only" and stage not in OVERNIGHT_LIGHT_STAGES):
+                raise runner.WorkspaceUnavailable("Retry deferred by the overnight schedule. Task pending.") from error
+            used = runner.run_task(*args).get("usage")
         return _settle(root, native, task["id"], native.settle(root, task["id"], usage=used), refused)
     except (native.TaskFault, runner.TimedOut) as error:
         # A turn closed at its deadline is still paid for: the adapter reports what it used.
@@ -786,7 +800,7 @@ def _settle(root, native, task_id, outcome, refused):
     if outcome.get("outcome") != "refused":
         return outcome
     refused[task_id] = refused.get(task_id, 0) + 1
-    if refused[task_id] < native.PARK_TOTAL:
+    if outcome.get("history_recovery") or refused[task_id] < native.PARK_TOTAL:
         return outcome
     return native.park(root, task_id, f"refused {refused[task_id]} times: {native.in_words(outcome.get('reason', ''))}")
 
