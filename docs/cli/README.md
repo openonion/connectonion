@@ -334,6 +334,19 @@ See [handoff.md](handoff.md).
 
 ---
 
+#### `co grokbot`, `co muse`, `co cue`, `co report` - Give a Personal Agent a Task (Experimental)
+
+Send a task to Grok Bot, Muse or Cue. The agent reports back to yours with `co report`.
+
+```bash
+co grokbot send "Summarise today's open PRs"    # by mail, or your routine's webhook
+co handoff status <id> --wait                   # the report, when it comes
+```
+
+See [personal-agents.md](personal-agents.md).
+
+---
+
 #### `co approvals` - What Your Agent Did, for Whom
 
 Every tool call in a turn, every network EXEC, every Remote Browser request and

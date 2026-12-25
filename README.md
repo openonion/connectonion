@@ -122,6 +122,11 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/skills.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cursor.svg" width="80" height="80" alt="Cursor" title="Cursor · co skills discover"></a>
 <a href="docs/cli/skills.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kiro.svg" width="80" height="80" alt="Kiro" title="Kiro · co skills discover"></a></p>
 
+<p><b>Personal agents</b><br>
+<a href="docs/cli/personal-agents.md#grokbot"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/grokbot.svg" width="80" height="80" alt="Grok Bot" title="Grok Bot · co grokbot"></a>
+<a href="docs/cli/personal-agents.md#muse"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/muse.svg" width="80" height="80" alt="Muse" title="Muse · co muse"></a>
+<a href="docs/cli/personal-agents.md#cue"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cue.svg" width="80" height="80" alt="Cue" title="Cue · co cue"></a></p>
+
 <p><b>Models</b><br>
 <a href="docs/concepts/models.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/managed.svg" width="80" height="80" alt="Managed keys" title="Managed keys · co/… ($5 credit)"></a>
 <a href="docs/concepts/models.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/openai.svg" width="80" height="80" alt="OpenAI" title="OpenAI · gpt-…"></a>

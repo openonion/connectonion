@@ -5,6 +5,7 @@ so and names where to report a problem, so a user who hits one knows what
 they are holding before they rely on it.
 """
 
+from .agents import cue_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .developer import cloudflare_app, gitlab_app
@@ -61,6 +62,9 @@ APPS = {
     "qq": qq_app,
     "anki": anki_app,
     "ticktick": ticktick_app,
+    "grokbot": grokbot_app,
+    "muse": muse_app,
+    "cue": cue_app,
 }
 
 
