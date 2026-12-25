@@ -390,10 +390,13 @@ def pickup(code: dict) -> dict:
         return {"taken": True}
     held = json.loads(held)
     if held.get("parts"):
-        parts = [_get_part(code["drop"], n, code["secret"]) for n in range(held["parts"])]
-        if None in parts:   # files are kept a week, whoever accepted them
-            return {"gone": True}
-        held["held"] = b"".join(parts)
+        sealed = b""
+        for n in range(held["parts"]):
+            part = _get_part(code["drop"], n, code["secret"])
+            if part is None:   # files are kept a week, whoever accepted them
+                return {"gone": True}
+            sealed += part
+        held["held"] = sealed
     body = _opened(held, code)
     if seal(body["bundle"])["content_hash"] != code["hash"]:
         raise ValueError(f"the handoff {code['id']} on the server differs from what the sender approved")

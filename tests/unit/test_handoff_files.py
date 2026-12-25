@@ -183,6 +183,21 @@ def test_a_file_cannot_join_a_draft_already_shown(backend, tmp_path):
     assert refused.exit_code == 1 and "only join a new draft" in refused.output and not backend["mails"]
 
 
+def test_a_file_dropped_with_edit_does_not_go_and_one_written_in_is_refused(backend, tmp_path):
+    (tmp_path / "quote.pdf").write_bytes(PDF)
+    (tmp_path / "notes.csv").write_text("a,b\n")
+    draft, _ = _draft(tmp_path / "quote.pdf", tmp_path / "notes.csv")
+    path = Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "drafts" / f"{draft}.json"
+    bundle = json.loads(path.read_text())
+    path.write_text(json.dumps({**bundle, "files": [{"name": "x.pdf", "size": 1, "sha256": "0" * 64}]}))
+    refused = _sent(draft)
+    assert refused.exit_code == 1 and "names x.pdf, which it was not drafted with" in " ".join(refused.output.split())
+    path.write_text(json.dumps({**bundle, "files": bundle["files"][1:]}))
+    assert _sent(draft).exit_code == 0
+    _, folder = _accepted(backend, draft)
+    assert [p.name for p in folder.iterdir()] == ["notes.csv"]
+
+
 def _repo(tmp_path) -> Path:
     repo = tmp_path / "work"
     repo.mkdir()

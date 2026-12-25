@@ -253,7 +253,12 @@ def _draft_files(bundle: dict) -> list[dict]:
     """The files this draft names, with where they are on this machine; one removed with --edit is not in it."""
     path = _drafts() / f"{bundle['id']}.files.json"
     saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    return [next(f for f in saved if f["sha256"] == named["sha256"]) for named in bundle.get("files") or []]
+    known = {f["sha256"]: f for f in saved}
+    for named in bundle.get("files") or []:
+        if named["sha256"] not in known:   # written into the draft with --edit
+            _fail(f"Draft {bundle['id']} names {named['name']}, which it was not drafted with. Nothing was sent.",
+                  'co handoff send <who> "<what to hand off>" --file <path>')
+    return [known[named["sha256"]] for named in bundle.get("files") or []]
 
 
 def _without_code(bundle: dict) -> dict:
