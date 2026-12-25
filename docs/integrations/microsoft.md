@@ -110,6 +110,24 @@ saved and your sign-in keeps working. A tenant can also switch off Graph access
 to transcripts in the Teams admin center; Graph then answers 403 with
 `GraphAccessToTranscriptsDisabled`, whatever was approved.
 
+### Excel, added on its own
+
+Excel's API needs write access to files even to read one cell, and the normal
+sign-in grants files read-only. Someone who wants `co excel` adds that access to
+the sign-in they already have:
+
+```bash
+co auth microsoft --excel
+```
+
+It asks Microsoft for `Files.ReadWrite` alone, which covers your own files.
+Microsoft lets people approve it themselves; an organisation can still insist on
+an administrator, and then the command prints a link that approves only this. As
+with transcripts, a refusal or another account changes nothing.
+
+`co excel update` still previews, and writes only with `--yes`. A workbook in
+someone else's SharePoint library may still answer 403.
+
 ### When the full sign-in is refused
 
 Microsoft's consent screen is all or nothing: Accept or Cancel. Some
