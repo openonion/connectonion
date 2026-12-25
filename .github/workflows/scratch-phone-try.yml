@@ -1,0 +1,41 @@
+name: scratch-phone-try
+on:
+  push:
+    branches: [scratch/phone-try]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {persist-credentials: false}
+      - name: start emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SM=$ANDROID_HOME/cmdline-tools/latest/bin
+          $SM/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" < /dev/null | tail -3
+          echo no | $SM/avdmanager create avd -n phone -k "system-images;android-35;default;x86_64" -d pixel_6
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > emu.log 2>&1 &
+          timeout 400 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+      - run: npm install -g agent-device@0.22.14
+      - name: try
+        run: bash scratch/android.sh 2>&1 | tee out.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: android, path: "out*"}
+  apple:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {persist-credentials: false}
+      - run: npm install -g agent-device@0.22.14
+      - name: try
+        run: bash scratch/apple.sh 2>&1 | tee out.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: apple, path: "out*"}
