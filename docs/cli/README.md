@@ -54,6 +54,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Chat bots:** `co line`, `co qq`
+- **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
 - **3D printing:** `co octoprint`
