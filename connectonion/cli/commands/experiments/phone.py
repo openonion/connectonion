@@ -65,23 +65,52 @@ class Phone:
     def __init__(self, name: str, platform: str, missing: str):
         self.name, self.platform, self.missing = name, platform, missing
 
-    def drive(self, *args: str, device: str = None, text: str = None) -> str:
-        """One agent-device command, in a session of co's own for each phone."""
-        command = [*_program(), *args, "--platform", self.platform, "--session"]
-        session = f"co-{self.name}" + (f"-{re.sub(r'[^A-Za-z0-9]+', '-', device)}" if device else "")
-        result = _run([*command, session, *(["--device", device] if device else [])], text=text)
-        # The same phone, once named with --device and once not, is one phone: go on in the session that has it.
-        ours = re.search(rf'already in use by session "(co-{self.name}[^"]*)"', result.stderr) if result.returncode else None
-        if ours:
-            result = _run([*command, ours.group(1)], text=text)
+    def ask(self, *args: str, text: str = None) -> str:
+        """One agent-device command."""
+        result = _run([*_program(), *args], text=text)
         if result.returncode:
             raise self.explain(result.stderr or result.stdout)
         return result.stdout
 
+    def pick(self, device: Optional[str]) -> dict:
+        """The one phone to use: the one co is using already, else the real phone that is connected.
+
+        The choice is made here because agent-device, left to choose, takes a simulator over the real phone
+        beside it, and starts one if it is off.
+        """
+        phones = self.held(device)
+        if not phones:
+            phones = [one for one in self.devices() if not device or device in (one["name"], one["id"])]
+            if not device:
+                real = [one for one in phones if one["real"]]
+                phones = [one for one in real or phones if one["on"]] or real
+        if not phones:
+            raise ExperimentError(f"{self.nothing()} Next: co {self.name} devices")
+        if len(phones) > 1:
+            raise ExperimentError(f"Several phones are connected: {', '.join(one['name'] for one in phones)}. "
+                                  f"Next: add --device \"{phones[0]['name']}\"")
+        return phones[0]
+
+    def choose(self, device: Optional[str]) -> list[str]:
+        """The words that send a command to that phone, in a session of co's own."""
+        one = self.pick(device)
+        words = ["--platform", self.platform, "--session"]
+        if "session" in one:
+            return [*words, one["session"]]
+        return [*words, f"co-{self.name}-" + re.sub(r"[^A-Za-z0-9]+", "-", one["id"]),
+                "--serial" if self.platform == "android" else "--udid", one["id"]]
+
+    def held(self, device: Optional[str]) -> list[dict]:
+        """The phones co is using now."""
+        listed = json.loads(self.ask("session", "list", "--json"))["data"]["sessions"]
+        phones = [{"session": one["name"], "name": one["device"]["name"], "id": one["device"]["id"]}
+                  for one in listed if one["name"].startswith(f"co-{self.name}-")]
+        return [one for one in phones if not device or device in (one["name"], one["id"])]
+
     def devices(self) -> list[dict]:
         """Real phones first: a Mac with Xcode lists dozens of simulators that are switched off."""
-        listed = json.loads(self.drive("devices", "--json"))["data"]["devices"]
-        return [{"name": one["name"], "id": one["id"], "real": one["kind"] == "device", "on": one.get("booted"),
+        listed = json.loads(self.ask("devices", "--platform", self.platform, "--json"))["data"]["devices"]
+        return [{"name": one["name"], "id": one["id"], "real": one["kind"] == "device", "on": bool(one.get("booted")),
                  "system": one.get("osVersion")}
                 for one in sorted(listed, key=lambda one: (one["kind"] != "device", not one.get("booted")))]
 
@@ -106,9 +135,9 @@ class Phone:
         said = re.sub(r"agent-device apps --platform \w+", f"co {self.name} apps --all", said)
         return ExperimentError(said if "Next:" in said else f"{said} Next: co {self.name} screen")
 
-    def show(self, device: str = None, printed: str = None) -> None:
+    def show(self, one: list[str], printed: str = None) -> None:
         """What is on the screen now: one item a line, each with a ref such as @e5."""
-        printed = printed or self.drive("snapshot", "-i", device=device)
+        printed = printed or self.ask("snapshot", "-i", *one)
         typer.echo("\n".join(line for line in printed.splitlines() if line.strip() and not line.startswith(NOISE)))
 
     def act(self, yes: bool, what: str, body: dict, device: Optional[str], *steps: list, text: str = None) -> None:
@@ -118,9 +147,10 @@ class Phone:
         a moment later came back as nothing changed. A second look at the whole screen does not miss that.
         """
         if mutation(yes, f"{what} on {self.name}", body, target={"device": device} if device else None):
+            one = self.choose(device)
             for step in steps:
-                self.drive(*step, device=device, text=text if "--text-stdin" in step else None)
-            self.show(device)
+                self.ask(*step, *one, text=text if "--text-stdin" in step else None)
+            self.show(one)
 
 
 def _target(value: str) -> list[str]:
@@ -170,18 +200,19 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
     def apps(everything: bool = typer.Option(False, "--all", help="Include the apps that came with the phone"),
              device: Optional[str] = Which):
         """List installed apps, with the ID that open takes. Read-only."""
-        phone.show(device, phone.drive("apps", *(["--all"] if everything else []), device=device))
+        one = phone.choose(device)
+        phone.show(one, phone.ask("apps", *(["--all"] if everything else []), *one))
 
     @app.command("screen", epilog=f"Example: {co} screen")
     def screen(device: Optional[str] = Which):
         """Print what is on the screen as text, each item with a ref such as @e5 for tap. Read-only."""
-        phone.show(device)
+        phone.show(phone.choose(device))
 
     @app.command("screenshot", epilog=f"Example: {co} screenshot ./now.png")
     def screenshot(path: Path = typer.Argument(..., help="Where to save the PNG"), device: Optional[str] = Which):
         """Save a picture of the screen, for what the text leaves out: photos, maps, games. Writes only that file."""
         target = _picture(path, co)
-        phone.drive("screenshot", str(target), device=device)
+        phone.ask("screenshot", str(target), *phone.choose(device))
         typer.echo(str(target))
 
     @app.command("open", epilog=f"Example: {co} open {example_app} --yes")
@@ -228,7 +259,8 @@ def _commands(app: typer.Typer, phone: Phone, example_app: str, example_text: st
     @app.command("close", epilog=f"Example: {co} close")
     def close(device: Optional[str] = Which):
         """Let go of the phone when you are done. The app on it stays open. Changes nothing else on the phone."""
-        phone.drive("close", device=device)
+        for one in phone.held(device):
+            phone.ask("close", "--session", one["session"])
         typer.echo("Let go of the phone.")
 
 
@@ -236,9 +268,7 @@ def _live_android(device: Optional[str]) -> None:
     program = shutil.which("scrcpy")
     if not program:
         raise ExperimentError("scrcpy, the live window for Android, is not installed. Next: brew install scrcpy")
-    command = [program, "--window-title", "co android live", "--no-audio"]
-    if device:
-        command += ["--serial", next((one["id"] for one in ANDROID.devices() if one["name"] == device), device)]
+    command = [program, "--window-title", "co android live", "--no-audio", "--serial", ANDROID.pick(device)["id"]]
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as said:
         window = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True,
                                   env=_environment())

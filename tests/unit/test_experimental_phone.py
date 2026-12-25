@@ -27,6 +27,17 @@ WATCH = {"identifier": "CORE-1", "deviceProperties": {"name": "Aaron's Watch", "
          "hardwareProperties": {"platform": "watchOS", "reality": "physical", "udid": "UDID-1", "marketingName": "Watch"}}
 
 
+HELD = json.dumps({"data": {"sessions": [
+    {"name": "co-android-R58N", "device": {"id": "R58N", "name": "Pixel 9"}},
+    {"name": "co-iphone-U1", "device": {"id": "U1", "name": "iPhone"}},
+    {"name": "qa", "device": {"id": "other", "name": "Someone else's"}}]}})
+FREE = json.dumps({"data": {"sessions": []}})
+
+
+def found(*phones):
+    return json.dumps({"data": {"devices": list(phones)}})
+
+
 def fails(code: str, message: str, hint: str = "Fix the command arguments."):
     return SimpleNamespace(returncode=1, stdout="", stderr=f"Error ({code}): {message} Next: {hint}\nLog: /tmp/x.ndjson\n")
 
@@ -34,7 +45,7 @@ def fails(code: str, message: str, hint: str = "Fix the command arguments."):
 @pytest.fixture
 def desk(monkeypatch):
     """A computer whose programs a test can replace: the first word that matches answers."""
-    desk = SimpleNamespace(calls=[], missing=set(), answers={})
+    desk = SimpleNamespace(calls=[], missing=set(), answers={"session": HELD})
 
     def run(command, **kwargs):
         desk.calls.append((command, kwargs))
@@ -47,7 +58,8 @@ def desk(monkeypatch):
     monkeypatch.setattr(phone.shutil, "which", lambda name: None if name in desk.missing else f"/bin/{name}")
     monkeypatch.setattr(phone.subprocess, "run", run)
     monkeypatch.setattr(environment, "load_environment", lambda: None)
-    desk.asked = lambda: [command[1:] for command, _ in desk.calls]
+    # What reached a phone; looking up which phones there are is not that.
+    desk.asked = lambda: [command[1:] for command, _ in desk.calls if command[1] not in ("session", "devices")]
     return desk
 
 
@@ -57,8 +69,8 @@ def failure(*args):
     return str(error)
 
 
-def session(name="android", platform="android"):
-    return ["--platform", platform, "--session", f"co-{name}"]
+def session():
+    return ["--platform", "android", "--session", "co-android-R58N"]
 
 
 def test_screen_prints_items_with_refs_and_drops_the_tools_own_lines(desk):
@@ -95,7 +107,7 @@ def test_a_tap_that_reports_no_change_is_still_followed_by_a_fresh_look(desk):
 
 def test_typed_text_goes_in_by_stdin_so_other_programs_cannot_read_it(desk):
     runner.invoke(app, ["android", "type", "拿铁 --yes", "--into", "@e7", "--enter", "--yes"])
-    (fill, kwargs), (enter, _), _ = desk.calls
+    _, (fill, kwargs), (enter, _), _ = desk.calls
     assert fill[1:] == ["fill", "@e7", "--text-stdin", "--settle", *session()] and kwargs["input"] == "拿铁 --yes"
     assert enter[1:] == ["keyboard", "enter", *session()]
 
@@ -105,34 +117,48 @@ def test_type_without_a_field_uses_the_one_in_use(desk):
     assert desk.asked()[0][:2] == ["fill", "focused=true editable=true"]
 
 
-def test_a_named_phone_gets_its_own_session(desk):
-    runner.invoke(app, ["android", "screen", "--device", "Pixel 9"])
-    assert desk.asked() == [["snapshot", "-i", "--platform", "android", "--session", "co-android-Pixel-9", "--device", "Pixel 9"]]
+START = ["--platform", "android", "--session"]
 
 
-def test_naming_the_phone_only_sometimes_stays_in_the_session_that_has_it(desk):
-    busy = fails("DEVICE_IN_USE", 'Device is already in use by session "co-android". Not dispatched.')
-    desk.answers["co-android-phone"] = busy
-    result = runner.invoke(app, ["android", "screen", "--device", "phone"])
-    assert result.exit_code == 0 and desk.asked()[-1] == ["snapshot", "-i", *session()]
+@pytest.mark.parametrize("phones, args, sent", [
+    # agent-device by itself would take the emulator, even beside a real phone.
+    ([SIMULATOR, PHONE], [], [*START, "co-android-R58N", "--serial", "R58N"]),
+    ([SIMULATOR], [], [*START, "co-android-emulator-5554", "--serial", "emulator-5554"]),
+    ([SIMULATOR, PHONE], ["--device", "phone"], [*START, "co-android-emulator-5554", "--serial", "emulator-5554"]),
+    ([SIMULATOR, PHONE], ["--device", "R58N"], [*START, "co-android-R58N", "--serial", "R58N"]),
+])
+def test_the_real_phone_comes_first_unless_another_is_named(desk, phones, args, sent):
+    desk.answers.update({"session": FREE, "devices": found(*phones)})
+    assert runner.invoke(app, ["android", "screen", *args]).exit_code == 0
+    assert desk.asked() == [["snapshot", "-i", *sent]]
 
 
-def test_someone_elses_session_is_left_alone(desk):
-    desk.answers["snapshot"] = fails("DEVICE_IN_USE", 'Device is already in use by session "qa".')
-    assert "qa" in failure("android", "screen") and len(desk.calls) == 1
+def test_two_real_phones_ask_which(desk):
+    desk.answers.update({"session": FREE, "devices": found(PHONE, {**PHONE, "id": "R2", "name": "Mi 17"})})
+    error = failure("android", "screen")
+    assert "Pixel 9, Mi 17" in error and '--device "Pixel 9"' in error and desk.asked() == []
+
+
+def test_a_simulator_that_is_off_is_not_started_in_place_of_a_phone(desk):
+    desk.answers.update({"session": FREE, "devices": found({**SIMULATOR, "booted": False})})
+    assert "No iPhone found" in failure("iphone", "screen") and desk.asked() == []
+
+
+def test_close_lets_go_of_cos_own_phone_only(desk):
+    runner.invoke(app, ["android", "close"])
+    assert desk.asked() == [["close", "--session", "co-android-R58N"]]
 
 
 def test_devices_puts_real_phones_first(desk):
-    desk.answers["devices"] = json.dumps({"data": {"devices": [SIMULATOR, PHONE]}})
-    found = json.loads(runner.invoke(app, ["android", "devices"]).stdout)
-    assert [(one["name"], one["real"]) for one in found] == [("Pixel 9", True), ("phone", False)]
+    desk.answers["devices"] = found(SIMULATOR, PHONE)
+    listed = json.loads(runner.invoke(app, ["android", "devices"]).stdout)
+    assert [(one["name"], one["real"]) for one in listed] == [("Pixel 9", True), ("phone", False)]
 
 
 @pytest.mark.parametrize("adb, says", [
     ("List of devices attached\nR58N\tunauthorized\n", "Allow USB debugging"), ("List of devices attached\n", "Developer options")])
 def test_no_phone_says_what_to_do_on_the_phone(desk, adb, says):
-    desk.answers["snapshot"] = fails("DEVICE_NOT_FOUND", "No devices found.")
-    desk.answers["/bin/adb"] = desk.answers["adb"] = adb
+    desk.answers = {"adb": adb, "session": FREE, "devices": found()}
     error = failure("android", "screen")
     assert says in error and error.endswith("Next: co android devices")
 
@@ -188,18 +214,17 @@ def test_android_live_leaves_the_window_open_or_says_why_it_closed(desk, monkeyp
     monkeypatch.setattr(phone.time, "sleep", lambda seconds: None)
     window = Window(None)
     monkeypatch.setattr(phone.subprocess, "Popen", window)
-    desk.answers["devices"] = json.dumps({"data": {"devices": [PHONE]}})
     assert runner.invoke(app, ["android", "live", "--device", "Pixel 9"]).exit_code == 0
     assert window.command[-2:] == ["--serial", "R58N"]
     monkeypatch.setattr(phone.subprocess, "Popen", Window(1, "INFO: hi\nERROR: Could not find any ADB device\n"))
     assert "Could not find any ADB device" in failure("android", "live")
 
 
-def paired(*found):
+def paired(*devices):
     def answer(command):
         path = command[command.index("--json-output") + 1]
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"result": {"devices": list(found)}}, handle)
+            json.dump({"result": {"devices": list(devices)}}, handle)
         return ""
     return answer
 
