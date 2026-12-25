@@ -68,7 +68,7 @@ def _state(entity: str):
 
 @hass_app.command("states", epilog="Example: co hass states --domain light")
 def hass_states(domain: Optional[str] = typer.Option(None, help="Only one kind, such as light, climate or sensor")):
-    """List every device with its state and name; use state for the rest. Read-only."""
+    """List every device with its ID, name and current state. For one device's full details, use co hass state. Read-only."""
     found = hass("states")
     emit([{"entity_id": one["entity_id"], "state": one["state"], "name": one["attributes"].get("friendly_name")}
           for one in found if not domain or one["entity_id"].startswith(f"{domain}.")])
@@ -85,10 +85,10 @@ def hass_state(entity: str = typer.Argument(..., help="Device ID from states, su
 def hass_call(
     service: str = typer.Argument(..., help="What to do, such as light.turn_off or climate.set_temperature"),
     entity: str = typer.Argument(..., help="The one device to do it to, from states"),
-    input_file: Optional[str] = typer.Option(None, help='JSON fields for the service, such as {"temperature": 21}; - reads stdin'),
+    input_file: Optional[str] = typer.Option(None, help='JSON file with extra fields for the service, such as {"temperature": 21}; - reads stdin'),
     yes: bool = typer.Option(False, help="Control the device; otherwise preview"),
 ):
-    """Changes one device only with --yes, then prints its new state. This also unlocks doors, disarms alarms and opens garages."""
+    """Control one device, such as switching a light off. Changes it only with --yes, then prints its new state; otherwise previews. It can also unlock doors, disarm alarms and open garages."""
     _name(service, "service", "light.turn_off")
     _name(entity, "device ID", "light.study")
     fields = json_file(input_file) if input_file else {}
