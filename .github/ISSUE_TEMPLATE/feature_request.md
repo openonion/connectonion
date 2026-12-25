@@ -20,6 +20,12 @@ Describe the behavior or API you would like.
 
 > The reporter's target is an estimate. Maintainers confirm the release by assigning a milestone.
 
+## New connection?
+- [ ] No, this adds no new app, service or device.
+- [ ] Yes. The PR that ships it also adds its logo to the README logo wall:
+      a tile in `assets/logos/` and one line in the row it fits.
+      Experimental connections go in the same rows as the rest.
+
 ## Example usage
 ```python
 from connectonion import Agent
