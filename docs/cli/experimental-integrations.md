@@ -147,6 +147,34 @@ Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/o
 
 Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643).
 
+#### Live buses and when to leave
+
+`co maps` also says when the next bus comes and when to leave for an appointment (#4322).
+
+```bash
+co maps stops "Star Ferry" --provider kmb                      # stops with that name, their lines and IDs
+co maps departures C88E34E485B43EFB --provider kmb --line 1    # the next buses there
+co maps stops "Railway Square" --provider nsw
+co maps departures 200060 --provider nsw                       # Central Station, Sydney
+co maps route "UNSW" "Town Hall" --mode transit --provider nsw --arrive 15:00
+```
+
+| `--provider` | Where | Key | Terms |
+|---|---|---|---|
+| `kmb` | Hong Kong: KMB and Long Win buses | none | free to reuse, also commercially, with credit to DATA.GOV.HK and the bus companies |
+| `nsw` | New South Wales: buses, trains, metro, ferries, light rail | `TFNSW_API_KEY`, free | Creative Commons Attribution; 60,000 requests a day, 5 a second |
+| `google` | `route` only, many cities | `GOOGLE_MAPS_API_KEY` | billed to that key's project |
+
+For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://opendata.transport.nsw.gov.au), add an application that includes Trip Planner APIs, and save its key with `co env set TFNSW_API_KEY <key> --secret`.
+
+- **Live or scheduled:** every time says which it is. `live` is an estimate for a vehicle that is being tracked. `scheduled` is only the timetable. Google does not say whether its times are live, so they are all marked `scheduled`.
+- **When to leave:** `leave_at` counts the walk to the stop. With `--arrive` it is the latest departure that can still be caught and is in time. If there is none, the answer says so and gives the first arrival when leaving now.
+- **Whose 15:00:** `nsw` reads `--arrive 15:00` as Sydney time, wherever this computer is. `google` reads it in this computer's time zone. A time that has passed today means tomorrow. `2027-01-05T15:00+08:00` is never misread.
+- **The end of a line:** KMB also lists buses that end at the stop you ask about. `to` is then the stop itself.
+- **Not here yet:** where a bus is on the map, and other cities' live buses.
+
+[KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
