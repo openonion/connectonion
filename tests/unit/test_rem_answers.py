@@ -67,6 +67,41 @@ def test_only_what_the_owner_answered_himself_is_read_and_only_when_something_is
     assert len(json.loads((root / 'work/t2/answers.json').read_text(encoding='utf-8'))) == 2
 
 
+def todo(root, question, answer='', title='Quinn Ash', who='owner', **ask):
+    """A question on the To Do page, answered there."""
+    from connectonion.rem import task_records
+    task = task_records.create(root, title, who='rem')
+    history = [task_records._history_line(None, 'rem', 'ask', {'q': 'q1', 'text': question, **ask})]
+    if answer:
+        history.append(task_records._history_line(None, who, 'answer', {'q': 'q1', 'value': answer}))
+    task_records._save(root, {**task, 'history': [*task['history'], *history]})
+
+
+def test_an_answer_on_the_to_do_page_counts_like_one_given_to_an_agent(root):
+    answered(root, 'Send Mira the slides?', 'Yes')
+    todo(root, 'Remind Quinn about the signed form?', 'Yes, and always after a week')
+    rows = answers.given(root)
+    assert [(row['question'], row['answer']) for row in rows if 'Quinn' in row['question']] == [
+        ('Quinn Ash: Remind Quinn about the signed form?', 'Yes, and always after a week')]
+    assert len(rows) == 2 and answers.given(root) == rows
+
+    rule = 'Quinn may be reminded about a promised form after a week.'
+    which = f"a{[row['key'] for row in rows].index(next(r['key'] for r in rows if 'Quinn' in r['question'])) + 1}"
+    assert night(root, {'rule': rule, 'answers': [which]})['rules'] == [rule]
+    assert night(root) is None    # read once
+
+
+@pytest.mark.parametrize('ask, answer, who', [
+    ({'question': 'Which day?'}, '', 'owner'),                                   # still open
+    ({'question': 'Which day?'}, 'Friday', 'bots/planner'),                      # somebody else's answer
+    ({'question': 'Allow bash once?', 'request': 'r1'}, 'Approve once', 'owner'),  # a yes to one command
+    ({'question': 'Which clinic? [sensitive]'}, 'The one in town', 'owner'),
+    ({'question': 'What is the password for the router?'}, 'hunter22', 'owner')])
+def test_what_is_open_private_a_secret_or_not_his_teaches_nothing(root, ask, answer, who):
+    todo(root, ask.pop('question'), answer, who=who, **ask)
+    assert answers.given(root) == [] and night(root) is None
+
+
 def test_a_round_offers_the_answers_once(root):
     answered(root, 'Send Mira the slides?', 'Yes')
     cursor = {'phase': 'sync'}

@@ -1,7 +1,7 @@
 """The night turns what the owner answered his agents into rules the Trust Agent goes by (#4163, step 2).
 
 `ask_user` keeps each question and who answered it in the agent's record (`approvals.jsonl`, `path: ask`), beside the
-notebook. When the owner himself answered something new, one model turn reads his latest answers and proposes rules;
+notebook. A question on the To Do page keeps its answer in the task's own history (#4165). When the owner himself answered something new, one model turn reads his latest answers and proposes rules;
 code writes them under one heading of the notebook's `policy.md`, which the judge reads for every question.
 
 The model only proposes. Code keeps a rule when it rests on answers that are really his, and refuses one about what
@@ -31,15 +31,38 @@ def _norm(text: str) -> str:
     return re.sub(r'\s+', ' ', str(text)).strip()
 
 
+def _row(at: str, question, answer: str) -> dict:
+    key = hashlib.sha256(json.dumps([at, question, answer]).encode()).hexdigest()[:12]
+    return {'key': key, 'at': at, 'question': _norm(question or ''), 'answer': answer}
+
+
+def _on_todo(root: Path):
+    """What he answered on the To Do page or in a Bot's chat. A runtime approval is a yes to one command, and a
+    private question or one about a secret is his alone: none of them is offered."""
+    from .tags import privacy_marks
+    from .task_records import listing
+    for task in listing(root):
+        asked = {}
+        for event in task['history']:
+            fields = dict(event['keys'])
+            if event['verb'] == 'ask':
+                asked[fields.get('q')] = fields
+            elif event['verb'] == 'answer' and event['who'] == 'owner':
+                ask, answer = asked.get(fields.get('q'), {}), _norm(fields.get('value') or '')
+                question = f"{task['title']}: {ask.get('text', '')}"
+                if answer and ask.get('text') and not ask.get('request') \
+                        and not privacy_marks(question) and not judge.asks_for_a_secret(question):
+                    yield _row(event['at'], question, approvals._redact(answer))
+
+
 def given(root: Path) -> list[dict]:
-    """The owner's own answers, oldest first. The record is the agent's, in the folder the notebook is in."""
+    """The owner's own answers, oldest first: the agent's record, in the folder the notebook is in, and To Do."""
     found = []
     for row in approvals.read(Path(root).parent, last=100_000):
         answer = _norm(row.get('answer') or '')
         if row.get('path') == 'ask' and row.get('by') == 'owner' and answer and answer != '(not kept)':
-            key = hashlib.sha256(json.dumps([row['ts'], row.get('args'), answer]).encode()).hexdigest()[:12]
-            found.append({'key': key, 'at': row['ts'], 'question': _norm(row.get('args') or ''), 'answer': answer})
-    return found[-LATEST:]
+            found.append(_row(row['ts'], row.get('args'), answer))
+    return sorted([*found, *_on_todo(root)], key=lambda row: datetime.fromisoformat(row['at']))[-LATEST:]
 
 
 def waiting(root: Path) -> list[dict]:
