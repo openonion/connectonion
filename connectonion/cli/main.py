@@ -1998,7 +1998,7 @@ def report(
     text: str = typer.Argument(..., help="What you did, the result, and any links; or why you could not"),
     file: Optional[Path] = typer.Option(None, "--file", exists=True, dir_okay=False, help="A file to send with it"),
 ):
-    """Experimental: report the result of a task you were sent, to the agent that sent it.
+    """Experimental: Sends the result of a task you were given to the agent that gave it.
 
     The task names the exact line to run. The report goes to that agent's inbox and nowhere else. Run it again
     to add a later result. Problems: aaron@openonion.ai."""

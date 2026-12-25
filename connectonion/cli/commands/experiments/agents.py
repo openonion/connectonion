@@ -17,7 +17,7 @@ def _group(name: str, who: str, setup: str, example: str) -> typer.Typer:
 
     return typer.Typer(
         cls=_OneSuggestion, no_args_is_help=True,
-        help=f"Experimental: give a task to {who} and get its report back. Setup: {setup}. "
+        help=f"Experimental: give a task to {who} and get its report back. Sends only with send. Setup: {setup}. "
              f"Problems: {CONTACT} or {ISSUES}.",
         short_help=f"Experimental: give a task to {who} and get its report back.",
         epilog=f"Example: co {name} {example}",
@@ -26,7 +26,7 @@ def _group(name: str, who: str, setup: str, example: str) -> typer.Typer:
 
 grokbot_app = _group("grokbot", "your Grok Bot",
                      "co env set GROKBOT_EMAIL you+co@mail.grokbot.com, and a routine in Grok that runs on mail from "
-                     "this agent's address (docs/cli/personal-agents.md)", 'send "Summarise today\'s open PRs"')
+                     "this agent's address (docs/cli/personal-agents.md)", 'send "Summarise the open PRs"')
 muse_app = _group("muse", "your Muse (Meta)",
                   "co env set MUSE_EMAIL <its @muse.ai address>, and add the address you send from in Muse",
                   'send "Find three dentists open on Saturday"')
@@ -41,7 +41,7 @@ def _new(text: str) -> dict:
     if not text.strip():
         raise ExperimentError("The task is empty. Next: put what you want done in quotes")
     if not load_api_key():
-        raise ExperimentError("This machine has no co identity for the report to come back to. Next: co init --yes")
+        raise ExperimentError("This machine has no agent identity for the report to come back to. Next: co init --yes")
     return tasks.new(text)
 
 
@@ -69,13 +69,13 @@ def _optional(name: str):
     return setting(name)
 
 
-@grokbot_app.command("send", epilog='Examples: co grokbot send "Summarise today\'s open PRs"  |  '
+@grokbot_app.command("send", epilog='Examples: co grokbot send "Summarise the open PRs"  |  '
                                     'co grokbot send "Check the deploy" --to you+ops@mail.grokbot.com')
 def grokbot_send(
     task: str = typer.Argument(..., help="What the Bot should do, in words"),
     to: str = typer.Option(None, "--to", help="Another alias of your Bot address, for another Bot or routine"),
 ):
-    """Send one task. It is mailed from this agent's address to GROKBOT_EMAIL.
+    """Sends one task, by mail from this agent's address to GROKBOT_EMAIL.
 
     When GROKBOT_WEBHOOK_URL and GROKBOT_WEBHOOK_KEY are saved, it goes to that routine's webhook instead,
     unless --to names an address."""
@@ -100,7 +100,7 @@ def muse_send(
     via: str = typer.Option("auto", "--via", help="Send from: gmail, outlook, agent (this agent's address), or auto: "
                                                   "your own connected mailbox, else the agent's"),
 ):
-    """Mail one task to MUSE_EMAIL. Muse acts only on mail from an address you added and verified there."""
+    """Sends one task by mail to MUSE_EMAIL. Muse acts only on mail from an address you added and verified there."""
     if via not in ("auto", "gmail", "outlook", "agent"):
         raise ExperimentError("--via is gmail, outlook, agent or auto.")
     _mail(task, key("MUSE_EMAIL"), via)
@@ -124,7 +124,7 @@ def cue_send(
     agent: str = typer.Argument(..., help="The agent's task_id from co cue ls, or agent-default-main_task"),
     task: str = typer.Argument(..., help="What the agent should do, in words"),
 ):
-    """Send one task to an agent's main conversation."""
+    """Sends one task to an agent's main conversation."""
     from ....handoff import tasks
 
     key("MANUS_API_KEY")
