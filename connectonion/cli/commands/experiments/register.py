@@ -19,6 +19,7 @@ from .notes import airtable_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 
 APPS = {
@@ -42,6 +43,8 @@ APPS = {
     "dropbox": dropbox_app,
     "figma": figma_app,
     "shopify": shopify_app,
+    "elevenlabs": elevenlabs_app,
+    "minimax": minimax_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,

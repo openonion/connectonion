@@ -82,6 +82,8 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#sharepoint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sharepoint.svg" width="80" height="80" alt="SharePoint" title="SharePoint · co sharepoint"></a>
 <a href="docs/cli/experimental-integrations.md#dropbox"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dropbox.svg" width="80" height="80" alt="Dropbox" title="Dropbox · co dropbox"></a>
 <a href="docs/cli/experimental-integrations.md#figma"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/figma.svg" width="80" height="80" alt="Figma" title="Figma · co figma"></a>
+<a href="docs/cli/experimental-integrations.md#elevenlabs"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/elevenlabs.svg" width="80" height="80" alt="ElevenLabs" title="ElevenLabs · co elevenlabs"></a>
+<a href="docs/cli/experimental-integrations.md#minimax"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/minimax.svg" width="80" height="80" alt="MiniMax" title="MiniMax · co minimax"></a>
 <a href="docs/cli/experimental-integrations.md#airtable"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/airtable.svg" width="80" height="80" alt="Airtable" title="Airtable · co airtable"></a>
 <a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a></p>
 
