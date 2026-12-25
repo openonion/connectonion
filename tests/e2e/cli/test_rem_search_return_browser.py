@@ -99,3 +99,54 @@ def test_explicit_shortcut_from_work(notebook):
         assert field.input_value() == "jk?"
         assert not page.locator("#shortcuts").count()
         browser.close()
+
+
+@pytest.mark.parametrize("width", [375, 960])
+@pytest.mark.parametrize("leave", ["back", "clear", "escape"])
+def test_search_from_person_preserves_the_directory(notebook, width, leave):
+    from patchright.sync_api import sync_playwright
+
+    with sync_playwright() as api:
+        browser = api.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": width, "height": 812}, has_touch=width < 500)
+        page.set_default_timeout(3000)
+        page.goto(notebook + "#c=people")
+        page.locator('#main a[href*="people%2F"]').filter(has_text="Mara").first.click()
+        page.locator("#main.reading").wait_for()
+        person = page.url
+        if width < 500:
+            page.locator("#phone-search .tab-search").tap()
+        else:
+            page.keyboard.press("/")
+        field = page.locator("#q")
+        field.fill("Mar")
+        page.wait_for_url(notebook + "#q=Mar")
+        field.fill("Mara")
+        field.press("Enter")
+        page.wait_for_url(notebook + "#q=Mara")
+        if leave == "back":
+            page.go_back()
+        elif leave == "clear":
+            page.locator("#q-clear").click()
+        else:
+            field.press("Escape")
+        page.wait_for_url(person)
+        page.locator("#main.reading").wait_for()
+        assert field.input_value() == ""
+        page.go_back()
+        page.wait_for_url(notebook + "#c=people")
+        browser.close()
+
+
+def test_clear_bookmarked_search_stays_in_reader(notebook):
+    from patchright.sync_api import sync_playwright
+
+    with sync_playwright() as api:
+        browser = api.chromium.launch(channel="chrome")
+        page = browser.new_page()
+        page.set_default_timeout(3000)
+        page.goto(notebook + "#q=Mara")
+        page.locator("#q-clear").click()
+        page.wait_for_url(notebook + "#view=memory")
+        page.locator("#main .hub").wait_for()
+        browser.close()
