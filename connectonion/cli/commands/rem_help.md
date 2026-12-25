@@ -1069,6 +1069,15 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          window end so rolling 5h quotas stay clean for daytime work);
                                          compare nights with co rem status
           schedule.timezone              Australia/Sydney
+          weather.place                  the city for the calendar's weather: a name, or 31.2,121.4 for a
+                                         small place; empty is your timezone's city, off asks nobody
+          weather.provider               who the forecast comes from. Whether its terms fit your use is
+                                         your call:
+                                         met-norway (default): free for any use, commercial too, with
+                                         credit (CC BY 4.0); outside the Nordic countries it gives
+                                         millimetres of rain, not a chance of rain
+                                         open-meteo: the free service is for non-commercial use, under
+                                         10,000 calls a day; gives a chance of rain everywhere
           notify.channel                 none (default) | telegram | lark | whatsapp | email
           notify.target                  your own chat ID or personal email address
           limits.workers                 16: concurrent pages for init and investigate CATEGORY

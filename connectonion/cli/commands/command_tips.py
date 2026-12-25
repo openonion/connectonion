@@ -117,6 +117,17 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co ros topics": "co ros read <topic>",
+    "co ros read": HANDLER,           # the message is the answer
+    "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
+    "co ros actions": "co ros goal <action> '<goal>'",
+    "co ros goal": HANDLER,           # the preview names --yes; a goal that failed names what to read or stop
+    "co ros drive": HANDLER,
+    "co ros stop": HANDLER,           # what was stopped is the answer
+    "co screen windows": "co screen shot --window <id>",
+    "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
+    "co screen record": HANDLER,      # in the background it names co screen stop
+    "co screen stop": HANDLER,        # the video is the answer
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
@@ -222,6 +233,9 @@ NEXT = {
     "co imessage chats": HANDLER,
     "co imessage log": "co imessage ls",
     "co imessage consume": "co imessage ls",
+    "co imessage recent": HANDLER,  # names the newest chat it listed
+    "co imessage read": HANDLER,
+    "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
@@ -469,6 +483,8 @@ NEXT = {
     # co vault: the first entry that can be filled, or the tab that was signed in.
     "co vault find": HANDLER,
     "co vault fill": HANDLER,
+    # co mujoco: the same command line with the caller's own simulation file in it.
+    "co mujoco *": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,
@@ -501,6 +517,7 @@ NEXT = {
     "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
+    "co zapier *": HANDLER,  # each step names the next with the app filled in; a run prints Zapier's answer
 }
 
 
@@ -567,9 +584,14 @@ def print_next_step(path: str) -> None:
         tip = next_step_for(path)
     except KeyError:
         return          # the coverage test, not the user, reports this
-    if not tip:
-        return
-    _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
+    if tip:
+        say_next(tip)
+
+
+def say_next(tip: str) -> None:
+    """A handler's own `Next:` line, on stderr like the table's: stdout stays one JSON object."""
+    if success_tips_enabled():
+        _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
 
 
 # What `co status` teaches, one per run. Each names a command, not a page:

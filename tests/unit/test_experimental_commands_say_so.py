@@ -19,8 +19,10 @@ def listing():
     result = CliRunner().invoke(cli_main.app, ["--help"], env={"COLUMNS": "200"})
     rows = {}
     for line in result.output.splitlines():
-        words = re.sub(r"\x1b\[[0-9;]*m", "", line).replace("│", " ").split()
-        if len(words) > 1:
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        words = plain.replace("│", " ").split()
+        # A long description wraps, and its second line can start with a command's name, such as watch.
+        if len(words) > 1 and not re.match(r"│ {3,}", plain):
             rows.setdefault(words[0], line)
     return rows
 

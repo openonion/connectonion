@@ -150,6 +150,12 @@ whatsapp = [
 rem = [
     "openpyxl>=3.1.0",
 ]
+# The physics simulator behind `co mujoco`. An extra because it is about 110 MB with numpy,
+# and only people who work on robots want it. Tried with 3.3.0, 3.5.0, 4.0.0 and 4.2.0.
+mujoco = [
+    "mujoco>=3.3,<5",
+    "numpy>=1.26",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -157,6 +163,8 @@ wiki = [
 dev = [
     # The rem extra, so the spreadsheet tests run rather than skip.
     "openpyxl>=3.1.0",
+    # The mujoco extra, for the same reason.
+    "mujoco>=3.3,<5",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",

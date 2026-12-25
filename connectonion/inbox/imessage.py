@@ -1,7 +1,7 @@
 """
 Purpose: iMessage as an inbox (experimental, macOS only) — `co imessage listen` polls the local Messages database and writes each new message to ~/.co/inbox/imessage; replies go out through the Messages app
 LLM-Note:
-  Dependencies: imports from [json, os, sqlite3, subprocess, sys, time, pathlib, inbox/__init__.py (ListenerStopped), inbox/store.py] | imported by [inbox/__init__.py via provider()] | tested by [tests/unit/test_inbox_imessage.py]
+  Dependencies: imports from [json, os, sqlite3, subprocess, sys, time, pathlib, inbox/__init__.py (ListenerStopped), inbox/store.py] | imported by [inbox/__init__.py via provider(), inbox/imessage_history.py] | tested by [tests/unit/test_inbox_imessage.py]
   Data flow: run(inbox) → every CO_IMESSAGE_EVERY seconds: SELECT message rows with ROWID > the saved cursor from ~/Library/Messages/chat.db (opened read-only) → incoming rows → to_message() → inbox.deliver(); the owner's own rows → inbox.record_own() → cursor saved after the batch | send() → osascript with Messages' AppleScript, text and recipient passed as `on run argv` arguments → the new message's guid, read back from chat.db
   State/Effects: reads CO_IMESSAGE_DB (default ~/Library/Messages/chat.db) and CO_IMESSAGE_EVERY | never writes to chat.db: the URI is mode=ro | writes imessage-cursor.json in the inbox directory (the last ROWID handled) and connection.json on every transition | a first listen starts from the newest message, so years of history are not queued | send() runs osascript, which can launch Messages and makes macOS ask once for Automation permission
   Integration: message ids are message.guid (globally unique); chat ids are chat.guid (`iMessage;-;+61…` direct, `iMessage;+;chat…` group, `any;-;…` on newer macOS), which `send` takes back with `chat id`; a bare phone number or email is sent to that participant of the iMessage account | text falls back to the NSString inside attributedBody, where newer macOS keeps it | Tapbacks, edits and group events (associated_message_type, item_type) are not messages and are skipped | a group message is queued with mentioned=false, so a host.yaml listen with the default mention_only never answers a group as the owner
@@ -175,7 +175,7 @@ class IMessage:
         except PermissionError:
             return [self._no_access()]
         try:
-            with self._connect() as db:
+            with self.connect() as db:
                 db.execute("SELECT ROWID FROM message LIMIT 1").fetchall()
         except sqlite3.DatabaseError as exc:
             if "no such table" in str(exc) or "not a database" in str(exc):
@@ -242,7 +242,7 @@ class IMessage:
                 sleep(every)
 
     def _round(self, inbox: Inbox, cursor: int, own: set, raw: bool) -> int:
-        with self._connect() as db:
+        with self.connect() as db:
             rows = self._rows_after(db, cursor)
             if not rows:
                 newest = self._newest(db)
@@ -284,6 +284,12 @@ class IMessage:
             inbox.log(f"received {message.id} chat={message.chat} sender={message.sender}")
 
     def _rows_after(self, db, cursor: int) -> list:
+        return self.rows(db, "m.ROWID > ? GROUP BY m.ROWID ORDER BY m.ROWID LIMIT ?", (cursor, BATCH))
+
+    @staticmethod
+    def rows(db, where: str, params) -> list:
+        """The message rows to_message() reads. Shared with imessage_history, so
+        a message reads the same whether it just arrived or is years old."""
         present = {r[1] for r in db.execute("PRAGMA table_info(message)")}
         picked = ", ".join(f"m.{c}" if c in present else f"NULL AS {c}" for c in _COLUMNS)
         query = (f"SELECT m.ROWID AS ROWID, {picked}, h.id AS handle, c.guid AS chat_guid, "
@@ -291,9 +297,8 @@ class IMessage:
                  "FROM message m "
                  "LEFT JOIN handle h ON h.ROWID = m.handle_id "
                  "LEFT JOIN chat_message_join j ON j.message_id = m.ROWID "
-                 "LEFT JOIN chat c ON c.ROWID = j.chat_id "
-                 "WHERE m.ROWID > ? GROUP BY m.ROWID ORDER BY m.ROWID LIMIT ?")
-        return db.execute(query, (cursor, BATCH)).fetchall()
+                 f"LEFT JOIN chat c ON c.ROWID = j.chat_id WHERE {where}")
+        return db.execute(query, params).fetchall()
 
     def to_message(self, row, *, db=None, raw: bool = False) -> Optional[Message]:
         """One chat.db row as a Message, or None for what is not a message:
@@ -304,7 +309,7 @@ class IMessage:
         # U+FFFC is where an attachment sits in the text; alone, it is no words.
         text = text.replace("\ufffc", "").strip()
         kind = "text"
-        attachments = self._attachments(db, row["ROWID"]) if db is not None and row["cache_has_attachments"] else []
+        attachments = self.attachments(db, row["ROWID"]) if db is not None and row["cache_has_attachments"] else []
         if attachments:
             kind = next((k for prefix, k in _KINDS if (attachments[0].get("mime") or "").startswith(prefix)),
                         "document")
@@ -336,7 +341,7 @@ class IMessage:
         )
 
     @staticmethod
-    def _attachments(db, rowid: int) -> list:
+    def attachments(db, rowid: int) -> list:
         rows = db.execute(
             "SELECT a.filename, a.mime_type, a.transfer_name FROM attachment a "
             "JOIN message_attachment_join j ON j.attachment_id = a.ROWID WHERE j.message_id = ?",
@@ -406,7 +411,7 @@ class IMessage:
         deadline = time.monotonic() + SENT_LOOKUP_SECONDS
         while True:
             try:
-                with self._connect() as db:
+                with self.connect() as db:
                     for row in db.execute("SELECT guid, text, attributedBody FROM message "
                                           "WHERE ROWID > ? AND is_from_me = 1 ORDER BY ROWID", (before,)):
                         if (row["text"] or decode_attributed_body(row["attributedBody"]) or "") == text:
@@ -438,7 +443,7 @@ class IMessage:
 
     # ---- the database ------------------------------------------------------
 
-    def _connect(self):
+    def connect(self):
         """chat.db, read-only. mode=ro: nothing here can write Messages' history.
         closing(), because sqlite3's own `with` commits and never closes."""
         db = sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True, timeout=5)
@@ -447,7 +452,7 @@ class IMessage:
 
     def _newest(self, db=None) -> int:
         if db is None:
-            with self._connect() as db:
+            with self.connect() as db:
                 return self._newest(db)
         return int(db.execute("SELECT COALESCE(MAX(ROWID), 0) FROM message").fetchone()[0])
 
