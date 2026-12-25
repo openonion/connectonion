@@ -199,3 +199,31 @@ async def test_the_network_log_leaves_out_what_a_sign_in_sent():
     await log._on_failed(Request(during), "another tab")
     assert log._by_tab["billing"][-1]["req_body"] == f"password={SECRET}"
     assert log._by_tab["another tab"][0]["req_body"] == f"password={SECRET}"
+
+
+@pytest.mark.asyncio
+async def test_sign_in_survives_clock_skew_and_late_redirects():
+    import time
+    from urllib.parse import quote_plus
+
+    log = NetworkLog()
+    handlers = {}
+    log.attach(SimpleNamespace(on=handlers.__setitem__), "billing")
+    log.har_start("billing", "all")
+    post = Request(time.time() + 120)
+    post.post_data = "pw=" + quote_plus(SECRET)
+    post.redirected_from = None
+    with log.leaving_out_bodies("billing"):
+        handlers["request"](post)
+    redirect = Request(time.time() - 120)
+    redirect.redirected_from = post
+    redirect.url = redirect.failure = "https://example.org/" + quote_plus(SECRET)
+    handlers["request"](redirect)
+    await log._on_finished(post, "billing")
+    await log._on_failed(redirect, "billing")
+    assert len(log._by_tab["billing"]) == 2
+    assert len(log._har["billing"]["entries"]) == 2
+    for record in log._by_tab["billing"]:
+        assert record["req_body"] == record["url"] == LEFT_OUT
+    for value in (SECRET, quote_plus(SECRET)):
+        assert value not in repr((log._by_tab, log._har))
