@@ -2749,7 +2749,13 @@ def make_rem_app(factory):
                 value.pop("translation_coverage", None)
                 value.pop("schedule_window", None)
                 value.pop("auto_upgrade", None)
-            return value, status_next(value)
+            next_step = status_next(value)
+            if value.get("configured"):
+                from ...rem.attention import attention
+                found = attention(root, str(value.get("state", "")), next_step)
+                next_step = found["attention"][0]["next"] if found["attention"] else next_step
+                value.update(found, attention=[{**item, "next": _next(ctx, item["next"])} for item in found["attention"]])
+            return value, next_step
         from ...rem.tags import held
         # The card asks for the run logs, the queues and the census again after
         # `status` returns; one hold across both reads the notebook once (#3514).
