@@ -52,7 +52,7 @@ Research them as an OSINT analyst would: career, prior employers and what they d
 ## What to produce
 
 Follow `rem-page-person` exactly, the lead above `Facts` included:
-`co rem list people --aliases` reads its headings and labels. **`Open threads`
+`co rem search --in people --aliases` reads its headings and labels. **`Open threads`
 is mandatory**: who owes what, since when.
 
 **Insight, three shapes plus labelled inference** (never copy these facts):

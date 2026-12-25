@@ -231,7 +231,7 @@ It is where a thin page becomes honest instead of short.
 
 A stage handed this shape with notes beside the headings wrote
 `## Our relationship          state and shape, not a log` into a real page, and
-`co rem list people --aliases` then found no `Our relationship` at all. The
+`co rem search --in people --aliases` then found no `Our relationship` at all. The
 `Contact` labels are read back the same way: a renamed label is an invisible
 one, and the next batch meets the person as a stranger.
 

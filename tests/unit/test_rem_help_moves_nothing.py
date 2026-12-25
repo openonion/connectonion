@@ -38,7 +38,7 @@ def test_a_real_command_still_carries_the_notebook_over(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     old = _old_notebook(tmp_path)
-    CliRunner().invoke(app, ["rem", "list", "people"])
+    CliRunner().invoke(app, ["rem", "search", "--in", "people"])
     assert not old.exists() and (tmp_path / ".co" / "rem" / "people" / "someone.md").is_file()
 
 

@@ -19,10 +19,8 @@ Run the night's work now
   catchup       Do a whole night's work now, or one stage of it: --only collect, abstract, translate or tag.
 Read
   open          Browse the notebook in your browser.
-  list          List pages in a category (people, projects, orgs, skills).
   show          Print one page.
-  search        Find text across pages. No model.
-  decisions     Count decision and principle pages and decisions waiting. No model.
+  search        Find text across pages, or list a kind of page: people, projects, decisions, principles. No model.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
@@ -64,9 +62,9 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
-              reflections, propose, review, capture, projects, policy, headlines,
+              propose, review, capture, projects, policy, headlines,
               privacy-migrate)
-Old names:    collect, abstract, translate, tag, deepen, enrich, muse, unfinished, people, daily, subscriptions,
+Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
               print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
@@ -619,20 +617,6 @@ Next:     co rem investigate people --source NAME --new
 Back:     co rem --help
 ```
 
-## co rem list
-
-```
-List pages in one category, or every category with its count. Read-only.
-
-Usage:    co rem list [people|projects|orgs|skills|notes] [--aliases | --review]
-Example:  co rem list people --aliases
-          --aliases shows each person's addresses and other names.
-          --review  shows the addresses held back: no name, and you never wrote
-                    to them. A reply, a name, or investigating one brings it back.
-Next:     co rem show PAGE
-Back:     co rem --help
-```
-
 ## co rem show
 
 ```
@@ -656,11 +640,22 @@ Back:     co rem --help
 ## co rem search
 
 ```
-Find text across pages, case-insensitive. Exact text, not meaning. No model.
+Find text across pages, or list pages when you give no words. Exact text, not meaning. No model.
+Look here before you ask the owner: decisions and principles hold what they settled before.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
+Usage:    co rem search [TEXT] [--in KIND] [--mail]
+          co rem search [--in KIND]                         every kind with its count, or one kind's pages
+          co rem search --in people [--aliases | --review | --table]
 Example:  co rem search "term sheet" --in people
+          co rem search "pricing" --in decisions
+          co rem search --in principles
           co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+          --in       people, projects, orgs, skills, notes, decisions, knowledge, principles or devices
+          --aliases  each person's addresses and other names
+          --review   the addresses held back: no name, and you never wrote to them.
+                     A reply, a name, or investigating one brings it back.
+          --table    people with company, role, email, last contact and what is open;
+                     narrow it with --company NAME and --open, order it with --sort FIELD
 Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
@@ -1166,8 +1161,7 @@ Manage pages
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
 Experimental: corrections and questions (#1611, #1609)
-  reflect       Record a correction, a change, or a reflection about a page.
-  reflections   Read the records for a page, or write a compact copy of them.
+  reflect       Record a correction, a change, or a reflection about a page, or read what is recorded.
   propose       Save a question about a page, or a possible link between two pages.
   review        Answer the saved questions and links.
 Experimental: session capture (#1520)
@@ -1544,7 +1538,7 @@ Effects:  Reads enabled local coding sources and writes sessions/ pages and priv
           with the configured runner; failed batches are left for next time. Usage is in rem logs.
 Output:   Imported, updated and unchanged pages; skipped files by reason; seconds.
           With --summarise, a summary report (under "summary" in JSON).
-Next:     co rem list sessions
+Next:     co rem search --in sessions
 Back:     co rem import --help
 ```
 
@@ -1595,7 +1589,7 @@ Reads Skill files. Does not run them, does not read mail. No model.
 Usage:    co rem map-skills [--skills-dir DIR]...
 Example:  co rem map-skills --skills-dir ~/.claude/skills
           --skills-dir  read these folders instead of the defaults (repeatable)
-Next:     co rem list skills
+Next:     co rem search --in skills
 Back:     co rem advanced --help
 ```
 
@@ -1635,7 +1629,7 @@ Example:  co rem person wxid_example123 --not-person
 Effects:  Writes one line to .state/people-marks.txt. Undo with --reset.
 JSON:     co rem --json person HANDLE, with one of the three choices
           Prints one {"ok", "data", "next"} result.
-Next:     co rem list people
+Next:     co rem search --in people
 Back:     co rem advanced --help
 ```
 
@@ -1664,31 +1658,22 @@ kept as an attributed record, not written into the page. The next investigate
 or sync of that page reads it as evidence, weighed against the rest; it is not
 obeyed as an instruction.
 
-Usage:    co rem reflect PAGE STATEMENT --author NAME --basis TEXT
+Usage:    co rem reflect [PAGE] [--compact]   (read the records of one page, or of every page)
+          co rem reflect PAGE STATEMENT --author NAME --basis TEXT
                           [--kind reflection|correction|change] [--previous TEXT]
                           [--applies WHEN] [--source ID]... [--supersedes RECORD]...
 Example:  co rem reflect people/mei-lin.md "Mei now leads partnerships" \
             --kind change --author "Sam" --basis "told me on a call" --applies 2026-09-20
-          --author      who is asserting it (required)
-          --basis       why it is believed (required)
+          --author      who is asserting it (required with a STATEMENT)
+          --basis       why it is believed (required with a STATEMENT)
+          --compact     without a STATEMENT: write a smaller copy that loses nothing;
+                        the original records are never deleted
           --previous    what the page said before, for a correction
           --applies     from when it is true
           --source      a source id that supports it (repeatable)
           --supersedes  an earlier record of this page that it replaces (repeatable)
 Effects:  Writes one record under .state/reflections/. The page itself is unchanged.
 Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
-```
-
-## co rem reflections
-
-```
-Read the records kept for a page, or for every page. --compact writes a smaller
-copy that loses nothing; the original records are never deleted. No model.
-
-Usage:    co rem reflections [PAGE] [--compact]
-Example:  co rem reflections people/mei-lin.md
-Next:     co rem reflect PAGE STATEMENT --author NAME --basis TEXT
 Back:     co rem advanced --help
 ```
 
@@ -1725,21 +1710,6 @@ Next:     co rem review
 Back:     co rem advanced --help
 ```
 
-## co rem decisions
-
-```
-Count your decision and principle pages and the supported captured decisions waiting to be written.
-Reads the decisions already on session and project pages. No model; no files written.
-Waiting counts only lines with a verbatim quote and a bound original source, excluding known authorship contradictions.
-
-Usage:    co rem decisions
-Example:  co rem decisions
-Output:   Decision pages, principle pages, decisions waiting, N to retry and skipped captures by reason, then the next command.
-Effects:  Reads notebook pages and saved progress. No model; no writes.
-Next:     co rem catchup --only abstract
-Back:     co rem --help
-```
-
 ## co rem catchup --only abstract
 
 ```
@@ -1753,7 +1723,7 @@ Output:   Decision, knowledge and principle counts, progress per round, and refu
 Effects:  Calls the model once per round. Writes reviewed pages under decisions/, knowledge/ and principles/.
           Existing knowledge pages can only gain clearly headed sections. Saves progress for the next run.
           Stops when no work remains or after two empty rounds in a row.
-Next:     co rem list decisions
+Next:     co rem search --in decisions
 Back:     co rem catchup --help
 ```
 

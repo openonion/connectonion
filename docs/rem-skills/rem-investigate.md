@@ -211,7 +211,7 @@ first source and patching with the rest loses that.
 ## What to produce
 
 - The person template's headings and `Contact` labels are read back by the
-  roster behind `co rem list people --aliases`; a renamed section is invisible
+  roster behind `co rem search --in people --aliases`; a renamed section is invisible
   and the next batch meets the person as a stranger again.
 - **`Open threads` mandatory.** From a real investigation: "the contract is still
   in draft, the listings are already co-hosted, and reported income is A$0

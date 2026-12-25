@@ -195,7 +195,7 @@ EMPTY = {
     'review': 'No review candidates waiting.',
     'people': 'No people mapped. Init can map connected mailboxes.',
     'reflections': 'No reflections recorded.',
-    'search': 'No matching pages. Try another phrase or browse the page list.',
+    'search': 'No pages found. Try another phrase, or run init to build the map.',
     'scan': 'No matching sources found in this window.',
 }
 

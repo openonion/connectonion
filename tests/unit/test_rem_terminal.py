@@ -146,10 +146,10 @@ def test_the_table_keeps_status_when_rows_differ(monkeypatch):
 def test_list_projects_prints_titles_with_the_path_beside_them(tmp_path):
     notebook = _projects(tmp_path)
     notebook.write("projects/atlas.md", notebook.read("projects/atlas.md").replace("# Atlas", "# Atlas Platform"))
-    lines = invoke(tmp_path, "list", "projects").output.splitlines()
+    lines = invoke(tmp_path, "search", "--in", "projects").output.splitlines()
     atlas = next(line for line in lines if "projects/atlas.md" in line)
     assert atlas.startswith("Atlas Platform") and atlas.index("Atlas Platform") < atlas.index("projects/atlas.md")
-    assert json.loads(invoke(tmp_path, "--json", "list", "projects").stdout)["data"][0].startswith("projects/")
+    assert json.loads(invoke(tmp_path, "--json", "search", "--in", "projects").stdout)["data"][0].startswith("projects/")
 
 
 # ------------------------------------------------ #10: what waits on you, the budget, the last run

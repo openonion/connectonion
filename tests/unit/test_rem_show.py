@@ -60,5 +60,5 @@ def test_show_missing_name_says_which_page_kinds_were_searched(tmp_path):
     text = payload["data"]
     assert '"harbour"' in text
     assert all(kind in text for kind in ("people", "projects", "orgs", "skills"))
-    assert 'Search names and paths with `co rem list`.' in text
-    assert payload["next"].endswith(" list")
+    assert 'Search names and paths with `co rem search`.' in text
+    assert payload["next"].endswith(" search")

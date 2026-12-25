@@ -543,7 +543,7 @@ def _resolve_page(notebook, selector, *, next_args=("list",)):
         rows = [path + "  " + ", ".join(people.get(path, {}).get("emails", [])) for path in matches]
         raise RemError(f'More than one page matches "{selector}". Use an exact path:\n' + "\n".join(rows))
     raise RemError(f'No page matches "{selector}" in people, projects, orgs, skills or topics. '
-                   f'Search names and paths with `co rem {shlex.join(next_args)}`.')
+                   f'Search names and paths with `co rem {shlex.join(spelled(next_args))}`.')
 
 
 def _interactive() -> bool:
@@ -1280,7 +1280,7 @@ def _install_upkeep(root, confirm, scheduler) -> dict:
 
 
 def _people_table(ctx, root, category, *, company, open_only, sort):
-    """`co rem list people --table`: rows from the index (#2067), most recent contact first."""
+    """`co rem search --in people --table`: rows from the index (#2067), most recent contact first."""
     from ...rem.files import RemError
     from ...rem.store import db_path, people_table
     if category != "people":
@@ -2426,17 +2426,35 @@ def make_rem_app(factory):
 
         _handle(ctx, operation, ["sources"])
 
-    @rem.command("list", cls=V("co rem list"))
-    def list_records(ctx: typer.Context, category: str = typer.Argument(""),
-                     aliases: bool = typer.Option(False, "--aliases"),
-                     review: bool = typer.Option(False, "--review"),
-                     table: bool = typer.Option(False, "--table", help="People as a table: company, role, email, "
-                                                "phone, last contact, mails, what is open"),
-                     company: str = typer.Option("", "--company", help="With --table: only this company"),
-                     open_only: bool = typer.Option(False, "--open", help="With --table: only people with "
-                                                    "something open"),
-                     sort: str = typer.Option("activity", "--sort", help="With --table: activity (default), name, company, role, "
-                                              "last_contact, mails or open_threads")):
+    @rem.command("show", cls=V("co rem show"))
+    def show_record(ctx: typer.Context, record: str = typer.Argument(...)):
+        from ...rem.files import CATEGORIES, Notebook, RemError, read_json, state_path
+        category = record.split("/")[0]
+        recovery = ["list", category] if category in CATEGORIES else ["list"]
+        def operation(root):
+            nonlocal category
+            page = record
+            if record == "me":
+                # The same owner `investigate me` uses; `show me` used to be
+                # read as a page called "me" and refused.
+                page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
+                if not page:
+                    raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
+                                    "name. Run `co rem init --name \"Your Name\"`")
+                category = page.split("/")[0]
+            elif not record.endswith(".md"):
+                from ...rem.mail_store import cited, written_out
+                if mail := cited(root, record):
+                    return written_out(mail), ["list"]
+                page = _resolve_page(Notebook(root), record)
+                category = page.split("/")[0]
+            from ...rem.merge import resolve
+            text = Notebook(root).read(resolve(root, page))
+            return text, (["investigate", record] if "Unknown" in text else ["list", category])
+        _handle(ctx, operation, recovery)
+
+    def list_pages(ctx, category="", *, aliases=False, review=False, table=False, company="", open_only=False, sort="activity"):
+        """`co rem search` without words: a category's pages, or every category with its count."""
         from ...rem.files import CATEGORIES, Notebook, RemError
         from ...rem.map import needs_review
 
@@ -2482,40 +2500,29 @@ def make_rem_app(factory):
             return None
         _handle(ctx, operation, ["list"], draw=drawn)
 
-    @rem.command("show", cls=V("co rem show"))
-    def show_record(ctx: typer.Context, record: str = typer.Argument(...)):
-        from ...rem.files import CATEGORIES, Notebook, RemError, read_json, state_path
-        category = record.split("/")[0]
-        recovery = ["list", category] if category in CATEGORIES else ["list"]
-        def operation(root):
-            nonlocal category
-            page = record
-            if record == "me":
-                # The same owner `investigate me` uses; `show me` used to be
-                # read as a page called "me" and refused.
-                page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
-                if not page:
-                    raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
-                                    "name. Run `co rem init --name \"Your Name\"`")
-                category = page.split("/")[0]
-            elif not record.endswith(".md"):
-                from ...rem.mail_store import cited, written_out
-                if mail := cited(root, record):
-                    return written_out(mail), ["list"]
-                page = _resolve_page(Notebook(root), record)
-                category = page.split("/")[0]
-            from ...rem.merge import resolve
-            text = Notebook(root).read(resolve(root, page))
-            return text, (["investigate", record] if "Unknown" in text else ["list", category])
-        _handle(ctx, operation, recovery)
-
     @rem.command("search", cls=V("co rem search"))
-    def search_records(ctx: typer.Context, query: str = typer.Argument(...),
+    def search_records(ctx: typer.Context, query: str = typer.Argument(""),
                        within: str = typer.Option("", "--in"),
                        old_type: str = typer.Option("", "--type"),
-                       mail: bool = typer.Option(False, "--mail")):
-        from ...rem.files import Notebook
+                       mail: bool = typer.Option(False, "--mail"),
+                       aliases: bool = typer.Option(False, "--aliases"),
+                       review: bool = typer.Option(False, "--review"),
+                       table: bool = typer.Option(False, "--table", help="People as a table: company, role, email, "
+                                                  "phone, last contact, mails, what is open"),
+                       company: str = typer.Option("", "--company", help="With --table: only this company"),
+                       open_only: bool = typer.Option(False, "--open", help="With --table: only people with "
+                                                      "something open"),
+                       sort: str = typer.Option("activity", "--sort", help="With --table: activity (default), name, company, role, "
+                                                "last_contact, mails or open_threads")):
+        from ...rem.files import Notebook, RemError
+        if not query and not mail:
+            return list_pages(ctx, within or old_type, aliases=aliases, review=review, table=table, company=company,
+                              open_only=open_only, sort=sort)
+
         def operation(root):
+            layout = next((flag for flag, on in (("--aliases", aliases), ("--review", review), ("--table", table)) if on), "")
+            if layout:
+                raise RemError(f"{layout} lists people and takes no words: co rem search --in people {layout}")
             if mail:
                 from ...rem.mail_store import search
                 found = search(root, query)
@@ -3613,26 +3620,34 @@ def make_rem_app(factory):
             return {"record": record, "created": made}, ["investigate", record, *sum((["--handle", h] for h in handle), [])]
         _handle(ctx, run, ["investigate"])
 
+    def reflection_records(ctx, subject, compact):
+        from ...rem.reflections import compress, records
+        _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
+                                  ["list"]), ["list"])
+
     @rem.command("reflect", cls=V("co rem reflect"))
-    def reflect(ctx: typer.Context, subject: str, statement: str,
-                author: str = typer.Option(..., "--author"),
-                basis: str = typer.Option(..., "--basis"),
+    def reflect(ctx: typer.Context, subject: str = typer.Argument("", metavar="PAGE"),
+                statement: str = typer.Argument("", metavar="STATEMENT"),
+                author: str = typer.Option("", "--author"),
+                basis: str = typer.Option("", "--basis"),
+                compact: bool = typer.Option(False, "--compact"),
                 previous: str = typer.Option("", "--previous"),
                 applies: str = typer.Option("", "--applies"),
                 kind: str = typer.Option("reflection", "--kind"),
                 source: List[str] = typer.Option([], "--source"),
                 supersedes: List[str] = typer.Option([], "--supersedes")):
+        if not statement:
+            if author or basis:
+                raise typer.BadParameter("--author and --basis go with a STATEMENT")
+            return reflection_records(ctx, subject, compact)
+        missing = [flag for flag, given in (("--author", author), ("--basis", basis)) if not given]
+        if missing or compact:
+            raise typer.BadParameter(f"A statement needs {' and '.join(missing)}" if missing else
+                                     "--compact reads the records and takes no STATEMENT")
         from ...rem.reflections import add
         _handle(ctx, lambda root: (add(root, subject, statement, author=author, basis=basis,
                  previous=previous, applies=applies, kind=kind, sources=source, supersedes=supersedes),
                  ["investigate", subject]), ["list"])
-
-    @rem.command("reflections", cls=V("co rem reflections"))
-    def reflection_records(ctx: typer.Context, subject: str = typer.Argument(""),
-                           compact: bool = typer.Option(False, "--compact")):
-        from ...rem.reflections import compress, records
-        _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
-                                  ["list"]), ["list"])
 
     @rem.command("propose", cls=V("co rem propose"))
     def propose_review(ctx: typer.Context, kind: str, subject: str, question: str,
@@ -3683,7 +3698,7 @@ def make_rem_app(factory):
     from .rem_projects import add_projects_app
     add_projects_app(rem, factory, _handle, _logged)
     from .rem_decisions import add_decisions_app
-    add_decisions_app(rem, factory, _handle)
+    add_decisions_app(rem, _handle, _moved)
     from .rem_import import add_import_app
     add_import_app(rem, factory, _handle)
     from .rem_fleet import add_fleet_app
@@ -3702,7 +3717,26 @@ def make_rem_app(factory):
             return pages, ["investigate", pages[0]["path"]] if pages else ["list"]
         _handle(ctx, operation, ["status"])
 
-    @rem.command("people", help="Old name for `co rem list people --aliases`; retained as a compatibility alias.")
+    @rem.command("list", help="Old name for `co rem search --in CATEGORY`; retained as a compatibility alias.")
+    def list_records(ctx: typer.Context, category: str = typer.Argument(""),
+                     aliases: bool = typer.Option(False, "--aliases"),
+                     review: bool = typer.Option(False, "--review"),
+                     table: bool = typer.Option(False, "--table"),
+                     company: str = typer.Option("", "--company"),
+                     open_only: bool = typer.Option(False, "--open"),
+                     sort: str = typer.Option("activity", "--sort")):
+        flags = [flag for flag, on in (("--aliases", aliases), ("--review", review), ("--table", table)) if on]
+        _moved(ctx, "list", ["list", *([category] if category else []), *flags])
+        list_pages(ctx, category, aliases=aliases, review=review, table=table, company=company,
+                   open_only=open_only, sort=sort)
+
+    @rem.command("reflections", help="Old name for `co rem reflect PAGE`; retained as a compatibility alias.")
+    def list_reflections(ctx: typer.Context, subject: str = typer.Argument(""),
+                         compact: bool = typer.Option(False, "--compact")):
+        _moved(ctx, "reflections", ["reflections", *([subject] if subject else []), *(["--compact"] if compact else [])])
+        reflection_records(ctx, subject, compact)
+
+    @rem.command("people", help="Old name for `co rem search --in people --aliases`; retained as a compatibility alias.")
     def list_people(ctx: typer.Context):
         _moved(ctx, "people", ["list", "people", "--aliases"])
         from ...rem.files import Notebook
@@ -3760,8 +3794,8 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map investigate headlines privacy-migrate catchup open list show search decisions start stop status exec next submit sources config models upgrade logs morning doctor history sync "
-             "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
-             "collect abstract translate tag deepen enrich muse unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+    order = ("init map investigate headlines privacy-migrate catchup open show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+             "advanced scan backfill map-skills stub merge person reflect propose review capture "
+             "collect abstract translate tag deepen enrich muse list decisions reflections unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem
