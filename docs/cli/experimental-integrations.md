@@ -147,6 +147,45 @@ Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/o
 
 Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643).
 
+### amap
+
+高德地图, for mainland China: places nearby, routes and weather (#4243).
+
+```bash
+co amap place 羽毛球馆 --near 望京SOHO --city 北京
+co amap place 电竞馆 --near 31.2304,121.4737 --radius 2000 -n 5
+co amap route 北京南站 首都机场T3航站楼 --mode transit
+co amap weather 北京朝阳区
+```
+
+**Key.** On [Amap's console](https://console.amap.com), verify your identity, make an application, and add a key whose service platform is **Web服务**. Then run `co env set AMAP_MAPS_API_KEY <value> --secret`. Amap's own MCP server reads the same name. Without identity verification Amap issues no key.
+
+**What Amap allows.** A verified individual gets 5,000 place searches, 5,000 weather calls and 150,000 basic calls (routes and addresses) a month, at 3 calls a second, [for personal study and research](https://lbs.amap.com/pages/terms/). Companies and commercial use need [a licence from Amap](https://lbs.amap.com/faq/advisory/authorization/43168) first. Its terms also forbid storing or caching what it returns and training models on it, so `co` keeps no copy. Past the allowance Amap [charges the account's balance](https://lbs.amap.com/pages/base_service_price) if it holds one; otherwise the command says the allowance is used up. A place name in `--near`, or at either end of a route, costs one extra place search; coordinates cost none, except on a transit route, where each costs one address call.
+
+**Output.** One JSON object, the same for `co amap` and `co baidumap`, built from the provider's answer rather than passed through:
+
+- `place`: each place has `name`, `address`, `district`, `city`, `distance_m`, `type`, `status`, `hours_today`, `hours`, `phone`, `rating`, `price_yuan`, `location` and `id`. A `null` is something the map does not say. Results come in the map's order, 20 a page (`--page`), so sort by `distance_m` for the nearest.
+- `route`: `distance_m`, `duration_min`, `toll_yuan`, `fare_yuan` and `taxi_yuan` for each option, plus `legs` for transit and `steps` with `--steps`. `--mode` is `drive`, `transit`, `walk` or `bicycle`.
+- `weather`: `now`, and `forecast` for the coming days.
+
+`near`, `from` and `to` repeat the place each name was taken to mean, so an agent can see when a common name landed in the wrong city. `--city` narrows it.
+
+**Coordinates** are GCJ-02 in both directions, the system that maps in mainland China use, a few hundred metres off GPS. Either order works, `39.99,116.48` or `116.48,39.99`. For a position read from a GPS device, add `--gps` and it is converted first.
+
+[Places](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch), [routes](https://lbs.amap.com/api/webservice/guide/api/newroute), [weather](https://lbs.amap.com/api/webservice/guide/api/weatherinfo). Report problems to aaron@openonion.ai.
+
+### baidumap
+
+百度地图, with the commands, options and output of [`co amap`](#amap), so either can stand in for the other.
+
+**Key.** On [Baidu's console](https://lbsyun.baidu.com/apiconsole/key), make an application of type **服务端** and give it an IP whitelist, because `co` does not send an SN signature. Then run `co env set BAIDU_MAPS_API_KEY <value> --secret`.
+
+**What Baidu allows.** An individual gets [100 place searches a day](https://lbs.baidu.com/solutions/privilege) and 5,000 address lookups and driving routes, at 3 calls a second, for non-commercial use. Commercial use needs [a licence, sold to companies only](https://lbsyun.baidu.com/cashier/auth). [Its terms](https://lbsyun.baidu.com/index.php?title=open/law) also forbid storing or caching map data. Names in `--near` and in a route use the address allowance, not the place one.
+
+Baidu's own coordinates are BD-09. Every request here asks for GCJ-02 instead, so a `location` from one command works in the other.
+
+[Places](https://lbs.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2Fuse), [transit](https://lbs.baidu.com/docs/webapi?title=directionlite%2Fguide%2Fwebservice-lwrouteplanapi%2Ftransit), [weather](https://lbs.baidu.com/docs/webapi?title=weatherinquiry%2Fweather%2Fbase). Report problems to aaron@openonion.ai.
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).
