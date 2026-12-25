@@ -103,7 +103,7 @@ class Phone:
     def held(self, device: Optional[str]) -> list[dict]:
         """The phones co is using now."""
         listed = json.loads(self.ask("session", "list", "--json"))["data"]["sessions"]
-        phones = [{"session": one["name"], "name": one["device"]["name"], "id": one["device"]["id"]}
+        phones = [{"session": one["name"], "name": one["device"], "id": one["id"]}
                   for one in listed if one["name"].startswith(f"co-{self.name}-")]
         return [one for one in phones if not device or device in (one["name"], one["id"])]
 
@@ -166,6 +166,8 @@ def _picture(path: Path, co: str) -> Path:
     target = path.expanduser().resolve()
     if not target.parent.is_dir():
         raise ExperimentError(f"No folder {target.parent}. Next: {co} screenshot ./now.png")
+    if target.suffix.lower() != ".png":
+        raise ExperimentError(f"{target.name} has to end in .png. Next: {co} screenshot ./now.png")
     return target
 
 
@@ -173,14 +175,15 @@ class Direction(str, Enum):
     down, up, left, right = "down", "up", "left", "right"
 
 
-def _group(name: str, description: str, setup: str, example: str) -> typer.Typer:
+def _group(name: str, description: str, setup: str, example: str, effect: str = (
+        "Reading runs at once; anything that touches the phone previews until --yes, and then prints the screen that "
+        "came of it.")) -> typer.Typer:
     """The usual experimental group, with help that fits a phone: it prints a screen, not a provider's JSON."""
     from .api import ISSUES
 
     app = group(name, description, setup, example)
     app.info.help = (f"Experimental: {description} Problems? Write to aaron@openonion.ai or open {ISSUES}. "
-                     "Reading runs at once; anything that touches the phone previews until --yes, and then prints the "
-                     f"screen that came of it. Setup: {setup}.")
+                     f"{effect} Setup: {setup}.")
     return app
 
 
@@ -352,6 +355,7 @@ watch_app = _group(
     "pair the watch with a Mac in Xcode's Device Hub and turn on Developer Mode; live needs Xcode 27 and watchOS 27. "
     "Apple gives no way to tap on a real watch from a command; in the live window a person can",
     "screenshot ./watch.png",
+    "It changes nothing on the watch by itself.",
 )
 _commands(android_app, ANDROID, "com.android.settings", "Network & internet")
 _commands(iphone_app, IPHONE, "com.apple.Preferences", "General")

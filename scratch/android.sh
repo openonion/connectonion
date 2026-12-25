@@ -18,3 +18,7 @@ r co android close
 r co android screen --device emulator-5554 > /dev/null
 r co android close
 r co android close
+r co android open com.android.settings --yes > /dev/null
+r co android tap "Search settings" --yes > /dev/null
+r co android type "secretword" --yes > /dev/null
+echo "kept on disk:"; grep -rl secretword ~/.agent-device | sed 's/[0-9a-f]\{20,\}/X/'; r co android close

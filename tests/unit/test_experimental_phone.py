@@ -28,9 +28,9 @@ WATCH = {"identifier": "CORE-1", "deviceProperties": {"name": "Aaron's Watch", "
 
 
 HELD = json.dumps({"data": {"sessions": [
-    {"name": "co-android-R58N", "device": {"id": "R58N", "name": "Pixel 9"}},
-    {"name": "co-iphone-U1", "device": {"id": "U1", "name": "iPhone"}},
-    {"name": "qa", "device": {"id": "other", "name": "Someone else's"}}]}})
+    {"name": "co-android-R58N", "device": "Pixel 9", "id": "R58N"},
+    {"name": "co-iphone-U1", "device": "iPhone", "id": "U1"},
+    {"name": "qa", "device": "Someone else's", "id": "other"}]}})
 FREE = json.dumps({"data": {"sessions": []}})
 
 
@@ -191,7 +191,8 @@ def test_agent_device_gets_its_settings_and_none_of_cos_keys(monkeypatch):
     assert sent["AGENT_DEVICE_IOS_TEAM_ID"] == "TEAM" and "OPENONION_API_KEY" not in sent
 
 
-def test_screenshot_needs_a_folder_that_exists(desk, tmp_path):
+def test_screenshot_needs_a_png_name_in_a_folder_that_exists(desk, tmp_path):
+    assert ".png" in failure("watch", "screenshot", str(tmp_path / "a.jpg")) and desk.calls == []
     assert "No folder" in failure("android", "screenshot", str(tmp_path / "no" / "a.png")) and desk.calls == []
     result = runner.invoke(app, ["android", "screenshot", str(tmp_path / "a.png")])
     assert result.stdout.strip() == str((tmp_path / "a.png").resolve())
