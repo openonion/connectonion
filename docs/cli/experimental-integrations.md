@@ -302,6 +302,51 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
+## Your phone
+
+`co android` and `co iphone` take the same commands. Reading runs at once. `open`, `tap`, `type`, `swipe`, `back` and `home` preview until `--yes`. All but `home` then print the screen that came of them, so an agent sees what its tap did without a second command.
+
+```bash
+co android devices                                # real phones first, then simulators
+co android open com.android.settings --yes
+co android screen                                 # each item with a ref, such as @e10
+co android tap @e10 --yes                         # or the exact words: tap "Network & internet"
+co android type "拿铁" --into @e7 --enter --yes
+co android screenshot ./now.png                   # for what the text leaves out: photos, maps, games
+co android live                                   # the same screen in a window, for the person watching
+co android close                                  # let go of the phone
+```
+
+A ref is good until the screen changes, so use the ones in the latest output. With several phones connected, add `--device` and the name from `devices`.
+
+**A tap is real.** It can send a message, place an order or delete a photo, as the phone's owner, and `co` cannot take it back.
+
+[agent-device](https://github.com/callstack/agent-device), an open source tool by Callstack, does the reading and tapping. Install it with `npm install -g agent-device` (Node 22.12 or later). `co` passes it only its own `AGENT_DEVICE_` settings, not the keys saved in `co env`.
+
+### android
+
+1. On the phone, turn on USB debugging in Developer options, connect the cable and allow the computer.
+2. Install `adb`: `brew install --cask android-platform-tools`.
+3. For `live`, install [scrcpy](https://github.com/Genymobile/scrcpy): `brew install scrcpy`. Clicks and keys in its window reach the phone too.
+
+Android's own limits: an app can mark a screen as private, such as a bank's, and then the picture is black. Xiaomi phones need a second switch, "USB debugging (Security settings)", before a computer can tap.
+
+### iphone
+
+1. You need a Mac with Xcode. Pair the iPhone in Device Hub, or in Devices and Simulators before Xcode 27.
+2. On the iPhone, turn on Developer Mode in Settings > Privacy & Security.
+3. Give your Apple team ID: `co env set AGENT_DEVICE_IOS_TEAM_ID ABCDE12345`. It signs a small helper app that Apple's test system needs on the phone. The first `open` builds and installs it, which takes a few minutes, so keep the phone unlocked.
+
+On an iPhone, `screen` reads the app you opened with `co iphone open`, so start with that. When a tap leads into another app, open that one the same way.
+
+`live` opens Device Hub, part of Xcode 27, on iOS 27 or later. The iPhone shows which Mac is in control, and its owner can end it there. Apple's limits: apps cannot use the camera or microphone while Device Hub shows the phone, and a call stops the picture.
+
+### watch
+
+`co watch devices`, `co watch screenshot ./watch.png` and `co watch live`, for an Apple Watch paired with a Mac in Device Hub. `live` needs Xcode 27 and watchOS 27. Wake the watch first: asleep, it can take a while to answer. Apple gives no way to tap on a real watch from a command. In the live window, a person can.
+
+[Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub).
+
 ## Your own voice
 
 `co elevenlabs` and `co minimax` turn text into an mp3, in a voice from the service or in a copy of your own. Both are paid services.
