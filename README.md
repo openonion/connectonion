@@ -87,6 +87,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/synology.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/syno.svg" width="80" height="80" alt="Synology NAS" title="Synology NAS · co syno"></a>
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/search.svg" width="80" height="80" alt="Web search" title="Web search · co search"></a>
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/fetch.svg" width="80" height="80" alt="Web fetch" title="Web fetch · co fetch"></a>
+<a href="docs/cli/experimental-integrations.md#screen"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/screen.svg" width="80" height="80" alt="Your screen" title="Your screen · co screen"></a>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/remote.svg" width="80" height="80" alt="Remote browser" title="Remote browser · co remote-browser"></a></p>
 
 <p><b>Issues &amp; feedback</b><br>
@@ -139,7 +140,10 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 
 <p><b>Agents &amp; servers</b><br>
 <a href="docs/cli/experimental-integrations.md#cloudflare"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cloudflare.svg" width="80" height="80" alt="Cloudflare" title="Cloudflare · co cloudflare"></a>
+<a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
+<a href="docs/cli/experimental-integrations.md#octoprint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/octoprint.svg" width="80" height="80" alt="OctoPrint" title="OctoPrint · co octoprint"></a>
+<a href="docs/cli/mujoco.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mujoco.svg" width="80" height="80" alt="MuJoCo" title="MuJoCo · co mujoco"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
 <a href="docs/cli/proxy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/proxy.svg" width="80" height="80" alt="Your internet" title="Your internet · co proxy"></a>
 <a href="docs/cli/call.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/call.svg" width="80" height="80" alt="Remote agents" title="Remote agents · co call"></a>
