@@ -17,6 +17,7 @@ from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .ros import ros_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .wecom import wecom_app
@@ -61,6 +62,7 @@ APPS = {
     "qq": qq_app,
     "anki": anki_app,
     "ticktick": ticktick_app,
+    "ros": ros_app,
 }
 
 

@@ -117,6 +117,13 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co ros topics": "co ros read <topic>",
+    "co ros read": HANDLER,           # the message is the answer
+    "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
+    "co ros actions": "co ros goal <action> '<goal>'",
+    "co ros goal": HANDLER,           # the preview names --yes; a goal that failed names what to read or stop
+    "co ros drive": HANDLER,
+    "co ros stop": HANDLER,           # what was stopped is the answer
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery

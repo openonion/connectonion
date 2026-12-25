@@ -296,6 +296,39 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
+## Robots
+
+### ros
+
+Any robot or simulator that runs [ROS 2](https://docs.ros.org). `co ros` uses the ROS 2 that is already there; nothing is added to the robot.
+
+```bash
+co ros topics                                       # what the robot tells, and what it listens to
+co ros read /odom --field pose.pose.position        # the next message, as JSON
+co ros look /camera/image_raw --output view.png     # the camera's next picture
+co ros actions                                      # what it can be asked to do, with an empty goal to fill in
+co ros goal /turtle1/rotate_absolute '{theta: 1.57}' --yes
+co ros drive /cmd_vel --seconds 2 --forward 0.2 --yes
+co ros stop
+```
+
+**Setup.** In a shell where `ros2` works, there is none. When ROS 2 lives somewhere else, `ROS_SHELL` is the command that reaches it:
+
+```bash
+co env set ROS_SHELL 'docker exec -i my_container /ros_entrypoint.sh'
+co env set ROS_SHELL 'ssh pi@robot.local source /opt/ros/jazzy/setup.bash &&'
+```
+
+A robot on another domain needs its number there too, such as `docker exec -i -e ROS_DOMAIN_ID=5 …`. `read` and `goal` need the robot's own message types, so load its workspace as well if it has one.
+
+**Moving.** `goal` and `drive` print a preview until `--yes`. The preview holds what the robot's own files say about the goal's fields, such as radians or metres, or how far the speed would take it. With `--yes` the robot moves only while the command runs. The command ends the goal, or sends zero speed, when it is interrupted, killed, or out of touch with the robot for 3 seconds. `goal` also cancels after `--limit` seconds (60 by default), and `drive` always has an end.
+
+**Stopping.** `co ros stop` needs no `--yes`. It cancels every goal and sends zero speed to every `cmd_vel` topic, on every robot this ROS 2 can see. The robot hears it after one to three seconds, because ROS 2 first has to find it. It is not an emergency stop.
+
+**Answers.** One JSON value on stdout. A list longer than 100 items is cut and says how long it was; `--full` prints it. `inf` and `nan` come as strings. `goal` exits with 1 when the goal was not reached. `co ros stop` exits with 1 when something did not confirm.
+
+`ros2` still does the rest: services, parameters, launch files and recordings.
+
 ## Feedback
 
 Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.
