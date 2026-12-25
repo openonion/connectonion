@@ -3,6 +3,7 @@
 import math
 from typing import Optional
 
+import httpx
 import typer
 
 from .api import ExperimentError, emit, group, request
@@ -105,8 +106,9 @@ def _add_routes(planes: list) -> str:
              if plane["flight"] and plane["lat"] is not None]
     try:
         known, note = _adsb("api/0/routeset", method="POST", body={"planes": asked}) if asked else [], ""
-    except ExperimentError as error:  # the planes are still a good answer without their routes
-        known, note = [], f"The route lookup failed (HTTP {error.status}), so every route is unknown this time."
+    except (ExperimentError, httpx.HTTPError) as error:  # the planes are still a good answer without their routes
+        what = f"HTTP {error.status}" if isinstance(error, ExperimentError) else type(error).__name__
+        known, note = [], f"The route lookup failed ({what}), so every route is unknown this time."
     routes = {route["callsign"]: route for route in known if route.get("plausible") and route.get("_airports")}
     for plane in planes:
         route = routes.get(plane["flight"])

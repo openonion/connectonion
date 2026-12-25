@@ -43,7 +43,10 @@ def sky(monkeypatch):
 
     def respond(method, url, **kwargs):
         sky.calls.append((method, url, kwargs))
-        return next(answer for part, answer in sky.answers.items() if part in url)
+        answer = next(answer for part, answer in sky.answers.items() if part in url)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     monkeypatch.setattr(httpx, "request", respond)
     monkeypatch.setattr(environment, "load_environment", lambda: None)
@@ -103,11 +106,12 @@ def test_an_empty_sky_says_why_that_proves_nothing(sky):
     assert answer["planes"] == [] and "does not mean the sky is empty" in answer["note"]
 
 
-def test_the_planes_are_still_told_when_the_route_lookup_fails(sky):
-    sky.answers["routeset"] = httpx.Response(503)
+@pytest.mark.parametrize("answer,said", [(httpx.Response(503), "HTTP 503"), (httpx.ReadTimeout("slow"), "ReadTimeout")])
+def test_the_planes_are_still_told_when_the_route_lookup_fails(sky, answer, said):
+    sky.answers["routeset"] = answer
     answer = planes("overhead", *HERE)
     assert answer["planes"][0]["flight"] == "THY24" and answer["planes"][0]["likely_route"] is None
-    assert "route lookup failed (HTTP 503)" in answer["note"]
+    assert f"route lookup failed ({said})" in answer["note"]
 
 
 def test_a_place_name_goes_through_google_maps_or_says_how_to_do_without(sky):
