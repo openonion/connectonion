@@ -54,7 +54,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Chat bots:** `co line`, `co qq`
 - **Personal:** `co ticktick`, `co anki`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 

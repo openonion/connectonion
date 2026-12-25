@@ -4606,7 +4606,7 @@ def cli():
         console.print(str(error), markup=False)
         raise SystemExit(1) from None
     except ExperimentError as error:
-        Console(stderr=True, highlight=False).print(str(error), markup=False)
+        Console(stderr=True, highlight=False).print(str(error), markup=False, soft_wrap=True)
         raise SystemExit(1) from None
     except httpx.HTTPError:
         # Uncaught httpx failures (the experimental connectors use it directly); the

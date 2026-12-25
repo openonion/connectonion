@@ -165,10 +165,42 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 
 - `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
-- `co reddit whoami`, `post SUBREDDIT TITLE --text BODY | --url LINK`: a Reddit "script" app's `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, plus `REDDIT_USERNAME` and `REDDIT_PASSWORD`.
+- `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile.
 
 Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
+
+#### Reddit setup and commands
+
+Under Reddit's [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy), you must request API access and get explicit approval. Commercial use requires Reddit's written approval.
+
+The experimental connector uses your approved script app and an account without 2FA. Save `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` and `REDDIT_PASSWORD` with `co env set NAME VALUE --secret`. Run `co reddit whoami` to check the account.
+
+```bash
+co reddit search "cli tools" --subreddit Python --sort top --time week --limit 5
+co reddit sub Python --sort new
+co reddit read t3_abc123 --comments 20 --depth 3
+co reddit user spez
+co reddit user spez --posts
+co reddit user spez --comments
+co reddit inbox
+co reddit subscriptions
+```
+
+Listings accept `--limit` and `--after CURSOR`. Use the previous response's `data.after` until it is null. For `read`, pass a post ID, a Reddit permalink or a redd.it link. The first JSON listing contains the post and the second contains its comment tree.
+
+These commands preview without contacting Reddit. Check the target, community rules and content before repeating a command with `--yes`.
+
+```bash
+co reddit post test "Hello" --text "First post"
+co reddit post test "Example" --url https://example.org
+co reddit comment t3_abc123 --text "Thanks for sharing"
+co reddit reply t1_def456 --input-file reply.txt
+co reddit subscribe Python
+co reddit unsubscribe Python
+```
+
+Post IDs can omit `t3_` and comment IDs can omit `t1_`. For either comment or reply, use `--text BODY`, `--input-file FILE` for UTF-8 text, or `--input-file -` for stdin.
 
 ## Developer tools
 
@@ -272,4 +304,4 @@ Report problems as a [GitHub issue](https://github.com/openonion/connectonion/is
 
 A failed request prints one line: the HTTP status, what that status usually means for your own account, the provider's own short reason when it sent one (with any credential it echoed replaced by `[redacted]`), and `Next: co <name> --help`, where the setup line is. The provider's full response body is never printed. A missing or malformed `--input-file` is one line too. Previews name the item a write would change under `target`.
 
-Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. A Reddit post Reddit refuses (it answers HTTP 200 with reasons in `json.errors`) is reported as an error, not printed as a success.
+Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. Reddit can refuse a post, comment or reply with HTTP 200. The CLI reports the reasons in `json.errors` as a failure.
