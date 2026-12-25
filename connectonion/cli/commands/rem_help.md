@@ -76,7 +76,7 @@ Every page:   co rem <command> --help
 Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections,
               scan, map-skills, backfill, stub, models, advanced, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
-              print their new name.
+              print their new name. propose still keeps a question by hand; REM asks none itself.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
               --only collect for new material only, co rem catchup for a whole day.
               Installed schedules still use co rem sync --scheduled.

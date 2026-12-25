@@ -3727,7 +3727,7 @@ def make_rem_app(factory):
                  previous=previous, applies=applies, kind=kind, sources=source, supersedes=supersedes),
                  ["investigate", subject]), ["list"])
 
-    @rem.command("propose", hidden=True, help="Old command: REM decides links and questions about its own pages itself; "
+    @rem.command("propose", help="Old command: REM decides links and questions about its own pages itself; "
                                               "retained as a compatibility alias of a question kept by hand.")
     def propose_review(ctx: typer.Context, kind: str, subject: str, question: str,
                        basis: str = typer.Option(..., "--basis"),
