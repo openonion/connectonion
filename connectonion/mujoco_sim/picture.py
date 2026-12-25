@@ -22,9 +22,18 @@ from .state import Describer, base_body
 # Where the camera stands, as MuJoCo's (azimuth, elevation). x is forward, y is left, z is up.
 VIEWS = {"corner": (135, -20), "front": (180, -10), "back": (0, -10), "left": (-90, -10), "right": (90, -10),
          "top": (90, -89)}
-NO_SCREEN = ("This computer can't draw 3D without a screen: {error}. On Debian or Ubuntu run: "
-             "apt-get install -y libegl1 libgl1-mesa-dri  (without a graphics driver: libosmesa6, "
-             "with MUJOCO_GL=osmesa set)")
+CANT_DRAW = {
+    "linux": "On Debian or Ubuntu run: apt-get install -y libegl1 libgl1-mesa-dri  (without a graphics driver: "
+             "libosmesa6, with MUJOCO_GL=osmesa set)",
+    "darwin": "It may be a virtual Mac without a graphics card. Try it with MUJOCO_GL=glfw set.",
+    "win32": "It needs a graphics driver with OpenGL, which a remote or virtual Windows often lacks.",
+}
+
+
+def _cannot_draw(error) -> SimulationError:
+    system = "linux" if sys.platform.startswith("linux") else sys.platform
+    return SimulationError(f"This computer can't draw 3D here: {str(error).strip().rstrip('.')}. "
+                           f"{CANT_DRAW.get(system, '')}\nEverything but look, frames and film works without it.")
 
 
 class Painter:
@@ -45,7 +54,7 @@ class Painter:
         window = mujoco.GLContext.__module__.endswith("glfw")
         if (window and sys.platform.startswith("linux") and not os.environ.get("DISPLAY")
                 and not os.environ.get("WAYLAND_DISPLAY")):
-            raise SimulationError(NO_SCREEN.format(error="it has neither EGL nor OSMesa"))   # MuJoCo would crash
+            raise _cannot_draw("it has neither a screen nor EGL or OSMesa")   # MuJoCo would crash
         width, height = self.size
         screen = self.model.vis.global_
         screen.offwidth, screen.offheight = max(screen.offwidth, width), max(screen.offheight, height)
@@ -54,7 +63,7 @@ class Painter:
             half_built = {"_gl_context": None, "_mjr_context": None}
             self.renderer = type("Renderer", (mujoco.Renderer,), half_built)(self.model, height, width)
         except Exception as error:   # each graphics library fails with an exception class of its own
-            raise SimulationError(NO_SCREEN.format(error=str(error).strip().rstrip("."))) from None
+            raise _cannot_draw(error) from None
         return self
 
     def __exit__(self, *_):

@@ -7,8 +7,10 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
+from connectonion.cli.commands import command_tips
 from connectonion.cli.main import app
 
 HOPPER = Path(__file__).parents[1] / "fixtures/mujoco/hopper.xml"
@@ -18,6 +20,7 @@ simulator = pytest.mark.skipif(find_spec("mujoco") is None, reason="needs the mu
 @pytest.fixture
 def co(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(command_tips, "success_tips_enabled", lambda: True)   # Windows shows them in a terminal only
     shutil.copy(HOPPER, "robot.xml")
     return lambda *args: CliRunner().invoke(app, ["mujoco", *args])
 
@@ -54,7 +57,7 @@ def test_step_holds_a_control_until_it_is_set_again(loaded):
 def test_a_refused_step_changes_nothing(loaded, words, code, said):
     before = Path("a.sim").read_bytes()
     done = loaded("step", "a.sim", *words)
-    assert done.exit_code == code and said in done.stderr and done.stdout == ""
+    assert done.exit_code == code and said in unstyle(done.stderr) and done.stdout == ""
     assert Path("a.sim").read_bytes() == before
 
 
@@ -100,7 +103,7 @@ def test_reset_goes_back(loaded):
     (["film", "a.sim", "none/a.gif"], 1, "no such folder"), (["film", "a.sim", "a.png"], 1, ".gif or .mp4"), (["look", "a.sim", "--from", "below"], 1, "No view")])
 def test_a_picture_that_cannot_be_made(loaded, words, code, said):
     done = loaded(*words)
-    assert done.exit_code == code and said in done.stderr
+    assert done.exit_code == code and said in unstyle(done.stderr)
 
 
 @simulator

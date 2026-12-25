@@ -367,6 +367,9 @@ jobs:
       # extra. -rs says when a runner can't draw and the picture tests skip.
       - name: Run a MuJoCo simulation, its files, pictures and commands
         if: ${{ !cancelled() }}
+        env:
+          # GitHub's virtual Macs have no pixel format for CGL, MuJoCo's default there.
+          MUJOCO_GL: ${{ runner.os == 'macOS' && 'glfw' || '' }}
         run: |
           python -m pytest tests/unit/test_mujoco_simulation.py tests/unit/test_mujoco_state.py tests/unit/test_mujoco_controller.py tests/unit/test_mujoco_picture.py tests/unit/test_mujoco_commands.py tests/e2e/cli/test_mujoco_journey.py -q -rs --tb=short
 

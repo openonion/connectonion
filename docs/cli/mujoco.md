@@ -1,6 +1,7 @@
 # Work on a robot in simulation: `co mujoco`
 
-**Experimental.** Tested on Linux with MuJoCo 3.3 to 4.2. Not tried on a Mac or on Windows yet.
+**Experimental.** Works with MuJoCo 3.3 to 4.2. If something goes wrong, please open a
+[GitHub issue](https://github.com/openonion/connectonion/issues) with the command and what it printed.
 
 [MuJoCo](https://mujoco.org) is a physics simulator that robot builders use. Normally you write a Python script for it.
 `co mujoco` lets an agent such as Claude Code or Codex use it with nine small commands: load a robot, move it, look at
@@ -33,8 +34,9 @@ background, so time in the simulation stands still until you move it.
 | `co mujoco frames SIM` | The past as one sheet of pictures, for the agent | No |
 | `co mujoco film SIM FILM` | The past as a `.gif` or `.mp4`, for you | No |
 
-Every command prints one JSON object on stdout and names a good next command on stderr. A refusal says what would be
-right, exits 1 and saves nothing. Exit 2 means the command line itself was wrong.
+Every command prints one JSON object on stdout and names a good next command on stderr (on Windows, only in a
+terminal). A refusal says what would be right, exits 1 and saves nothing. Exit 2 means the command line itself was
+wrong.
 
 ## Try it
 
