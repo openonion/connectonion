@@ -222,6 +222,9 @@ NEXT = {
     "co imessage chats": HANDLER,
     "co imessage log": "co imessage ls",
     "co imessage consume": "co imessage ls",
+    "co imessage recent": HANDLER,  # names the newest chat it listed
+    "co imessage read": HANDLER,
+    "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,

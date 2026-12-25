@@ -462,6 +462,9 @@ See [github.md](github.md).
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
 
 ```bash
+co imessage recent                     # your chats on this Mac, newest first
+co imessage read +61412345678          # one chat's newest messages
+co imessage search "invoice"           # every chat on this Mac
 co imessage check                      # macOS, Full Disk Access, Messages signed in
 co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
 co imessage receive                    # next message as one JSON line
@@ -470,8 +473,7 @@ echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
 
 Experimental and macOS only: the same verbs, reading the local Messages
 database read-only and sending through the Messages app as your own Apple ID.
-Needs Full Disk Access for the app `co` runs in. Never run against a real
-account yet. See [imessage.md](imessage.md).
+Needs Full Disk Access for the app `co` runs in. See [imessage.md](imessage.md).
 
 ---
 
