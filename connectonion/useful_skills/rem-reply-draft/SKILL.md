@@ -17,7 +17,7 @@ You are writing a reply the owner will approve with one click, or rewrite by han
 - `channel`: `mail`, `lark` or `whatsapp`.
 - `person.how_the_user_writes_to_them` and `person.open_threads`: the owner's own habits with this person and what is still open between them.
 - `owner_samples`: up to three of the owner's recent messages to this address, verbatim. They are the voice sample; copy their openings, closings, length and pronouns before you consult the table below.
-- `earlier`, when present: what the owner decided before in cases that may be like this one, one line each with its `page`. Section 2 says how to use it.
+- `earlier`, when present: what the owner decided before in cases that may be like this one, one line each with its `page`.
 - `person.direct_send`: `partner`, `close` or `none`, from Facts; set by REM or the owner.
 - `verdict.json` beside this file, when present: what is owed (`deliverable` / `reply` / `no_reply`) and whether the reply may go without the owner. Do not re-decide it; if the material contradicts it, say so in `why` and still obey it.
 
@@ -31,7 +31,7 @@ You write as the owner of `from`; `to` is the person you address. If `person` do
 
 List every ask in the latest message. For each one, decide: answer it, decline it, or hand it to the owner. Never write "I will review / 我会先看 / I'll gather and follow up / will get back to you": that sentence is the failure this skill exists to prevent. If the ask is a decision or an opinion, the body is the part you can decide from `material` (the two or three specific points, with what they refer to) plus one slot `【需要你：<exactly what> — <by when>】` for the part only the owner knows. The only bracketed text is this owner-language slot: a `material` date or “date not agreed”. If the thing to review is not in `material`, that is a `deliverable`, not a reply; say so in `why` in one clause.
 
-Before you leave a decision to the owner, look in `earlier`. If one line clearly settles this ask, for this person or for everyone, follow it instead of writing a slot, name its page in `based_on`, and say in `gist` that the reply follows it. A yes given for one person is not a yes for another. If two lines disagree, or you have to stretch one to make it fit, write the slot. `earlier` is for you alone: the body gives the answer and never says that a decision exists, quotes it or gives its reasons.
+If a line in `earlier` clearly settles an ask, follow it instead of writing a slot, name its page in `based_on`, and say so in `gist`. A yes for one person is not a yes for another. If two lines disagree, or one has to be stretched to fit, write the slot. The body gives the answer only: it never mentions, quotes or explains an earlier decision.
 
 State the latest message's age in `why`: days from Today if dated, else unknown. Do not answer an old ask as if it arrived today; answer what is still true now. How the owner reopens an old thread is theirs to add.
 
