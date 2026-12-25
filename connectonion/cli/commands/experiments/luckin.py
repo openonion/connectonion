@@ -239,7 +239,7 @@ def luckin_order(
     qr: Optional[Path] = typer.Option(None, dir_okay=False, help="Also save the payment code as this PNG file"),
     yes: bool = typer.Option(False, help="Place the order; otherwise preview"),
 ):
-    """Previews the store, drink and final price; orders for pickup only with --yes, then prints the WeChat payment code."""
+    """Creates a pickup order only with --yes, then prints the WeChat payment code; otherwise previews the store, drink and final price."""
     if qr and not qr.expanduser().parent.is_dir():
         raise ExperimentError(f"--qr: there is no folder {qr.expanduser().parent}. Next: co luckin order --help")
     with Luckin() as luckin:
