@@ -25,7 +25,7 @@ VIEWS = {"corner": (135, -20), "front": (180, -10), "back": (0, -10), "left": (-
 CANT_DRAW = {
     "linux": "On Debian or Ubuntu run: apt-get install -y libegl1 libgl1-mesa-dri  (without a graphics driver: "
              "libosmesa6, with MUJOCO_GL=osmesa set)",
-    "darwin": "It may be a virtual Mac without a graphics card. Try it with MUJOCO_GL=glfw set.",
+    "darwin": "A virtual Mac often has no graphics card to draw with.",
     "win32": "It needs a graphics driver with OpenGL, which a remote or virtual Windows often lacks.",
 }
 
