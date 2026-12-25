@@ -402,6 +402,7 @@ NEXT = {
     "co project show": "Record what you did:  co project update --help",
     "co project find": "Read a whole project:  co project show <name>",
     "co project update": HANDLER,  # `attention` in its reply is the next step
+    "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",
