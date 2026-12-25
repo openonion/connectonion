@@ -273,6 +273,29 @@ Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` 
 
 Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
 
+### octoprint
+
+Sends a sliced file to a 3D printer through [OctoPrint](https://octoprint.org), prints it, and watches the job. Set `OCTOPRINT_URL`, such as `http://octopi.local`, and `OCTOPRINT_API_KEY`, a key you create under Application Keys in OctoPrint's user settings. OctoPrint is removing its old global key, so do not use that one.
+
+```bash
+co octoprint status                      # state, file, percent done, seconds left
+co octoprint upload bracket.gcode        # send the file; it does not print yet
+co octoprint print bracket.gcode         # preview: what will happen, and how to stop it
+co octoprint print bracket.gcode --yes   # print, and check that the job really started
+co octoprint pause                       # and resume
+co octoprint cancel --yes                # end the job for good
+```
+
+It takes sliced `.gcode` files made for your printer. A 3D model such as an `.stl` must be sliced first. `upload` keeps an existing file of the same name unless you pass `--yes`.
+
+OctoPrint can accept a command that the printer then does not follow. `print`, `pause`, `resume` and `cancel` wait up to 15 seconds for the printer to get there, and fail with the state it reports if it does not.
+
+`OCTOPRINT_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the key is not sent in the clear.
+
+Bambu Lab printers do not go through OctoPrint and are not covered.
+
+[OctoPrint REST API](https://docs.octoprint.org/en/main/api/).
+
 ### ticktick
 
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
@@ -323,6 +346,31 @@ On an iPhone, `screen` reads the app you opened with `co iphone open`, so start 
 `co watch devices`, `co watch screenshot ./watch.png` and `co watch live`, for an Apple Watch paired with a Mac in Device Hub. `live` needs Xcode 27 and watchOS 27. Wake the watch first: asleep, it can take a while to answer. Apple gives no way to tap on a real watch from a command. In the live window, a person can.
 
 [Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub).
+
+## This computer
+
+### screen
+
+Pictures and video of your Mac's screen, or of one window, with macOS's own `screencapture`. macOS only for now. No login, nothing to install, and nothing is uploaded.
+
+```bash
+co screen windows                                        # what can be captured: id, app, title, size
+co screen shot --window Terminal --output term.png       # one window
+co screen shot                                           # the main display, as screen-<time>.png in this folder
+co screen record --window Terminal --output demo.mp4     # starts, and gives the terminal back
+co screen stop                                           # ends it, saves it, prints the path
+co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and wait for the file
+```
+
+- **Permission:** macOS asks a person once to allow Screen Recording for the app that runs `co`: System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen that app. Until then `co screen` stops and names this setting. Recent versions of macOS ask again from time to time.
+- **What it shows:** a screen can show passwords and private messages. `--window` keeps to one window. It takes an ID from `windows`, or words from the app or title when only one window matches.
+- **A window's video before macOS 26:** the system records the part of the screen where the window was at the start, so keep the window in front and do not move it. From macOS 26 it records the window itself. The command prints which one you get.
+- **Ending:** a recording always ends: at `--seconds`, at `--limit` (10 minutes unless you say otherwise, 2 hours at most) or on `co screen stop`. There is one recording at a time. Stopping one that already ended prints where it was saved.
+- **Files:** `.png` or `.jpg` for pictures, `.mp4` or `.mov` for video. A file that is already there is never replaced.
+- **Sound:** `--mic` records the microphone, which macOS asks about separately. The sound the Mac plays is not recorded. On macOS 15 the video can start a few seconds late with `--mic`, so wait a moment before you begin.
+- **Displays:** `--display 2` captures the second display.
+
+`co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
 
 ## Servers in your home
 

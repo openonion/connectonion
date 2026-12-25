@@ -117,6 +117,10 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co screen windows": "co screen shot --window <id>",
+    "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
+    "co screen record": HANDLER,      # in the background it names co screen stop
+    "co screen stop": HANDLER,        # the video is the answer
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
@@ -222,6 +226,9 @@ NEXT = {
     "co imessage chats": HANDLER,
     "co imessage log": "co imessage ls",
     "co imessage consume": "co imessage ls",
+    "co imessage recent": HANDLER,  # names the newest chat it listed
+    "co imessage read": HANDLER,
+    "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,

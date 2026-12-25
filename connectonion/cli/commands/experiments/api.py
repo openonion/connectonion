@@ -135,17 +135,18 @@ def oauth_token(provider: str) -> str:
 
 
 def request(url: str, *, token: str = None, method: str = "GET", body=None, params=None, headers=None, auth=None,
-            form=None, raw: bool = False):
+            form=None, files=None, raw: bool = False):
     """One request, no automatic mutation retries or provider-body error dumps.
 
-    form sends an urlencoded body (OAuth token endpoints, Reddit); raw returns
-    the response text instead of JSON (Teams transcripts come as WebVTT).
+    form sends an urlencoded body (OAuth token endpoints, Reddit), or multipart
+    fields next to files (OctoPrint uploads); raw returns the response text
+    instead of JSON (Teams transcripts come as WebVTT).
     """
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
-    extra = {"data": form} if form is not None else {"json": body}
+    extra = {"data": form, "files": files} if files or form is not None else {"json": body}
     response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=30, **extra)
     if not response.is_success:
         status = response.status_code
@@ -329,15 +330,15 @@ def mutation(yes: bool, operation: str, body, target: dict = None, note: str = N
     return yes
 
 
-def group(name: str, description: str, setup: str, example: str) -> typer.Typer:
+def group(name: str, description: str, setup: str, example: str,
+          writes: str = "Read-only unless a write is explicitly confirmed with --yes.") -> typer.Typer:
     from ...typer_groups import _OneSuggestion
 
     return typer.Typer(
         cls=_OneSuggestion,
         no_args_is_help=True,
         help=f"Experimental: {description} Not yet tested against a real account; report problems at {ISSUES}. "
-        f"Read-only unless a write is explicitly confirmed with --yes. "
-        f"Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
+        f"{writes} Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
         short_help=f"Experimental: {description}",
         epilog=f"Example: co {name} {example}",
     )
