@@ -808,34 +808,45 @@ function openMissingSource(number, trigger) {
 
 const qInput = document.getElementById("q");
 const qClear = document.getElementById("q-clear");
-let qTimer = null, preSearchHash = "#view=memory";
-qInput.addEventListener("focus", () => {
-  const cur = location.hash;
-  if (!/^#?q=/.test(cur)) preSearchHash = cur;
-});
+let qTimer = null;
+// Keep the record (including its directory return link) below a single search
+// entry. A pasted search URL has no known in-reader predecessor.
+function updateReaderSearch(query) {
+  clearTimeout(qTimer);
+  const searching = !!route().query;
+  if (!query) {
+    if (!searching) return;
+    if (history.state?.remSearch) {
+      history.back();
+      return;
+    }
+    history.replaceState(null, "", "#view=memory");
+  } else {
+    const next = "#q=" + encodeURIComponent(query);
+    if (location.hash === next) return;
+    if (searching) history.replaceState(history.state?.remSearch ? { remSearch: true } : null, "", next);
+    else history.pushState({ remSearch: true }, "", next);
+  }
+  render();
+}
 qInput.addEventListener("input", e => {
   clearTimeout(qTimer);
   if (e.isComposing) return;
   const origin = location.hash;
   qTimer = setTimeout(() => {
     if (location.hash !== origin) return;
-    const q = e.target.value.trim();
-    const next = q ? "#q=" + encodeURIComponent(q) : (preSearchHash || "#");
-    if (location.hash !== next) {
-      history.replaceState(null, "", next);
-      render();
-    }
+    updateReaderSearch(e.target.value.trim());
   }, 90);
 });
 qInput.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.isComposing) {
     clearTimeout(qTimer);
     const q = qInput.value.trim();
-    if (q) { history.replaceState(null, "", "#q=" + encodeURIComponent(q)); render(); }
+    updateReaderSearch(q);
     if (innerWidth <= 640) { qInput.blur(); document.body.classList.remove("searching"); }
   }
 });
-qClear.addEventListener("click", () => { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); qInput.focus(); });
+qClear.addEventListener("click", () => { qInput.value = ""; updateReaderSearch(""); qInput.focus(); });
 
 const rail = document.querySelector(".rail");
 // The rail refits when the window changes height, and when it crosses to or from the phone's sheet (#3091).
@@ -863,7 +874,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (document.activeElement === qInput) {
-      if (qInput.value) { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); } else qInput.blur();
+      if (qInput.value) { qInput.value = ""; updateReaderSearch(""); } else qInput.blur();
       return;
     }
     if (rail.dataset.open === "true") {

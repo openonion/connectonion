@@ -256,3 +256,7 @@ On the owner-only REM_WORK or loopback route, transcribe with purpose=task and s
 For a clarification sent through `REM_TASK_ANSWER` or `/rem/task-choice`, match the original task, revision and client_message_id before reading the receipt. A successful transport can carry an unsent result with `sent: false` and `blocked: "busy"`. This means the Host rejected this clarification before Bot admission while the same owner's Bot was running. It does not identify what the Bot is working on.
 
 Only that explicit refusal permits automatic retry with the exact original packet, including attachments and message ID, against the same Host. Retain the packet locally before sending. A timeout, malformed result, owner change or failed verification gives no such permission. Decisions and approvals never use this retry rule. The Host checks the current question and session at admission and keeps the original attachment paths across attempts. A previously uncertain attempt cannot become safe to replay just because another turn is now running.
+
+### Search history
+
+The first query adds one browser history entry. Refining the query updates that entry. Back, Clear and Escape in the populated field return to the original page. Clearing a bookmarked search opens Memory. See the [phone and desktop captures](acceptance/rem-search-return-4190/README.md).
