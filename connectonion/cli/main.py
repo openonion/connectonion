@@ -1991,8 +1991,7 @@ app.add_typer(make_handoff_app(_typer_app), name="handoff",
               short_help="Experimental: hand the context of your Codex/Claude Code session to another person's agent.")
 
 
-# Hidden: whoever needs it was given the exact line in a task, so it takes no line in co --help or the agent index.
-@app.command("report", hidden=True, epilog='Example:  co report coh2.k1C7... "Merged 3 PRs, 1 left: https://…" --file summary.md',
+@app.command("report", epilog='Example:  co report coh2.k1C7... "Merged 3 PRs, 1 left: https://…" --file summary.md',
              short_help="Experimental: report the result of a task someone's agent sent you.")
 def report(
     code: str = typer.Argument(..., help="The coh2.… code at the end of the task"),
