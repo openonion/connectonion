@@ -10,4 +10,4 @@ Reading that page led to a second problem. LinkedIn treats the text of a post as
 
 The third fix is small. A successful post used to print `{"status": 201}` and nothing else, which leaves an agent unable to say what it published. LinkedIn returns the new post's ID in a response header, and the command now prints it.
 
-This has been tested against a stand-in only. Trying it for real publishes something on a person's profile, so the first real post belongs to someone who has something to say.
+The next version number will expire too. If a post is refused, write to aaron@openonion.ai and say what the command printed.
