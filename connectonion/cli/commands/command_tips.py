@@ -501,6 +501,7 @@ NEXT = {
     "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
+    "co zapier *": HANDLER,  # each step names the next with the app filled in; a run prints Zapier's answer
 }
 
 
