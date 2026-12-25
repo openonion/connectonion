@@ -64,7 +64,7 @@ def octoprint_upload(
     file: Path = typer.Argument(..., help="Sliced .gcode file on this computer; a 3D model must be sliced first"),
     yes: bool = typer.Option(False, help="Replace a file of the same name on OctoPrint"),
 ):
-    """Creates the file on OctoPrint at once, without printing it. Replaces an existing one only with --yes."""
+    """Send a sliced file from this computer to OctoPrint. Creates it there at once, without printing it. Replaces an existing one only with --yes."""
     if file.suffix.lower() not in (".gcode", ".gco", ".g", ".bgcode"):
         raise ExperimentError(f"{file.name} is not a sliced file. Slice the model to .gcode for your printer first. "
                               "Next: co octoprint upload <file.gcode>")
@@ -83,10 +83,10 @@ def octoprint_upload(
 
 @octoprint_app.command("print", epilog="Example: co octoprint print bracket.gcode --yes")
 def octoprint_print(
-    file: str = typer.Argument(..., help="File name on OctoPrint, as upload printed it; folder/name for one in a folder"),
+    file: str = typer.Argument(..., help="File name on OctoPrint, as co octoprint upload showed it; folder/name for one in a folder"),
     yes: bool = typer.Option(False, help="Heat the printer and print; otherwise preview"),
 ):
-    """Sends the start command only with --yes, then checks that the job really started. Heats and moves the printer, so make sure its bed is clear."""
+    """Print a file that is already on OctoPrint. Starts only with --yes, then checks that the job really started; otherwise previews. Heats and moves the printer, so make sure its bed is clear."""
     if not mutation(yes, "Print on the 3D printer", {"command": "select", "print": True}, {"file": file},
                     note="The printer heats up and starts moving, and uses filament. Its bed must be clear. "
                          "co octoprint pause holds it; co octoprint cancel --yes ends it for good."):
