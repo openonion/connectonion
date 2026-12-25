@@ -61,10 +61,10 @@ Sessions and skills are counts only, never notebook links. Timeline is dated
 changes, not extraction or investigation dates. Open threads are current requests
 or agreed obligations, not tasks invented to settle historical uncertainty.
 
-An alias-only or ambiguous match is not a relationship. Propose a yes/no link
-review with its sentence; rejected matches remain excluded. Do not write those
-links before acceptance. Accepted and rejected review decisions are supplied as
-evidence. Distinct subjects with merely similar spellings are not aliases.
+An alias-only or ambiguous match is not a relationship. Decide it yourself: open
+the originals, write the link when one shows why the page matters here, and cite
+it. Otherwise leave the page out; nobody is asked. A match a person rejected
+stays excluded, and their earlier decisions are supplied as evidence. Distinct subjects with merely similar spellings are not aliases.
 
 Carry a family topic’s `personal` tag and a private medical, financial or legal topic’s `sensitive` tag
 on the page’s Tags line. Preserve the owner’s privacy tags on rewrites. Never put private topics or their facts in handoff or

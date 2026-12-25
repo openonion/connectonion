@@ -78,9 +78,9 @@ def test_a_common_noun_behind_an_article_is_not_a_topic_name(tmp_path):
     assert [row['name'] for row in scan_topics(notebook)] == ['The Harbour lease']
 
 
-def test_alias_groups_are_transitive_and_doubtful_pages_become_reviews(tmp_path):
-    from connectonion.rem.topic_map import map_topics, scan_topics
-    from connectonion.rem.reviews import listing, decide
+def test_alias_groups_are_transitive_and_a_doubtful_page_is_asked_about_nowhere(tmp_path):
+    from connectonion.rem.topic_map import map_topics, scan_topics, topic_material
+    from connectonion.rem.reviews import decide, listing, propose
     notebook = Notebook(tmp_path)
     path = topic(notebook)
     path.write_text(path.read_text() + '\n- Heat batteries | heat storage | projects/cove.md | user, 2026-01-20, gmail:source4 | Heat batteries store energy.\n')
@@ -91,23 +91,26 @@ def test_alias_groups_are_transitive_and_doubtful_pages_become_reviews(tmp_path)
     record = rows[0]['record']
     assert created == [record]
     assert '(../people/ellis.md)' not in notebook.read(record)
-    review, = listing(tmp_path)
-    assert review['kind'] == 'link' and review['subjects'] == [record, 'people/ellis.md']
+    assert listing(tmp_path) == []
+    # The turn that investigates the topic gets the page and its sentence, and decides.
+    item, = [row for row in topic_material(notebook, record) if row['source'] == 'investigation:topic-doubtful']
+    assert '- people/ellis.md: Heat storage was mentioned.' in item['text'] and 'Ask nobody' in item['text']
+    # A page the owner once said no to is not offered again.
+    review = propose(tmp_path, 'link', [record, 'people/ellis.md'], 'Does Ellis concern this topic?', 'Heat storage was mentioned.')
     decide(tmp_path, review['id'], 'no', author='owner')
-    map_topics(notebook)
-    assert len(listing(tmp_path)) == 1
-    assert '(../people/ellis.md)' not in notebook.read(record)
+    assert not [row for row in topic_material(notebook, record) if row['source'] == 'investigation:topic-doubtful']
 
 
 def test_accepted_topic_review_writes_only_topic_end(tmp_path):
     from connectonion.rem.topic_map import map_topics
-    from connectonion.rem.reviews import listing, decide
+    from connectonion.rem.reviews import decide, propose
     notebook = Notebook(tmp_path)
     topic(notebook)
     notebook.write('people/ellis.md', '# Ellis\nHeat storage was mentioned.\n')
     rows, _ = map_topics(notebook)
     original = notebook.read('people/ellis.md')
-    decide(tmp_path, listing(tmp_path)[0]['id'], 'yes', author='owner')
+    review = propose(tmp_path, 'link', [rows[0]['record'], 'people/ellis.md'], 'Does Ellis concern this topic?', 'Heat storage was mentioned.')
+    decide(tmp_path, review['id'], 'yes', author='owner')
     assert '(../people/ellis.md)' in notebook.read(rows[0]['record'])
     assert notebook.read('people/ellis.md') == original
 
@@ -473,21 +476,6 @@ def test_a_week_old_proposal_is_asked_again_and_a_dry_run_keeps_no_cache(tmp_pat
     assert read_json(state_path(tmp_path, 'topic-proposals.json'), {})['date'] == '2020-01-01'
 
 
-def test_the_link_review_question_names_the_page_not_its_file_path(tmp_path):
-    # The owner reads this question in the reader; a raw record path (people/…-fb3e61a907.md) is for the
-    # machine, not for him. It should name the page by its title.
-    from connectonion.rem.topic_map import map_topics
-    from connectonion.rem.reviews import listing
-    notebook = Notebook(tmp_path)
-    path = topic(notebook)
-    path.write_text(path.read_text() + '\n- Heat batteries | heat storage | projects/cove.md | user, 2026-01-20, gmail:source4 | Heat batteries store energy.\n')
-    notebook.write('people/ellis.md', '# Ellis\nHeat storage was mentioned.\n')
-    map_topics(notebook)
-    review, = listing(tmp_path)
-    assert 'people/ellis.md' not in review['question']
-    assert 'Ellis' in review['question']
-
-
 def _stored_link(tmp_path, record, status):
     # A link review stored before #3286, worded with the page path.
     import json
@@ -501,40 +489,21 @@ def _stored_link(tmp_path, record, status):
     path.write_text(json.dumps(rows))
 
 
-def test_an_upgrade_keeps_one_review_per_link_and_rewords_the_pending_one(tmp_path):
-    # rc7 changed the wording; a stored pending link must not be asked a second time (36 became 77 live).
+def test_links_nobody_answered_are_taken_back_and_what_was_decided_or_asked_by_hand_stays(tmp_path):
+    from connectonion.rem.reviews import context, listing, propose
     from connectonion.rem.topic_map import map_topics
-    from connectonion.rem.reviews import listing
     notebook = Notebook(tmp_path)
-    path = topic(notebook)
-    path.write_text(path.read_text() + '\n- Heat batteries | heat storage | projects/cove.md | user, 2026-01-20, gmail:source4 | Heat batteries store energy.\n')
+    topic(notebook)
     notebook.write('people/ellis.md', '# Ellis\nHeat storage was mentioned.\n')
-    rows, _ = map_topics(notebook)
-    record = rows[0]['record']
-    (tmp_path / '.state' / 'reviews.json').unlink()
-    _stored_link(tmp_path, record, 'pending')
-    map_topics(notebook)
-    review, = listing(tmp_path)
-    assert review['id'] == 'old'
-    assert review['question'] == 'Does Ellis concern this topic?'
-    assert '_reworded' not in review
-
-
-def test_a_decided_link_is_not_asked_again_under_new_wording(tmp_path):
-    from connectonion.rem.topic_map import map_topics
-    from connectonion.rem.reviews import listing
-    notebook = Notebook(tmp_path)
-    path = topic(notebook)
-    path.write_text(path.read_text() + '\n- Heat batteries | heat storage | projects/cove.md | user, 2026-01-20, gmail:source4 | Heat batteries store energy.\n')
-    notebook.write('people/ellis.md', '# Ellis\nHeat storage was mentioned.\n')
-    rows, _ = map_topics(notebook)
-    record = rows[0]['record']
-    (tmp_path / '.state' / 'reviews.json').unlink()
-    _stored_link(tmp_path, record, 'rejected')
-    map_topics(notebook)
-    review, = listing(tmp_path)
-    assert review['status'] == 'rejected'
-    assert review['question'] == 'Does people/ellis.md concern this topic?'  # a decided record is history
+    notebook.write('people/mara.md', '# Mara\n')
+    _stored_link(tmp_path, 'knowledge/a.md', 'pending')
+    _stored_link(tmp_path, 'knowledge/b.md', 'rejected')
+    propose(tmp_path, 'link', ['people/mara.md', 'people/ellis.md'], 'Do they work together?', 'a basis')
+    propose(tmp_path, 'question', ['people/ellis.md'], 'Where does Ellis work?', 'a basis')
+    for _ in range(2):
+        map_topics(notebook)
+        assert [row['status'] for row in listing(tmp_path)] == ['withdrawn', 'rejected', 'pending', 'pending']
+    assert len(context(tmp_path)) == 1  # a withdrawn link is nobody's decision
 
 
 def test_questions_still_match_on_their_words(tmp_path):

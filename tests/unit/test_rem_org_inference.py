@@ -52,7 +52,7 @@ def test_mail_subdomains_never_place_units(tmp_path, value):
     assert plan['units'] == [] and plan['memberships'] == []
 
 
-def test_conflicting_nickname_and_role_with_different_codes_becomes_question(tmp_path):
+def test_conflicting_nickname_and_role_with_different_codes_keeps_both_and_asks_nobody(tmp_path):
     book = book_at(tmp_path, 'Product Owner, team 9900-F15C-CAKE')
     apply(book, infer(book, MARA))
     book.write(AVERY, book.read(MARA).replace('# Mara', '# Avery').replace('9900-F15C-CAKE', '9900-F13F-CAKE'))
@@ -60,8 +60,7 @@ def test_conflicting_nickname_and_role_with_different_codes_becomes_question(tmp
     assert plan['reviews'] and '9900-F15C-CAKE' in plan['reviews'][0]['basis']
     apply(book, plan)
     apply(book, infer(book, AVERY))
-    saved = reviews.listing(tmp_path)
-    assert len(saved) == 1 and saved[0]['kind'] == 'question' and saved[0]['status'] == 'pending'
+    assert reviews.listing(tmp_path) == []
     assert len([p for p in book.list('orgs') if 'cake' in p]) == 2
 
 

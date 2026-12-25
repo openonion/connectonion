@@ -252,7 +252,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     import connectonion
     from .store_messages import owner_addresses, has_message_index
     from .map import needs_review
-    from .reviews import listing
+    from .reviews import WITHDRAWN, listing
     from .tasks import receipt_for
     from .sessions import mentions, reader_fields
     from .reader_model import (session_detail, organisation_fields, organisation_members,
@@ -591,7 +591,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "stage_levels": dict(STAGE_LEVELS),
             # Investigations a night really completes (median of the last nights that ran), or None (#3420).
             "night_throughput": _night_throughput(root, logs),
-            "reviews": [r for r in listing(root) if local or all(s in record_paths and s not in covered_subjects for s in r['subjects'])],
+            "reviews": [r for r in listing(root) if r['status'] != WITHDRAWN and (local or all(s in record_paths and s not in covered_subjects for s in r['subjects']))],
             "counts": counts(root, found),
             # People and organisations, one named definition each (census.totals): every surface shows these.
             "totals": totals(found, graph),
