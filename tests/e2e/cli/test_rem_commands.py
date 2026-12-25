@@ -1469,7 +1469,7 @@ def test_doctor_and_status_name_a_stalled_init_archive_and_the_command_that_resu
 
 def test_the_overview_help_lists_projects_among_the_commands_run_by_hand(tmp_path):
     result = invoke(tmp_path, "--help")
-    by_hand = result.output[result.output.index("By hand"):result.output.index("Options (before the command):")]
+    by_hand = result.output[result.output.index("By hand"):result.output.index("Options:")]
     assert "  projects " in by_hand
 
 

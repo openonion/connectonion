@@ -12,7 +12,7 @@ import typer
 
 from ...rem.files import MAP_DAYS
 from . import rem_look
-from .rem_help import NIGHT_STAGES, only_stage, show, spelled, verbatim
+from .rem_help import NIGHT_STAGES, json_first, only_stage, show, spelled, verbatim
 from .rem_output import render
 
 
@@ -1731,6 +1731,9 @@ def make_rem_app(factory):
     base = verbatim("co rem", rem.info.cls)
 
     class RemGroup(base):
+        def parse_args(self, ctx, args):
+            return super().parse_args(ctx, json_first(self, list(args)))
+
         def invoke(self, ctx):
             # The callback below runs before Click prints a subcommand's help,
             # and by then the subcommand's arguments are gone from ctx; here

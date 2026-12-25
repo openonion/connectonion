@@ -56,6 +56,29 @@ def only_stage(arguments: list) -> tuple[str, list]:
     return "", arguments
 
 
+def json_first(group, arguments: list) -> list:
+    """`status --json` is `--json status`: agents type the flag after the command, so it works in both places (#4165).
+
+    A command with a --json of its own keeps it, a value of another option is left alone, and so is all after `--`."""
+    at = 0
+    while at < len(arguments) and arguments[at].startswith("-"):
+        at += 2 if arguments[at] == "--root" else 1
+    stage, rest = only_stage(arguments[at:])
+    command, words = group, [stage, *rest] if stage else arguments[at:]
+    while words and words[0] in getattr(command, "commands", {}):
+        command, words = command.commands[words[0]], words[1:]
+    flags = {name: param for param in command.params for name in param.opts}
+    if command is group or "--json" in flags:
+        return arguments
+    for index in range(at, len(arguments)):
+        if arguments[index] == "--":
+            break
+        before = flags.get(arguments[index - 1])
+        if arguments[index] == "--json" and (before is None or getattr(before, "is_flag", False)):
+            return ["--json", *arguments[:index], *arguments[index + 1:]]
+    return arguments
+
+
 @lru_cache(maxsize=1)
 def pages() -> dict[str, str]:
     text = SOURCE.read_text(encoding="utf-8")

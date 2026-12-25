@@ -57,9 +57,9 @@ By hand — repairs, imports and experiments; everyday use needs none of them
   review        Answer the saved questions and links.
   capture       Queue the user's messages from one coding-session file. Run by a hook.
 
-Options (before the command):
-  --root DIR    The notebook folder (default ~/.co/rem).
-  --json        Machine-readable output: {"ok", "data", "next"}.
+Options:
+  --root DIR    The notebook folder (default ~/.co/rem). Before the command.
+  --json        Machine-readable output: {"ok", "data", "next"}. Before or after the command.
 
 Start here:   co init
 co init asks no questions: it grants local Codex / Claude Code sessions and all
