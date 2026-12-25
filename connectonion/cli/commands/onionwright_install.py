@@ -28,11 +28,12 @@ from dataclasses import dataclass
 from packaging.version import InvalidVersion, Version
 
 from ..._version import __version__
+from ...useful_tools.browser_tools.engine import MIN_ONIONWRIGHT_VERSION
 
 # The floor, not a pin. A newer client is expected to keep working against the
 # catalogue: oo-api records `minimum_client_version` per artifact and refuses a
 # client below it, which is the check that actually protects a paid download.
-ONIONWRIGHT_VERSION = "0.0.18"
+ONIONWRIGHT_VERSION = MIN_ONIONWRIGHT_VERSION
 ONIONWRIGHT_REQUIREMENT = f"onionwright>={ONIONWRIGHT_VERSION}"
 
 

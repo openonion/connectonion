@@ -527,6 +527,10 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                    help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
          add: bool = typer.Option(False, "--add",
                                   help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
+         transcripts: bool = typer.Option(False, "--transcripts",
+                                          help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
+                                               "on its own. Your organisation's administrator may have to approve it once; "
+                                               "the normal sign-in never asks for it."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -552,9 +556,15 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if add and service != "microsoft":
         print("--add is only supported for Microsoft. Next: co auth microsoft --add")
         raise typer.Exit(2)
+    if transcripts and (service != "microsoft" or core or read_only or add or app_id):
+        print("Use co auth microsoft --transcripts on its own; it adds one permission to your saved sign-in.")
+        raise typer.Exit(2)
     if service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
+    elif service == "microsoft" and transcripts:
+        from .commands.auth_commands import handle_microsoft_transcripts
+        handle_microsoft_transcripts()
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
         handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
@@ -1764,6 +1774,20 @@ def trust_level(
     handle_trust_level(address, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("ask", epilog=f'Example:  co trust ask "May I send Mira the demo schedule?" --global  |  co trust ask "Which report?" --option Short --option Long  |  co trust ask "May they read the calendar?" --who {EXAMPLE_ADDRESS} --json')
+def trust_ask(
+    question: str = typer.Argument(..., help="The question, as an agent would put it to you"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    who: Optional[str] = typer.Option(None, "--who", help="Judge it as a request from this address instead of from your own agent"),
+    json_output: bool = typer.Option(False, "--json", help="Print outcome, answer, basis and by as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    from .commands.trust_commands import handle_trust_ask, trust_target
+    handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
+
+
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
     address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
@@ -1836,6 +1860,50 @@ def admin_remove(
     """Stop an address from commanding your agent. Removes it from .co/admins.txt."""
     from .commands.trust_commands import handle_admin_remove, trust_target
     handle_admin_remove(address, co_dir=trust_target(co_dir, global_))
+
+
+# Phone subcommand group. `co trust phone` (no args) pairs one.
+phone_app = _typer_app(help="Your phones that may answer what this agent asks, with OpenOnion Auth. "
+                            "Bare 'co trust phone' shows a QR code to pair one.",
+                       epilog="Example:  co trust phone --global  |  co trust phone list  |  co trust phone remove 1")
+trust_app.add_typer(phone_app, name="phone")
+
+
+@phone_app.callback(invoke_without_command=True)
+def phone_callback(
+    ctx: typer.Context,
+    wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait until the phone has scanned the code"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Pair a phone: shows a QR code that works once, for ten minutes. Writes .co/phones.json when the phone answers."""
+    if ctx.invoked_subcommand is None:
+        from .commands.phone_commands import handle_phone_pair
+        from .commands.trust_commands import trust_target
+        handle_phone_pair(co_dir=trust_target(co_dir, global_), wait=wait)
+
+
+@phone_app.command("list", epilog="Example:  co trust phone list  |  co trust phone list --global")
+def phone_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the paired phones. Read-only."""
+    from .commands.phone_commands import handle_phone_list
+    from .commands.trust_commands import trust_target
+    handle_phone_list(co_dir=trust_target(co_dir, global_))
+
+
+@phone_app.command("remove", epilog="Example:  co trust phone remove 1  |  co trust phone remove 0x3f5a --global")
+def phone_remove(
+    phone: str = typer.Argument(..., help="Row number from 'co trust phone list', or the start of the phone's address"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Stop a phone from answering. Removes it from .co/phones.json; an open app is cut off within a second."""
+    from .commands.phone_commands import handle_phone_remove
+    from .commands.trust_commands import trust_target
+    handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
 
 
 # SMS command group. `co sms` (no args) shows the inbox without changing state.
@@ -3649,6 +3717,11 @@ app.add_typer(wechat_app, name="wechat")
 # Linear (#2049): our own commands on Linear's GraphQL API, with LINEAR_API_KEY.
 from .commands.linear_commands import linear_app
 app.add_typer(linear_app, name="linear")
+# The vault agents may use and never see. Experimental: tested with a made-up
+# Keychain and dialog, never yet with the real ones.
+from .commands.vault_commands import vault_app
+app.add_typer(vault_app, name="vault",
+              short_help="Experimental: sign in with a saved password the agent never sees.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")
@@ -4582,7 +4655,7 @@ def cli():
         console.print(str(error), markup=False)
         raise SystemExit(1) from None
     except ExperimentError as error:
-        Console(stderr=True, highlight=False).print(str(error), markup=False)
+        Console(stderr=True, highlight=False).print(str(error), markup=False, soft_wrap=True)
         raise SystemExit(1) from None
     except httpx.HTTPError:
         # Uncaught httpx failures (the experimental connectors use it directly); the

@@ -8,6 +8,10 @@
 #   co/gemini-4-hydrogen   the built-in agent on that model (the default)
 # model: co/gemini-4-hydrogen
 trust: careful
+# Which provider the Trust Agent judges with (same values as `model:`; left out,
+# it uses `model:`). It answers an agent's question from your policies first, and
+# asks you when none settles it. Try it: co trust ask "May I send Mira the slides?"
+# trust_model: codex
 port: 8000
 workers: 1
 result_ttl: 86400

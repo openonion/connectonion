@@ -74,7 +74,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. Existing users 
 
 ### teams-meeting
 
-Meeting transcripts from Microsoft Teams (work or school accounts). `co teams-meeting recent` lists transcripts of meetings you organized, `find JOIN_URL` turns an invite's join link into a meeting ID, `transcripts MEETING_ID` lists that meeting's transcripts, and `text MEETING_ID TRANSCRIPT_ID` prints `time  speaker: words` lines (`--vtt` prints Teams' WebVTT unchanged). `find` needs `OnlineMeetings.Read`, which `co auth microsoft` grants. `recent`, `transcripts` and `text` need `OnlineMeetingTranscript.Read.All`, which `co auth microsoft` leaves out on purpose because it needs an administrator's consent (see [Microsoft permissions](../integrations/microsoft.md)), so they cannot work yet and say so before sending anything.
+Meeting transcripts from Microsoft Teams (work or school accounts). `co teams-meeting recent [--days 14]` lists the Teams meetings on your calendar in that window that have a transcript (meetings you organized and ones you were invited to), `find JOIN_URL` turns an invite's join link into a meeting ID, `transcripts MEETING_ID` lists that meeting's transcripts, and `text MEETING_ID TRANSCRIPT_ID` prints `time  speaker: words` lines (`--vtt` prints Teams' WebVTT unchanged). `find` needs `OnlineMeetings.Read`, which `co auth microsoft` grants. `recent`, `transcripts` and `text` need `OnlineMeetingTranscript.Read.All`, which the normal sign-in leaves out because it needs an administrator's consent: add it once with `co auth microsoft --transcripts` (see [Microsoft permissions](../integrations/microsoft.md#teams-meeting-transcripts-added-on-their-own)). Without it the commands say so before sending anything. Someone must have turned transcription on in the meeting, and the meeting must not have expired.
 
 [Graph call transcripts](https://learn.microsoft.com/en-us/graph/api/resources/calltranscript?view=graph-rest-1.0).
 
@@ -165,12 +165,121 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 
 - `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
-- `co reddit whoami`, `post SUBREDDIT TITLE --text BODY | --url LINK`: a Reddit "script" app's `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, plus `REDDIT_USERNAME` and `REDDIT_PASSWORD`.
+- `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile.
 
 Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
 
-## Official CLI adapter
+#### Reddit setup and commands
+
+Under Reddit's [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy), you must request API access and get explicit approval. Commercial use requires Reddit's written approval.
+
+The experimental connector uses your approved script app and an account without 2FA. Save `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` and `REDDIT_PASSWORD` with `co env set NAME VALUE --secret`. Run `co reddit whoami` to check the account.
+
+```bash
+co reddit search "cli tools" --subreddit Python --sort top --time week --limit 5
+co reddit sub Python --sort new
+co reddit read t3_abc123 --comments 20 --depth 3
+co reddit user spez
+co reddit user spez --posts
+co reddit user spez --comments
+co reddit inbox
+co reddit subscriptions
+```
+
+Listings accept `--limit` and `--after CURSOR`. Use the previous response's `data.after` until it is null. For `read`, pass a post ID, a Reddit permalink or a redd.it link. The first JSON listing contains the post and the second contains its comment tree.
+
+These commands preview without contacting Reddit. Check the target, community rules and content before repeating a command with `--yes`.
+
+```bash
+co reddit post test "Hello" --text "First post"
+co reddit post test "Example" --url https://example.org
+co reddit comment t3_abc123 --text "Thanks for sharing"
+co reddit reply t1_def456 --input-file reply.txt
+co reddit subscribe Python
+co reddit unsubscribe Python
+```
+
+Post IDs can omit `t3_` and comment IDs can omit `t1_`. For either comment or reply, use `--text BODY`, `--input-file FILE` for UTF-8 text, or `--input-file -` for stdin.
+
+## Developer tools
+
+### cloudflare
+
+Set `CLOUDFLARE_API_TOKEN` to a user API token with Zone:Read, DNS:Read and Workers Scripts:Read. `check`, `zones`, `dns example.com`, `workers [--account ID]`, `deployments WORKER [--account ID]`. When the token sees one account, `--account` is optional. `check` confirms that a user token is active; Cloudflare's endpoint does not list permissions, and account-owned tokens need a different endpoint. Read-only: Wrangler remains the tool for deploying.
+
+[Cloudflare API](https://developers.cloudflare.com/api/).
+
+### gitlab
+
+Set `GITLAB_TOKEN` to a personal access token: `read_api` to read, `api` to write. For a self-hosted instance, set `GITLAB_HOST=https://gitlab.example.com`. A project is its path (`group/project`) or number.
+
+- `projects list`, `projects get PROJECT`
+- `mr list|get|diff|comments PROJECT [NUMBER]`, `mr comment PROJECT NUMBER --input-file review.md`, `mr create PROJECT BRANCH TITLE [--target main]`
+- `issue list|get PROJECT [NUMBER]`, `issue create PROJECT TITLE`, `issue comment PROJECT NUMBER --input-file reply.md`
+- `pipeline list PROJECT`, `pipeline status PROJECT PIPELINE_ID` (its jobs), `pipeline logs PROJECT JOB_ID` (plain text)
+
+Lists take `-n` and `--page`. Nothing here merges or closes. A private certificate authority must be trusted by Python.
+
+[GitLab REST API](https://docs.gitlab.com/api/rest/).
+
+### ga4
+
+Uses Google Application Default Credentials with `analytics.readonly`, as `co gsc` does with its own scope. This replaces your saved default login, so ask for both scopes at once:
+
+```sh
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/analytics.readonly,https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform
+```
+
+The Google Analytics Admin API and Data API must be enabled in the project that login bills. `properties`, `report PROPERTY_ID --metrics sessions,totalUsers --dimensions date`, `pages PROPERTY_ID`, `sources PROPERTY_ID`, with `--since` and `--until`. The default range is the last 28 full days. Read-only.
+
+[GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1).
+
+## More work tools
+
+### clickup
+
+Set `CLICKUP_TOKEN` to a personal token (`pk_...`). `workspaces`, `spaces WORKSPACE_ID`, `lists SPACE_ID`, `tasks LIST_ID [--closed]`, `task ID`, `comments ID`, `create LIST_ID TITLE`, `update ID --status "in progress"`, `comment ID --input-file reply.txt`. The v2 API has no text search, so there is no `search` command.
+
+[ClickUp API](https://developer.clickup.com/).
+
+### servicenow
+
+Set `SERVICENOW_URL=https://<instance>.service-now.com`, `SERVICENOW_USER` and `SERVICENOW_PASSWORD`. `incidents [--query active=true^priority=1]`, `incident NUMBER`, `changes`, `change NUMBER`, `cmdb TEXT`, `kb TEXT`, `create --input-file incident.json`, `update SYS_ID --input-file fields.json`. In an update, `comments` is visible to the caller and `work_notes` is internal. Instances that allow only OAuth or single sign-on are not supported yet.
+
+[ServiceNow Table API](https://www.servicenow.com/docs/bundle/zurich-api-reference/page/integrate/inbound-rest/concept/c_TableAPI.html).
+
+### salesforce
+
+Set `SALESFORCE_URL` to your My Domain address, and `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` of an app with the client credentials flow enabled and a run-as user. That user's permissions apply. A sandbox uses its own address. `query "SELECT Id, Name FROM Account" [-n 50]`, `objects`, `record TYPE ID`, `create TYPE --input-file fields.json`, `update TYPE ID --input-file fields.json`. Browser sign-in is not supported yet.
+
+[Salesforce REST API](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/).
+
+## Chat bots and personal tools
+
+### line
+
+An Official Account through the Messaging API, not your personal LINE. Set `LINE_CHANNEL_ACCESS_TOKEN`. `bot`, `webhook`, `profile USER_ID`, `push ID --input-file message.txt`, `reply REPLY_TOKEN --input-file message.txt`. User IDs and reply tokens come from your webhook's events; this connector does not receive them. Pushes count toward the account's monthly limit.
+
+[LINE Messaging API](https://developers.line.biz/en/reference/messaging-api/).
+
+### qq
+
+Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` and `QQ_BOT_SECRET`. `bot`, `guilds`, `channels GUILD_ID`, `send channel|group|user ID --input-file message.txt [--reply-to MSG_ID]`. Group and user IDs are the openids in your bot's events. QQ restricts messages that do not answer one, so pass `--reply-to` when you can.
+
+[QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/).
+
+### anki
+
+Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
+
+### ticktick
+
+Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
+
+[TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
+
+## Official CLI adapters
 
 
 ### dingtalk
@@ -178,6 +287,14 @@ Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing pe
 Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
 
 [dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+
+### wecom
+
+Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
+
+`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+
+[wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
 ## Feedback
 
@@ -187,4 +304,4 @@ Report problems as a [GitHub issue](https://github.com/openonion/connectonion/is
 
 A failed request prints one line: the HTTP status, what that status usually means for your own account, the provider's own short reason when it sent one (with any credential it echoed replaced by `[redacted]`), and `Next: co <name> --help`, where the setup line is. The provider's full response body is never printed. A missing or malformed `--input-file` is one line too. Previews name the item a write would change under `target`.
 
-Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. A Reddit post Reddit refuses (it answers HTTP 200 with reasons in `json.errors`) is reported as an error, not printed as a success.
+Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. Reddit can refuse a post, comment or reply with HTTP 200. The CLI reports the reasons in `json.errors` as a failure.
