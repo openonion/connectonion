@@ -306,7 +306,7 @@ Search 美团 for hotels, sights, trains, flights and holiday packages in China.
 
 `co meituan search "外滩附近的酒店" --city 上海` prints Meituan's answer as JSON. It can take two minutes. It books and pays for nothing.
 
-It does not find restaurants, sports venues, gaming places or group deals. `co` does not use Meituan's other sign-in route, `pt-passport`: the package it bundles, by its own description, keeps a background process that reports a device fingerprint.
+It does not find restaurants, sports venues, gaming places or group deals.
 
 If something goes wrong, open an issue or write to aaron@openonion.ai.
 

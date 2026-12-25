@@ -1,9 +1,7 @@
 """Meituan (美团) travel search through Meituan's own CLI, ht-ai-open.
 
 ht-ai-open makes the request; co only hands it the question and the token.
-Meituan's sign-in helper, pt-passport, is left out on purpose: the package it
-bundles, @sec/cliguard, keeps a background process that reports a device
-fingerprint. The user makes a token on developer.meituan.com instead.
+co meituan uses a token that the user makes on developer.meituan.com.
 """
 
 import os
