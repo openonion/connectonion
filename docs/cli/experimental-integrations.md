@@ -273,6 +273,29 @@ Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` 
 
 Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
 
+### octoprint
+
+Sends a sliced file to a 3D printer through [OctoPrint](https://octoprint.org), prints it, and watches the job. Set `OCTOPRINT_URL`, such as `http://octopi.local`, and `OCTOPRINT_API_KEY`, a key you create under Application Keys in OctoPrint's user settings. OctoPrint is removing its old global key, so do not use that one.
+
+```bash
+co octoprint status                      # state, file, percent done, seconds left
+co octoprint upload bracket.gcode        # send the file; it does not print yet
+co octoprint print bracket.gcode         # preview: what will happen, and how to stop it
+co octoprint print bracket.gcode --yes   # print, and check that the job really started
+co octoprint pause                       # and resume
+co octoprint cancel --yes                # end the job for good
+```
+
+It takes sliced `.gcode` files made for your printer. A 3D model such as an `.stl` must be sliced first. `upload` keeps an existing file of the same name unless you pass `--yes`.
+
+OctoPrint can accept a command that the printer then does not follow. `print`, `pause`, `resume` and `cancel` wait up to 15 seconds for the printer to get there, and fail with the state it reports if it does not.
+
+`OCTOPRINT_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the key is not sent in the clear.
+
+Bambu Lab printers do not go through OctoPrint and are not covered.
+
+[OctoPrint REST API](https://docs.octoprint.org/en/main/api/).
+
 ### ticktick
 
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
@@ -314,6 +337,55 @@ MiniMax runs two platforms with separate accounts and keys. Set `MINIMAX_API_KEY
 MiniMax charges for the copy the first time `say` uses it, and deletes a copy that `say` has not used within 7 days. `voices` shows a copy only after that first use.
 
 [Text to speech](https://platform.minimax.io/docs/api-reference/speech-t2a-http), [prices](https://platform.minimax.io/docs/guides/pricing-paygo), [prices in China](https://platform.minimax.cn/docs/pricing/overview).
+
+## This computer
+
+### screen
+
+Pictures and video of your Mac's screen, or of one window, with macOS's own `screencapture`. macOS only for now. No login, nothing to install, and nothing is uploaded.
+
+```bash
+co screen windows                                        # what can be captured: id, app, title, size
+co screen shot --window Terminal --output term.png       # one window
+co screen shot                                           # the main display, as screen-<time>.png in this folder
+co screen record --window Terminal --output demo.mp4     # starts, and gives the terminal back
+co screen stop                                           # ends it, saves it, prints the path
+co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and wait for the file
+```
+
+- **Permission:** macOS asks a person once to allow Screen Recording for the app that runs `co`: System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen that app. Until then `co screen` stops and names this setting. Recent versions of macOS ask again from time to time.
+- **What it shows:** a screen can show passwords and private messages. `--window` keeps to one window. It takes an ID from `windows`, or words from the app or title when only one window matches.
+- **A window's video before macOS 26:** the system records the part of the screen where the window was at the start, so keep the window in front and do not move it. From macOS 26 it records the window itself. The command prints which one you get.
+- **Ending:** a recording always ends: at `--seconds`, at `--limit` (10 minutes unless you say otherwise, 2 hours at most) or on `co screen stop`. There is one recording at a time. Stopping one that already ended prints where it was saved.
+- **Files:** `.png` or `.jpg` for pictures, `.mp4` or `.mov` for video. A file that is already there is never replaced.
+- **Sound:** `--mic` records the microphone, which macOS asks about separately. The sound the Mac plays is not recorded. On macOS 15 the video can start a few seconds late with `--mic`, so wait a moment before you begin.
+- **Displays:** `--display 2` captures the second display.
+
+`co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
+
+## Servers in your home
+
+### hass
+
+Home Assistant puts the lights, air conditioning, sensors and locks of a home behind one local API. Set `HASS_URL`, such as `http://homeassistant.local:8123`, and `HASS_TOKEN`, a long-lived access token you create on your Home Assistant profile's Security page.
+
+```bash
+co hass states --domain light                  # every light: ID, on or off, name
+co hass state climate.bedroom                  # one device and its attributes
+co hass call light.turn_off light.study        # preview
+co hass call light.turn_off light.study --yes  # do it, then print the new state
+echo '{"temperature": 21}' | co hass call climate.set_temperature climate.bedroom --input-file - --yes
+```
+
+`states` keeps the ID, state and name of each device, because a whole home with every attribute is too long to read. `state` prints everything about one. `call` names one device and one service. `--input-file` takes the service's fields and refuses anything that would add a second device or a whole room. Home Assistant's Developer tools > Actions page lists each service and its fields.
+
+After a call, `changed` is false when Home Assistant accepted it but reported nothing new: the device was already that way, or it is slow to answer.
+
+**Locks, alarms and garage doors use the same `call`.** `co hass call lock.unlock lock.front_door --yes` opens a real door, so read the preview. The token can do whatever its Home Assistant user can.
+
+`HASS_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the token is not sent in the clear.
+
+[Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
 
 ## Official CLI adapters
 

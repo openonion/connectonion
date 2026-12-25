@@ -363,6 +363,59 @@ jobs:
         run: |
           python -m pytest tests/unit/test_remote_browser_destination_policy.py tests/unit/test_remote_browser_egress_gateway.py tests/unit/test_remote_browser_private_runtime.py tests/unit/test_remote_browser_service.py tests/e2e/cli/test_remote_browser_daemon.py -v --tb=short --timeout=30 --timeout-method=thread
 
+      # Here because this job already has a Mac with the dev extra. Only a real one shows what screencapture
+      # does with one window, and that differs between macOS versions.
+      - name: Take pictures and record the screen of a real Mac
+        if: ${{ !cancelled() && runner.os == 'macOS' && matrix.python-version == '3.12' }}
+        env:
+          CO_SCREEN_E2E: "1"
+        run: python -m pytest tests/unit/test_experimental_screen.py tests/e2e/cli/test_screen_journey.py -q -rs --tb=short
+
+      # Here because this job already has a Mac and a Windows machine with the dev
+      # extra. Neither can draw 3D on GitHub, so the picture tests skip here and
+      # run in mujoco-pictures.
+      - name: Run a MuJoCo simulation, its files, pictures and commands
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pytest tests/unit/test_mujoco_simulation.py tests/unit/test_mujoco_state.py tests/unit/test_mujoco_controller.py tests/unit/test_mujoco_picture.py tests/unit/test_mujoco_commands.py tests/e2e/cli/test_mujoco_journey.py -q -rs --tb=short
+
+  # The test shards have no OpenGL and no ffmpeg, so every test that draws a
+  # simulation skips there. This one machine installs what docs/cli/mujoco.md
+  # tells a Linux user to install, and fails if a picture test still skips.
+  mujoco-pictures:
+    needs: scope
+    if: needs.scope.outputs.version_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      # uv installs the same dev extra in seconds where pip took 25-90. Its
+      # cache stays off for the reason at the top of this file.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.6.16"
+          enable-cache: false
+
+      - name: Install dependencies
+        run: |
+          uv pip install --system -e ".[dev]"
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1-mesa-dri ffmpeg
+
+      - name: Draw a simulation without a screen
+        shell: bash
+        run: |
+          python -m pytest tests/unit/test_mujoco_picture.py tests/e2e/cli/test_mujoco_journey.py -q -rs --tb=short | tee pictures.txt
+          if grep SKIPPED pictures.txt; then echo "a picture test skipped"; exit 1; fi
+
   # Validate the native Windows browser IPC (named-pipe daemon transport) — the
   # `co browser` daemon uses Unix sockets on POSIX and Windows named pipes here.
   # These tests use a StubBrowser, so no Chrome/network is needed; they exercise the
