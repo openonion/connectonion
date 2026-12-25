@@ -351,23 +351,6 @@ After a call, `changed` is false when Home Assistant accepted it but reported no
 
 [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
 
-## Official CLI adapters
-
-
-### dingtalk
-
-Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
-
-[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
-
-### wecom
-
-Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
-
-`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
-
-[wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
-
 ## Robots
 
 ### ros
@@ -400,6 +383,27 @@ A robot on another domain needs its number there too, such as `docker exec -i -e
 **Answers.** One JSON value on stdout. A list longer than 100 items is cut and says how long it was; `--full` prints it. `inf` and `nan` come as strings. `goal` exits with 1 when the goal was not reached. `co ros stop` exits with 1 when something did not confirm.
 
 `ros2` still does the rest: services, parameters, launch files and recordings.
+
+## Official CLI adapters
+
+
+### dingtalk
+
+Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
+
+[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+
+### wecom
+
+Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
+
+`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+
+[wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
+
+### zapier
+
+Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0.88.0 or later, and sign in with `zapier-sdk login`. `co zapier apps NAME`, `actions APP`, `show APP TYPE ACTION`, `connections APP`, `connect APP`, `run APP TYPE ACTION INPUTS --connection ID`. Unlike the other connectors, it adds one field to a listing: `actions` marks each action `reads` or `acts`. Each successful run uses a Zapier task. See [co zapier](zapier.md).
 
 ## Feedback
 
