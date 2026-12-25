@@ -137,6 +137,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/call.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/call.svg" width="80" height="80" alt="Remote agents" title="Remote agents · co call"></a>
 <a href="docs/features/trust.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/trust.svg" width="80" height="80" alt="Trust" title="Trust · co trust"></a>
 <a href="docs/cli/proxy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/proxy.svg" width="80" height="80" alt="Your internet" title="Your internet · co proxy"></a>
+<a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
 <a href="docs/cli/schedule.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/schedule.svg" width="80" height="80" alt="Schedules" title="Schedules · co schedule"></a></p>
