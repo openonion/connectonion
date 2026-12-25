@@ -5,8 +5,8 @@
 #   claude-code/<model>    the same, on that Claude model (codex/<model> too)
 #   antigravity            native Antigravity (agy), the Google account you are signed into
 #   antigravity/<model>    the same, on that agy model (see `agy models`)
-#   co/gemini-4-hydrogen   the built-in agent on that model (the default)
-# model: co/gemini-4-hydrogen
+#   co/gemini-3.6-flash   the built-in agent on that model (the default)
+# model: co/gemini-3.6-flash
 trust: careful
 # Which provider the Trust Agent judges with (same values as `model:`; left out,
 # it uses `model:`). It answers an agent's question from your policies first, and
