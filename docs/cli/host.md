@@ -20,12 +20,12 @@ model: codex                          # native Codex, the account you are logged
 model: codex/gpt-5.5                  # native Codex on that model
 model: claude-code                    # native Claude Code, the account you are logged into
 model: claude-code/claude-sonnet-5-5  # native Claude Code on that model
-model: co/gemini-4-hydrogen           # the built-in agent on that model (the default)
+model: co/gemini-3.6-flash           # the built-in agent on that model (the default)
 ```
 
 The part before the slash is the provider, the part after it the model.
 `/info` reports the model the same way: `claude-code/claude-sonnet-5-5`,
-`co/gemini-4-hydrogen`.
+`co/gemini-3.6-flash`.
 
 `co init` fills it with what works on the machine: a logged-in Codex, then
 Claude Code, otherwise the managed default with its free credit. To change it,
