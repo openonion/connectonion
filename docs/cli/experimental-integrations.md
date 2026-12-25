@@ -127,7 +127,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Set a valid `DROPBOX_TOKEN` with file metadata access. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true. Token renewal is manual in this experiment; there is no daemon or automatic token refresh.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
