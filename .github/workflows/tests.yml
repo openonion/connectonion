@@ -363,6 +363,14 @@ jobs:
         run: |
           python -m pytest tests/unit/test_remote_browser_destination_policy.py tests/unit/test_remote_browser_egress_gateway.py tests/unit/test_remote_browser_private_runtime.py tests/unit/test_remote_browser_service.py tests/e2e/cli/test_remote_browser_daemon.py -v --tb=short --timeout=30 --timeout-method=thread
 
+      # Here because this job already has a Mac with the dev extra. Only a real one shows what screencapture
+      # does with one window, and that differs between macOS versions.
+      - name: Take pictures and record the screen of a real Mac
+        if: ${{ !cancelled() && runner.os == 'macOS' && matrix.python-version == '3.12' }}
+        env:
+          CO_SCREEN_E2E: "1"
+        run: python -m pytest tests/unit/test_experimental_screen.py tests/e2e/cli/test_screen_journey.py -q -rs --tb=short
+
   # Validate the native Windows browser IPC (named-pipe daemon transport) — the
   # `co browser` daemon uses Unix sockets on POSIX and Windows named pipes here.
   # These tests use a StubBrowser, so no Chrome/network is needed; they exercise the

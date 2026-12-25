@@ -68,6 +68,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <p><b>Browser &amp; files</b><br>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/chrome.svg" width="80" height="80" alt="Your Chrome" title="Your Chrome · co browser"></a>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/remote.svg" width="80" height="80" alt="Remote browser" title="Remote browser · co remote-browser"></a>
+<a href="docs/cli/experimental-integrations.md#screen"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/screen.svg" width="80" height="80" alt="Your screen" title="Your screen · co screen"></a>
 <a href="docs/cli/gdrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gdrive.svg" width="80" height="80" alt="Google Drive" title="Google Drive · co gdrive"></a>
 <a href="docs/cli/gsheet.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsheets.svg" width="80" height="80" alt="Google Sheets" title="Google Sheets · co gsheet"></a>
 <a href="docs/cli/onedrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onedrive.svg" width="80" height="80" alt="OneDrive" title="OneDrive · co onedrive"></a>

@@ -279,6 +279,31 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
+## This computer
+
+### screen
+
+Pictures and video of your Mac's screen, or of one window, with macOS's own `screencapture`. macOS only for now. No login, nothing to install, and nothing is uploaded.
+
+```bash
+co screen windows                                        # what can be captured: id, app, title, size
+co screen shot --window Terminal --output term.png       # one window
+co screen shot                                           # the main display, as screen-<time>.png in this folder
+co screen record --window Terminal --output demo.mp4     # starts, and gives the terminal back
+co screen stop                                           # ends it, saves it, prints the path
+co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and wait for the file
+```
+
+- **Permission:** macOS asks a person once to allow Screen Recording for the app that runs `co`: System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen that app. Until then `co screen` stops and names this setting. Recent versions of macOS ask again from time to time.
+- **What it shows:** a screen can show passwords and private messages. `--window` keeps to one window. It takes an ID from `windows`, or words from the app or title when only one window matches.
+- **A window's video before macOS 26:** the system records the part of the screen where the window was at the start, so keep the window in front and do not move it. From macOS 26 it records the window itself. The command prints which one you get.
+- **Ending:** a recording always ends: at `--seconds`, at `--limit` (10 minutes unless you say otherwise, 2 hours at most) or on `co screen stop`. There is one recording at a time. Stopping one that already ended prints where it was saved.
+- **Files:** `.png` or `.jpg` for pictures, `.mp4` or `.mov` for video. A file that is already there is never replaced.
+- **Sound:** `--mic` records the microphone, which macOS asks about separately. The sound the Mac plays is not recorded. On macOS 15 the video can start a few seconds late with `--mic`, so wait a moment before you begin.
+- **Displays:** `--display 2` captures the second display.
+
+`co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
+
 ## Official CLI adapters
 
 
