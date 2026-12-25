@@ -205,7 +205,7 @@ def test_a_stage_catchup_cannot_run_alone_is_refused_before_any_work(tmp_path, m
     monkeypatch.setattr("connectonion.rem.catchup.run", lambda *a, **k: pytest.fail("a night ran"))
     result = runner.invoke(app, ["rem", "--root", str(tmp_path), "catchup", *words])
     assert result.exit_code == 2
-    said = " ".join(re.sub(r"\x1b\[[0-9;]*m|[│╭╰─╮╯]", " ", result.output).split())
+    said = " ".join(re.sub(r"[│╭╰─╮╯]", " ", re.sub(r"\x1b\[[0-9;]*m", "", result.output)).split())
     assert "--only takes collect, abstract, translate or tag" in said and "co rem investigate" in said
 
 
