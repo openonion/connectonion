@@ -473,6 +473,8 @@ NEXT = {
     # co vault: the first entry that can be filled, or the tab that was signed in.
     "co vault find": HANDLER,
     "co vault fill": HANDLER,
+    # co mujoco: the same command line with the caller's own simulation file in it.
+    "co mujoco *": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,
@@ -571,9 +573,14 @@ def print_next_step(path: str) -> None:
         tip = next_step_for(path)
     except KeyError:
         return          # the coverage test, not the user, reports this
-    if not tip:
-        return
-    _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
+    if tip:
+        say_next(tip)
+
+
+def say_next(tip: str) -> None:
+    """A handler's own `Next:` line, on stderr like the table's: stdout stays one JSON object."""
+    if success_tips_enabled():
+        _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
 
 
 # What `co status` teaches, one per run. Each names a command, not a page:
