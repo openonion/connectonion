@@ -193,7 +193,7 @@ def test_stop_with_nothing_recorded(mac):
 @pytest.mark.parametrize("args", [["shot"], ["record"], ["windows"], ["stop"]])
 def test_other_systems_are_told_so(args, monkeypatch):
     monkeypatch.setattr(screen.sys, "platform", "linux")
-    assert co(*args).startswith("co screen works on macOS only for now.")
+    assert co(*args).startswith("Screen capture works on macOS only for now.")
 
 
 def test_missing_permission_names_the_setting(monkeypatch):

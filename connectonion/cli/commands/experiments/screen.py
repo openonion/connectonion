@@ -46,7 +46,7 @@ DISPLAY = typer.Option(None, "--display", "-d", min=1, help="Which display: 1 is
 
 def _need_mac() -> None:
     if sys.platform != "darwin":
-        raise ExperimentError("co screen works on macOS only for now. For a picture of a web page: co browser "
+        raise ExperimentError("Screen capture works on macOS only for now. For a picture of a web page: co browser "
                               f"take_screenshot. To ask for your system, open {ISSUES}")
 
 
@@ -99,7 +99,7 @@ def _new_file(output: Optional[Path], suffixes: tuple) -> Path:
     if path.suffix.lower() not in suffixes:
         raise ExperimentError(f"--output must end in {' or '.join(suffixes)}. Next: co screen --help")
     if path.exists():
-        raise ExperimentError(f"{path} is already there, and co screen replaces no file. Give another --output. "
+        raise ExperimentError(f"{path} is already there, and no file is ever replaced. Give another --output. "
                               "Next: co screen --help")
     if not os.access(path.parent, os.W_OK):
         raise ExperimentError(f"Cannot write in {path.parent}. Give another --output. Next: co screen --help")
@@ -128,7 +128,7 @@ def shot(
     window: Optional[str] = WINDOW,
     display: Optional[int] = DISPLAY,
 ):
-    """Take one picture of the screen, or of one window, and print the path of the file it saves.
+    """Take one picture of the screen, or of one window. Writes a new file and prints its path.
 
     A window comes out whole even when other windows cover it.
     """
@@ -219,7 +219,7 @@ def record(
     clicks: bool = typer.Option(False, "--clicks", help="Show where the mouse is clicked"),
     mic: bool = typer.Option(False, "--mic", help="Record the microphone too; not the sound the Mac plays"),
 ):
-    """Record a video of the screen, or of one window. It always ends: at --seconds, at --limit, or on co screen stop.
+    """Record a video of the screen, or of one window. Writes a new file. It always ends: at --seconds, at --limit, or on co screen stop.
 
     To film your own work, start without --seconds, do the work, then run co screen stop. One recording at a time.
     """
@@ -279,7 +279,7 @@ def _stop(state: dict) -> dict:
 
 @screen_app.command("stop", epilog="Example: co screen stop")
 def stop():
-    """End the recording, save the video and print its path. After one that ended by itself, print that one."""
+    """Stops the recording, saves the video and prints its path. After one that ended by itself, print that one."""
     _need_mac()
     running, state = _read_state()
     if running:
