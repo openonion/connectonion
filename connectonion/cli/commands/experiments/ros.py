@@ -171,7 +171,7 @@ def look(
     output: Path = typer.Option(..., "--output", "-o", help="New .png or .jpg file"),
     timeout: float = TIMEOUT,
 ):
-    """Save the camera's next picture and print the path of the file. Does not change the robot."""
+    """Creates a file with the camera's next picture and prints its path. Does not move the robot."""
     path = output.expanduser().absolute()
     if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
         raise ExperimentError("--output must end in .png or .jpg. Next: co ros look --help")
