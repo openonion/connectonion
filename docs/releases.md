@@ -21,13 +21,16 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current release
 
-Stable **1.9.8** is the default production channel. REM is organised around To-do, Bots and Memory, Bots keep their
+Stable **1.9.8.post1** is the default production channel: 1.9.8 with `co/gemini-3.6-flash` as the default model. See
+[1.9.8.post1 notes](releases/1.9.8.post1.md).
+
+In 1.9.8, REM is organised around To-do, Bots and Memory, Bots keep their
 conversations and Tasks keep their answers, and REM reads WeChat, mail and Discord more carefully. Trust, upgrades and
 the file and shell tools are fixed. See [1.9.8 notes](releases/1.9.8.md) and the
 [GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.8).
 
 ```bash
-python -m pip install --upgrade 'connectonion==1.9.8'
+python -m pip install --upgrade 'connectonion==1.9.8.post1'
 ```
 
 ## Previous stable

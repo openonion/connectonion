@@ -400,7 +400,14 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8
+## Current Version: 1.9.8.post1
+
+Stable 1.9.8.post1 is 1.9.8 with one change: the default model is `co/gemini-3.6-flash`. It is a post release because
+1.9.9 is already in previews with other work. See the [1.9.8.post1 notes](docs/releases/1.9.8.post1.md).
+
+- 1.9.8.post1 (stable; Gemini 3.6 Flash is the default model).
+
+### Previous stable: 1.9.8
 
 Stable 1.9.8 is 1.9.8a26's code plus the fixes merged for it on 2026-12-17, released by the owner's decision
 ("你帮我发布吧", "继续，直到发布"). Twenty-six previews (1.9.8a1–a26) fed it. Previews were labelled Alpha; this release

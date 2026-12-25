@@ -5,7 +5,7 @@
     model: codex                  native Codex, the account you are logged into
     model: claude-code            native Claude Code, the account you are logged into
     model: claude-code/<model>    native Claude Code on that model (codex/<model> too)
-    model: co/gemini-4-hydrogen   the co-ai agent on that model (the default)
+    model: co/gemini-3.6-flash   the co-ai agent on that model (the default)
 
 A `restricted:` block beside `model: claude-code/<model>` makes that Claude Code
 safe to serve to outside callers: only the tools and skills it lists, the
