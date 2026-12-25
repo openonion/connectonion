@@ -5,7 +5,7 @@ from typing import Optional
 
 import typer
 
-from .api import ExperimentError, emit, group, request, segment
+from .api import ExperimentError, emit, group, request
 
 planes_app = group(
     "planes",
@@ -39,7 +39,8 @@ def _adsb(path: str, **kwargs):
         raise
 
 
-def _where(place: Optional[str], lat: Optional[float], lon: Optional[float]) -> dict:
+def _where(place: Optional[str], lat: Optional[float], lon: Optional[float]) -> tuple:
+    """(latitude, longitude, the name of what Google found). Coordinates are used as given and have no name."""
     if place and lat is None and lon is None:
         from .maps import PLACES, _headers
 
@@ -52,10 +53,10 @@ def _where(place: Optional[str], lat: Optional[float], lon: Optional[float]) -> 
         if not found:
             raise ExperimentError(f"Google Maps found no place called {place}. Next: give --lat and --lon")
         spot = found[0]["location"]
-        return {"name": found[0]["displayName"]["text"], "lat": spot["latitude"], "lon": spot["longitude"]}
+        return spot["latitude"], spot["longitude"], found[0]["displayName"]["text"]
     if place or lat is None or lon is None:
         raise ExperimentError("Give a place name, or both --lat and --lon. Next: co planes overhead --help")
-    return {"lat": lat, "lon": lon}
+    return lat, lon, None
 
 
 def _wind(degrees: Optional[float]) -> Optional[str]:
@@ -114,30 +115,31 @@ def _add_routes(planes: list) -> str:
     return note
 
 
-def _sky(where: dict, km: float) -> tuple:
+def _sky(lat: float, lon: float, km: float) -> tuple:
+    """The planes in the air within km, and how many more stand on the ground."""
     radius = min(250, math.ceil(km / KM_PER_NM))
-    heard = _adsb(f"v2/point/{segment(str(where['lat']))}/{segment(str(where['lon']))}/{radius}").get("ac") or []
+    heard = _adsb(f"v2/point/{lat}/{lon}/{radius}").get("ac") or []
     near = [one for one in heard if one.get("dst") is not None and one["dst"] * KM_PER_NM <= km]
     flying = [_plane(one) for one in near if _flying(one)]
     return flying, len(near) - len(flying)
 
 
-def _print(where: dict, km: float, planes: list, **more) -> None:
+def _print(name: Optional[str], km: float, planes: list, **more) -> None:
     note = _add_routes(planes)
     if not planes:
         note = ("No plane in the air was heard here. That does not mean the sky is empty: adsb.lol only knows "
-                          "planes that a volunteer's receiver nearby can hear.")
-    answer = {"place": where, "within_km": km, "planes": planes, **more, "source": "adsb.lol, ODbL 1.0"}
+                "planes that a volunteer's receiver nearby can hear.")
+    answer = {**({"place": name} if name else {}), "within_km": km, "planes": planes, **more, "source": "adsb.lol, ODbL 1.0"}
     emit({**answer, "note": note} if note else answer)
 
 
 @planes_app.command("overhead", epilog='Example: co planes overhead --lat 22.308 --lon 113.918  |  co planes overhead "Bondi Beach"')
 def overhead(place: Optional[str] = PLACE, lat: Optional[float] = LAT, lon: Optional[float] = LON):
     """Name the plane highest in the sky above a place: where to look, its height, and its likely route. For every plane around, use co planes near. Read-only."""
-    where = _where(place, lat, lon)
-    flying, _ = _sky(where, SKY_KM)
+    lat, lon, name = _where(place, lat, lon)
+    flying, _ = _sky(lat, lon, SKY_KM)
     flying.sort(key=lambda plane: -(plane["angle_up"] or 0))
-    _print(where, SKY_KM, flying[:1], others_in_the_air=max(0, len(flying) - 1))
+    _print(name, SKY_KM, flying[:1], others_in_the_air=max(0, len(flying) - 1))
 
 
 @planes_app.command("near", epilog='Example: co planes near --lat -33.87 --lon 151.21 --km 40  |  co planes near "Heathrow" -n 5')
@@ -147,7 +149,7 @@ def near(
     limit: int = typer.Option(10, "--limit", "-n", min=1, max=100, help="How many planes, closest first"),
 ):
     """List planes in the air around a place, closest first, with height, speed, direction and likely route. Read-only."""
-    where = _where(place, lat, lon)
-    flying, parked = _sky(where, km)
+    lat, lon, name = _where(place, lat, lon)
+    flying, parked = _sky(lat, lon, km)
     flying.sort(key=lambda plane: plane["distance_km"])
-    _print(where, km, flying[:limit], more_in_the_air=max(0, len(flying) - limit), on_the_ground=parked)
+    _print(name, km, flying[:limit], more_in_the_air=max(0, len(flying) - limit), on_the_ground=parked)

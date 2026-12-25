@@ -114,7 +114,8 @@ def test_a_place_name_goes_through_google_maps_or_says_how_to_do_without(sky):
     said = failure("overhead", "Hong Kong Airport")
     assert "GOOGLE_MAPS_API_KEY is missing" in said and "--lat and --lon" in said
     sky.settings["GOOGLE_MAPS_API_KEY"] = "fake-secret"
-    assert planes("overhead", "Hong Kong Airport")["place"] == {"name": "Hong Kong Airport", "lat": 22.308, "lon": 113.918}
+    assert planes("overhead", "Hong Kong Airport")["place"] == "Hong Kong Airport"
+    assert "/v2/point/22.308/113.918/" in sky.calls[-2][1]
     sky.answers["places"] = httpx.Response(200, json={})
     assert "found no place called Nowhere" in failure("near", "Nowhere")
 
