@@ -88,6 +88,8 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#sharepoint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sharepoint.svg" width="80" height="80" alt="SharePoint" title="SharePoint · co sharepoint"></a>
 <a href="docs/cli/experimental-integrations.md#dropbox"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dropbox.svg" width="80" height="80" alt="Dropbox" title="Dropbox · co dropbox"></a>
 <a href="docs/cli/experimental-integrations.md#figma"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/figma.svg" width="80" height="80" alt="Figma" title="Figma · co figma"></a>
+<a href="docs/cli/experimental-integrations.md#elevenlabs"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/elevenlabs.svg" width="80" height="80" alt="ElevenLabs" title="ElevenLabs · co elevenlabs"></a>
+<a href="docs/cli/experimental-integrations.md#minimax"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/minimax.svg" width="80" height="80" alt="MiniMax" title="MiniMax · co minimax"></a>
 <a href="docs/cli/experimental-integrations.md#airtable"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/airtable.svg" width="80" height="80" alt="Airtable" title="Airtable · co airtable"></a>
 <a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a></p>
 
@@ -150,6 +152,9 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/call.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/call.svg" width="80" height="80" alt="Remote agents" title="Remote agents · co call"></a>
 <a href="docs/features/trust.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/trust.svg" width="80" height="80" alt="Trust" title="Trust · co trust"></a>
 <a href="docs/cli/proxy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/proxy.svg" width="80" height="80" alt="Your internet" title="Your internet · co proxy"></a>
+<a href="docs/cli/experimental-integrations.md#android"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/android.svg" width="80" height="80" alt="Android" title="Android · co android"></a>
+<a href="docs/cli/experimental-integrations.md#iphone"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/iphone.svg" width="80" height="80" alt="iPhone" title="iPhone · co iphone"></a>
+<a href="docs/cli/experimental-integrations.md#watch"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/watch.svg" width="80" height="80" alt="Apple Watch" title="Apple Watch · co watch"></a>
 <a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
 <a href="docs/cli/experimental-integrations.md#cloudflare"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cloudflare.svg" width="80" height="80" alt="Cloudflare" title="Cloudflare · co cloudflare"></a>

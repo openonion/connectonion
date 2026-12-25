@@ -66,7 +66,9 @@ def provider_reason(response, secrets) -> str:
         error = data.get("error")
         if isinstance(error, dict):
             candidates += [error.get("message"), error.get("code")]
-        candidates += [data.get("message"), data.get("error_description"), data.get("err"), data.get("detail"),
+        detail = data.get("detail")
+        candidates += [data.get("message"), data.get("error_description"), data.get("err"),
+                       detail.get("message") if isinstance(detail, dict) else detail,
                        data.get("description"), error if isinstance(error, str) else None]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
@@ -135,19 +137,20 @@ def oauth_token(provider: str) -> str:
 
 
 def request(url: str, *, token: str = None, method: str = "GET", body=None, params=None, headers=None, auth=None,
-            form=None, files=None, raw: bool = False):
+            form=None, files=None, raw: bool = False, timeout: float = 30, whole: bool = False):
     """One request, no automatic mutation retries or provider-body error dumps.
 
     form sends an urlencoded body (OAuth token endpoints, Reddit), or multipart
-    fields next to files (OctoPrint uploads); raw returns the response text
-    instead of JSON (Teams transcripts come as WebVTT).
+    fields next to files (OctoPrint uploads, ElevenLabs samples); raw returns the
+    response text instead of JSON (Teams transcripts come as WebVTT), and whole
+    returns the response itself (ElevenLabs answers with a sound file).
     """
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
     extra = {"data": form, "files": files} if files or form is not None else {"json": body}
-    response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=30, **extra)
+    response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=timeout, **extra)
     if not response.is_success:
         status = response.status_code
         hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
@@ -158,6 +161,8 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
             f"Experimental API request failed (HTTP {status}). {hint}{said}{retry}\nNext: {_group_help()}",
             status=status,
         )
+    if whole:
+        return response
     if raw:
         return response.text
     return response.json() if response.content else {"status": response.status_code}
