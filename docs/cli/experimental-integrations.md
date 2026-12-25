@@ -368,6 +368,10 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
+### zapier
+
+Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0.88.0 or later, and sign in with `zapier-sdk login`. `co zapier apps NAME`, `actions APP`, `show APP TYPE ACTION`, `connections APP`, `connect APP`, `run APP TYPE ACTION INPUTS --connection ID`. Unlike the other connectors, it adds one field to a listing: `actions` marks each action `reads` or `acts`. Each successful run uses a Zapier task. See [co zapier](zapier.md).
+
 ## Feedback
 
 Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.
