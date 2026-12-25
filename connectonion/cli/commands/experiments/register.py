@@ -10,6 +10,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
+from .hass import hass_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -30,7 +31,7 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
-    "planes": planes_app,
+    "hass": hass_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
@@ -59,6 +60,7 @@ APPS = {
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
     "ga4": ga4_app,
+    "planes": planes_app,
     "line": line_app,
     "qq": qq_app,
     "anki": anki_app,
