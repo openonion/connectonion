@@ -50,6 +50,7 @@ Small connectors that have not been run against a real account yet. Each one's `
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Chat bots:** `co line`, `co qq`
