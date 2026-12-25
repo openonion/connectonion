@@ -342,9 +342,9 @@ See [handoff.md](handoff.md).
 
 ---
 
-#### `co grokbot`, `co muse`, `co cue`, `co report` - Give a Personal Agent a Task (Experimental)
+#### `co grokbot`, `co muse`, `co cue`, `co dots`, `co report` - Give a Personal Agent a Task (Experimental)
 
-Send a task to Grok Bot, Muse or Cue. The agent reports back to yours with `co report`.
+Send a task to Grok Bot, Muse, Cue or a dot. The agent reports back to yours with `co report`.
 
 ```bash
 co grokbot send "Summarise today's open PRs"    # by mail, or your routine's webhook

@@ -1,4 +1,4 @@
-"""Give a task to a personal agent in someone's cloud: Grok Bot, Muse, Cue (by Manus).
+"""Give a task to a personal agent in someone's cloud: Grok Bot, Muse, Cue (by Manus), a dot (OpenAI).
 
 Each `send` uses what the vendor documents (mail, a webhook, an API) and adds the lines that have the agent
 report back with `co report` (handoff/tasks.py). `co handoff status <id> --wait` reads the report. A vendor
@@ -34,6 +34,11 @@ cue_app = _group("cue", "your Cue agent (by Manus)", "co env set MANUS_API_KEY <
                  'send agent-default-main_task "Draft the weekly update"')
 
 
+dots_app = _group("dots", "your dot (OpenAI)",
+                  "co env set DOTS_EMAIL <its @dotmail.com address>, and co auth google or co auth microsoft for the "
+                  "mailbox you use for ChatGPT", 'send "Compare these two vendors"')
+
+
 def _new(text: str) -> dict:
     from ....handoff import tasks
     from ..project_cmd_lib import load_api_key
@@ -45,11 +50,11 @@ def _new(text: str) -> dict:
     return tasks.new(text)
 
 
-def _mail(text: str, to: str, via: str) -> None:
+def _mail(text: str, to: str, via: str, cc: str = "") -> None:
     from ....handoff import tasks
 
     record = _new(text)
-    result = tasks.mail(record, to, via)
+    result = tasks.mail(record, to, via, cc)
     if not result.get("success"):
         raise ExperimentError(f"Not sent: {result.get('error')}")
     _said(record, f"Sent to {to} from {result.get('from')}.")
@@ -143,3 +148,25 @@ def cue_read(
 ):
     """Read an agent's latest messages, for one that could not run co report. Read-only."""
     emit(_manus("task.listMessages", params={"task_id": agent, "order": "desc", "limit": limit}))
+
+
+@dots_app.command("send", epilog='Example: co dots send "Compare these two vendors"')
+def dots_send(
+    task: str = typer.Argument(..., help="What your dot should do, in words"),
+    via: str = typer.Option("auto", "--via", help="Send from: gmail, outlook, or auto: the first one connected"),
+):
+    """Sends one task by mail to DOTS_EMAIL. A dot takes tasks only from the address you use for ChatGPT.
+
+    So it goes from your own mailbox, never this agent's. This agent is in Cc: a dot that cannot run co can
+    answer everyone on the mail, and that answer is in co email inbox."""
+    from ....address import agent_email
+    from ....handoff import transport
+
+    if via not in ("auto", "gmail", "outlook"):
+        raise ExperimentError("--via is gmail, outlook or auto.")
+    to, mailboxes = key("DOTS_EMAIL"), transport.own_mailboxes()
+    if not mailboxes or (via != "auto" and via not in mailboxes):
+        raise ExperimentError(f"No {via if via != 'auto' else 'Gmail or Outlook'} mailbox is connected, and a dot "
+                              "ignores mail from any address but the one you use for ChatGPT. "
+                              f"Next: co auth {'microsoft' if via == 'outlook' else 'google'}")
+    _mail(task, to, via, cc=_optional("AGENT_EMAIL") or agent_email(transport.my_address()))

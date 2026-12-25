@@ -188,6 +188,54 @@ def test_cue_send_held_for_the_owner_says_not_to_resend(world):
     assert "don't send it again" in output and "Delivered" not in output
 
 
+@pytest.fixture
+def gmail(world, monkeypatch):
+    """The person's own Gmail, connected; what it sends is kept."""
+    sent = []
+
+    class Gmail:
+        def send(self, to, subject, text, html=None, **more):
+            sent.append({"to": to, "text": text, **more})
+            return "Message ID: g-1"
+
+    monkeypatch.setattr(transport, "own_mailboxes", lambda: {"gmail": "me@example.com"})
+    monkeypatch.setattr(transport, "_own_tool", lambda channel: Gmail())
+    world["set"]["DOTS_EMAIL"] = "me@dotmail.com"
+    return sent
+
+
+def test_dots_send_goes_from_the_persons_own_mailbox_with_the_agent_in_cc(world, gmail):
+    result = _invoke("dots", "send", "Compare two vendors")
+    assert result.exit_code == 0 and "me@example.com" in result.output, result.output
+    assert gmail[0]["to"] == "me@dotmail.com" and gmail[0]["cc"] == agent_email(ME) and not world["mails"]
+    assert _code(gmail[0]["text"]) and "reply to everyone on this mail" in gmail[0]["text"]
+
+
+def test_a_dots_report_is_read_like_any_other_and_no_report_names_the_mail_inbox(world, gmail):
+    _invoke("dots", "send", "Compare two vendors")
+    task_id = _record(world)["id"]
+    assert "co email inbox" in _invoke("handoff", "status", task_id).output
+    world["be"](BOT)
+    assert _invoke("report", _code(gmail[0]["text"]), "Vendor A").exit_code == 0
+    world["be"](ME)
+    output = _invoke("handoff", "status", task_id).output
+    assert "Vendor A" in output and "co email inbox" not in output
+
+
+def test_dots_send_never_falls_back_to_the_agents_own_address(world):
+    world["set"]["DOTS_EMAIL"] = "me@dotmail.com"
+    for args in ((), ("--via", "outlook"), ("--via", "agent")):
+        result = _invoke("dots", "send", "Compare", *args)
+        assert result.exit_code != 0 and not world["mails"], args
+    assert "co auth google" in str(_invoke("dots", "send", "Compare").exception)
+
+
+def test_only_a_dot_is_told_to_answer_by_mail_and_only_it_gets_a_cc(world, gmail):
+    world["set"]["MUSE_EMAIL"] = "me@muse.ai"
+    assert _invoke("muse", "send", "Find a dentist").exit_code == 0
+    assert "cc" not in gmail[0] and "reply to everyone" not in gmail[0]["text"]
+
+
 # ---- reporting back ----
 
 def test_a_report_comes_back_with_its_file(world, tmp_path):
@@ -277,7 +325,7 @@ def test_co_ai_announces_a_report_once_and_makes_no_contact(world):
 
 
 def test_help_is_labelled_and_says_where_problems_go():
-    for name in ("grokbot", "muse", "cue", "report"):
+    for name in ("grokbot", "muse", "cue", "dots", "report"):
         page = re.sub(r"\s+", " ", _invoke(name, "--help").output)
         assert "Experimental:" in page and "aaron@openonion.ai" in page
         assert "tested" not in page
