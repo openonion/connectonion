@@ -111,6 +111,9 @@ Settings are environment variables, for example in the project's `.env`:
 | `CO_OUTLOOK_EVERY` | `60s` | How often to look: `90`, `90s`, `5m`. Never less than 15 seconds |
 | `CO_OUTLOOK_SINCE` | now | How far back the first listen starts: `7d`, `12h` or a date |
 
+The listener keeps its place: stopped or offline for a while, it picks up the mail that came in between, back to
+the moment you first started it.
+
 Junk Email is read only with `CO_OUTLOOK_FROM`. A quote request from a new customer often lands there, but
 without a sender list the listener would queue every spam message for your agent to answer.
 
@@ -130,6 +133,8 @@ co outlook accounts remove sam@partner.example  # forget it on this computer
 ```
 
 `--account` goes before the command and works for every `co outlook` command, the calendar and contacts included. Without it, commands use the default account.
+
+Only one listener runs per computer, and it follows one account. `co outlook --account sam@partner.example listen --restart` switches it to that account, and `co outlook listen --restart` switches it back. Each account keeps its own place in its mailbox. The queue is shared: `co outlook receive` hands out what is waiting, whichever account it came to.
 
 The default account is the `MICROSOFT_*` record in `~/.co/keys.env`, as before, so nothing changes for one account. Each extra account is a file of its own in `~/.co/microsoft-accounts/`, holding only that account's sign-in, so refreshing one account never touches another. `co outlook accounts default` swaps the two files' records; neither sign-in is lost. The default can't be removed until another account is the default.
 
