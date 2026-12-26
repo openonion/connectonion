@@ -62,6 +62,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Personal:** `co ticktick`, `co anki`
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
+- **Circuit boards:** `co pcb` ([check a KiCad board and pack it for the factory](pcb.md))
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
