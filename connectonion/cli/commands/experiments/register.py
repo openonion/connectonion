@@ -7,11 +7,13 @@ who hits a problem reaches a person who can fix it.
 from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
+from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .hn import hn_app
+from .jianying import jianying_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -38,6 +40,8 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "amap": amap_app,
+    "baidumap": baidumap_app,
     "android": android_app,
     "iphone": iphone_app,
     "watch": watch_app,
@@ -55,6 +59,7 @@ APPS = {
     "zendesk": zendesk_app,
     "dropbox": dropbox_app,
     "figma": figma_app,
+    "jianying": jianying_app,
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
