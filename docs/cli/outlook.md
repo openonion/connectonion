@@ -434,12 +434,19 @@ co outlook calendar create "Standup" 2026-09-10T09:00:00+10:00 2026-09-10T09:15:
 
 Times: an ISO offset is converted to UTC, and a naive time means UTC — Graph
 receives every event with `timeZone: UTC`. Every printed time names its zone:
-listings say `UTC`, and a create typed with an offset is confirmed in that
+`list`, `read` and `meetings` say `UTC`, and a create typed with an offset is confirmed in that
 offset (`Start: 2026-09-10 09:00 AM +10:00`), so it can be checked against what
 was typed. Before 1.8.9 times printed bare, and a 4 pm Sydney meeting read as
-`06:00 AM` (#1755). `update` preserves omitted fields;
-empty strings do not clear a field. `free` covers 09:00–17:00 UTC on this
-calendar only, not attendees'. Needs the `Calendars` scope.
+`06:00 AM` (#1755). An all-day event prints as its date,
+`2026-12-28 (all day)`; `read` also gives the day after its last one,
+`End: 2026-12-29 (not included)`. Two dates and no times make an all-day event, the end
+being the day after its last: `create "Day off" 2026-12-28 2026-12-29`. `update --start`
+without `--end` moves the event and keeps its length. `update` preserves omitted fields;
+empty strings do not clear a field. `today` and `free` go by this
+computer's clock and print its offset: midnight to midnight, and 09:00–17:00. On
+a server that runs in UTC those are UTC hours; set `TZ` to change that. `free`
+covers this calendar only, not attendees'; an event shown as free (a holiday,
+a birthday) or cancelled does not fill a slot. Needs the `Calendars` scope.
 
 Exit 0 is a read, a preview, or a successful write; 1 is an operational failure
 with a recovery command; 2 is invalid arguments. A Graph error prints its HTTP
