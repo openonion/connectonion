@@ -127,6 +127,35 @@ class TestTheExitCodeMeansSomething:
 
         assert code != 0
 
+    @pytest.mark.parametrize("broken", [
+        {"agent": "gone.py"},
+        {"agent": None},
+        {"turns": []},
+    ])
+    def test_the_pass_of_an_earlier_run_is_not_this_runs_answer(self, tmp_path, monkeypatch, capsys, broken):
+        """The file still holds `pass: true` from the day the agent was there.
+        Beside it, an eval that does run and passes: the exit code is the suite's."""
+        from connectonion.cli.commands import eval_commands
+
+        class Greeter:
+            current_session = {"trace": []}
+            logger = type("L", (), {"_format_tool_call": staticmethod(str)})
+            reset_conversation = staticmethod(lambda: None)
+            input = staticmethod(lambda text: "hello")
+
+        monkeypatch.setattr(eval_commands, "get_agent_from_file", lambda *_: Greeter())
+        monkeypatch.setattr(eval_commands, "_judge_with_llm",
+                            lambda *_: eval_commands.JudgeResult(passed=True, analysis="greets"))
+        (tmp_path / "agent.py").write_text("")
+        turn = {"input": "hi", "expected": "greets", "output": "hello", "pass": True}
+        good = {"agent": "agent.py", "expected": "greets", "turns": [turn]}
+
+        code = self._run(tmp_path, monkeypatch, fine=good, stale={**good, **broken})
+
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "1 not run" in out and "1 passed" in out, out
+
 
 class TestTheNoiseIsGone:
 
