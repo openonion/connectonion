@@ -122,3 +122,30 @@ def test_the_whole_command_prints_one_next_step(box, monkeypatch):
 
     printed = [line for line in result.output.splitlines() if line.strip().startswith("Next:")]
     assert printed == ["Next: co whatsapp receive"], result.output
+
+
+@pytest.mark.parametrize("name, tokens", [
+    ("telegram", {"TELEGRAM_BOT_TOKEN": "1:x"}),
+    ("discord", {"DISCORD_BOT_TOKEN": "x"}),
+    ("slack", {"SLACK_BOT_TOKEN": "xoxb-1", "SLACK_APP_TOKEN": "xapp-1"}),
+])
+def test_offline_does_not_send_you_for_a_new_token(monkeypatch, capsys, name, tokens):
+    """With no network the token was blamed: "copy the token again from @BotFather"."""
+    import requests
+
+    def offline(*_, **__):
+        raise requests.ConnectionError("HTTPSConnectionPool(host=...)")
+
+    monkeypatch.setattr(requests, "get", offline)
+    monkeypatch.setattr(requests, "post", offline)
+    for key, value in tokens.items():
+        monkeypatch.setenv(key, value)
+
+    with pytest.raises(SystemExit) as stopped:
+        listen_commands.handle_check(name)
+
+    said = " ".join(capsys.readouterr().out.split())
+    assert stopped.value.code == listen_commands.EXIT_CONFIG
+    assert said.count("Could not reach") == 1 and "ConnectionError" in said
+    assert "did not accept" not in said and "HTTPSConnectionPool" not in said
+    assert f"Next: co {name} check" in said
