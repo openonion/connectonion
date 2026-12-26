@@ -106,6 +106,23 @@ What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`
 ([how](../rem-policy.md#what-your-answers-teach-it)).
 
+## What one yes still covers: `co trust steps`
+
+An agent may ask once for several commands
+([`ask_user` with `steps`](../useful_tools/ask_user.md#one-yes-for-several-commands)).
+Each may then run once, within the hour.
+
+```bash
+co trust steps --global          # what hasn't run yet, and until when it may
+co trust steps --stop --global   # take them all back
+```
+
+```
+step 2 of 2  until 14:05  co gmail send sam@example.com 'Demo' 'Friday at 10.'
+```
+
+What ran is in `co approvals`. A step that ran isn't undone.
+
 ## Your phone
 
 `co trust phone` shows a QR code. Scan it with OpenOnion Auth and look at the

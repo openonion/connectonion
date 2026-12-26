@@ -836,7 +836,7 @@ def load_permission_patterns(co_dir=None) -> dict:
 # The trust lists decide who may reach the agent at all (#2408's authority
 # class): an agent that could write whitelist.txt could admit anyone.
 CONTROL_FILES = ("host.yaml", "schedule.yaml", "admins.txt", "approvals.jsonl",
-                 "contacts.txt", "whitelist.txt", "blocklist.txt")
+                 "contacts.txt", "whitelist.txt", "blocklist.txt", "steps.db")
 CONTROL_DIRS = ("keys",)
 
 
