@@ -60,6 +60,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
+- **A doctor's appointment:** the [doctor-visit](doctor-visit.md) skill, `co copy doctor-visit` (finds a clinic, you book)
 - **Personal:** `co ticktick`, `co anki`
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
