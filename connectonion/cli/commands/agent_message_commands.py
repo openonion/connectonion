@@ -24,18 +24,20 @@ def _mailbox(action: str):
 
 
 def make_agent_message_app(make_app):
-    group = make_app(help="Send and receive messages between agents. Start with co agent send or co agent listen.")
+    group = make_app(help="Sends and receives messages between agents.",
+                     epilog="Example: co agent listen --once")
 
-    @group.command()
-    def send(address: str, text: str):
-        """Queue encrypted text for a full 0x agent address, even while it is offline."""
+    @group.command(epilog='Example: co agent send <address> "Report ready"')
+    def send(address: str = typer.Argument(..., help="Full 0x address of the recipient"),
+             text: str = typer.Argument(..., help="Message to send")):
+        """Sends encrypted text for a full 0x agent address, even while it is offline."""
         with _mailbox("Sending") as mailbox:
             message_id = mailbox.send(address, text)
         typer.echo(f"Cloud accepted message {message_id}. The recipient can collect it with co agent listen.")
 
-    @group.command()
+    @group.command(epilog='Example: co agent listen --once')
     def listen(once: bool = typer.Option(False, "--once", help="Fetch available messages and exit.")):
-        """Collect trusted agents' messages into this project's local inbox. Ctrl-C stops."""
+        """Writes trusted agents' messages to this project's local inbox. Ctrl-C stops."""
         with _mailbox("Listening") as mailbox:
             if not mailbox.inbox.hold_lock():
                 typer.echo("A listener is already running here. Run co agent ls to see its messages.", err=True)
@@ -55,9 +57,9 @@ def make_agent_message_app(make_app):
             finally:
                 mailbox.inbox.release_lock()
 
-    @group.command("ls")
+    @group.command("ls", epilog='Example: co agent ls --json')
     def ls(as_json: bool = typer.Option(False, "--json", help="Print the messages as a JSON array.")):
-        """List local messages awaiting a reply. Start co agent listen to fetch from Cloud."""
+        """Read-only. List local messages awaiting a reply. Start co agent listen to fetch from Cloud."""
         with _mailbox("Listing messages") as mailbox:
             messages = mailbox.inbox.list_messages()
         if as_json:
@@ -70,9 +72,10 @@ def make_agent_message_app(make_app):
             typer.echo(f"{message.id}  {message.sender}  {json.dumps(message.text, ensure_ascii=False)}")
         typer.echo(f'Next: co agent reply {messages[0].id} "your reply"')
 
-    @group.command()
-    def reply(message_id: str, text: str):
-        """Reply to a local message ID from co agent ls, then mark it handled."""
+    @group.command(epilog='Example: co agent reply <message-id> "Thanks"')
+    def reply(message_id: str = typer.Argument(..., help="Local ID from co agent ls"),
+              text: str = typer.Argument(..., help="Reply to send")):
+        """Sends a reply to a message from co agent ls and marks it handled."""
         with _mailbox("Replying") as mailbox:
             sent_id = mailbox.reply(message_id, text)
         typer.echo(f"Cloud accepted reply {sent_id}. Run co agent ls for other pending messages.")

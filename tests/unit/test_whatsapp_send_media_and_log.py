@@ -94,6 +94,45 @@ def test_a_listener_from_before_pictures_is_named_and_nothing_is_queued(tmp_path
     assert not list((Inbox("whatsapp").root / "outbox").glob("*.json"))
 
 
+def test_a_listener_with_no_recorded_pid_is_named_and_nothing_is_queued(tmp_path, monkeypatch, capsys):
+    # #3732: a lock held with no pid anywhere was waved through, and the old
+    # listener holding it answered the picture with only "'text'".
+    monkeypatch.setattr(Inbox, "listener_pid", lambda self: -1)
+    monkeypatch.setattr(wa, "_PID_WAIT_SECONDS", 0.1)
+    card = tmp_path / "shot.png"
+    card.write_bytes(PNG)
+
+    with pytest.raises(SystemExit) as exit_:
+        listen_commands.handle_send("whatsapp", GROUP, "caption", plain=True, image=str(card))
+
+    assert exit_.value.code == 1
+    err = " ".join(capsys.readouterr().err.split())
+    assert "cannot send pictures or files" in err and "co whatsapp listen --restart" in err
+    assert not list((Inbox("whatsapp").root / "outbox").glob("*.json"))
+
+
+def test_a_picture_answered_with_text_names_the_old_listener(tmp_path, monkeypatch, capsys):
+    # #3732: the version check passed (a second, older listener still drained
+    # the outbox), and the only answer was the missing key.
+    running_listener(monkeypatch, __version__)
+    monkeypatch.setattr(wa, "_await", lambda path, timeout: {"error": "'text'"})
+    card = tmp_path / "shot.png"
+    card.write_bytes(PNG)
+
+    with pytest.raises(SystemExit) as exit_:
+        listen_commands.handle_send("whatsapp", GROUP, plain=True, image=str(card))
+
+    assert exit_.value.code == 1
+    err = " ".join(capsys.readouterr().err.split())
+    assert "from before pictures and files" in err and "co whatsapp listen --restart" in err
+    assert "nothing was sent" in err
+
+
+def test_a_text_send_keeps_the_listeners_own_words():
+    assert wa._answer_error("whatsapp", {"chat": GROUP, "text": "hi"}, "'text'") == "'text'"
+    assert wa._answer_error("whatsapp", {"kind": "image"}, "rate limited") == "rate limited"
+
+
 def test_a_request_the_listener_does_not_know_says_so_instead_of_naming_a_key():
     bot = wa.WhatsApp()
     bot._client = MediaClient()

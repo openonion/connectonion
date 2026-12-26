@@ -116,7 +116,7 @@ def test_native_submit_hashes_only_its_own_pages(notebook, own_page):
     text = book.read(record).replace("## Who they are\n- Unknown — not investigated yet",
                                     "## Who they are\n- Fern requested a pilot review. [1]")
     Path(task["candidate"]).write_text(text.replace("## Sources\n", f"## Sources\n- [1] reflection:{row['id']}\n"))
-    book.path(record if own_page else other).write_text(book.read(record if own_page else other) + "\nExternal edit.\n")
+    book.write(record if own_page else other, book.read(record if own_page else other) + "\nExternal edit.\n")
     if own_page:
         with pytest.raises(RemError, match="Task input changed"):
             native.submit(notebook, task["id"])
@@ -298,7 +298,7 @@ def test_legacy_project_completion_never_marks_unchanged_inputs_read(notebook, m
     old, new = '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'
     mark_written(notebook, record, old)
     if changed:
-        book.path(record).write_text(before + '\nA previously audited update.\n')
+        book.write(record, before + '\nA previously audited update.\n')
     items = [{'role': 'user', 'timestamp': new, 'source': 'codex:fern:2', 'text': 'Please review.'}]
     monkeypatch.setattr(project_pages, 'pending', lambda *a: (items, 'update'))
     cursor = {'project_quote': {'before': {record: before}, 'items': items, 'through': new}, 'job_index': 0}
@@ -323,7 +323,7 @@ def test_native_abstract_submit_promotes_a_batch_and_leaves_other_pages_alone(no
     task = native.next_task(notebook)
     assert task['outcome'] == 'task' and task['stage'] == 'abstract'
     output = Notebook(Path(task['candidate']))
-    output.write('decisions/existing.md', choice.replace('Inspection.', 'Inspection and portability.'))
+    output.write('decisions/existing.md', '## Why\n- The team can inspect the Markdown directly. [1]\n')
     output.write('decisions/new.md', choice)
     result = native.submit(notebook, task['id'])
     assert result['outcome'] == 'accepted', result
@@ -399,3 +399,91 @@ def test_five_unnamed_stalls_in_a_row_hold_that_step_and_say_so_then_let_go(tmp_
     clock[0] += timedelta(hours=6, minutes=1)
     assert native._stall_hold(tmp_path) == ""
     assert "unnamed_stalls" not in read_json(state_path(tmp_path, "round.json"), {})
+
+
+def test_session_summary_skips_archived_head(tmp_path, monkeypatch):
+    from connectonion.rem import native_round, sessions
+    from connectonion.rem.files import Notebook, state_path, write_json
+
+    stale = {"key": "archived", "record": "sessions/old.md"}
+    valid = {"key": "valid", "record": "sessions/current.md"}
+    book = Notebook(tmp_path)
+    book.write(valid["record"], "# Current session\n")
+    write_json(state_path(tmp_path, "sessions.json"), {"sessions": {"valid": valid["record"]}})
+    cursor = {"phase": "daily-investigation", "summaries": [stale, valid]}
+    monkeypatch.setattr(sessions, "prepare", lambda root, rows, config, **kw: {"rows": rows})
+
+    prepared = native_round._summary_turn(tmp_path, cursor, {}, tmp_path)
+    assert cursor["summaries"] == [valid]
+    assert prepared["record"] == valid["record"]
+
+
+@pytest.mark.parametrize("step", ["starting a new round: onboarding", "preparing the next task: onboarding"])
+def test_an_onboarding_deadline_is_checkpointed_without_a_notebook_hold(tmp_path, step):
+    now = service.now().isoformat()
+    write_json(state_path(tmp_path, "round.json"), {"done": True, "batch": {"done": True}})
+    write_json(state_path(tmp_path, native.STALLED), {
+        "label": "starting a new round", "step": step, "at": now,
+        "timings": {step: 582},
+    })
+    native._skip_stalled(tmp_path)
+
+    def retried():
+        pytest.fail("onboarding was retried in the same round")
+
+    assert native_round._upkeep(tmp_path, "onboarding", retried) == []
+    assert native._stall_hold(tmp_path) == ""
+    assert state_path(tmp_path, "round.json").is_file()
+    saved = read_json(state_path(tmp_path, native_round.UPKEEP), {})
+    assert saved["onboarding"]["deferred"]["seconds"] == 582
+
+
+def test_old_onboarding_hold_resumes_without_erasing_the_saved_round(tmp_path):
+    from connectonion.rem import service
+
+    original = {"done": True, "job_index": 28, "batch": {"done": True}}
+    write_json(state_path(tmp_path, "round.json"), {
+        **original, "unnamed_stalls": 5, "unnamed_stall_step": "starting a new round: onboarding",
+        "unnamed_stall_at": service.now().isoformat(),
+    })
+    assert native._stall_hold(tmp_path) == ""
+    assert read_json(state_path(tmp_path, "round.json"), {}) == original
+    assert read_json(state_path(tmp_path, native_round.UPKEEP), {})["onboarding"]["value"] == []
+
+
+def test_round_with_deferred_onboarding_finishes_as_partial(tmp_path, monkeypatch):
+    from connectonion.rem import night_stats
+
+    monkeypatch.setattr(night_stats, 'recent', lambda *a, **k: [{}])
+    reason = "WeChat onboarding passed its deadline and will retry in the next round"
+    cursor = {"slot": None, "changed": ["one.md"], "run": {"id": "fixture", "upkeep_deferred": reason}}
+    native_round.finish(tmp_path, cursor)
+    assert cursor["done"] is True
+    assert cursor["run"]["outcome"] == "partial"
+    assert cursor["run"]["reason"] == reason
+
+
+def test_resuming_onboarding_stall_serves_later_work_and_preserves_collection(notebook, monkeypatch):
+    from connectonion.rem import onboard
+
+    step = native_round.ONBOARDING_STEP
+    original_progress = {"gmail": {"cursor": "saved-mail-cursor"}}
+    write_json(state_path(notebook, "progress.json"), original_progress)
+    write_json(state_path(notebook, native.STALLED), {
+        "label": native_round.ROUND_START, "step": step, "at": service.now().isoformat(),
+        "timings": {step: 580},
+    })
+    record = "sessions/fixture.md"
+    Notebook(notebook).write(record, "# Fixture\n")
+    session = {"key": "fixture", "record": record, "turns": 1, "date": "2026-12-07", "time": "09:00",
+               "project": "Fixture", "agent": "Codex", "messages": [], "reply": "", "artifacts": []}
+    monkeypatch.setattr(native_round.sessions, "_summary_candidates", lambda root, limit: [session])
+    monkeypatch.setattr(onboard, "run_due", lambda *a, **k: pytest.fail("onboarding was not deferred"))
+
+    task = native.next_task(notebook)
+    assert task["outcome"] == "task" and task["stage"] == "sessions-summary", task
+    assert any("580 seconds" in notice and "next round" in notice for notice in task["notices"])
+    cursor = read_json(state_path(notebook, "round.json"), {})
+    assert cursor["batch"]["progress_before"]["gmail"] == original_progress["gmail"]
+    assert cursor["run"]["upkeep_deferred"] in task["notices"]
+    assert not state_path(notebook, native_round.UPKEEP).exists()

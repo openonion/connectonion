@@ -147,9 +147,13 @@ def _format_image_result(agent: 'Agent') -> None:
             continue
 
         image_url = _upload_to_oo_api(base64_data, mime_type)
+        # Newest match, not first: providers that reuse or omit call ids
+        # (co/gemini sent the same id every turn) made the first match an old
+        # tool message, so a screenshot rewrote history mid-session and the
+        # provider's prompt cache was rebuilt from that point (#1322).
         tool_message_index = next(
-            i for i, msg in enumerate(messages)
-            if msg.get('role') == 'tool' and msg.get('tool_call_id') == tool_call_id
+            i for i in range(len(messages) - 1, -1, -1)
+            if messages[i].get('role') == 'tool' and messages[i].get('tool_call_id') == tool_call_id
         )
 
         messages[tool_message_index]['content'] = "Tool returned an image (provided below)"

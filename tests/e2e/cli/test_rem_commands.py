@@ -305,7 +305,7 @@ def test_default_open_falls_back_to_a_snapshot_that_exists_and_renders_the_pages
     assert runner.invoke(app, ["rem", "open", "--no-launch"]).exit_code == 0
     assert "Joined yesterday" not in snapshot.read_text(encoding="utf-8")
     assert 'id="rem-updating"' in snapshot.read_text(encoding="utf-8")
-    reader.refresh(tmp_path / ".co/rem")                     # what the detached build runs
+    reader.refresh(tmp_path / ".co/rem", ("file",))          # what the detached build runs
     assert runner.invoke(app, ["rem", "open", "--no-launch"]).exit_code == 0
     assert "Joined yesterday" in snapshot.read_text(encoding="utf-8")
     assert "rem-updating" not in snapshot.read_text(encoding="utf-8")
@@ -716,7 +716,8 @@ def test_init_archives_connected_mail_body_for_later_investigation(tmp_path, mon
     data = json.loads(result.stdout)['data']
     assert data['mail_archive']['phase'] == 'complete'
     assert data['mail_archive']['saved'] == 2
-    assert len(list((tmp_path / '.state/mail/messages/gmail').glob('*.json'))) == 2
+    from connectonion.rem.mail_store import count
+    assert count(tmp_path) == {'gmail': 2}
     person = next(row['record'] for row in data['people'] if row.get('address') == 'alice@example.org')
     assert 'The decision' not in (tmp_path / person).read_text()
 
@@ -1503,6 +1504,9 @@ def test_sync_ends_on_a_short_summary_not_the_run_record(lifecycle, monkeypatch)
     """#2044: sync ended in a ~200-line dump with capitalised paths and cut-off reports."""
     root, _, _ = lifecycle
     monkeypatch.setattr("connectonion.rem.daily.run_daily", lambda root, **kw: SYNC_RESULT)
+    # The round kept its run, so the summary may name it (a round that kept none names no record).
+    from connectonion.rem.files import state_path, write_json
+    write_json(state_path(root, "runs/run_d.json"), SYNC_RESULT["run"])
     result = invoke(root, "sync")
     assert result.exit_code == 0, result.output
     out = result.stdout

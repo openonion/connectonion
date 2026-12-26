@@ -483,9 +483,10 @@ def test_rem_session_reader_fields(notebook):
     record, = book.list("sessions")
     fields = reader_fields(book.read(record))
     assert fields == {"session_project": "", "session_date": "2026-10-16", "session_time": "09:12",
-                      "session_agent": "Codex", "session_turns": 2, "session_folder": "/work/demo",
+                      "session_agent": "Codex", "session_turns": 2, "session_folder": "/work/demo", "session_runs": 0,
                       "session_first": "Ask Corin about the reader", "session_reply": "Ready. Open the reader.",
-                      "session_title": "Ask Corin", "session_started_with": "Ask Corin", "session_summary": "",
+                      "session_title": "Ask Corin", "session_title_hidden": False, "session_all_hidden": False,
+                      "session_started_with": "Ask Corin", "session_summary": "",
                       "session_tags": [], "session_outcome": "",
                       "session_artifacts": {"prs": 0, "commits": 0, "files": 0}}
     from connectonion.rem.reader import snapshot
@@ -648,7 +649,10 @@ def test_rem_session_reader_keeps_literal_quotes_and_labels():
         "const parseFacts = () => new Map(), skillUsage = () => null;",
         "const el = (tag, attrs, children=[]) => ({tag, ...attrs, children, appendChild(n) { this.children.push(n); }});",
         "const r = " + json.dumps({"category": "sessions", "path": "sessions/a.md", "title": "Title", "text": page}) + ";",
-        re.search(r"function hasPrivacy\(text\) \{.*?\n\}", template, re.S)[0], known, section,
+        re.search(r"function hasPrivacy\(text\) \{.*?\n\}", template, re.S)[0],
+        # sectionBody draws its quote through the real sessionQuote, which reads a heading's level with markedText.
+        re.search(r"function markedText\(text\) \{.*?\n\}", template, re.S)[0],
+        re.search(r"function sessionQuote\(text, level = \"\"\) \{.*?\n\}", template, re.S)[0], known, section,
         "console.log(JSON.stringify(sectionBody(r, known(r).kept[0])));",
     ])
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=15)
@@ -986,8 +990,8 @@ def test_rem_session_earlier_reply_is_not_final_after_a_later_owner_turn(noteboo
 def test_session_summary_uses_summary_model_only(notebook, summary_ready):
     from connectonion.rem.config import read_config
     root, _, _ = notebook
-    # Summaries are level 2 since #3099; a distinct model shows which level ran.
-    set_config(root, ["runner", "codex", "model", "gpt-6.1-sol", "models.level2", "gpt-6.1-terra"])
+    # Summaries are level 1 since #3426; a distinct model shows which level ran.
+    set_config(root, ["runner", "codex", "model", "gpt-6.1-sol", "models.level1", "gpt-6.1-terra"])
     transcript(notebook)
     import_sessions(root, now=NOW)
     def run(directory, prompt, settings, stage):
@@ -1036,11 +1040,38 @@ def test_code_evidence_backfills_recent_sessions_without_a_full_reimport(noteboo
     assert import_sessions(root, now=NOW)["imported"] == 2
     index = read_json(state_path(root, "sessions.json"), {})
     for entry in index["files"].values():
-        entry.pop("code_evidence")  # an index written by rc61, before code evidence existed
-    index["settings"]["format"] = 4
+        entry.pop("code_evidence")  # an entry written before code evidence existed, in an index of today's format
     write_json(state_path(root, "sessions.json"), index)
     counts = import_sessions(root, now=NOW)
     assert (counts["updated"], counts["unchanged"]) == (1, 1)
     files = read_json(state_path(root, "sessions.json"), {})["files"]
     assert "code_evidence" in files[str(recent)]
     assert "code_evidence" not in files[str(old)]
+
+
+def test_mention_fallback_checks_scale_with_sessions_not_contacts(monkeypatch):
+    from connectonion.rem import sessions
+
+    scans = []
+
+    class Typed(str):
+        def casefold(self):
+            return Typed(super().casefold())
+
+        def __contains__(self, part):
+            if part in ('ı', 'i\u0307'):
+                scans.append(part)
+            return super().__contains__(part)
+
+    people = [{'path': str(i), 'title': f'Person {i}', 'text': ''} for i in range(24)]
+    monkeypatch.setattr(sessions, '_section', lambda text, section: Typed(text))
+    assert mentions(people, [{'path': 'a', 'text': 'Ask Person 15'}]) == {'15': ['a']}
+    assert len(scans) <= 2
+
+
+def test_mention_prefilter_keeps_unicode_and_unique_sessions():
+    people = [{'path': 'a', 'title': 'Ipek Tan', 'text': '- Also known as: 小雨, İpek Tan'},
+              {'path': 'b', 'title': 'Dılara Sen', 'text': ''}]
+    rows = [{'path': str(i), 'text': f'## What you typed\n> {text}\n## Final reply\n> Ipek Tan'}
+            for i, text in enumerate(['İpek Tan 和小雨', 'ıpek tan', 'Dilara Sen', '', 'xIpek Tan2'])]
+    assert mentions(people, rows) == {'a': ['0', '1'], 'b': ['2']}

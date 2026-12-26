@@ -67,6 +67,7 @@ def handle_email_send(
     to: str, subject: str, message: str,
     idempotency_key: str = None, from_address: str = None,
     max_cost_usd: str = '0',
+    attachments: list[str] = None,
 ):
     """Send an email from the agent's address."""
     if not _require_auth():
@@ -77,6 +78,7 @@ def handle_email_send(
     result = send_email(
         to, subject, message,
         idempotency_key=idempotency_key, from_address=from_address, **budget,
+        **({"attachments": attachments} if attachments else {}),
     )
 
     if result.get("success"):
@@ -109,6 +111,8 @@ def handle_email_send(
                 retry += ["--from", shlex.quote(from_address)]
             if budget:
                 retry += ['--max-cost',shlex.quote(str(max_cost_usd))]
+            for path in attachments or []:
+                retry += ["--attach", shlex.quote(path)]
             retry += ["--idempotency-key", shlex.quote(result["idempotency_key"])]
             # Plain print, not console.print: Rich wraps at the console width,
             # and a line-broken command is no longer copy-pasteable.
@@ -423,6 +427,57 @@ def handle_email_domains():
     console.print("Set one up: co email setup <alias> --domain <domain>\n")
 
 
+# Phrases check-name uses when the local part itself cannot be sold. A name
+# that is only taken uses a different reason and still gets a price preview.
+_NAME_REFUSAL_MARKS = ("reserved", "can only contain", "must be", "too short", "too long", "invalid")
+
+
+def _name_rule_refuses(reason: str) -> bool:
+    text = reason.casefold()
+    return any(mark in text for mark in _NAME_REFUSAL_MARKS)
+
+
+def _unsellable_name_reason(token: str, name: str) -> str | None:
+    """Why check-name rejects this local part, or None if a price may be quoted.
+
+    /email/check-name is the read-only form of the validator purchase uses
+    (length, letters and single dots, the reserved list, the automatic 0x
+    mailbox). Which domain is free stays a buy-time question.
+
+    Only the preview asks it. When the check cannot answer (an outage, an older
+    backend, a body we do not recognise) the preview quotes the price as before:
+    the purchase validates the name again and charges nothing on a refusal, so
+    a failed check must never stand between someone and a name they can buy.
+    """
+    try:
+        checked = requests.get(
+            f"{backend_url()}/api/v1/email/check-name",
+            params={"name": name},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
+    if not checked.ok:
+        # Only the validator's own refusal (400 or 422) speaks about the name. A 401, a 429 or
+        # an outage page can contain "invalid" or "must be" too, and must not stop the preview.
+        if checked.status_code not in (400, 422):
+            return None
+        try:
+            message = _err(checked)
+        except (ValueError, AttributeError):
+            return None
+        return message if _name_rule_refuses(message) else None
+    try:
+        body = checked.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or body.get("available") is not False:
+        return None
+    reason = str(body.get("reason") or "")
+    return reason if _name_rule_refuses(reason) else None
+
+
 def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool = False, make_default: bool = False):
     """Add an address without replacing this account's existing mailboxes."""
     token, settings = _address_settings()
@@ -435,6 +490,10 @@ def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool 
         console.print("Unknown hosted domain. Choose one with: co email domains")
         raise typer.Exit(1)
     if not buy:
+        refusal = _unsellable_name_reason(token, alias)
+        if refusal:
+            console.print(f"\n[red]✗ {refusal}[/red]\n")
+            raise typer.Exit(1)
         console.print(f"{address}: ${settings['prices']['add']:.2f} one-time, from credits.", markup=False)
         console.print("Availability is checked when you buy; a taken address is not charged.")
         print(f"Add it: co email setup {alias} --domain {domain} --buy{' --default' if make_default else ''}")
@@ -692,3 +751,21 @@ def handle_email_upgrade(
     if data.get("balance") is not None:
         console.print(f"  Balance: ${data['balance']:.2f}")
     console.print()
+
+
+def handle_email_attachments(email_id: str, sent: bool = False):
+    _require_auth()
+    from ...useful_tools.email_attachments import get_email_attachments
+    files = get_email_attachments(email_id, sent)
+    table = Table("ID", "Filename", "Type", "Bytes")
+    for file in files:
+        table.add_row(str(file["id"]), file["filename"], file["content_type"], str(file["size"]))
+    console.print(table if files else "No attachments saved for this email.")
+    console.print(f"Download: co email download {email_id} <attachment-id> --to <directory>" + (" --sent" if sent else ""))
+
+
+def handle_email_download(email_id: str, attachment_id: str, to: str, sent: bool = False):
+    _require_auth()
+    from ...useful_tools.email_attachments import download_email_attachment
+    result = download_email_attachment(email_id, attachment_id, to, sent)
+    console.print(f"Saved {result['path']} ({result['size']} bytes; SHA256 verified)", markup=False)

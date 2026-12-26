@@ -67,6 +67,18 @@ PROVIDERS = {
     "telegram": ("connectonion.inbox.telegram", "Telegram", {}),
     # Socket Mode is a WebSocket too; experimental, tested against fakes only.
     "slack": ("connectonion.inbox.slack", "Slack", {}),
+    # Graph delta polling on the Microsoft record `co outlook` already uses.
+    # Only listen, receive, ls, log, done and check: co outlook keeps its own
+    # send and reply, and its reply marks a listened message done.
+    "outlook": ("connectonion.inbox.outlook", "Outlook", {}),
+    # Experimental, tested against fakes only: polls the repositories named
+    # with `co github watch` through gh's own login. Read-only on GitHub, so
+    # consume and the Host never post a reply there.
+    "github": ("connectonion.inbox.github", "GitHub", {}),
+    # macOS only: polls the local Messages database read-only and sends through
+    # the Messages app with osascript. Experimental, tested against a fake
+    # chat.db and a fake osascript, never a real Apple ID (#1919).
+    "imessage": ("connectonion.inbox.imessage", "IMessage", {}),
 }
 
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.7rc24"
+version = "1.9.9a10"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -13,19 +13,21 @@ authors = [
     { name = "ConnectOnion Team", email = "pypi@connectonion.com" }
 ]
 keywords = [
-    "ai",
-    "agent",
+    "ai-agent",
+    "cli",
+    "agent-harness",
+    "claude-code",
+    "codex",
+    "mcp",
+    "gmail-cli",
+    "google-drive-cli",
+    "whatsapp-cli",
+    "browser-automation",
     "llm",
-    "tools",
-    "openai",
     "automation",
-    "debugging",
-    "interactive-debugging",
-    "breakpoints",
-    "xray",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
@@ -52,6 +54,7 @@ dependencies = [
     "mnemonic>=0.20",
     "questionary>=2.0.0",
     "websockets>=14.0",  # 14 is the asyncio client whose connect() takes additional_headers (co discord as a user)
+    "python-socks[asyncio]>=2.4.3",  # websockets uses the system proxy for the Host relay.
     "google-auth>=2.0.0",
     "google-api-python-client>=2.0.0",
     # httpx 1.0 (on PyPI as 1.0.dev6 since before 1.8.8) removes HTTPError,
@@ -81,7 +84,7 @@ dependencies = [
     # `--disable-blink-features=AutomationControlled`, and navigator.webdriver must be false.
     "patchright==1.61.2",
     "charset-normalizer>=3.0.0",
-    "pypdf>=6.21.4",
+    "pypdf>=7.2.0",
     "Pillow>=13.0.0",
     "python-pptx>=1.0.0",
     "python-docx>=1.1.0",
@@ -112,13 +115,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # The paid browser's driver. An extra rather than a dependency: most people run
 # the free engine, and installing a commercial client for all of them to serve
 # the few would be the wrong default. `co browser --engine wtf` installs it on
 # demand too, so this is for anyone who would rather pin it in their own
 # requirements than have a command reach for pip.
 wtf = [
-    "onionwright>=0.0.16",
+    "onionwright>=0.0.19; sys_platform == 'darwin'",
+    "onionwright>=0.0.18; sys_platform != 'darwin'",
 ]
 synology = [
     "keyring>=25,<26",
@@ -145,6 +150,12 @@ whatsapp = [
 rem = [
     "openpyxl>=3.1.0",
 ]
+# The physics simulator behind `co mujoco`. An extra because it is about 110 MB with numpy,
+# and only people who work on robots want it. Tried with 3.3.0, 3.5.0, 4.0.0 and 4.2.0.
+mujoco = [
+    "mujoco>=3.3,<5",
+    "numpy>=1.26",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -152,6 +163,8 @@ wiki = [
 dev = [
     # The rem extra, so the spreadsheet tests run rather than skip.
     "openpyxl>=3.1.0",
+    # The mujoco extra, for the same reason.
+    "mujoco>=3.3,<5",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
@@ -166,7 +179,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/openonion/connectonion"
+Homepage = "https://www.connectonion.com"
 Documentation = "https://docs.connectonion.com"
 Repository = "https://github.com/openonion/connectonion"
 "Bug Tracker" = "https://github.com/openonion/connectonion/issues"
@@ -201,6 +214,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",
@@ -219,6 +233,10 @@ exclude = [
     "!docs/design-decisions/070-synology-inspections-and-durable-operations.md",
     "!docs/design-decisions/071-control-center-revisions-and-runtime-approval.md",
     "!docs/design-decisions/073-watch-events-as-user-turns.md",
+    "!docs/design-decisions/081-sqlite-first-live-rem-reader.md",
+    "!docs/design-decisions/082-a-flow-is-approved-not-a-permission.md",
+    "!docs/design-decisions/085-a-push-approval-is-a-ceiling.md",
+    "!docs/design-decisions/086-device-trust-starts-from-itself.md",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -234,6 +252,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",
@@ -252,6 +271,10 @@ exclude = [
     "!docs/design-decisions/070-synology-inspections-and-durable-operations.md",
     "!docs/design-decisions/071-control-center-revisions-and-runtime-approval.md",
     "!docs/design-decisions/073-watch-events-as-user-turns.md",
+    "!docs/design-decisions/081-sqlite-first-live-rem-reader.md",
+    "!docs/design-decisions/082-a-flow-is-approved-not-a-permission.md",
+    "!docs/design-decisions/085-a-push-approval-is-a-ceiling.md",
+    "!docs/design-decisions/086-device-trust-starts-from-itself.md",
 ]
 
 # Include all non-Python files (md, txt, etc.) in the package
@@ -259,12 +282,13 @@ exclude = [
 include = [
     "connectonion/**/*.md",
     "connectonion/**/*.html",
+    "connectonion/**/*.css",
     "connectonion/**/*.txt",
     "connectonion/**/*.yaml",
     "connectonion/**/*.proto",
     "connectonion/**/*.example",
-    "connectonion/**/*.html",
     "connectonion/**/*.js",
+    "connectonion/useful_tools/browser_tools/tab_groups_extension/manifest.json",
     "connectonion/cli/templates/**/Dockerfile",
 ]
 

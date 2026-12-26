@@ -181,7 +181,7 @@ def old_host(startup):
     interpreter it runs under (another install's, when it is not this one's)."""
     started = []
 
-    def run(version="0.0.1", python=sys.executable, deaf=False, install=None):
+    def run(version="0.0.1", python=sys.executable, deaf=False, install=live_host._install()):
         for _ in range(3):   # a port picked free can be taken before the stub binds it
             port = _free_port()
             args = [python, *(["-c", DEAF] if deaf else []), str(STUB), "owner", version,
@@ -189,7 +189,7 @@ def old_host(startup):
             if process := _stub(args, port):
                 break
         started.append(process)
-        # No "install": a record a 1.9.5 Host wrote, the one an owner has after the upgrade.
+        # Pass install=None for legacy records that predate the install field.
         write_json(startup / "rem-live-host.json", {"address": "owner", "pid": process.pid, "port": port,
                                                     "command": " ".join(args[1:]),
                                                     **({"install": install} if install else {})})
@@ -253,7 +253,7 @@ def test_a_hand_run_co_ai_of_the_installed_version_is_still_the_reader(startup, 
 
 @pytest.mark.parametrize("opening", ["start", "ensure_online"])
 def test_our_own_host_of_another_version_is_stopped_and_replaced_on_its_port(startup, old_host, monkeypatch, opening):
-    """The reader's Host outlives an upgrade: started under 1.9.5, it was still
+    """The reader's Host outlives an upgrade: started before the upgrade, it was still
     serving two days and two releases later, every page marked "Updating…"."""
     monkeypatch.setattr(reader, "host_online", lambda *a, **k: True)   # it announced itself when it started
     process, port = old_host()
@@ -267,6 +267,15 @@ def test_our_own_host_of_another_version_is_stopped_and_replaced_on_its_port(sta
     assert (saved["pid"], saved["port"]) == (4242, port)
     assert saved["renewed_for"] == live_host.version_on_disk()      # the mark lives with the Host it names
     assert not (startup / "rem-live-host-renewed.json").exists()
+
+
+def test_legacy_record_requires_the_exact_interpreter_and_command(monkeypatch):
+    monkeypatch.setattr(live_host, "NO_PS", False)
+    saved = {"pid": 42, "command": "stub ai --no-launch"}
+    for executable in (sys.executable, "/Frameworks/Python.app/Contents/MacOS/Python"):
+        command = f"{executable} {saved['command']}"
+        monkeypatch.setattr(live_host, "_command_line", lambda pid: command)
+        assert live_host._started_here(saved) == (executable == sys.executable)
 
 
 def _other_interpreter(tmp_path):
@@ -317,7 +326,7 @@ def test_a_host_another_install_started_is_never_signalled_or_used(startup, old_
     other = tmp_path / "other-install" / "bin"
     other.mkdir(parents=True)
     (other / "python").symlink_to(sys.executable)
-    process, port = old_host(python=str(other / "python"))
+    process, port = old_host(python=str(other / "python"), install=None)
     for opening in (live_host.start, live_host.ensure_online):
         notice = opening("owner")
         assert isinstance(notice, live_host.Notice) and f"port {port} (pid {process.pid})" in notice
@@ -547,7 +556,7 @@ def test_a_turn_inside_the_old_host_that_runs_co_rem_open_does_not_stop_its_own_
     host = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])})
     try:
-        write_json(startup / "rem-live-host.json", {"address": "owner", "pid": host.pid, "port": port,
+        write_json(startup / "rem-live-host.json", {"address": "owner", "install": live_host._install(), "pid": host.pid, "port": port,
                                                     "command": " ".join(args[1:])})
         output = host.communicate("recorded\n", timeout=30)[0]
         assert f"said: {live_host.BUSY}" in output, output
@@ -661,9 +670,36 @@ def test_the_upgrade_watch_keeps_looking_after_a_half_written_install(monkeypatc
             raise SyntaxError("half-written _version.py")
         done.set()
     monkeypatch.setattr(live_host, "notice_upgrade", notice)
+    monkeypatch.setattr(reader, "cached_page", lambda root, name: (None, False))
     start, stop = server._create_rem_upgrade_lifespan(tmp_path)
     asyncio.run(start())
     assert done.wait(2) and ticks[:2] == [tmp_path, tmp_path]
+    asyncio.run(stop())
+
+
+def test_a_host_starts_building_the_remote_page_when_it_starts(monkeypatch, tmp_path):
+    """#3573: the saved shared.html lives in the OS temp folder, which macOS clears. A Host
+    that serves REM starts its build at startup, so the first remote open is not 'preparing'."""
+    import asyncio
+    import threading
+    from connectonion.network.host import server
+    spawned, done = [], threading.Event()
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda args, **kw: spawned.append(args) or done.set())
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path)
+    asyncio.run(start())
+    assert done.wait(5), "no build of the remote page was started"
+    asyncio.run(stop())
+    # The remote page and the full snapshot its pages are answered from (#3699).
+    assert {"remote", "full"} <= set(spawned[0]) and str(tmp_path) in spawned[0]
+    [thread.join(5) for thread in threading.enumerate() if thread.name == "rem-remote-prewarm"]
+
+
+def test_a_host_without_its_notebook_folder_starts_no_build(monkeypatch, tmp_path):
+    import asyncio
+    from connectonion.network.host import server
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda *a, **k: pytest.fail("built a missing notebook"))
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path / "missing")
+    asyncio.run(start())
     asyncio.run(stop())
 
 
@@ -712,3 +748,36 @@ def test_an_agent_open_never_moves_the_host_and_a_busy_host_is_left_alone(startu
     monkeypatch.setattr(live_host, "launch_session", lambda: "Aqua")
     monkeypatch.setattr(live_host, "_busy", lambda directory: True)
     assert live_host.ensure_online("owner") is None  # unfinished work keeps the Host where it is
+
+
+@pytest.mark.parametrize("build", ["live", "file"])
+def test_manual_open_waits_for_the_installed_reader_build_when_a_page_is_saved(startup, monkeypatch, build):
+    root = startup / "rem"
+    from connectonion.rem.config import prepare
+    prepare(root)
+    reader._publish(root, {build: ({f"{build}.html": "Saved reader"}, "", 0)}, reader.reader_version(root))
+    queued = []
+    monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: live_host.REPLACE)
+    monkeypatch.setattr(reader, "owner_changed", lambda path: queued.append(path) or True)
+    monkeypatch.setattr(live_host, "_renew", lambda *a, **k: pytest.fail("restarted before reader preparation"))
+    result = live_host.ensure_online("owner")
+    assert isinstance(result, live_host.Notice)
+    assert queued == [root]
+
+
+def test_scheduled_handoff_waits_for_approval_and_verifies_same_port(startup, monkeypatch):
+    decisions = iter((live_host.BUSY, live_host.REPLACE, live_host.REPLACE))
+    restarted = []
+    write_json(startup / "rem-live-host.json", {"address": "owner", "pid": 12, "port": 18765})
+    monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: next(decisions))
+
+    def renew(directory, saved, address, **kwargs):
+        restarted.append(saved["port"])
+        return SimpleNamespace(pid=13, args=["co", "ai", "--port", "18765"])
+
+    monkeypatch.setattr(live_host, "_renew", renew)
+    monkeypatch.setattr(live_host, "answers", lambda port, address: port == 18765 and address == "owner")
+    assert live_host.renew_idle(directory=startup) == "busy"
+    assert restarted == []
+    assert live_host.renew_idle(directory=startup) == "restarted"
+    assert restarted == [18765]

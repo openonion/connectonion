@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..codex_cli import resolve_codex
 from ..environment import subprocess_environment
+from .schedule import publish_after_round
 from .files import RemError, read_json, state_path, write_json
 
 # Leave room for overloaded machines; this bounds hangs, not normal startup.
@@ -173,6 +174,7 @@ def round_lock(root):
             _ROUND.reset(token)
 
 
+@publish_after_round
 def run_turn(root: Path, *, run=_execute) -> str:
     root = Path(root).resolve()
     try:
@@ -197,7 +199,7 @@ def _reap_orphan_maintenance(root):
     if not turn_id or not pid or owner.get('operation') not in ('next', 'submit'):
         return []
     turn = read_json(state_path(root, f'turns/{turn_id}.json'), {})
-    if not turn.get('finished_at') or turn.get('result') not in ('completed', 'failed', 'timed-out'):
+    if not turn.get('finished_at') or turn.get('result') not in ('completed', 'partial', 'held', 'failed', 'timed-out'):
         return []
     import fcntl
     with state_path(root, 'maintenance.lock').open('a', encoding='utf-8') as held:
@@ -220,6 +222,19 @@ def _reap_orphan_maintenance(root):
         os.kill(pid, signal.SIGKILL)
         return [f'Terminated orphan maintenance pid {pid}: {command} (finished turn {turn_id})']
     return []
+
+
+def _can_reconnect(root, log, last, before):
+    from .turn_failure import routing_only_attempt
+    try:
+        # Codex also creates an empty last-message file when routing fails.
+        if last.is_symlink() or (last.exists() and last.stat().st_size):
+            return False
+        if os.path.lexists(log.with_suffix('.preparation.jsonl')):
+            return False
+        return read_json(state_path(root, 'round.json'), {}) == before and routing_only_attempt(log)
+    except (RemError, OSError, ValueError):
+        return False
 
 
 def _run_locked(root, run, lock_fd):
@@ -250,9 +265,20 @@ def _run_locked(root, run, lock_fd):
             write_json(state_path(root, 'last-turn.json'), receipt)
             # Inherit the lock so killing the launcher cannot overlap a still
             # running Codex session with the next fire.
-            result = run(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                         cwd=root, pass_fds=(lock_fd,), env={**subprocess_environment(), 'CO_REM_TURN_ID': name,
-                                                              **_quota_reading()})
+            options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                           cwd=root, pass_fds=(lock_fd,),
+                           env={**subprocess_environment(), 'CO_REM_TURN_ID': name, **_quota_reading()})
+            deadline = time.monotonic() + TURN_SECONDS
+            result = run(command, **options)
+            output.flush()
+            if result.returncode == 1 and deadline - time.monotonic() > 5 and _can_reconnect(root, log, last, before):
+                time.sleep(5)
+                if _can_reconnect(root, log, last, before) and time.monotonic() < deadline:
+                    receipt['route_retry'] = True
+                    write_json(state_path(root, 'last-turn.json'), receipt)
+                    output.write('{"type":"rem.route_retry"}\n')
+                    output.flush()
+                    result = run(command, timeout=max(0, deadline - time.monotonic()), **options)
         cursor = read_json(state_path(root, 'round.json'), {})
         if cursor and cursor != before:
             from .schedule import calendar_round
@@ -290,6 +316,19 @@ def _run_locked(root, run, lock_fd):
                 receipt['error_class'] = events[-1]['error_class']
         # Kept on the receipt so status can tell a capped turn that did work from one that did none.
         receipt['accepted'] = sum(1 for event in events if event['type'] == 'rem.submitted' and event.get('outcome') == 'accepted')
+        terminal = next((event for event in reversed(events) if event["type"] == "rem.prepared"), {})
+        # A submit can itself hand back a claim audit. A stalled next has no outcome.
+        last_outcome = next((event['outcome'] for event in reversed(events) if event.get('outcome')), None)
+        if outcome == "completed" and terminal.get("held"):
+            outcome = "partial" if receipt["accepted"] else "held"
+            receipt["reason"] = terminal["reason"]
+        elif outcome == "completed" and terminal.get("partial_reason"):
+            outcome = "partial"
+            receipt["reason"] = terminal["partial_reason"]
+        elif outcome == 'completed' and last_outcome in ('task', 'refused') and cursor.get('pending'):
+            outcome = 'partial'
+            receipt['reason'] = ('The submission was refused. The task remains pending.' if last_outcome == 'refused'
+                                 else 'The worker received a task but did not submit it. The task remains pending.')
         nothing = _produced_nothing(events) if outcome == 'completed' else ''
         if nothing:
             # Exit 0 says Codex ended cleanly, not that the turn did anything (11-16:
@@ -311,6 +350,12 @@ def _run_locked(root, run, lock_fd):
             receipt['reason'] = message
         receipt.update(result=outcome, exit_code=code, killed_descendants=getattr(result, 'killed_descendants', 0),
                        finished_at=datetime.now(timezone.utc).isoformat())
+        from .turn_failure import failure_code
+        if diagnostic := failure_code(root, receipt):
+            receipt["failure_code"] = diagnostic
+        from .night_stats import codex_turn_usage
+        if usage := codex_turn_usage(log):
+            receipt['usage'] = usage
         write_json(directory / f'{name}.json', receipt)
         write_json(state_path(root, 'last-turn.json'), receipt)
 
@@ -344,7 +389,7 @@ def record_preparation(root, error=None, result=None):
         _record(root, {'type': 'rem.preparation_failed', 'error': str(error) or type(error).__name__,
                        'error_class': type(error).__name__, 'traceback': ''.join(traceback.format_exception(error))})
         return
-    said = {key: result[key] for key in ('outcome', 'reason') if result and result.get(key)}
+    said = {key: result[key] for key in ('outcome', 'reason', 'held', 'partial_reason') if result and result.get(key)}
     _record(root, {'type': 'rem.prepared', **said})
 
 

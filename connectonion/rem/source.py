@@ -7,9 +7,12 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import zstandard
@@ -97,6 +100,8 @@ class Batch:
     changed_files: list[str] = field(default_factory=list)  # skipped, with their old checkpoints intact
     missing_files: list[str] = field(default_factory=list)  # ephemeral sessions, counted in investigation coverage
     dropped_missing: int = 0  # queued mail that the provider now reports as missing
+    listed: list[dict] = field(default_factory=list)  # every header a mail scan listed, for the ledger (#3693)
+    listed_window: tuple | None = None  # the [start, end) those headers cover
 
     @property
     def unreadable(self) -> bool:
@@ -154,6 +159,27 @@ def rem_task(cwd) -> bool:
     return any(parts[i:i + 2] == (".state", "tasks") for i in range(len(parts) - 1))
 
 
+# How an absolute path starts, on this system or on the Windows side of it. A pattern that
+# asked for "/" alone refused every file of a project that lives in D:\Projects (#2482).
+ABSOLUTE_PATH = r"(?:/|[A-Za-z]:[\\/])"
+
+
+@lru_cache(maxsize=512)
+def local_path(value: str) -> str:
+    """Translate imported Windows drive paths when this process runs in WSL."""
+    if len(value) > 4096:
+        return value
+    windows = PureWindowsPath(value)
+    if os.name == "nt" or not re.fullmatch(r"[A-Za-z]:", windows.drive) or not windows.is_absolute():
+        return value
+    converter = shutil.which("wslpath")
+    if not converter:
+        return value
+    result = subprocess.run([converter, "-u", value], capture_output=True, text=True, timeout=5)
+    mapped = result.stdout.strip()
+    return mapped if result.returncode == 0 and mapped.startswith("/") else value
+
+
 # ---- Codex rollouts: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl ----
 
 SESSION_SOURCE_PATTERN = r"(?:codex:[^\s:]+:\d+(?:-[0-9a-f]{8})?|claude-code:[^\s:]+:\d+)"
@@ -202,7 +228,8 @@ def _codex_meta(first: dict) -> dict:
     # Exec prompts are program-written too: on 2026-10-15 a person investigation
     # cited one as "the user's Codex note". Reuse the same message exclusion.
     source = payload.get("source")
-    return {"id": payload.get("id"), "cwd": payload.get("cwd", ""),
+    cwd = payload.get("cwd", "")
+    return {"id": payload.get("id"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd,
             "subagent": (isinstance(source, dict) and "subagent" in source
                          or source == "exec" or payload.get("originator") == "codex_exec"),
             "interactive_cli": source == "cli" and payload.get("originator") in ("codex-tui", "codex_cli_rs"),
@@ -291,7 +318,8 @@ def _legacy_codex_message(row: dict, since: datetime, meta: dict):
 def _claude_meta(first: dict) -> dict:
     # The first row is often a snapshot or mode record without a session id; the
     # id and cwd are repeated on every message row, so they are read from there.
-    return {"id": first.get("sessionId"), "cwd": first.get("cwd", "")}
+    cwd = first.get("cwd", "")
+    return {"id": first.get("sessionId"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd}
 
 
 def automated(row: dict) -> bool:
@@ -302,7 +330,16 @@ def automated(row: dict) -> bool:
     schedule it on projects/layeredvisions (2026-10-14). On this machine 1,437
     of 1,454 sessions opened that way were schedulers, harnesses and REM's own
     turns; the user types into `entrypoint: cli`."""
-    return str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")
+    if not (str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")):
+        return False
+    # The desktop and phone apps send what a person types through the SDK as well (#3604): on the owner's Mac 300
+    # such rows, six whole conversations among them, were dropped as a program's. The client says who sent it:
+    # `origin.kind` is "human" and `clientPlatform` names the app (desktop_app, ios, android). A script's
+    # `claude -p` has neither (turnOrigin "sdk"); a task notification has another origin.
+    origin = row.get("origin")
+    typed_in_a_client = (isinstance(origin, dict) and origin.get("kind") == "human"
+                         and isinstance(row.get("clientPlatform"), str) and bool(row["clientPlatform"]))
+    return not typed_in_a_client
 
 
 def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dict | None:
@@ -318,7 +355,10 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     # is: a meta row (a skill body, a caveat, a system reminder), a sidechain row (a
     # prompt the assistant wrote for its own subagent -- "You are one finder angle in
     # a code review…"), and the shape of the content.
-    if row.get("isMeta") or row.get("isSidechain") or rem_task(row.get("cwd")) or automated(row):
+    # A compaction summary sits in the user slot and is the client's own text: eight of them, up to 17,000
+    # characters each, were filed as what the owner typed (#3604).
+    if (row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary") or rem_task(row.get("cwd"))
+            or automated(row)):
         return SKIPPED
     content = message.get("content")
     if isinstance(content, str):
@@ -337,7 +377,8 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     item = _spoken(role, text, row["timestamp"])
     if not item:
         return SKIPPED  # an injected block or an empty turn, not something typed
-    item["cwd"] = row.get("cwd", "")
+    cwd = row.get("cwd", "")
+    item["cwd"] = local_path(cwd) if isinstance(cwd, str) else cwd
     item["session"] = row.get("sessionId")
     return item
 

@@ -12,9 +12,13 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
-`co discord …` takes the same verbs for a Discord bot (`DISCORD_BOT_TOKEN`,
-Message Content intent on). Its ids are Discord's message ids and its chat is
-the channel id. See docs/cli/discord.md.
+For Discord DMs, inbox search and server administration, use the **co-discord** skill.
+Check the inbox identity with `co discord check` before sending.
+Inbox send and reply act immediately and can use a linked personal account.
+Use `co discord setup` and `co discord server list` for bot administration.
+Follow `co discord --help` to channel, member, role and invite management.
+Bot changes including edit, delete and react preview until `--yes`. Check
+the target and confirm the result with a fresh read. See docs/cli/discord.md.
 
 `co slack …` (experimental) takes the same verbs for a Slack app over Socket
 Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
@@ -22,6 +26,23 @@ Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
 message's thread. `co auth slack` sets it up; `co slack channels | history |
 thread | search` read the workspace directly (the co-slack skill). See
 docs/cli/slack.md.
+
+`co github …` (experimental, never writes to GitHub) is a read-only inbox:
+`co github watch OWNER/REPO` names a repository, and the listener polls its
+issues, pull requests, comments and reviews through `gh`'s own login. It has
+`listen`, `receive`, `done`, `ls`, `chats`, `log`, `check` and `consume`, and
+no send, reply, edit, delete or react; `consume` prints your command's stdout
+locally instead of posting it. Each record carries an `event` object (repo,
+number, kind, action, url). `co github issues | pulls | issue` read through
+`gh` directly. See docs/cli/github.md.
+
+`co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
+the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
+Access) and sends through the Messages app as the owner's own Apple ID. Its ids
+are message guids, its chat is the chat guid (quote it: it has semicolons), and
+group messages arrive with `mentioned: false`. For what was said before the
+listener ran, `co imessage recent`, `read <who>` and `search "<words>"` read the
+history on that Mac, read-only. See docs/cli/imessage.md.
 
 ## Which command
 
@@ -44,7 +65,10 @@ docs/cli/slack.md.
 | **acknowledge a message without a reply** | `co feishu react <id> 👍` |
 | **start a group with people (WhatsApp)** | `co whatsapp group create "<name>" <phone>…` |
 | **check a new number, save a name (WhatsApp)** | `co whatsapp lookup +61…`, then `co whatsapp contacts add <jid> --name "<name>"`; send to the name |
-| **fetch a photo or file again (WhatsApp)** | `co whatsapp download <id>` |
+| **send to a WhatsApp group by its name** | `co whatsapp group ls --search <text>`, then `co whatsapp send "<group name>" "text"` |
+| **@mention someone so WhatsApp notifies them** | `co whatsapp send <group> "text" --mention <phone or saved name>` (also on `reply`) |
+| **fetch a photo or file again, or one too large on arrival (WhatsApp)** | `co whatsapp download <id>` (streams files up to 2 GB) |
+| **read voice notes as text (WhatsApp)** | `co whatsapp listen --transcribe` (each note costs credits) |
 | **link WhatsApp when the phone's owner is not at this screen** | `co whatsapp listen --phone +61…`, then send them the 8-character code; a QR changes every ~20 s |
 | see what is waiting | `co feishu ls` |
 | **find out which conversations exist** | `co feishu chats` |
@@ -210,9 +234,18 @@ reply. Somebody quoting a line and writing "this one is wrong" gives you three
 words and a pronoun; the quote is the noun.
 
 ```json
+"text": "this one is wrong",
+"reply_to": "↩ replying to you: \"deploy 41 is live\" (id om_7a1c)",
 "quoted": {"id":"om_7a1c","sender":"on_9d4e","text":"deploy 41 is live",
            "kind":"text","from_me":true}
 ```
+
+**Check the reply target before you act on a short reply.** "Yes please", "the
+first one" and "no, test it yourself" mean nothing on their own. `reply_to`
+sits right after `text` in `receive`, `log` and `consume` and says which
+message it is (`you` when it is one of yours), so read the two together.
+A WhatsApp reaction or edit gets the same line (`↩ reacting to`, `↩ editing`).
+A message that quotes nothing has no `reply_to` and is unchanged.
 
 `from_me` is the field that changes what you do. **Replying to the bot and
 replying to somebody else in the same group are different events**, and

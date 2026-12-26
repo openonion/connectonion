@@ -20,7 +20,7 @@ def records(root: Path, subject: str = "") -> list[dict]:
 def add(root: Path, subject: str, statement: str, *, author: str, basis: str,
         previous: str = "", applies: str = "", sources=(), supersedes=(), kind="reflection") -> dict:
     notebook = Notebook(root)
-    if not notebook.path(subject).is_file():
+    if not notebook.exists(subject):
         raise RemError("Reflection subject must be an existing notebook page")
     if not all(isinstance(v, str) and v.strip() for v in (statement, author, basis)):
         raise RemError("A reflection requires statement, author and basis")

@@ -32,7 +32,8 @@ Categories:
 - money: personal finances, salary, debts, personal invoices, fundraising, investors, deal terms, equity
 - legal and immigration: visas, residency, lawyers, disputes
 - about someone else: a third party's own private details: their personal life, situation or plans,
-  what they confided, their contact details
+  what they confided, their contact details, also when written incompletely (an address cut short
+  like name@gmail or name@qq, a phone number missing digits): it still points at the person
 
 When unsure, include it: a work sentence removed by mistake costs the reader little; a private one
 kept goes to someone it should not.
@@ -77,13 +78,45 @@ def sentences(text: str) -> list[str]:
     return [s.strip() for line in text.split("\n") for s in SPLIT.split(line) if s.strip()]
 
 
-def reader(agent: str = "") -> str:
-    """The agent the session came from when it is installed, else the other, else ConnectOnion's model."""
+def _installed() -> list[str]:
     from ..useful_tools.claude_code import _claude_command
     from ..useful_tools.codex import _base_command
-    installed = {"codex": bool(_base_command()), "claude-code": bool(_claude_command()[0])}
+    return [name for name, here in (("codex", _base_command()), ("claude-code", _claude_command()[0])) if here]
+
+
+def reader(agent: str = "") -> str:
+    """The agent the session came from when it is installed, else the other, else ConnectOnion's model."""
     first = "claude-code" if agent == "claude" else "codex"
-    return next((r for r in (first, *installed) if installed[r]), "co")
+    installed = _installed()
+    return first if first in installed else next(iter(installed), "co")
+
+
+class CannotRead(RuntimeError):
+    """No model answered: a send stops here with what to do, and nothing is drafted."""
+
+
+def answer(prompt: str, output: type[BaseModel], by: str) -> BaseModel:
+    """`prompt` answered by the sender's own coding agent on their own plan, as `output`. One that is
+    installed but signed out hands over to the other one; ConnectOnion's model is for when neither is there."""
+    from pydantic import ValidationError
+    if by == "co":
+        from ..core.exceptions import InsufficientCreditsError, LLMProviderError, PaidModelRequiredError
+        from ..llm_do import llm_do
+        try:
+            return llm_do(prompt, output=output)
+        except (InsufficientCreditsError, PaidModelRequiredError):
+            raise CannotRead("ConnectOnion's default model needs credits on this account") from None
+        except LLMProviderError as error:
+            raise CannotRead(f"ConnectOnion's default model did not answer ({type(error).__name__})") from None
+        except ValidationError:
+            raise CannotRead("ConnectOnion's default model did not give a usable answer") from None
+    failed = []
+    for name in (by, *(other for other in _installed() if other != by)):
+        try:
+            return output.model_validate_json(_json_in(_agent_answer(prompt, name)))
+        except (RuntimeError, ValueError) as error:   # ValidationError is a ValueError, and so is an answer with no JSON
+            failed.append(str(error) if isinstance(error, RuntimeError) else f"{READERS[name]} gave no usable answer")
+    raise CannotRead("; ".join(failed))
 
 
 def find(texts: dict, keep=(), agent: str = "") -> tuple[dict, list[str]]:
@@ -94,7 +127,8 @@ def find(texts: dict, keep=(), agent: str = "") -> tuple[dict, list[str]]:
         if size > BATCH_CHARS:
             batches, size = batches + [[]], 0
         batches[-1].append((n, unit))
-        size += len(unit[1])
+        # Claude Code takes the prompt as one argument, which Linux caps at 128 KB: Chinese is 3 bytes a character.
+        size += max(len(unit[1]), len(unit[1].encode()) // 2) + 8
     by = reader(agent)
     with ThreadPoolExecutor(max_workers=4) as pool:
         answers = list(pool.map(lambda batch: _ask(batch, keep, by), [b for b in batches if b]))
@@ -142,10 +176,7 @@ def _ask(batch: list, keep, by: str) -> Found:
             last = key
         lines.append(f"[{n}] {sentence}")
     prompt = PROMPT.format(keep=", ".join(k for k in keep if k) or "the sender", text="\n".join(lines))
-    if by == "co":
-        from ..llm_do import llm_do
-        return llm_do(prompt, output=Found)
-    return Found.model_validate_json(_json_in(_agent_answer(prompt, by)))
+    return answer(prompt, Found, by)
 
 
 def _agent_answer(prompt: str, by: str) -> str:
@@ -154,15 +185,14 @@ def _agent_answer(prompt: str, by: str) -> str:
     from ..useful_tools.codex import codex
     with tempfile.TemporaryDirectory() as empty:
         if by == "codex":
-            answer = json.loads(codex(prompt, cwd=empty, sandbox="read-only", approval="deny", timeout=TIMEOUT))
-            text = answer.get("last_message")
+            reply = json.loads(codex(prompt, cwd=empty, sandbox="read-only", approval="deny", timeout=TIMEOUT))
+            text = reply.get("last_message")
         else:
-            answer = json.loads(_run_claude_code(prompt=prompt, session_id="", cwd=empty, permission_mode="default",
-                                                 model="", timeout=TIMEOUT, agent=None, workspace=None))
-            text = answer.get("result")
-    if answer.get("error") or not text:
-        raise RuntimeError(f"{READERS[by]} could not read the handoff for private sentences: "
-                           f"{answer.get('error') or 'no answer'}")
+            reply = json.loads(_run_claude_code(prompt=prompt, session_id="", cwd=empty, permission_mode="default",
+                                                model="", timeout=TIMEOUT, agent=None, workspace=None))
+            text = reply.get("result")
+    if reply.get("error") or not text:
+        raise RuntimeError(f"{READERS[by]} could not read the handoff: {reply.get('error') or 'no answer'}")
     return text
 
 

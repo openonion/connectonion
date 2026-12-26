@@ -31,10 +31,13 @@ def test_both_themes_define_every_colour_token():
     colours = set(re.findall(r"(--[\w-]+): (?:#[\da-f]{6}|rgba\([^)]*\));", light))
     # #3309: the 3D knowledge graph's four kinds, the one place hue names a kind (tag pages take the accent).
     kinds = {f"--kind-{kind}" for kind in ("people", "orgs", "projects", "notes")}
+    portraits = {f"--portrait-{role}" for role in ("ink", "paper", "correspondence", "research", "product", "code", "marketing", "creator")}
     # #3362 (art director): the full-screen writer's backdrop is black at an alpha in both themes, never ink, which
     # turns near-white at night; so it is a colour defined in light and dark like the rest.
-    assert colours == {"--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--pencil", "--scrim",
-                       "--overlay"} | kinds
+    assert colours == {"--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
+                       "--overlay", "--night", "--night-2", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright",
+                       # #3524 (art director): a quiet-source warning on the always-dark night card; --amber is too dark there.
+                       "--night-amber"} | kinds | portraits
     # #3144: the accent is ink, so it inverts at night like every other colour (it was one green in both themes, D-123).
     # The shadows are drawn in colour too (a dark hairline on paper, a light one at night), so they change with it.
     shadows = {"--e1", "--e2", "--e3", "--e-fuse", "--e-green"}
@@ -47,13 +50,16 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
     its tone table, its list and legend dots, and nothing else."""
     css = TEMPLATE.read_text(encoding="utf-8")
     outside_sheet = css.split("/* /fuse:tokens */", 1)[1]
+    # The skin guide lists each CSS variable alongside its human-readable role.
+    # Documenting a name does not apply its colour to an element.
+    outside_sheet = re.sub(r'"--kind-[a-z]+": "[A-Za-z ]+ graph nodes"', "", outside_sheet)
     uses = [line.strip() for line in outside_sheet.splitlines() if "--kind-" in line]
     assert uses and all(line.startswith((".gx-dot", "const GRAPH_3D_TONE")) for line in uses), uses
 
 
-def test_the_template_names_no_remote_host_and_loads_no_font():
+def test_the_template_limits_external_navigation_and_loads_no_remote_assets():
     page = TEMPLATE.read_text(encoding="utf-8")
-    # Explicit navigation to the original mail is allowed; remote assets are not.
+    # Bot sessions stay in the reader. Only original mail links leave it.
     assert set(re.findall(r"https?://(?!www\.)[a-z0-9.-]+\.[a-z]{2,}", page)) == {
         'https://mail.google.com', 'https://outlook.live.com'}
     assert not re.search(r'(?:src\s*=\s*["\']|fetch\(["\'])https?://', page)
@@ -62,16 +68,17 @@ def test_the_template_names_no_remote_host_and_loads_no_font():
     assert page.count("<link") == 1 and re.findall(r'<link\b[^>]*?\bhref="([^",]*)', page) == ["data:image/svg+xml"]
 
 
-def test_rail_folds_before_its_places_push_settings_out_of_a_short_desktop():
-    """The rail once scrolled under 712px. Since #3091 it folds its last places under More instead, so Settings and the
-    owner's face stay in view at any height that holds them; the fold is browser-tested (test_rem_rail_browser.py)."""
+def test_a_short_desktop_rail_scrolls_its_places_and_keeps_settings_in_the_window():
+    """#3604 (owner, 2026-12-01): every place is in the rail on a computer. A window too low for them scrolls the
+    places' column, never the whole rail, so Settings and the owner's face stay pinned; nothing folds under More.
+    Browser-tested in test_rem_rail_browser.py."""
     page = TEMPLATE.read_text(encoding='utf-8')
-    # The places' column may be shorter than its content, or there is nothing to measure the overflow against.
+    # The places' column may be shorter than its content, and it is the part that scrolls.
     assert re.search(r'\.rail-menu \{[^}]*min-height: 0;', page)
-    assert 'window.addEventListener("resize", fitRail);' in page  # and it refits when the window changes
-    scrolling = re.search(r'@media \(max-height: (\d+)px\) and \(min-width: 641px\) \{ \.rail \{ overflow-y: auto;', page)
-    # Scrolling is only the last resort, for a window too low for More, Settings and the face (about 270px).
-    assert scrolling and 260 <= int(scrolling[1]) < 400
+    assert re.search(r'@media \(min-width: 641px\) \{\s*#nav \{[^}]*min-height: 0;[^}]*overflow-y: auto;', page)
+    assert re.search(r'\.rail-end \{ flex: none;', page)
+    assert not re.search(r'\.rail \{ overflow-y: auto;', page)  # the rail itself never scrolls Settings away
+    assert 'railOverflows' not in page  # no height rule folds a place any more
 
 
 def test_mail_facts_sum_a_person_seen_under_two_addresses(tmp_path):
@@ -231,19 +238,19 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
             a, b = sorted([luminance(colors[token]), luminance(colors[surface])])
             assert (b + .05) / (a + .05) >= minimum, (theme, token, surface)
 
-    assert colors['--green'] == ('#121512' if theme == 'light' else '#eef0ed')  # the ink accent (#3144), light ink on dark
+    assert colors['--green'] == ('#0b7a44' if theme == 'light' else '#22d27a')
     for surface in ['--raised', '--well']:
         a, b = sorted([luminance(colors['--red']), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, '--red', surface)
     # Red is text (overdue, danger), so it must read on the paper it sits on in both themes; in N3 a card is
     # --raised and its hover row --well (checked above), and --rule is only a hairline.
-    for surface, foreground in [('--green', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
+    for surface, foreground in [('--ink', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
         a, b = sorted([luminance(colors[foreground]), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, foreground, surface)
     # Pencil is REM's inference drawn as a dashed mark; at under 4.5:1 it never colours text.
     assert not re.search(r'(?<![\w-])color:\s*var\(--pencil\)', css)
     button = re.search(r'\.btn-act \{([^}]+)\}', css).group(1)
-    assert 'background: var(--green)' in button and 'color: var(--on-green)' in button
+    assert 'background: var(--ink)' in button and 'color: var(--on-green)' in button
     # Hover must change something: N3's primary lifts (D-123); the older views' keys still turn over.
     lift = _rule(css, '.btn-act:hover')
     assert lift and 'translateY' in lift
@@ -251,8 +258,8 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
     assert 'var(--green)' not in _rule(css, '.gx-open:hover') and 'var(--green)' not in re.search(r'\.gx-open \{([^}]+)\}', css).group(1)
     for selector in ['.sessions-view.r4 .btn-act:hover']:
         hover = _rule(css, selector)
-        assert hover and 'background: var(--on-green)' in hover and 'color: var(--green)' in hover, selector
-    a, b = sorted([luminance(colors['--green']), luminance(colors['--on-green'])])
+        assert hover and 'background: var(--on-green)' in hover and 'color: var(--ink)' in hover, selector
+    a, b = sorted([luminance(colors['--ink']), luminance(colors['--on-green'])])
     assert (b + .05) / (a + .05) >= 4.5, (theme, 'hovered primary label')
 
 

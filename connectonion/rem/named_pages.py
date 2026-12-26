@@ -1,4 +1,4 @@
-"""`co rem investigate person "Jalaj Jain"`: a kind, then a name, to one page; never a guess (#3140).
+"""`co rem investigate person "Mara Ostrowski"`: a kind, then a name, to one page; never a guess (#3140).
 
 The owner, 2026-11-19: a bare name is ambiguous. So a command names the kind
 first (a fixed list), then the page by its title or an alias, compared without
@@ -34,7 +34,7 @@ def kinds_line() -> str:
 
 
 def unknown_kind(word: str) -> RemError:
-    return RemError(f"{word!r} is not a kind. Name the kind, then the page: co rem investigate person \"Jalaj Jain\". "
+    return RemError(f"{word!r} is not a kind. Name the kind, then the page: co rem investigate person \"Mara Ostrowski\". "
                     f"Kinds: {kinds_line()}")
 
 

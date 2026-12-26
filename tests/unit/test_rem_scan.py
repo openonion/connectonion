@@ -92,7 +92,7 @@ def test_all_history_finds_old_people_and_splits_full_provider_listings():
 
 
 @pytest.mark.parametrize("failure", [ssl.SSLError, ConnectionError])
-def test_all_history_keeps_completed_years_after_a_later_connection_failure(failure, monkeypatch):
+def test_all_history_reads_the_newest_years_first_and_keeps_them_when_the_connection_fails(failure, monkeypatch):
     from connectonion.rem.map import _mail_rows
 
     slept, failed_windows = [], []
@@ -100,15 +100,15 @@ def test_all_history_keeps_completed_years_after_a_later_connection_failure(fail
 
     class Interrupted(Box):
         def list_between(self, start, end, n):
-            if start[:4] >= "1999":
+            if start[:4] < "2010":
                 failed_windows.append((start, end, n))
                 raise failure("connection lost")
             return super().list_between(start, end, n)
 
     old = {"id": "old", "from": "Old Friend <old@example.org>", "to": ["me@x.y"],
-           "cc": [], "date": "1998-06-01T00:00:00+00:00", "subject": "hello"}
+           "cc": [], "date": "2020-06-01T00:00:00+00:00", "subject": "hello"}
     other = {"id": "other", "from": "Other Friend <other@example.org>", "to": ["me2@x.y"],
-             "cc": [], "date": "1998-07-01T00:00:00+00:00", "subject": "hello"}
+             "cc": [], "date": "2020-07-01T00:00:00+00:00", "subject": "hello"}
     class Inventory:
         def __init__(self): self.windows = []
         def mail(self, *args): pass
@@ -124,7 +124,7 @@ def test_all_history_keeps_completed_years_after_a_later_connection_failure(fail
     assert slept == [2, 4, 8]  # No sleep after the fourth and final failure.
     assert len(failed_windows) == 4 and len(set(failed_windows)) == 1
     assert len(errors) == 1 and errors[0]["stage"] == "metadata-window"
-    assert errors[0]["start"].startswith("1999")
+    assert errors[0]["start"].startswith("1970") and "2009" < errors[0]["end"][:4] < "2012"
     assert any("outlook" in note and "incomplete" in note for note in coverage)
     assert any(row[0] == "outlook" and row[-1] is False for row in inventory.windows)
 

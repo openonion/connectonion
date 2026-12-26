@@ -25,7 +25,7 @@ ACTIVE = ('starting', 'running')
 FAILED = ('failed', 'stopped', 'timed-out')
 # Who does the work: the owner's 交给 Codex / 交给 Claude. One runner, the agent as data:
 # each is co's own native integration, reached through co ai's harness by its harness name.
-HARNESSES = {'codex': 'codex', 'claude': 'claude-code'}
+HARNESSES = {'codex': 'codex', 'claude': 'claude-code', 'antigravity': 'antigravity'}
 AGENTS = tuple(HARNESSES)
 # D-100: full access, in each agent's own words -- Codex's sandbox, Claude Code's permission
 # mode. Pushing, merging and sending stay the owner's click, by the prompt.
@@ -57,11 +57,11 @@ def _lock(folder, name='control.lock'):
 
 def _agent(agent):
     if agent not in AGENTS:
-        raise RemError('agent must be codex or claude')
+        raise RemError('agent must be codex, claude or antigravity')
     return agent
 
 
-def reserve(root, outcome, by='owner', agent='codex'):
+def reserve(root, outcome, by='owner', agent='codex', bot=None):
     """Queue without a model call. Host and night share this idempotent claim."""
     from .languages import owner_language
     _agent(agent)
@@ -69,6 +69,11 @@ def reserve(root, outcome, by='owner', agent='codex'):
     folder = directory(root, task_id)
     with _lock(folder):
         if saved := read_json(folder / 'receipt.json', {}):
+            if bot and bot != saved.get('bot') and saved['result'] == 'queued':
+                saved.pop('decision_task', None)
+                saved.pop('bot_session', None)
+                saved.update(bot=bot, agent=agent)
+                write_json(folder / 'receipt.json', saved)
             return saved
         receipt = {'id': task_id, 'result': 'queued', 'queued_at': now().isoformat(), 'by': by, 'agent': agent,
                    'key': outcome.get('key') or outcome['keys'][0], 'keys': outcome['keys'],
@@ -77,6 +82,9 @@ def reserve(root, outcome, by='owner', agent='codex'):
                    'prompt': outcome.get('task', {}).get('prompt') or f"Prepare the work owed: {outcome['text']}",
                    'receipt': str(folder / 'receipt.json'), 'deliverable': str(folder / 'result.md'),
                    'last_message': str(folder / 'last.md'), 'log': str(folder / 'codex.jsonl')}
+        if bot:
+            receipt.update(bot=bot, headline=outcome.get('headline') or outcome['text'])
+        receipt.update(outcome.get('continuation', {}))
         write_json(folder / 'receipt.json', receipt)
         return receipt
 
@@ -123,11 +131,21 @@ def workspace(root, receipt, folder):
     return work
 
 
+def run_origin(receipt):
+    return f"run:{receipt['id']}:{receipt['queued_at']}"
+
+
 def _prompt(receipt):
     from .languages import native_name
     language = receipt.get('language', 'en')
     tab = 'rem-' + receipt['id']
     place = f"Project, to read only: {receipt['project']}\n" if receipt.get('project') else ''
+    if receipt.get('bot'):
+        place += f"Read your Bot card for your role and standing instructions: {Path(receipt['receipt']).parents[3] / (receipt['bot'] + '.md')}\n"
+    if receipt.get('decision_task'):
+        place += (f"Your Task is {receipt['decision_task']}. If you need the owner's decision, record it with "
+                  f"connectonion.rem.task_records.ask(root, '{receipt['decision_task']}', '{receipt['bot']}', "
+                  f"question, options=choices, from_='{run_origin(receipt)}'), then end your turn.\n")
     if receipt.get('branch'):
         place += (f"Your copy is the worktree {receipt['cwd']} on branch {receipt['branch']}: "
                   'change files there and leave them uncommitted for review.\n')
@@ -138,8 +156,9 @@ def _prompt(receipt):
             f"Write the report in the notebook owner's language: {native_name(language)} ({language}). "
             'Start with a one-line summary, then the full report. '
             'Put any proposed reply in a fenced block marked reply (```reply\n...\n```). '
-            f'For browser work, first run co browser tab open {tab}; use -t {tab} on every browser command. '
-            f'At the end, close your tab with co browser tab close {tab}. Never use the default shared tab. '
+            f'For browser work, first run co browser tab open {tab} --who rem-{receipt.get("agent", "codex")} '
+            f'--for "rem task {receipt["id"]}"; use -t {tab} on every browser command. '
+            f'At the end, close your tab with co browser tab close {tab}. '
             'Never push, merge, send mail or post: those stay the owner\'s click. '
             'do not send anything to anyone; write the result and stop')
 
@@ -163,7 +182,7 @@ def start(root, task_id, agent=None):
         reserve(root, outcome)
     with _lock(folder):
         receipt = read_json(folder / 'receipt.json', {})
-        if receipt['result'] != 'queued':
+        if receipt['result'] != 'queued' or receipt.get('waiting_for') or receipt.get('bot_session'):
             return _project(receipt)
         receipt['agent'] = _agent(agent or receipt.get('agent', 'codex'))
         command = [sys.executable, '-m', 'connectonion.rem.tasks', '--root', str(root), '--id', task_id]
@@ -232,16 +251,19 @@ def _delegate(receipt, folder, config, timeout):
     """The agent's own run through co's native integration, in the task's workspace.
     Returns the exit code the receipt keeps: 0 done, 124 out of time, 1 anything else."""
     from ..cli.co_ai import harness
+    from ..useful_tools.antigravity import effort_for
     agent = receipt.get('agent', 'codex')
-    # REM's model names a Codex model; Claude Code keeps its own, and the owner's own
-    # Claude setup loads (context over control): user_setup.
-    model = config['model'] if agent == 'codex' and config['model'] != 'default' else ''
+    # REM's model names its runner's model: Codex's, or agy's when REM itself runs on agy.
+    # Claude Code keeps its own, and the owner's own Claude setup loads (context over control): user_setup.
+    runs_on = {'codex': 'codex', 'antigravity': 'antigravity'}.get(agent)
+    model = config['model'] if runs_on == config.get('runner', 'codex') and config['model'] != 'default' else ''
+    effort = effort_for(config['effort']) if agent == 'antigravity' else config['effort']
     if _STOPPED.is_set():
         raise InterruptedError('Task stopped by the owner')
     with _tmpdir(folder / 'tmp'):
         answer = harness.run(HARNESSES[agent], _prompt(receipt), model, cwd=receipt['cwd'],
-                             timeout=math.ceil(timeout), effort=config['effort'], add_dirs=(str(folder),),
-                             user_setup=True, cancelled=_STOPPED.is_set, on_activity=_step_writer(folder), **FULL_ACCESS)
+                             timeout=math.ceil(timeout), effort=effort, add_dirs=(str(folder),),
+                             session_id=receipt.get('resume_session', ''), user_setup=True, cancelled=_STOPPED.is_set, on_activity=_step_writer(folder), **FULL_ACCESS)
     if _STOPPED.is_set():
         raise InterruptedError('Task stopped by the owner')
     Path(receipt['log']).write_text(json.dumps(answer, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -300,7 +322,7 @@ def _execute(root, folder, receipt, timeout):
     try:
         from .inquiry import stage_config
         config = stage_config(root, read_config(root), 'task')
-        work = workspace(root, receipt, folder)
+        work = receipt.get('resume_cwd') or workspace(root, receipt, folder)
         receipt['cwd'] = str(work)
         (folder / 'tmp').mkdir(exist_ok=True, mode=0o700)
         write_json(folder / 'receipt.json', receipt)
@@ -320,6 +342,8 @@ def _execute(root, folder, receipt, timeout):
             _neuter(folder / 'work', receipt['gitdir'])
         receipt.update(result=result, exit_code=code, finished_at=now().isoformat())
         write_json(folder / 'receipt.json', receipt)
+        from .task_questions import deliver_waiting
+        deliver_waiting(root, receipt)
     return _project(receipt)
 
 
@@ -335,16 +359,19 @@ def _neuter(work, gitdir):
     (Path(gitdir.split(':', 1)[1].strip()) / 'config.worktree').unlink(missing_ok=True)
 
 
-def _report(receipt):
+def _report(receipt, *, first_line=False):
     for name in ('deliverable', 'last_message'):
         path = Path(receipt[name])
-        if path.is_file() and not path.is_symlink() and (text := path.read_text(encoding="utf-8").strip()):
-            return text
+        if path.is_file() and not path.is_symlink():
+            with path.open(encoding="utf-8") as report:
+                text = next((line.strip() for line in report if line.strip()), "") if first_line else report.read().strip()
+            if text:
+                return text
     return ''
 
 
 def _failure(receipt):
-    agent = 'Claude' if receipt.get('agent') == 'claude' else 'Codex'
+    agent = {'claude': 'Claude', 'antigravity': 'Antigravity'}.get(receipt.get('agent'), 'Codex')
     reason = receipt.get('reason', '')
     if 'Operation not permitted' in reason and agent == 'Codex':
         return 'Codex 当时无法启动（已修复），可以重试'
@@ -405,22 +432,26 @@ def _reap_codex(receipt):
             os.killpg(pid, signal.SIGKILL)
 
 
-def _reconcile(folder, *, stopped=False):
+def _reconcile(root, folder, *, stopped=False):
     from .live_host import _alive
     with _lock(folder):
         receipt = read_json(folder / 'receipt.json', {})
-        if receipt.get('result') in ACTIVE and not _alive(receipt):
+        exited = receipt.get('result') in ACTIVE and not _alive(receipt)
+        if exited:
             _reap_codex(receipt)
             receipt.update(result='stopped' if stopped else 'failed', exit_code=130 if stopped else None,
                            finished_at=now().isoformat(), reason='Worker exited without a terminal receipt')
             write_json(folder / 'receipt.json', receipt)
-        return receipt
+    if exited:
+        from .task_questions import deliver_waiting
+        deliver_waiting(root, receipt)
+    return receipt
 
 
 def status(root, task_id=None):
     if task_id:
         folder = directory(root, task_id)
-        saved = _reconcile(folder) if (folder / 'receipt.json').is_file() else {}
+        saved = _reconcile(root, folder) if (folder / 'receipt.json').is_file() else {}
         if saved:
             return _project(saved)
         task_id = directory(root, task_id).name[3:]
@@ -432,7 +463,7 @@ def status(root, task_id=None):
                                    'title': row['title'], 'text': row['text']}
              for row in listing(root) if row['kind'] == 'task'}
     for path in state_path(Path(root), 'tasks').glob('do-*/receipt.json'):
-        saved = _reconcile(path.parent)
+        saved = _reconcile(root, path.parent)
         if not saved.get('dismissed'):
             ready[saved['id']] = _project(saved)
     return list(ready.values())
@@ -456,7 +487,7 @@ def stop(root, task_id):
             write_json(folder / 'receipt.json', receipt)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        current = _project(_reconcile(folder, stopped=True))
+        current = _project(_reconcile(root, folder, stopped=True))
         if current['result'] not in ACTIVE:
             return current
         time.sleep(0.05)
@@ -492,7 +523,7 @@ def watch(root, task_id):
     return _project(receipt)
 
 
-RESUME = {'codex': ('codex', 'resume'), 'claude': ('claude', '--resume')}
+RESUME = {'codex': ('codex', 'resume'), 'claude': ('claude', '--resume'), 'antigravity': ('agy', '--conversation')}
 
 
 def resume(root, task_id):
@@ -517,6 +548,7 @@ def auto_dispatch(root, config):
     if not config['tasks']['auto']:
         _forget_unstarted(root)
         return []
+    from . import policy
     from .approvals import started, withdrawn
     from .night import listing
     launched = []
@@ -525,8 +557,13 @@ def auto_dispatch(root, config):
                 or (directory(root, identity(row['key'])) / 'receipt.json').is_file()
                 or gate(root, config, row['key'])):
             continue
+        # A hand-off is a flow to the agent and whoever it acts for. With a policy file for that agent the
+        # policy decides; an ask becomes a Today card and the task waits for it (#3542).
+        decided = policy.gate_task(root, row, 'codex')
+        if decided is not None and not decided.allowed:
+            continue
         receipt = reserve(root, row, by='rem')
-        started(root, row, receipt)
+        policy.released(root, started(root, row, receipt))
         launched.append(start(root, receipt['id']))
     return launched
 
@@ -598,12 +635,12 @@ def unfinished(root, key):
         raise UnknownItem('This item is no longer open in your notebook. Reload the page to see what is.')
     prepared = next(iter(listing(root, rows=[row])), {})
     if prepared.get('task', {}).get('prompt'):
-        return prepared
+        return {**prepared, 'headline': row.get('headline')}
     prompt = (f"Prepare the work for this open item.\nNotebook page: {row['record']}\n"
               f"Item: {row['text']}\n{WAITS_ON[row['dir']]}\n"
               f"Source: {row['reply'].get('source') or 'the notebook item'}\n"
               'Produce a reviewable result with evidence. State any missing inputs; do not invent completion.')
-    return {**{field: row[field] for field in ('key', 'keys', 'record', 'title', 'text')}, 'task': {'prompt': prompt}}
+    return {**{field: row[field] for field in ('key', 'keys', 'record', 'title', 'text')}, 'headline': row.get('headline'), 'task': {'prompt': prompt}}
 
 
 def investigation(root, record):
@@ -622,39 +659,155 @@ def investigation(root, record):
             'text': f'Investigate {title}', 'task': {'prompt': prompt}}
 
 
-def dispatch(root, key, agent='codex'):
+def start_handoff(root, receipt, agent=None, *, bot_turn=None, retrying=False):
+    """Bind the claimed receipt to its decision Task before the worker reads it."""
+    if receipt.get('bot'):
+        from .task_records import record_hand
+        folder = directory(root, receipt['id'])
+        with _lock(folder):
+            receipt = read_json(folder / 'receipt.json', {})
+            new_session = bot_turn is not None and receipt['result'] == 'queued' and not receipt.get('bot_session')
+            if new_session:
+                receipt['bot_session'] = 'bot-' + receipt['bot'].removeprefix('bots/')
+            if new_session or not receipt.get('decision_task'):
+                # The Host already drains persisted Bot receipts. Leave the decision unbound until
+                # maintenance ends. The drain takes the actual lock even after a crashed owner's marker.
+                if bot_turn and not retrying and read_json(state_path(root, "maintenance-owner.json"), {}).get("pid"):
+                    write_json(folder / 'receipt.json', receipt)
+                    return receipt
+                receipt['decision_task'] = record_hand(root, receipt)
+                write_json(folder / 'receipt.json', receipt)
+        if bot_turn is not None:
+            return deliver_bot(root, receipt['id'], bot_turn)
+        agent = None
+    return start(root, receipt['id'], agent)
+
+
+def answer_receipt(root, reference: str) -> dict:
+    """Read only the original handoff, without loading runtime output."""
+    key = f"answer:{reference}"
+    saved = read_json(directory(root, identity(key)) / "receipt.json", {})
+    return saved if saved.get("key") == key else {}
+
+
+class _UnmatchedAnswer(RemError):
+    """A committed reply cannot safely continue in this session."""
+
+
+def _answer_prompt(root, receipt):
+    """Recover the exact committed question even for queued pre-upgrade replies."""
+    from . import task_records
+
+    task = task_records.read(root, receipt['decision_task'])
+    q = receipt['answer_q']
+    question = None
+    for event in task['history']:
+        fields = dict(event['keys'])
+        if fields.get('q') != q:
+            continue
+        if event['verb'] == 'ask':
+            question = fields
+        elif event['verb'] == 'answer' and fields.get('receipt') == receipt['id']:
+            if not question or question.get('from') != receipt['bot_session']:
+                break
+            context = json.dumps({'title': task['title'], 'question': question['text']}, ensure_ascii=False)
+            from .work import display
+            prompt = receipt["prompt"]
+            if prompt != fields["value"] and display(prompt) != fields["value"]:
+                break
+            return f"REM decision {task['id']}#{q} {context}\nReply: {prompt}"
+    raise _UnmatchedAnswer('Cannot match this reply to its original Bot question.')
+
+
+def deliver_bot(root, task_id, bot_turn):
+    folder = directory(root, task_id)
+    with _lock(folder):
+        receipt = read_json(folder / 'receipt.json', {})
+        if receipt['result'] == 'queued':
+            if bot_turn is None:
+                raise RemError("The Bot session needs an active Host.")
+            if receipt.get('answer_q'):
+                try:
+                    prompt = _answer_prompt(root, receipt)
+                except _UnmatchedAnswer as error:
+                    receipt.update(result='failed', reason=str(error), finished_at=now().isoformat())
+                    write_json(folder / 'receipt.json', receipt)
+                    return receipt
+            else:
+                prompt = f"Task {receipt['decision_task']}\n\n{receipt['prompt']}"
+            if bot_turn(receipt['bot_session'], prompt) is not False:
+                receipt.update(result='handed', finished_at=now().isoformat())
+                write_json(folder / 'receipt.json', receipt)
+        return receipt
+
+
+def retry_bot_queue(root, bot_turn):
+    for path in state_path(root, 'tasks').glob('do-*/receipt.json'):
+        run = read_json(path, {})
+        if not run.get('bot_session') or run['result'] != 'queued':
+            continue
+        if not run.get('decision_task'):
+            start_handoff(root, run, bot_turn=bot_turn, retrying=True)
+            continue
+        if run.get('answer_q'):
+            from . import task_records
+            history = task_records.read(root, run['decision_task'])['history']
+            if not any(e['verb'] == 'answer' and dict(e['keys']).get('receipt') == run['id'] for e in history):
+                continue
+        deliver_bot(root, run['id'], bot_turn)
+
+
+def dispatch(root, key, agent='codex', bot=None, *, bot_turn=None):
     """The owner's 交给 Codex / 交给 Claude on any unfinished row, or 让 Codex 查 on a private project page
     (a row key always holds a newline; a page path never does): reserve its work and start it now."""
-    _agent(agent)
+    from . import bots
+    agent = bots.runtime(root, bot) if bot is not None else _agent(agent)
     work = unfinished(root, key) if '\n' in key else investigation(root, key)
     saved = read_json(directory(root, identity(work['key'])) / 'receipt.json', {})
     if saved.get('result') in FAILED:
-        return retry(root, saved['id'], agent)
-    return start(root, reserve(root, work, agent=agent)['id'], agent)
+        return retry(root, saved['id'], agent, bot=bot, bot_turn=bot_turn)
+    receipt = reserve(root, work, agent=agent, bot=bot)
+    return start_handoff(root, receipt, agent, bot_turn=bot_turn)
 
 
-def retry(root, task_id, agent=None):
+def retry(root, task_id, agent=None, bot=None, *, bot_turn=None):
     """Keep the failed attempt for inspection; a fresh workspace and session for this item."""
     folder = directory(root, task_id)
     with _lock(folder.parent, folder.name + '.retry.lock'):
         saved = read_json(folder / 'receipt.json', {})
         if saved.get('result') not in FAILED:
             raise RemError('Only a failed or stopped task can be retried')
-        work = unfinished(root, saved['key']) if '\n' in saved['key'] else investigation(root, saved['key'])
+        if saved.get('answer_q') and not saved.get('started_at') and not saved.get('bot_session'):
+            from .task_questions import deliver
+            return deliver(root, task_id, retry=True, bot_turn=bot_turn)
+        bot = bot or saved.get('bot')
+        if bot and agent is None and not saved.get('resume_session'):
+            from .bots import runtime
+            agent = runtime(root, bot)
+        if saved['key'].startswith(('message:', 'answer:')):
+            fields = ('answer_q', 'answered_at', 'decision_task', 'bot_session') if saved.get('answer_q') else (
+                'resume_cwd', 'resume_session', 'decision_task')
+            work = {**saved, 'task': {'prompt': saved['prompt']},
+                    'continuation': {k: saved[k] for k in fields if k in saved}}
+        else:
+            work = unfinished(root, saved['key']) if '\n' in saved['key'] else investigation(root, saved['key'])
         history = folder.parent / 'history'
         history.mkdir(exist_ok=True, mode=0o700)
         archived = history / f"{folder.name}-{time.time_ns()}"
         folder.rename(archived)
         _archive_receipt(saved, folder, archived)
-        receipt = reserve(root, work, by='owner', agent=agent or saved.get('agent', 'codex'))
+        receipt = reserve(root, work, by='owner', agent=agent or saved.get('agent', 'codex'), bot=bot)
         receipt['attempt'] = saved.get('attempt', 0) + 1
         write_json(Path(receipt['receipt']), receipt)
-        return start(root, receipt['id'], agent)
+        if receipt.get('answer_q'):
+            from .task_questions import deliver
+            return deliver(root, receipt['id'], bot_turn=bot_turn)
+        return start_handoff(root, receipt, agent, bot_turn=bot_turn)
 
 
 def _archive_receipt(saved, folder, archived):
     for field in ('receipt', 'deliverable', 'last_message', 'log', 'cwd'):
-        if saved.get(field):
+        if saved.get(field) and Path(saved[field]).is_relative_to(folder):
             saved[field] = str(archived / Path(saved[field]).relative_to(folder))
     if saved.get('repository'):
         _git('-C', saved['repository'], 'worktree', 'repair', str(archived / 'work'))

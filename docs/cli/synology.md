@@ -36,7 +36,11 @@ File Station access before publishing a profile. A failed replacement leaves
 the last saved profile selected. The first profile becomes default; adding
 another does not switch it.
 
-TLS verification is always enabled. For a private CA, supply `--ca-cert FILE`.
+TLS verification is always enabled. For a private CA, supply `--ca-cert FILE`:
+either the CA certificate or the NAS certificate itself. Every supported Python
+version accepts the same file. It must still be valid and name the host in the
+URL; the error says which of the two failed (`reason` is
+`certificate_untrusted`, `hostname_mismatch` or `certificate_expired`).
 `--quickconnect ID` discovers and probes HTTPS candidates within a bounded
 budget; a certificate mismatch does not enable an insecure fallback. A verified
 LAN endpoint may stop working after changing networks; explicitly log in using
@@ -107,7 +111,10 @@ Every leaf has parser-generated `--help`, an example, and the common options
 `--nas NAME`, `--json`, `--non-interactive`, and `--timeout SECONDS`. Common
 options work before a group or after a leaf. Repeated conflicting values are
 usage errors. The default network waiting budget is 60 seconds, with a maximum
-of 3600. Interactive typing time is separate from provider waiting.
+of 3600. `upload` and `download` are the exception: without `--timeout` they may
+run for hours and stop only when nothing has moved for 60 seconds. A `--timeout`
+you type is always a limit for the whole command. Interactive typing time is
+separate from provider waiting.
 
 | Command after `co syno` | Arguments and options |
 | --- | --- |
@@ -192,6 +199,11 @@ bytes, not an invented server hash. Failures preserve an existing local file.
 Uploads report DSM acknowledgement and local size evidence. Their ambiguous
 responses are never automatically retried; inspect remote state first.
 
+A recursive upload lists each remote folder once to see what is already there,
+and every request of a command shares one connection. Questions to the NAS and
+downloads are tried up to three times when a reply is slow or cut off. Uploads
+and other changes are sent once.
+
 Recursive output records completed, skipped, failed and unstarted items.
 Partial transfers are not atomic. `--dry-run` performs bounded preflight using
 an existing saved session and can read the credential store to load that
@@ -270,6 +282,14 @@ the one recovery hint goes to stderr. Human output is not a scripting API.
 | 1 | Operational failure, partial coverage/transfer, pending/unknown work, or declined confirmation |
 | 2 | Usage/input error or an interaction-only option in unattended mode |
 | 130 | Interrupted; inspect remote state before repeating a write |
+
+A failed connection names the `host:port` that was tried, and `error.reason` in
+JSON says why: `dns_failed`, `refused`, `no_route`, `reset` or `timeout`. The code
+stays `network_error`, except on macOS when the system seems to keep co off the
+local network: then it is `local_network_blocked`, and the message names the
+setting to change (System Settings > Privacy & Security > Local Network) and the
+program that needs it. An update of co can replace that program, and then macOS
+wants the permission again.
 
 Read the result as well as the exit code. Missing authentication, unsupported
 sources, stale cursors, conflicts, incomplete searches and uncertain writes

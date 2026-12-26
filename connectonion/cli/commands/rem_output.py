@@ -362,6 +362,8 @@ def render(value, command: str, *, failed: bool = False) -> str:
         text = _investigation_text(value, failed)
     else:
         title = 'co rem ' + ('status' if command == 'rem' else command.replace('-', ' '))
+        if command == 'collect' and isinstance(value, dict) and value.get('dry_run') and 'collection' in value:
+            value = {('listed_mail' if k == 'collection' else k): v for k, v in value.items()}
         if command in ('status', 'rem') and isinstance(value, dict):
             value = dict(value)
             if str(value.get('state', '')).startswith('Not started'):
@@ -559,7 +561,7 @@ def sync_summary(value, spell=lambda arguments: 'co rem ' + ' '.join(arguments))
     if tokens:
         lines.append(rem_look.section('Tokens', said(tokens)))
     record = run.get('id') or batch.get('id')
-    if record:
+    if record and value.get('record_kept', True):
         lines.append(rem_look.section('Full record', style.command(spell(['logs', record]))))
     outcome = str(value.get('outcome') or batch.get('outcome') or 'unknown').replace('_', ' ')
     title = style.heading('co rem sync') + (' — ' + style.error('needs attention')
@@ -587,14 +589,21 @@ def doctor_board(checks: list) -> str:
     home = str(Path.home())
     names = [DOCTOR_NAMES.get(row['check'], row['check']) for row in checks]
     width = min(26, 4 + max((len(name) for name in names), default=0) + 2)
-    failed = [row for row in checks if not row['ok']]
-    verdict = (style.ok('every check passes') if not failed else
-               style.warn(f"{len(failed)} of {len(checks)} checks need a fix"))
+    # Page findings are the notebook's content, not its setup: 32 of them read as
+    # "32 of 48 checks need a fix" on a machine whose setup was fine (#3864).
+    setup = [row for row in checks if not row.get('page')]
+    failed = [row for row in setup if row['ok'] is False]
+    pages = sum(1 for row in checks if row.get('page'))
+    verdict = (style.ok('setup: every check passes') if not failed else
+               style.warn(f"setup: {len(failed)} of {len(setup)} checks need a fix"))
+    if pages:
+        verdict += ' · ' + style.warn(f"{pages} notebook pages to review")
     lines = [style.heading('co rem doctor') + ' · ' + verdict, '']
     for name, row in zip(names, checks):
-        mark = style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN)
+        mark = (style.muted('·') if row['ok'] is None else
+                style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN))
         detail = printable(str(row['detail'])).replace(home, '~')
         lines.append(f"  {mark} {name}" + ' ' * max(1, width - 4 - len(name)) + highlight(detail))
-        if not row['ok'] and row.get('fix'):
+        if row['ok'] is False and row.get('fix'):
             lines.append(' ' * width + style.muted(rem_look.FIX) + ' ' + style.command(row['fix']))
     return '\n'.join([*lines, ''])

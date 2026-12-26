@@ -145,3 +145,39 @@ def test_recovery_rejects_an_extra_or_missing_pypi_file(tmp_path):
             tmp_path / "published",
             opener=opener,
         )
+
+
+def test_recovery_waits_for_the_pypi_metadata_to_appear(tmp_path):
+    """#2467: PyPI's JSON lags a successful upload; the release must wait, not fail."""
+    version = "1.6.0"
+    local_dir = tmp_path / "dist"
+    output_dir = tmp_path / "published"
+    local_dir.mkdir()
+    wheel_name = f"connectonion-{version}-py3-none-any.whl"
+    sdist_name = f"connectonion-{version}.tar.gz"
+    wheel_bytes = _wheel(local_dir / wheel_name, b"reviewed")
+    sdist_bytes = _sdist(local_dir / sdist_name, b"reviewed")
+    blobs = {
+        f"https://files.pythonhosted.org/packages/{wheel_name}": wheel_bytes,
+        f"https://files.pythonhosted.org/packages/{sdist_name}": sdist_bytes,
+    }
+    metadata = {"urls": [
+        {"filename": name, "url": url, "digests": {"sha256": hashlib.sha256(blob).hexdigest()}}
+        for url, blob in blobs.items() for name in [url.rsplit("/", 1)[1]]
+    ]}
+    reads = {"metadata": 0}
+
+    def opener(url, timeout):
+        del timeout
+        if url.endswith("/json"):
+            reads["metadata"] += 1
+            if reads["metadata"] < 3:
+                raise MODULE.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            return Response(json.dumps(metadata).encode())
+        return Response(blobs[url])
+
+    recovered = MODULE.recover_published_artifacts(
+        version, local_dir, output_dir, opener=opener, pause=lambda seconds: None)
+
+    assert reads["metadata"] == 3
+    assert {path.name for path in recovered} == {wheel_name, sdist_name}

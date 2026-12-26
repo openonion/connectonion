@@ -1,7 +1,7 @@
 """
 Purpose: decrypt the owner's own WeChat for Mac SQLCipher databases locally, read-only (#3146)
 LLM-Note:
-  Dependencies: imports from [hashlib, hmac, sqlite3, pathlib, cryptography.hazmat] | imported by [cli/commands/wechat_commands.py] | no new package: `cryptography` is already a transitive dependency
+  Dependencies: imports from [hashlib, hmac, sqlite3, pathlib, cryptography.hazmat, useful_tools/bounded_fs] | imported by [cli/commands/wechat_commands.py] | no new package: `cryptography` is already a transitive dependency
   Data flow: decrypt_db(path, key_hex) -> plaintext SQLite bytes (SQLCipher 4 page format: 16-byte salt header, per-page AES-256-CBC + HMAC-SHA512) | open_readonly(bytes) -> in-memory sqlite3.Connection via deserialize (no plaintext on disk) | tables(conn) -> [(name, rows)]
   State/Effects: pure/read-only — decrypt_db reads one encrypted file and returns bytes; it never writes, and open_readonly keeps the plaintext in memory
   Integration: the SQLCipher-4-default profile (page 4096, kdf_iter 256000, HMAC-SHA512, PBKDF2-HMAC-SHA512) is what WeChat 4.x uses; the page engine is validated against an independent sqlcipher-CLI oracle (tests/fixtures/wechat/)
@@ -11,9 +11,15 @@ LLM-Note:
 import hashlib
 import hmac as hmaclib
 import sqlite3
+import time
+from collections.abc import Iterable, Iterator
+from datetime import datetime, timezone
+from html import unescape
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from .bounded_fs import DEFAULT_TIMEOUT, BoundedTimeout, glob_bounded, listdir_bounded, walk_bounded
 
 # SQLCipher 4 defaults, which WeChat 4.x uses.
 PAGE = 4096
@@ -132,8 +138,8 @@ def tables(conn: sqlite3.Connection) -> list[tuple[str, int]]:
 
 
 def message_dbs(db_storage: Path) -> list[Path]:
-    """Every *.db file under a WeChat db_storage directory, sorted."""
-    return sorted(Path(db_storage).rglob("*.db"))
+    """Every *.db file under a WeChat db_storage directory, sorted; BoundedTimeout when the walk won't finish."""
+    return walk_bounded(db_storage, "*.db", timeout=DEFAULT_TIMEOUT)
 
 
 # ---------- reading chats (WeChat 4.1 for Mac schema, seen 2026-11-21) ----------
@@ -151,6 +157,33 @@ def text_of(content, compressed) -> str:
             content = zstandard.ZstdDecompressor().decompress(content, max_output_size=1 << 22)
         content = content.decode("utf-8", "replace")
     return content or ""
+
+
+def title_of(content: str) -> str:
+    """What a link, file or quoted reply says: its <title>, since WeChat stores these messages as XML."""
+    found = _re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", content, _re.S)
+    if found:
+        return unescape(found[1]).strip()
+    return "" if "<msg" in content or "<appmsg" in content else content.strip()
+
+
+QUOTED_REPLY = 57
+
+
+def _row(message_id, chat, known, created, local_type, content, sender) -> dict:
+    """One message as the rows REM and the CLI read. A group message carries its sender as "wxid:\n" before the text."""
+    local_type = int(local_type or 0)
+    kind, subtype = local_type & 0xFFFF, local_type >> 32
+    text = content if kind in (1, 10000) else KINDS.get(kind, "[其他]")
+    if chat.endswith("@chatroom") and ":\n" in text[:80]:
+        sender, text = text.split(":\n", 1)
+    row = {"id": str(message_id), "chat": chat, "chat_name": known.get(chat, chat),
+           "at": datetime.fromtimestamp(int(created or 0), timezone.utc).isoformat(),
+           "text": text.strip(), "sender": sender, "sender_name": known.get(sender, sender),
+           "kind": "text" if kind == 1 else "system" if kind == 10000 else "media"}
+    # A quoted reply, a link and a file are one type to WeChat. text stays the placeholder co rem stores as evidence.
+    title = title_of(content.split(":\n", 1)[-1] if ":\n" in content[:80] else content) if kind == 49 else ""
+    return {**row, "title": title, "reply": subtype == QUOTED_REPLY} if title else row
 
 
 def names(contact_conn: sqlite3.Connection) -> dict[str, str]:
@@ -172,19 +205,32 @@ def verified_accounts(contact_conn: sqlite3.Connection) -> set[str]:
 
 
 FTS_DB = "message_fts.db"
-FTS_TABLES = 4   # message_fts_v4_0 .. _3
+NO_INDEX = "not on this Mac"
+UNKNOWN_INDEX = "a layout co does not know"
 
 
-def _fts(db_storage: Path):
-    """The full-text index, open in memory, or None without a key."""
+def _fts(db_storage: Path, skipped: list | None = None, key_of=None):
+    """The full-text index, open in memory, or None with the reason added to `skipped`."""
+    skipped = skipped if skipped is not None else []
     path = Path(db_storage) / "message" / FTS_DB
-    key = key_for(path) if path.is_file() else None
+    if not path.is_file():
+        skipped.append({"item": FTS_DB, "reason": NO_INDEX, "fix": KEY_FIX})
+        return None
+    key = (key_of or key_for)(path)
     if not key:
+        skipped.append({"item": FTS_DB, "reason": NO_KEY, "fix": KEY_FIX})
         return None
     try:
         return open_readonly(decrypt_db(path, key))
     except (WrongKeyError, sqlite3.DatabaseError):
+        skipped.append({"item": FTS_DB, "reason": WRONG_KEY, "fix": KEY_FIX})
         return None
+
+
+def _fts_tables(conn: sqlite3.Connection) -> list[str]:
+    """The index's text tables, message_fts_v4_0_content and on."""
+    return sorted(r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                  if _re.fullmatch(r"message_fts_v4_\d+_content", r[0]))
 
 
 def fts_chat_ids(db_storage: Path) -> set[str]:
@@ -193,12 +239,21 @@ def fts_chat_ids(db_storage: Path) -> set[str]:
     if conn is None:
         return set()
     name = {r[0]: r[1] for r in conn.execute("SELECT rowid, username FROM name2id")}
-    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     sessions = set()
-    for i in range(FTS_TABLES):
-        if f"message_fts_v4_{i}_content" in tables:
-            sessions |= {r[0] for r in conn.execute(f'SELECT DISTINCT c4 FROM "message_fts_v4_{i}_content"')}
+    for table in _fts_tables(conn):
+        sessions |= {r[0] for r in conn.execute(f'SELECT DISTINCT c4 FROM "{table}"')}
     return {name[s] for s in sessions if s in name}
+
+
+def _index_rows(conn: sqlite3.Connection, known: dict, chat: str | None = None) -> Iterator[dict]:
+    """The index's messages, only `chat`'s when given. A chat the index has no name for comes with chat ""."""
+    name = {r[0]: r[1] for r in conn.execute("SELECT rowid, username FROM name2id")}
+    wanted = [rowid for rowid, username in name.items() if username == chat]
+    where = f"WHERE c4 IN ({','.join('?' * len(wanted))})" if chat else ""
+    for table in _fts_tables(conn):
+        for content, local_id, kind, session, sender, created in conn.execute(
+                f'SELECT c0, c1, c3, c4, c5, c6 FROM "{table}" {where}', wanted):
+            yield _row(local_id, name.get(session, ""), known, created, kind, str(content or ""), name.get(sender, ""))
 
 
 def fts_messages(db_storage: Path, known: dict | None = None) -> list[dict]:
@@ -210,44 +265,53 @@ def fts_messages(db_storage: Path, known: dict | None = None) -> list[dict]:
     FTS5 content tables (c0..c6 = acontent, message_local_id, sort_seq, local_type, session_id, sender_id,
     create_time), which need no tokenizer; ids resolve through this database's own name2id. [] without a key.
     """
-    from datetime import datetime, timezone
-    known = known or {}
     conn = _fts(db_storage)
-    if conn is None:
-        return []
-    name = {r[0]: r[1] for r in conn.execute("SELECT rowid, username FROM name2id")}
-    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    rows = []
-    for i in range(FTS_TABLES):
-        table = f"message_fts_v4_{i}_content"
-        if table not in tables:
-            continue
-        for content, local_id, _seq, local_type, session, sender_id, created in conn.execute(
-                f'SELECT c0, c1, c2, c3, c4, c5, c6 FROM "{table}"'):
-            chat = name.get(session)
-            if not chat:
-                continue
-            kind = int(local_type or 0) & 0xFFFF
-            text = str(content or "") if kind in (1, 10000) else KINDS.get(kind, "[其他]")
-            sender = name.get(sender_id, "")
-            if chat.endswith("@chatroom") and ":\n" in text[:80]:
-                sender, text = text.split(":\n", 1)
-            rows.append({"id": str(local_id), "chat": chat, "chat_name": known.get(chat, chat),
-                         "at": datetime.fromtimestamp(int(created or 0), timezone.utc).isoformat(),
-                         "text": text.strip(), "sender": sender, "sender_name": known.get(sender, sender),
-                         "kind": "text" if kind == 1 else "system" if kind == 10000 else "media"})
-    return rows
+    return [row for row in _index_rows(conn, known or {}) if row["chat"]] if conn is not None else []
+
+
+def _merged(full: Iterable[dict], indexed: Iterable[dict]) -> Iterator[dict]:
+    """Every full row, then the indexed ones not among them. Local IDs can restart in each numbered database."""
+    seen = set()
+    for row in full:
+        if "id" in row:
+            seen.add((row["chat"], row["id"], row.get("at", "")))
+        yield row
+    for row in indexed:
+        key = row["chat"], row["id"], row.get("at", "")
+        if key not in seen and (row["chat"], row["id"], "") not in seen:
+            seen.add(key)
+            yield row
 
 
 def every_message(db_storage: Path, known: dict) -> list[dict]:
-    """The keyed message_N.db rows (full rows, media types), then the full-text index for the rest.
+    """The full and the indexed history together, for co rem."""
+    return list(_merged(all_messages(db_storage, known), fts_messages(db_storage, known)))
 
-    One message is one row: an FTS row is dropped when a message database already gave that chat's local id.
+
+def history(db_storage: Path, known: dict, skipped: list, chat: str | None = None, key_of=None) -> Iterator[dict]:
+    """Every message this Mac holds, only `chat`'s when given: what `co wechat read` and `search` go through (#3355).
+
+    The same two places as every_message, one database in memory at a time. What could not be read is in
+    `skipped` once the rows are used up. The index is listed there only when it had to stand in for a
+    database and could not: with every message database open, nothing is missing without it.
     """
-    rows = all_messages(db_storage, known)
-    seen = {(row["chat"], row.get("id")) for row in rows}
-    rows += [row for row in fts_messages(db_storage, known) if (row["chat"], row.get("id")) not in seen]
-    return rows
+    try:
+        paths = chat_databases(db_storage)
+    except BoundedTimeout as exc:
+        paths = []
+        skipped.append({"item": "message databases", "reason": exc.reason, "fix": "co wechat doctor"})
+
+    def indexed():
+        unread = []
+        conn = _fts(db_storage, unread, key_of)
+        if conn is not None and not _fts_tables(conn):
+            unread.append({"item": FTS_DB, "reason": UNKNOWN_INDEX, "fix": KEY_FIX})
+        if skipped:
+            skipped.extend(unread)
+        if conn is not None:
+            yield from _index_rows(conn, known, chat)
+
+    return _merged(_full_rows(paths, known, skipped, chat, key_of), indexed())
 
 
 def friends(contact_conn: sqlite3.Connection) -> list[dict]:
@@ -279,22 +343,18 @@ def message_table(username: str) -> str:
     return "Msg_" + hashlib.md5(username.encode(), usedforsecurity=False).hexdigest()
 
 
-def messages(conn: sqlite3.Connection, username: str, known: dict[str, str], limit: int = 30) -> list[dict]:
-    """A conversation's last messages, oldest first. Group messages carry the sender as "wxid:\\n" before the text."""
-    table = message_table(username)
+def messages(conn: sqlite3.Connection, known: dict, chat: str | None = None) -> Iterator[dict]:
+    """One message database's messages, only `chat`'s when given. A chat table no name matches comes with chat ""."""
     sender_of = {r[0]: r[1] for r in conn.execute("SELECT rowid, user_name FROM Name2Id")}
-    rows = conn.execute(
-        f'SELECT local_type, create_time, real_sender_id, message_content, WCDB_CT_message_content '
-        f'FROM "{table}" ORDER BY sort_seq DESC LIMIT ?', (limit,)).fetchall()
-    out = []
-    for r in reversed(rows):
-        kind = r["local_type"] & 0xFFFF
-        text = text_of(r["message_content"], r["WCDB_CT_message_content"]) if kind in (1, 10000) else KINDS.get(kind, "[其他]")
-        sender = sender_of.get(r["real_sender_id"], "")
-        if username.endswith("@chatroom") and ":\n" in text[:80]:
-            sender, text = text.split(":\n", 1)
-        out.append({"time": r["create_time"], "sender": known.get(sender, sender), "text": text.strip()})
-    return out
+    by_table = {message_table(u): u for u in ([chat] if chat else [*known, *sender_of.values()])}
+    # One table per chat, Msg_<32 hex>; indexes and helper tables share the prefix.
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+              if _re.fullmatch(r"Msg_[0-9a-f]{32}", r[0]) and (not chat or r[0] in by_table)]
+    for table in tables:
+        for r in conn.execute(f'SELECT local_id, local_type, create_time, real_sender_id, message_content, '
+                              f'WCDB_CT_message_content FROM "{table}" ORDER BY sort_seq'):
+            content = text_of(r[4], r[5]) if r[1] & 0xFFFF in (1, 49, 10000) else ""
+            yield _row(r[0], by_table.get(table, ""), known, r[2], r[1], content, sender_of.get(r[3], ""))
 
 
 # ---------- reading straight from WeChat for Mac, for co rem (no intermediate files) ----------
@@ -303,18 +363,146 @@ import re as _re
 
 WECHAT_CONTAINER = Path.home() / "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files"
 KEY_MAP = Path.home() / ".co" / "wechat" / "keys.json"
+# The db_storage a successful look-up found, so REM finds it again with one stat (#3489).
+ACCOUNT_CACHE = Path.home() / ".co" / "wechat" / "account.json"
+# A folder that did not list: remembered for a few minutes so the first status pays the
+# deadline and the next ones do not (#3523). `co wechat doctor` and granting access clear it.
+BLOCKED_CACHE = Path.home() / ".co" / "wechat" / "blocked.json"
+BLOCKED_SECONDS = 300.0
+
+_last_problem: str | None = None
+
+
+def remembered_block() -> str | None:
+    """The reason a recent look gave up, while it is still recent; None when there is none."""
+    try:
+        saved = _json.loads(BLOCKED_CACHE.read_text())
+        until, reason = float(saved.get("until", 0)), str(saved.get("reason") or "")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return reason if reason and time.time() < until else None
+
+
+def remember_block(reason: str) -> None:
+    """Keep a failed look on disk so the next command in this few minutes does not wait again."""
+    try:
+        BLOCKED_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        BLOCKED_CACHE.write_text(_json.dumps({"reason": reason, "until": time.time() + BLOCKED_SECONDS}))
+    except OSError:
+        pass
+
+
+def forget_block() -> None:
+    """Ask again now: Full Disk Access was granted, or the owner ran doctor by hand."""
+    try:
+        BLOCKED_CACHE.unlink()
+    except OSError:
+        pass
+
+
+def container_problem() -> str | None:
+    """Why the last look at WeChat's folder found nothing (a deadline, a denial); None when there was no problem."""
+    return _last_problem
+
+
+def wechat_present() -> bool:
+    """Whether WeChat's data folder is here: one stat, never a directory read, so no privacy prompt can block (#3489)."""
+    try:
+        return WECHAT_CONTAINER.is_dir()
+    except OSError:
+        return False
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def saved_db_storage() -> Path | None:
+    """The db_storage a successful look-up saved, verified with stat only; None when it is not there any more."""
+    try:
+        value = _json.loads(ACCOUNT_CACHE.read_text()).get("db_storage")
+    except (OSError, ValueError):
+        return None
+    if not value:
+        return None
+    path = Path(value)
+    try:
+        return path if path.is_dir() else None
+    except OSError:
+        return None
+
+
+def remember_db_storage(db_storage: Path) -> None:
+    """Save the account's db_storage, so later calls need no look at the folder at all."""
+    try:
+        ACCOUNT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        ACCOUNT_CACHE.write_text(_json.dumps({"db_storage": str(db_storage)}))
+    except OSError:
+        pass
+
+
+def locate_db_storage(timeout: float | None = None) -> Path | None:
+    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here.
+
+    A saved account is checked with stat only. Otherwise a single shallow look at the top level finds the
+    account folders, under a deadline: that read can block on macOS' privacy check or a wedged volume, and
+    it must never hang the caller (#3489). It never recurses. Raises BoundedTimeout, with the readable
+    reason in container_problem(), when the look did not return in time.
+    """
+    global _last_problem
+    timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+    _last_problem = None
+    # A look that gave up in the last few minutes is still true; waiting the deadline again on
+    # every command bought nothing (#3523).
+    blocked = remembered_block()
+    if blocked:
+        _last_problem = blocked
+        raise BoundedTimeout(blocked)
+    try:
+        saved = saved_db_storage()
+        if saved is not None and WECHAT_CONTAINER in saved.parents:
+            return saved
+        if not wechat_present():
+            return None
+        accounts = [a for a in listdir_bounded(WECHAT_CONTAINER, timeout=timeout) if _is_dir(a / "db_storage")]
+        if not accounts:
+            return None
+
+        def latest(account: Path) -> float:
+            try:
+                return max((p.stat().st_mtime for p in glob_bounded(account / "db_storage" / "session",
+                                                                    "session.db*", timeout=timeout)), default=0)
+            except OSError:  # a session folder that will not list cannot say which account is newest
+                return 0
+
+        db_storage = max(accounts, key=latest) / "db_storage"
+        remember_db_storage(db_storage)
+        return db_storage
+    except BoundedTimeout as exc:
+        _last_problem = exc.reason
+        remember_block(exc.reason)
+        raise
+    except PermissionError:
+        _last_problem = "macOS has not granted access to WeChat's folder (Full Disk Access)"
+        raise
 
 
 def db_storage_in_use() -> Path | None:
-    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here/readable."""
+    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here/readable.
+
+    Never waits past the deadline and never raises: a folder that will not list is reported through
+    container_problem(), so a REM status run comes back with a reason instead of hanging (#3489).
+    """
+    global _last_problem
     try:
-        accounts = [a for a in WECHAT_CONTAINER.iterdir() if (a / "db_storage").is_dir()]
-    except OSError:
+        return locate_db_storage()
+    except OSError as exc:
+        if _last_problem is None:
+            _last_problem = f"WeChat's folder could not be read: {exc}"
         return None
-    if not accounts:
-        return None
-    latest = lambda a: max((p.stat().st_mtime for p in (a / "db_storage" / "session").glob("session.db*")), default=0)
-    return max(accounts, key=latest) / "db_storage"
 
 
 def owner_username(db_storage: Path) -> str:
@@ -354,8 +542,11 @@ def key_opens(path: Path, key_hex: str) -> bool:
 
 
 def chat_databases(db_storage: Path) -> list[Path]:
-    """The message databases that hold chats (message_0.db, message_1.db, …), sorted."""
-    return sorted((Path(db_storage) / "message").glob("*message_[0-9]*.db"))
+    """The message databases that hold chats (message_0.db, message_1.db, …), sorted.
+
+    Raises BoundedTimeout when the message folder does not list in time, so the caller records it (#3489).
+    """
+    return glob_bounded(Path(db_storage) / "message", "*message_[0-9]*.db", timeout=DEFAULT_TIMEOUT)
 
 
 def message_coverage(db_storage: Path) -> dict:
@@ -365,7 +556,12 @@ def message_coverage(db_storage: Path) -> dict:
     the phone writes several) has none, and used to be skipped without a word (#3351).
     """
     skipped, read = [], 0
-    found = chat_databases(db_storage)
+    try:
+        found = chat_databases(db_storage)
+    except BoundedTimeout as exc:
+        # A folder that will not list in time is a recorded skip, never a silent zero and never a hang (#3489).
+        return {"source": "wechat", "found": 0, "read": 0, "missing_keys": 0,
+                "skipped": [{"item": "message databases", "reason": exc.reason, "fix": "co wechat doctor"}]}
     for path in found:
         key = key_for(path)
         reason = NO_KEY if not key else None if key_opens(path, key) else WRONG_KEY
@@ -423,7 +619,8 @@ def coverage_line(coverage: dict, language: str = "zh") -> str:
     found, keyed, missing = coverage["found"], coverage["read"], coverage["missing_keys"]
     other = len(coverage["skipped"]) - missing
     text = coverage.get("text")
-    fix = f" → {KEY_FIX}" if coverage["skipped"] else ""
+    # The first skip's own fix: a missing key wants a capture, a folder that timed out wants doctor (#3489).
+    fix = f" → {coverage['skipped'][0]['fix']}" if coverage["skipped"] else ""
     if language == "zh":
         head = (f"微信：好友 {text['friends']:,} · 找到聊天 {text['with_chats']:,} · 还缺 {text['missing']:,}；"
                 if text else "微信：")
@@ -435,18 +632,10 @@ def coverage_line(coverage: dict, language: str = "zh") -> str:
     return f"{head}message databases {found} · keyed {keyed}{gap}{fix}"
 
 
-def all_messages(db_storage: Path, known: dict, skipped: list | None = None) -> list[dict]:
-    """Every message in every readable chat database, as plain rows. Read-only, in memory.
-
-    A row: {id, chat, chat_name, at (ISO), text, sender, sender_name, kind}. The caller decides which
-    chats to keep and which side is the owner's. A database that can't be read is appended to `skipped`
-    with its reason and fix (pass a list to see them); it is never dropped without a record.
-    """
-    import sqlite3
-    from datetime import datetime, timezone
-    rows, skipped = [], skipped if skipped is not None else []
-    for path in chat_databases(db_storage):
-        key = key_for(path)
+def _full_rows(paths: list[Path], known: dict, skipped: list, chat: str | None = None, key_of=None) -> Iterator[dict]:
+    """The messages of each database a key opens, one database in memory at a time; the others go to `skipped`."""
+    for path in paths:
+        key = (key_of or key_for)(path)
         if not key:
             skipped.append({"item": path.name, "reason": NO_KEY, "fix": KEY_FIX})
             continue
@@ -455,24 +644,19 @@ def all_messages(db_storage: Path, known: dict, skipped: list | None = None) -> 
         except (WrongKeyError, sqlite3.DatabaseError) as error:
             skipped.append({"item": path.name, "reason": f"{WRONG_KEY} ({type(error).__name__})", "fix": KEY_FIX})
             continue
-        sender_of = {r[0]: r[1] for r in conn.execute("SELECT rowid, user_name FROM Name2Id")}
-        by_table = {message_table(u): u for u in sender_of.values()}
-        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
-            chat = by_table.get(table) if _re.fullmatch(r"Msg_[0-9a-f]{32}", table) else None
-            if not chat:
-                continue
-            for r in conn.execute(f'SELECT local_id, local_type, create_time, real_sender_id, message_content, '
-                                  f'WCDB_CT_message_content FROM "{table}" ORDER BY sort_seq'):
-                kind = r[1] & 0xFFFF
-                text = text_of(r[4], r[5]) if kind in (1, 10000) else KINDS.get(kind, "[其他]")
-                sender = sender_of.get(r[3], "")
-                if chat.endswith("@chatroom") and ":\n" in text[:80]:
-                    sender, text = text.split(":\n", 1)
-                rows.append({"id": str(r[0]), "chat": chat, "chat_name": known.get(chat, chat),
-                             "at": datetime.fromtimestamp(r[2], timezone.utc).isoformat(),
-                             "text": text.strip(), "sender": sender, "sender_name": known.get(sender, sender),
-                             "kind": "text" if kind == 1 else "system" if kind == 10000 else "media"})
-    return rows
+        yield from messages(conn, known, chat)
+
+
+def all_messages(db_storage: Path, known: dict, skipped: list | None = None) -> list[dict]:
+    """Every message in every readable chat database, as plain rows. Read-only, in memory.
+
+    A row: {id, chat, chat_name, at (ISO), text, sender, sender_name, kind}, and title when a link, file or
+    quoted reply has one. The caller decides which chats to keep and which side is the owner's. A database
+    that can't be read is appended to `skipped` with its reason and fix (pass a list to see them); it is
+    never dropped without a record.
+    """
+    skipped = skipped if skipped is not None else []
+    return [row for row in _full_rows(chat_databases(db_storage), known, skipped) if row["chat"]]
 
 
 # WeChat's contact table mixes three things the owner thinks of differently (#3355): friends he added

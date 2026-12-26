@@ -2,7 +2,7 @@
 
 #3347: every address-book friend gets a page, and a page with nothing to read rests (onboard.idle). #3346: the
 night keeps when the owner last talked with each WeChat friend (onboard.activity), so People's last contact, its
-90-day count and who wrote last include WeChat, each row says where the person comes from, and 来源 filters by it.
+90-day count and who wrote last include WeChat, each row says where the person comes from, and the WeChat tag filters by it (#3687).
 The table keeps people in recent contact: resting friends and friends not talked with in 90 days sit in two
 collapsed folds, one line per person. Invented notebook.
 """
@@ -71,6 +71,13 @@ def reader(request, tmp_path, monkeypatch):
     assert not errors, errors
 
 
+def _shot(page, name, width):
+    """Fixture screenshots for the PR, only when REM_PR_SHOTS names a folder."""
+    if os.environ.get("REM_PR_SHOTS"):
+        Path(os.environ["REM_PR_SHOTS"]).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=f"{os.environ['REM_PR_SHOTS']}/{name}-{width}.png")
+
+
 def _people(page, hash_="#c=people"):
     page.goto(BASE + hash_)
     page.wait_for_selector(".people-table")
@@ -83,7 +90,7 @@ def test_resting_and_quiet_friends_fold_collapsed_under_the_table(reader):
     assert "Friend 0000" not in table and "Ash Kiln" not in table   # resting and quiet: folded
     assert "Wren Pike" in table and "Mara" in table                  # recent WeChat and mail people: the table
     folds = page.locator("details.friend-directory")
-    assert folds.locator("summary").all_inner_texts() == ["WeChat friends · no chats · 12", "WeChat friends · not in 90 days · 1"]
+    assert folds.locator("summary").all_inner_texts() == ["WeChat friends · no authorized chats · 12", "WeChat friends · not in 90 days · 1"]
     assert all(d.get_attribute("open") is None for d in folds.all())  # collapsed
     resting = folds.nth(0)
     resting.locator("summary").click()
@@ -114,12 +121,16 @@ def test_wechat_activity_fills_the_columns_and_marks_the_source(reader):
     assert next(i for i, text in enumerate(names) if "Wren Pike" in text) < 5   # sorted by when you last talked
 
 
-def test_the_source_filter_shows_wechat_people_only(reader):
+def test_wechat_is_a_tag_that_filters_people(reader):
+    # #3687: no separate 来源 row; WeChat is a chip in the Tags row, from the snapshot's own tags.
     page, width = reader
     _people(page)
-    page.locator(".source-bar a", has_text="WeChat").click()
-    page.wait_for_function("() => location.hash.includes('src=wechat')")
+    assert page.locator("#main .source-bar").count() == 0
+    _shot(page, "people-tags", width)
+    page.locator("#main .tag-bar a.chip", has_text="WeChat").click()
+    page.wait_for_function("() => location.hash.includes('tag=wechat')")
     page.wait_for_selector(".people-table")
+    _shot(page, "people-tag-wechat", width)
     table = page.locator(".people-table").inner_text()
     assert "Wren Pike" in table and "Mara" not in table
 
@@ -136,7 +147,7 @@ def test_a_wechat_page_labels_its_id_wechat_and_says_when_you_last_chatted(reade
     assert "wxid_" not in page.locator("header.person-head").inner_text()
     page.goto(BASE + "#r=people%2Ffriend-0001-wechat.md")
     page.wait_for_selector(".hero-meta")
-    assert "WeChat friend · no chats yet" in page.locator(".hero-meta").inner_text()
+    assert "WeChat friend · no authorized chats yet" in page.locator(".hero-meta").inner_text()
 
 
 def test_the_folds_read_in_chinese(reader):
@@ -144,4 +155,4 @@ def test_the_folds_read_in_chinese(reader):
     _people(page)
     page.evaluate("() => { setInterfaceLanguage('zh'); }", isolated_context=False)
     _people(page)
-    assert page.locator("details.friend-directory summary").all_inner_texts() == ["微信好友 · 暂无聊天 12 位", "微信好友 · 近 90 天没聊过 1 位"]
+    assert page.locator("details.friend-directory summary").all_inner_texts() == ["微信好友 · 授权范围内暂无聊天 12 位", "微信好友 · 近 90 天没聊过 1 位"]

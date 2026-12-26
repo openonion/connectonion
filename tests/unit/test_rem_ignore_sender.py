@@ -12,7 +12,7 @@ from connectonion.rem.mail_archive import retain_message
 from connectonion.rem.store import refresh
 
 OWNER = 'avery@example.test'
-SHOP = 'deals@mail.shop.example.test'  # a company's sending subdomain: bulk mail
+SHOP = 'bounce@shop.example.test'  # machine-looking, without an automated or marketing classification
 
 
 def test_an_ignored_sender_is_one_dated_line_and_undo_removes_it(tmp_path, rem_clock):
@@ -123,11 +123,11 @@ def test_a_newsletter_cited_beside_a_person_is_not_offered_and_ignoring_it_keeps
 
 
 def test_a_row_leaves_today_only_when_every_cited_sender_is_ignored(tmp_path, rem_clock):
-    mails = {'n1': 'digest@notify.example.test', 'n2': 'news@mail.paper.example.test'}
+    mails = {'n1': 'bulletin@notify.example.test', 'n2': 'bulletin@paper.example.test'}
     assert len(_cited(tmp_path, True, '[1] [2]', mails)) == 1
-    threads.ignore_sender(tmp_path, 'digest@notify.example.test')
+    threads.ignore_sender(tmp_path, 'bulletin@notify.example.test')
     assert len(today.queue(tmp_path, as_of=date(2026, 11, 8))) == 1
-    threads.ignore_sender(tmp_path, 'news@mail.paper.example.test')
+    threads.ignore_sender(tmp_path, 'bulletin@paper.example.test')
     assert today.queue(tmp_path, as_of=date(2026, 11, 8)) == []
 
 
@@ -137,9 +137,14 @@ def test_without_the_owners_addresses_no_sender_is_offered(tmp_path, rem_clock):
 
 
 def test_only_a_machine_or_bulk_looking_sole_sender_is_offered(tmp_path, rem_clock):
-    assert [row['sender'] for row in _cited(tmp_path, True, '[1]', {'n1': 'noreply@shop.example.test'})] == ['noreply@shop.example.test']
+    assert [row['sender'] for row in _cited(tmp_path, True, '[1]', {'n1': 'bounce@shop.example.test'})] == ['bounce@shop.example.test']
     other = tmp_path / 'person'
     assert [row['sender'] for row in _cited(other, True, '[1]', {'m1': 'mara@example.test'})] == ['']
+
+
+@pytest.mark.parametrize("sender", ["noreply@shop.example.test", "deals@mail.shop.example.test"])
+def test_an_automated_notice_is_absent_before_anyone_ignores_it(tmp_path, rem_clock, sender):
+    assert _cited(tmp_path, True, '[1]', {'notice': sender}) == []
 
 
 def test_a_draft_for_an_ignored_sender_says_so(tmp_path, rem_clock):
@@ -156,7 +161,7 @@ def test_a_draft_for_an_ignored_sender_says_so(tmp_path, rem_clock):
 def test_hand_written_lines_keep_a_bare_address_and_the_angle_form(tmp_path, rem_clock):
     prepare(tmp_path)
     state_path(tmp_path, 'ignored-senders.txt').write_text(
-        '# my list\nnews@mail.paper.example.test\nShop Deals <Deals@Mail.Shop.example.test>\n2026-10-01 a@notify.example.test\n')
+        '# my list\nnews@mail.paper.example.test\nShop Deals <Bounce@Shop.example.test>\n2026-10-01 a@notify.example.test\n')
     assert threads.ignored_senders(tmp_path) == {'news@mail.paper.example.test': '', SHOP: '', 'a@notify.example.test': '2026-10-01'}
 
 

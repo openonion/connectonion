@@ -64,8 +64,7 @@ actual date and speaker; never count copied notes as new sources. Include the
 user's explicit "remember/learn X" words. Do not emit generic words, vendors,
 people, orgs, skills or another name for a project. A topic earns a page at three
 sources over fourteen days and two records, or an explicit user request; emit
-below-threshold evidence too. Mark health, family, personal money and legal
-subjects `[personal]` in the sentence. Never emit another person's health.
+below-threshold evidence too. Mark family details `[#personal]` and health, private money or legal details `[#sensitive]` on their line. Never emit another person's health.
 
 ## What to drop
 
@@ -85,6 +84,9 @@ subjects `[personal]` in the sentence. Never emit another person's health.
 One bullet per fact, under the headings above (only those you use). Every
 non-noise message yields at least one bullet. Each bullet gives the fact, who said
 it (`user`, `assistant`, or the sender), the date, and its source ids.
+A `model-summary` item is the coding tool's own summary at compaction: say
+`model summary`, never `user`, as who said it, mark the bullet `(lower confidence)`,
+and take no `Quote:` from it as the user's words.
 
 **Carry the words.** A bullet about a request, offer, promise, term (number,
 price, date, condition), decision, correction, instruction or "how to reach me"

@@ -249,7 +249,8 @@ def test_slot_respects_pages_and_announces_round(root):
     choice = depth.candidates(root)[0]
     result = depth.slot(root, pages=1, stage=lambda *a: {}, say=said.append)
     assert len(result["rounds"]) == 1 and result["left"] == 1 and result["stopped"] == ""
-    assert said == [f"{result['rounds'][0]['record']}: Deepening (round 1)…"]
+    record = result["rounds"][0]["record"]
+    assert said == [f"{record}: Deepening (round 1)…", f"Updated {record} (Deepening)"]
     assert result["picked"] == [{key: choice[key] for key in
                                  ("record", "priority", "value", "recent", "quotes", "sources", "rounds")}]
 
@@ -314,7 +315,8 @@ def test_slot_explicit_records_bypass_candidates_and_page_limit_in_order(root, m
     assert [row["record"] for row in result["picked"]] == records
     assert [row["rounds"] for row in result["picked"]] == [0, 2, 0]
     assert result["picked"][1]["quotes"] == 1 and result["picked"][1]["sources"] == 1
-    assert said == [f"{record}: Deepening (round {number})…" for record, number in zip(records, [1, 3, 1])]
+    assert said == [line for record, number in zip(records, [1, 3, 1])
+                    for line in (f"{record}: Deepening (round {number})…", f"Updated {record} (Deepening)")]
     assert result["left"] == 0 and result["stopped"] == ""
 
 
@@ -586,3 +588,18 @@ def test_explicit_pages_bypass_infrastructure_rest(root):
     assert depth.candidates(root) == []
     result = depth.slot(root, records=[RECORD], stage=lambda *a: {})
     assert [row['record'] for row in result['rounds']] == [RECORD]
+
+
+def test_depth_counts_wechat_activity_and_skips_friends_without_messages(root):
+    from connectonion.rem import onboard
+
+    person, idle = "people/mara.md", "people/idle.md"
+    notebook = Notebook(root)
+    notebook.stub_person(person, "Mara", ["wxid_mara"])
+    notebook.stub_person(idle, "Idle", ["wxid_idle"])
+    onboard.record_activity(root, [{"address": "wxid_mara", "last": "2026-10-19T06:00:00+00:00",
+                                    "sent": 3, "received": 7}])
+    onboard.queue_first(root, "wechat", [{"record": idle, "material": False}])
+    by_record = {row["record"]: row for row in depth.candidates(root)}
+    assert (by_record[person]["value"], by_record[person]["recent"]) == (10, 2)
+    assert idle not in by_record

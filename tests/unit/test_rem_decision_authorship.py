@@ -29,18 +29,16 @@ def book(tmp_path, monkeypatch, rem_clock):
 
 def original(book, source=SOURCE, *, words=WORDS, role='user', sender='owner@example.test'):
     session = source.startswith(('codex:', 'claude-code:'))
-    from connectonion.rem.mail_archive import message_path
-    path = (book.root / '.state/original.jsonl' if session else
-            message_path(book.root, *source.split(':', 1)))
+    from tests.utils.rem_mail import save_mail
+    path = book.root / '.state/original.jsonl'
     if session:
         path.write_text(json.dumps({'source': source, 'text': words, 'role': role}) + '\n')
     else:
-        write_json(path, {'provider': source.split(':')[0], 'id': source.split(':', 1)[1],
-                          'body': words, 'from': sender})
+        save_mail(book.root, *source.split(':', 1), {'body': words, 'from': sender})
     with sqlite3.connect(book.root / '.state/rem.db') as db:
         db.execute('create table messages (id text, source text, sender text, body_path text, body_line integer)')
         db.execute('insert into messages values (?, ?, ?, ?, ?)',
-                   (source, source.split(':')[0], sender, path.relative_to(book.root / '.state').as_posix(), 1 if session else None))
+                   (source, source.split(':')[0], sender, 'original.jsonl' if session else None, 1 if session else None))
 
 
 def promote(book, source=SOURCE, *, extra=''):

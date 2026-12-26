@@ -168,3 +168,28 @@ def test_a_page_refused_again_on_the_same_material_stops_being_retried(tmp_path)
     assert 'people/a.md' not in refusals.due_for_retry(tmp_path, now=later)
     refusals.remember_refusal(tmp_path, 'people/a.md', ['gmail:2'], 'too long', stage='investigate')
     assert 'people/a.md' in refusals.due_for_retry(tmp_path, now=later)
+
+
+@pytest.mark.parametrize("night", [None, 2])
+def test_legacy_draft_ids_do_not_block_page_retries(tmp_path, monkeypatch, night):
+    from connectonion.rem import catchup, refusals
+    from connectonion.rem.files import state_path, write_json
+
+    monkeypatch.setattr(catchup, "number", lambda root: night)
+    record = "people/rowan.md"
+    Notebook(tmp_path).stub_person(record, "Rowan", ["rowan"])
+    skill = "skills/catalog/valid.md"
+    invalid = ["a" * 32, "b" * 32, "drafts/wrong.md", "people/../bad.md", "people/one.json", "skills/bad.md"]
+    ledger = {key: {"at": "2026-01-01", "stage": "parked"} for key in [*invalid, record, skill]}
+    write_json(state_path(tmp_path, refusals.REFUSED), ledger)
+
+    retries = due_for_retry(tmp_path)
+    assert set(retries) == {record, skill}
+    assert [key for key in retries if Notebook(tmp_path).exists(key)] == [record]
+    assert refusals.refused_pages(tmp_path) == ledger
+
+
+def test_parked_draft_is_not_a_page_refusal(tmp_path):
+    draft_id = "c" * 32
+    remember_refusal(tmp_path, draft_id, [], "parked: refused twice", stage="parked", parked=True)
+    assert not refused_for(tmp_path, draft_id)

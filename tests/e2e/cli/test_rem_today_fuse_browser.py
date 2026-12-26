@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
 BASE = "http://rem.test/"
-GREEN = ("rgb(18, 21, 18)", "rgb(238, 240, 237)")
+GREEN = ("rgb(13, 19, 21)", "rgb(237, 243, 245)")
 
 # Ines is overdue five days (due 3 Oct), Mara two (a review due 6 Oct); Fernhill Labs and Harbour carry no due date.
 OVERDUE = r'''async () => {
@@ -528,9 +528,10 @@ def test_the_overnight_rail_says_who_rem_replied_to_only_when_it_did(today):
     page, _, _ = today
     rail = page.locator("#night-sheet .night-done")
     page.evaluate("""() => { REM.sent_by_rem = [{title: 'Ines Halvorsen'}, {title: 'Tomás Reyes'}, {title: 'Ines Halvorsen'}];
+      REM.night_counts = {prepared: 1};
       REM.night_outcomes = [{key: 'x', record: 'people/mara-ostrowski.md', title: 'Mara Ostrowski', kind: 'prepared'}]; render(); }""",
                   isolated_context=False)
-    assert page.locator(".closed").inner_text().startswith("REM handled 3 things overnight")
+    assert page.locator(".closed").inner_text().startswith("REM handled 3 things")
     page.locator(".closed .link-btn").click()
     assert rail.locator('li[data-kind="sent"] b').inner_text() == "Replied to 2 people for you"
     page.keyboard.press("Escape")
@@ -566,7 +567,7 @@ def test_the_phone_tab_bar_opens_more_above_today_and_send_stays_in_reach(today)
     page.evaluate("scrollTo(0, 0)", isolated_context=False)
     assert page.locator("select").count() == 0
     tabs = page.locator("#tabbar")
-    assert [t.split()[-1] for t in tabs.locator(".tab").all_inner_texts()][:3] == ["Today", "Waiting", "People"]  # after the badge
+    assert [t.split()[-1] for t in tabs.locator(".tab").all_inner_texts()][:2] == ["Home", "Memory"]  # after the badge (#3669)
     toggle = page.locator(".nav-toggle")
     assert toggle.inner_text().split()[-1] == "More" and toggle.get_attribute("aria-expanded") == "false"
     send = page.locator(".qcard.open .mail-actions").get_by_role("button", name="Send", exact=True)
@@ -583,13 +584,11 @@ def test_the_phone_tab_bar_opens_more_above_today_and_send_stays_in_reach(today)
     toggle.click()
     assert toggle.get_attribute("aria-expanded") == "true"
     links = page.locator("#nav a")
-    assert links.first.is_visible() and page.locator('#nav a[href="#view=changes"]').is_visible()
+    assert links.first.is_visible() and page.locator('#nav a[href="#view=memory"]').is_visible()  # the sheet holds the places (#3669)
     # Each row of the sheet writes its place's full name beside its picture; the rail's short word is not shown twice.
-    # The sheet is in the rail's one order (#3091), with the places this notebook has pages for.
+    # The sheet is the rail's places (#3669: Home, Bots, Memory), those this notebook has something for.
     rows = page.locator("#nav > a")
-    assert rows.evaluate_all("rows => rows.map(row => getComputedStyle(row, '::after').content)") == [
-        '"Today"', '"Waiting on you"', '"People"', '"Organisations"', '"Projects"', '"Keys"', '"Knowledge"',  # no Agenda: it is in Today (#3152)
-        '"Decisions"', '"Skills"', '"Memory changes"']
+    assert rows.evaluate_all("rows => rows.map(row => getComputedStyle(row, '::after').content)") == ['"Home"', '"Memory"']
     assert rows.locator(".w").evaluate_all("words => words.every(word => !word.getClientRects().length)")
     # The open sheet sits above the tab bar: every link it shows answers its own centre.
     assert page.evaluate("""() => [...document.querySelectorAll('#nav a')].every(link => {
@@ -894,3 +893,21 @@ def test_in_chinese_the_card_unfolds_and_the_tab_bar_says_more(today):
     assert page.evaluate(words, isolated_context=False) == ["More", "More", "Tabs"]
     page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
     assert page.evaluate(words, isolated_context=False) == ["展开", "更多", "标签栏"]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_today_waiting_on_others_opens_its_list(today, width):
+    page, _, _ = today
+    page.set_viewport_size({"width": width, "height": 900 if width > 400 else 844})
+    page.locator(".others .waiting-more").click()
+    tabs = page.locator(".bau-dirs")
+    theirs = tabs.get_by_role("tab", name="Waiting on others")
+    theirs.wait_for()
+    assert theirs.get_attribute("aria-selected") == "true"
+    assert page.locator("#crumb").inner_text() == "Open threads"
+    if width == 390:
+        assert page.locator("#tabbar .tab.active").get_attribute("aria-current") == "page"
+        assert tabs.evaluate("n => n.scrollWidth <= n.clientWidth")
+    shots = os.environ.get("CO_REM_SHOTS")
+    if shots:
+        page.screenshot(path=str(Path(shots) / f"waiting-on-others-{width}.png"))

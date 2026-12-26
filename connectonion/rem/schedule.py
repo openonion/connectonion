@@ -15,6 +15,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from contextvars import ContextVar
+from functools import wraps
 from pathlib import Path
 
 from .files import RemError
@@ -144,14 +147,14 @@ class Launchd:
         command = self.command or co_command()
         # Resolve the CLI and delegate binaries when installing, before launchd's sparse PATH.
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += os.environ.get("PATH", "").split(os.pathsep)
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             # The job must run the same connectonion the user is running now; a
@@ -370,13 +373,13 @@ class Systemd:
 
     def _environment(self, command: list[str]) -> dict:
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             env["PYTHONPATH"] = pythonpath
@@ -472,6 +475,30 @@ class Systemd:
         return info
 
 
+_PUBLISHING_ROUND = ContextVar('rem_publishing_round', default=None)
+
+
+def publish_after_round(operation):
+    """Publish once after the outer round, including its final receipt and any nested turns."""
+    @wraps(operation)
+    def run(root, *args, **kwargs):
+        if _PUBLISHING_ROUND.get() == root or kwargs.get('in_round') or os.environ.get('CO_REM_TURN_ID'):
+            return operation(root, *args, **kwargs)
+        token = _PUBLISHING_ROUND.set(root)
+        try:
+            result = operation(root, *args, **kwargs)
+        finally:
+            _PUBLISHING_ROUND.reset(token)
+        outcome = result if isinstance(result, str) else (result or {}).get('outcome')
+        if outcome in ('completed', 'partial') or isinstance(result, dict) and (
+                result.get('reason') == 'round done' or result.get('nights')):
+            from .reader import refresh_remote
+            refresh_remote(root)
+        return result
+    return run
+
+
+@publish_after_round
 def exec_round(root, *, scheduled=True, stage=None, say=None):
     """One round under the notebook's turn lock; `busy`, with nothing started, when another run holds it."""
     from .catchup import resume
@@ -498,15 +525,21 @@ def calendar_round(root, *, native=False):
     from .config import read_config
     from .daily import _log_calendar_faults
     from .files import WRITE_WAIT_SECONDS, maintenance_lock, read_json, state_path, write_json
-    from .service import notebook_zone, now
+    from .service import notebook_today, notebook_zone, now
     path = state_path(root, 'round.json')
+    day = None
     if native:
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             cursor = read_json(path, {})
             if not cursor:
                 return None
-            if 'calendar' in cursor:
-                return cursor['calendar']
+            # The round cursor outlives midnight (#3503): it served the first block it saved as if it
+            # were today's, so no event after that day reached Agenda. A block is today's only while
+            # the day it was read for is today; an unstamped one from an older co is read once more.
+            day = notebook_today(root).isoformat()
+            cached = cursor.get('calendar')
+            if isinstance(cached, dict) and cached.get('day') == day:
+                return cached
             cursor['calendar'] = {'stopped': 'calendar read interrupted'}
             write_json(path, cursor)
     moment = now()
@@ -522,6 +555,7 @@ def calendar_round(root, *, native=False):
     from .weather import night as weather_night
     result['weather'] = weather_night(root, moment)  # the week's forecast for Agenda; never stops the round
     if native:
+        result['day'] = day  # which day this block is for; the next round on another day reads again (#3503)
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             current = read_json(path, {})
             if _round_identity(current) == _round_identity(cursor):
@@ -538,7 +572,7 @@ def _todos_round(root, moment):
     from .daily import _reserve
     from .files import write_json
     from .service import notebook_zone
-    from .todos import save
+    from .microsoft_todo import save
     try:
         result = save(root, moment, notebook_zone(read_config(root)))
     except Exception as error:  # same background isolation as the calendar snapshot
@@ -617,7 +651,11 @@ def _depth_slot(root, due, *, stage=None, say=None):
 
     The writer lock is not held across the worker calls. A slot that already ran, or was
     interrupted, is not run again: its saved result is returned."""
+    from .config import read_config
     from .files import WRITE_WAIT_SECONDS, maintenance_lock, read_json, state_path, write_json
+    from .native_round import overnight_wave_policy
+    if overnight_wave_policy(read_config(root)) != "full":
+        return None
     path = state_path(root, 'round.json')
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         cursor = read_json(path, {})
@@ -659,7 +697,7 @@ def finish_exec(root, result, *, stage=None, say=None):
 
 
 def _exec_round(root, *, scheduled, stage=None, say=None):
-    from . import native, runner
+    from . import native, round_voice, runner
     from .codex_schedule import CodexNative
     from .config import read_config
     if scheduled and CodexNative().recent_desktop_fire(root):
@@ -672,7 +710,12 @@ def _exec_round(root, *, scheduled, stage=None, say=None):
                 return {"outcome": "skipped", "reason": "desktop automation fired in the last 10 minutes"}
             from .inquiry import stage_config
             config = stage_config(root, read_config(root), task["stage"].removesuffix(" (repair)"))
-            task = _run_one(root, native, runner, task, config, refused)
+            given = task
+            if say:
+                say(round_voice.started(given))
+            task = _run_one(root, native, runner, given, config, refused)
+            if say:
+                say(round_voice.ended(given, task))
         faults = faults + 1 if task.get("fault") else 0
         if task.get("outcome") == "parked":
             parked.append({key: task.get(key) for key in ("record", "reason", "candidate")})
@@ -723,7 +766,20 @@ def _run_one(root, native, runner, task, config, refused):
     round: they are raised, and catchup reports them and starts no further night."""
     used = None
     try:
-        used = runner.run_task(Path(task["material"]), native.driven_prompt(task), config, task["stage"]).get("usage")
+        args = Path(task["material"]), native.driven_prompt(task), config, task["stage"]
+        try:
+            used = runner.run_task(*args).get("usage")
+        except runner.WorkspaceUnavailable as error:
+            # Only this error guarantees that no provider turn began. Keep
+            # the same task under the round lock, then propagate a second outage.
+            print(f"{error} Retrying this pending task once in five minutes.", file=sys.stderr, flush=True)
+            time.sleep(300)
+            from .native_round import OVERNIGHT_LIGHT_STAGES, overnight_wave_policy
+            policy = overnight_wave_policy(config)
+            stage = task["stage"].removesuffix(" (repair)")
+            if policy == "stop" or (policy == "light_only" and stage not in OVERNIGHT_LIGHT_STAGES):
+                raise runner.WorkspaceUnavailable("Retry deferred by the overnight schedule. Task pending.") from error
+            used = runner.run_task(*args).get("usage")
         return _settle(root, native, task["id"], native.settle(root, task["id"], usage=used), refused)
     except (native.TaskFault, runner.TimedOut) as error:
         # A turn closed at its deadline is still paid for: the adapter reports what it used.
@@ -744,7 +800,7 @@ def _settle(root, native, task_id, outcome, refused):
     if outcome.get("outcome") != "refused":
         return outcome
     refused[task_id] = refused.get(task_id, 0) + 1
-    if refused[task_id] < native.PARK_TOTAL:
+    if outcome.get("history_recovery") or refused[task_id] < native.PARK_TOTAL:
         return outcome
     return native.park(root, task_id, f"refused {refused[task_id]} times: {native.in_words(outcome.get('reason', ''))}")
 

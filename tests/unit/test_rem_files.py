@@ -36,7 +36,7 @@ def test_the_roster_reads_aliases_without_their_citations(tmp_path):
 
 def test_inspection_does_not_initialize(tmp_path):
     root = tmp_path / "rem"
-    assert read_config(root)["model"] == "gpt-6.1-sol"
+    assert read_config(root)["model"] == "gpt-6-luna"
     assert Notebook(root).list() == []
     assert not root.exists()
 
@@ -53,7 +53,7 @@ def test_start_prepares_layout_without_overwriting(tmp_path):
     assert (root / "skills/approved").is_dir()
     assert (root / "notes").is_dir()
     assert not (root / ".git").exists()
-    assert not list(root.rglob("*.db"))
+    assert [path.name for path in root.rglob("*.db")] == ["notebook.db"]
 
 
 NIGHT_TIMES = ["00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "17:00", "18:00", "19:00", "22:00", "23:00"]

@@ -1738,8 +1738,11 @@ class RemoteAgent:
 
     def _build_onboard_submit(self, credentials: Dict[str, Any]) -> Dict[str, Any]:
         """Build ONBOARD_SUBMIT message with optional signing."""
+        # `to` binds the submit to this agent, as CONNECT is bound: a captured
+        # one is refused by any other agent (#3565).
         payload = {
             "timestamp": int(time.time()),
+            "to": self.address,
             **credentials
         }
 

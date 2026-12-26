@@ -50,6 +50,7 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
     from ...inbox import provider as provider_for
     from ...inbox.consumer import serve_with_listener
     from ...inbox.settings import configured_channels
+    from ..trust.channel import admits, channel_level, host_policy
 
     stop = threading.Event()
     threads: list = []
@@ -59,6 +60,9 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
             console.print(f"[dim][inbox][/dim] {message}")
 
     def _handler(channel, inbox, provider):
+        # Read when a channel with identities is served, after host.yaml parsed.
+        policy = host_policy(co_dir) if hasattr(provider, "caller_identity") else None
+
         def answer(message) -> None:
             if not channel.answers(message):
                 inbox.log(f"{message.id} not addressed to us; nothing to answer")
@@ -66,21 +70,49 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
 
             from .http_router import input_handler
 
+            requester = {"address": f"{channel.provider}:{message.sender}", "level": "open"}
+            if policy is not None:
+                # The same lists and host.yaml trust as a web caller (#3340);
+                # the session identifies the sender, never the message text.
+                identity = provider.caller_identity(message.sender)
+                level = channel_level(identity, provider.chat_identity(message.chat), co_dir)
+                if not admits(level, policy):
+                    inbox.log(f"{message.id} from {identity or message.sender} is {level} "
+                              f"under host.yaml trust; not answered")
+                    return
+                # `group` is what the level may have come from: revocation
+                # re-reads it mid-turn the way it was granted, or a member
+                # admitted by their group would be stopped as a stranger.
+                requester = {"address": identity, "level": level,
+                             "group": provider.chat_identity(message.chat)}
+
             session_id = session_id_for(channel.provider, message)
+            # A read-only source (GitHub) is a record to act on, not a chat to
+            # answer: the agent gets the whole record, event included, and its
+            # result stays in this Host's session store.
+            local = bool(getattr(provider, "read_only", False))
             prompt = message.text
-            if message.attachments or message.kind != "text":
+            if local or message.attachments or message.kind != "text":
                 prompt = message.to_json()  # Normalized source metadata, never raw.
+            # The requester is an argument, not a key of the session dict: that
+            # dict is treated as a client's copy and its `requester` is thrown
+            # away, so for as long as it rode in there every chat message ran
+            # as the operator's own terminal and its session belonged to nobody
+            # (#3562). Checked above for a channel with identities; recorded
+            # only for one without (Feishu, Telegram, ...), whose level `open`
+            # is not a level the trust lists grant.
+            #
+            # The session is the chat's, not the sender's: a group has many
+            # senders and one conversation.
             result = input_handler(
                 create_agent, storage, prompt, result_ttl,
-                session={
-                    "session_id": session_id,
-                    # Recorded, not checked: 1.8.5 answers anyone who can
-                    # address the bot, and the allowlist in #1479 wants this
-                    # field to already exist when it arrives.
-                    "requester": {"address": f"{channel.provider}:{message.sender}", "level": "open"},
-                    "via": channel.provider,
-                },
+                session={"session_id": session_id, "via": channel.provider},
+                requester=requester,
+                owner=f"inbox:{channel.provider}:{message.chat}",
             )
+            if local:
+                inbox.log(f"{message.id} handled locally; {channel.provider} is read-only, no reply sent")
+                return
             reply = (result.get("result") or "").strip()
             if not reply:
                 inbox.log(f"nothing to say for {message.id}")

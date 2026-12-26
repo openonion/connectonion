@@ -34,7 +34,7 @@ def rig(tmp_path, monkeypatch):
     turns = []
 
     def fake_input_handler(create_agent, storage, prompt, result_ttl, session=None, **kwargs):
-        turns.append({"prompt": prompt, "session": session})
+        turns.append({"prompt": prompt, "session": session, **kwargs})
         return {"result": "answered", "status": "done"}
 
     monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
@@ -85,7 +85,12 @@ class TestTheHostAnswers:
         run_until(startup, shutdown, until=lambda: turns)
         session = turns[0]["session"]
         assert session["via"] == "feishu"
-        assert session["requester"] == {"address": "feishu:u1", "level": "open"}
+        # As the handler's own arguments: inside the session dict the requester was dropped by
+        # claim_host_prompt and the turn ran as the operator (#3562). The real path is tested in
+        # test_an_inbox_turn_has_a_requester_and_an_owner.py.
+        assert "requester" not in session
+        assert turns[0]["requester"] == {"address": "feishu:u1", "level": "open"}
+        assert turns[0]["owner"] == "inbox:feishu:c1"
 
     def test_one_conversation_is_one_session_across_restarts(self, tmp_path, rig, monkeypatch):
         box, provider, turns = rig
@@ -259,4 +264,20 @@ def test_host_turn_keeps_attachment_references_and_typed_source_identity_without
     got=json.loads(turns[0]['prompt'])
     assert got['kind']=='file' and got['attachments']==item.attachments
     assert got['sender_ids']==item.sender_ids and 'raw' not in got
-    assert turns[0]['session']['requester']=={'address':'feishu:on_client','level':'open'}
+    assert turns[0]['requester']=={'address':'feishu:on_client','level':'open'}
+
+
+def test_a_read_only_source_gets_the_whole_record_and_never_a_reply(tmp_path, rig, monkeypatch):
+    # GitHub (#2147): the agent acts on the record, event included; nothing is
+    # posted back, and the message is finished.
+    import json
+    box, provider, turns = rig
+    provider.read_only = True
+    box.deliver(Message(id="github-event", chat="acme/app#1", sender="alice",
+                        text="Fix login", at="2026-12-01T10:00:00Z",
+                        event={"repo": "acme/app", "number": 1}))
+    startup, shutdown = lifespan(tmp_path, provider, monkeypatch)
+    run_until(startup, shutdown, until=lambda: box.completed.exists())
+    assert json.loads(turns[0]["prompt"])["event"] == {"repo": "acme/app", "number": 1}
+    assert provider.sent == []
+    assert "github-event" in box.completed.read_text()

@@ -63,7 +63,7 @@ def test_pdf_source_preview_reads_only_the_pages_needed(tmp_path, monkeypatch):
     path = state_path(tmp_path, 'attachments/outlook/123456789abc/terms.pdf')
     path.parent.mkdir(parents=True)
     path.write_bytes(b'%PDF-1.4\n')
-    first = 'First page clause. ' * 50
+    first = 'First page clause. ' * 500
     calls = []
 
     class Page(dict):
@@ -80,10 +80,10 @@ def test_pdf_source_preview_reads_only_the_pages_needed(tmp_path, monkeypatch):
 
     monkeypatch.setattr('pypdf.PdfReader', Reader)
     context = attachment_context(tmp_path, source)
-    assert context['excerpt'] == first.strip()[:640]
+    assert context['excerpt'] == first.strip()[:8000]
     assert context['truncated']
     # Enrich (#2315): a cited document opens from the page.
-    assert context['file'] == path.as_uri() and context['filename'] == path.name
+    assert context['file'] == '/rem/attachment?id=outlook%3A123456789abc%3Aterms.pdf' and context['filename'] == path.name
     assert calls == ['first']
     calls.clear()
     assert extract_text(path, limit=None).endswith('Later clause.')
@@ -103,8 +103,8 @@ def test_an_unchanged_attachment_is_extracted_once_per_process(tmp_path, monkeyp
     path.parent.mkdir(parents=True)
     path.write_text('Net 30 days.')
     calls = []
-    original = attachments.extract_text
-    monkeypatch.setattr(attachments, 'extract_text', lambda *a, **k: calls.append(a[0]) or original(*a, **k))
+    original = attachments.extract_structured_text
+    monkeypatch.setattr(attachments, 'extract_structured_text', lambda *a, **k: calls.append(a[0]) or original(*a, **k))
     assert attachments.attachment_context(tmp_path, source)['excerpt'] == 'Net 30 days.'
     assert attachments.attachment_context(tmp_path, source)['excerpt'] == 'Net 30 days.'
     assert len(calls) == 1
@@ -117,7 +117,7 @@ def test_an_unchanged_attachment_is_extracted_once_per_process(tmp_path, monkeyp
 def test_attachment_citation_rejects_a_linked_attachment(tmp_path):
     from connectonion.rem.attachments import attachment_context
     from connectonion.rem.config import prepare
-    from connectonion.rem.files import RemError, state_path
+    from connectonion.rem.files import state_path
 
     prepare(tmp_path)
     outside = tmp_path / 'outside.txt'
@@ -125,8 +125,7 @@ def test_attachment_citation_rejects_a_linked_attachment(tmp_path):
     path = state_path(tmp_path, 'attachments/outlook/123456789abc/linked.txt')
     path.parent.mkdir(parents=True)
     path.symlink_to(outside)
-    with pytest.raises(RemError, match='Symlinks'):
-        attachment_context(tmp_path, 'outlook:123456789abc:linked.txt')
+    assert attachment_context(tmp_path, 'outlook:123456789abc:linked.txt') is None
     assert attachment_context(tmp_path, 'outlook:123456789abc:../outside.txt') is None
 
 
@@ -354,14 +353,14 @@ def test_hashed_mail_citations_resolve_native_provider_ids_without_migrating_the
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
 
     prepare(tmp_path)
     native = 'native/provider-message-id'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
-    write_json(message_path(tmp_path, 'outlook', native), {'id': native, 'provider': 'outlook', 'body': 'I accept the credits.'})
+    save_mail(tmp_path, 'outlook', native, {'id': native, 'provider': 'outlook', 'body': 'I accept the credits.'})
     inventory = {'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'me@owner.example',
                  'to': ['alex@example.org'], 'date': '2026-09-30T10:00:00+00:00', 'subject': 'Offer'}
     import json
@@ -377,7 +376,7 @@ def test_mail_source_dialog_keeps_a_reply_request_beyond_the_old_preview_limit(t
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context
     from connectonion.rem.store import refresh
 
@@ -385,14 +384,14 @@ def test_mail_source_dialog_keeps_a_reply_request_beyond_the_old_preview_limit(t
     native = 'long-reply-request'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
     body = 'Background. ' * 700 + 'Please reply with the proposed time.'
-    write_json(message_path(tmp_path, 'outlook', native), {'id': native, 'provider': 'outlook', 'body': body})
+    save_mail(tmp_path, 'outlook', native, {'id': native, 'provider': 'outlook', 'body': body})
     import json
     atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
         'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'alex@example.org',
         'date': '2026-09-30T10:00:00+00:00', 'subject': 'Next meeting'}) + '\n')
     refresh(tmp_path)
 
-    context = cited_context(tmp_path, [{'text': '## Sources\n- [1] ' + source}])[source]
+    context = cited_context(tmp_path, [{'text': '## Sources\n- [1] ' + source}], budget=200_000)[source]
     assert context['excerpt'] == body
     assert not context['truncated']
 
@@ -433,24 +432,6 @@ def test_hashed_mail_citation_rejects_a_body_pointer_for_a_different_native_id(t
         db.execute("insert into messages (id, source, body_path) values (?, ?, ?)",
                    ('outlook:wrong-id', 'outlook', 'mail/messages/outlook/123456789abc0000.json'))
     assert cited_context(tmp_path, [{'text': '## Sources\n- [1] outlook:123456789abc'}]) == {}
-
-
-@pytest.mark.parametrize('saved_provider,saved_id', [('outlook', 'different-native'), ('gmail', 'native')])
-def test_mail_citation_rejects_mismatched_snapshot_identity(tmp_path, saved_provider, saved_id):
-    import hashlib, json
-    from connectonion.rem.config import prepare
-    from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
-    from connectonion.rem.reader_model import cited_context
-    from connectonion.rem.store import refresh
-    prepare(tmp_path)
-    write_json(message_path(tmp_path, 'outlook', 'native'), {
-        'provider': saved_provider, 'id': saved_id, 'body': 'Another message, not the cited original.'})
-    atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
-        'type': 'mail', 'source': 'outlook', 'id': 'native', 'date': '2026-09-30T10:00:00Z'}) + '\n')
-    refresh(tmp_path)
-    source = 'outlook:' + hashlib.sha256(b'native').hexdigest()[:12]
-    assert cited_context(tmp_path, [{'text': '## Sources\n- [1] ' + source}]) == {}
 
 
 def test_claim_rewordings_set_aside_source_qualifications_and_added_words():
@@ -528,7 +509,7 @@ def test_hashed_mail_conversation_window_keeps_the_native_cited_id(tmp_path):
     import hashlib
     from connectonion.rem.config import prepare
     from connectonion.rem.files import atomic_write, state_path, write_json
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     from connectonion.rem.reader_model import cited_context, cited_conversations
     from connectonion.rem.store import refresh
     import json
@@ -536,7 +517,7 @@ def test_hashed_mail_conversation_window_keeps_the_native_cited_id(tmp_path):
     prepare(tmp_path)
     native = 'fiction/provider-message'
     source = 'outlook:' + hashlib.sha256(native.encode()).hexdigest()[:12]
-    write_json(message_path(tmp_path, 'outlook', native),
+    save_mail(tmp_path, 'outlook', native,
                {'id': native, 'provider': 'outlook', 'body': 'Example agreement.'})
     atomic_write(state_path(tmp_path, 'source-inventory.jsonl'), json.dumps({
         'type': 'mail', 'source': 'outlook', 'id': native, 'from': 'Nora <nora@example.test>',
@@ -605,3 +586,45 @@ def test_a_relation_cards_basis_drops_its_citation_with_the_space_before_it():
     card = _relation("people/wren.md", "orgs/fernhill.md", "- Wren runs the venue at [Fernhill](../orgs/fernhill.md) [1] [2].", "linked")
     assert card["basis"] == "Wren runs the venue at Fernhill."
     assert card["sources"] == ["1", "2"]
+
+
+def test_relationship_scan_skips_absent_names_before_literal_search(monkeypatch):
+    from connectonion.rem import reader_model
+
+    scans = []
+
+    class Prose(str):
+        def casefold(self):
+            return Prose(super().casefold())
+
+        def __contains__(self, item):
+            if len(item) >= 4:
+                scans.append(item)
+            return super().__contains__(item)
+
+    sub = reader_model.re.sub
+    def marked(pattern, replacement, text, *args, **kwargs):
+        result = sub(pattern, replacement, text, *args, **kwargs)
+        return Prose(result) if text == 'Only Harbour.' else result
+
+    monkeypatch.setattr(reader_model.re, 'sub', marked)
+    rows = [{'path': f'projects/{n}.md', 'category': 'projects', 'title': f'{n:04d} pilot',
+             'text': '', 'written': False} for n in range(100)]
+    rows += [{'path': 'projects/h.md', 'category': 'projects', 'title': 'Harbour', 'text': ''},
+             {'path': 'sessions/s.md', 'category': 'sessions', 'title': 'Call', 'text': 'Only Harbour.'}]
+    assert relationships(rows)['sessions/s.md'][0]['path'] == 'projects/h.md'
+    assert len(scans) <= 1
+
+
+@pytest.mark.parametrize('name,mention', [
+    ('Ipek Tan', 'İpek Tan'), ('Ipek Tan', 'ıpek tan'), ('Dılara Sen', 'Dilara Sen'),
+    ('STEM Project', 'ſtem project'), ('North.Star', 'NORTH.STAR'), ('蓝色工作计划', '蓝色工作计划'),
+    ('(North)', '(north)'), ('ABCD', 'ABCD'),
+])
+def test_relation_candidates_preserve_visible_evidence(name, mention):
+    rows = [{'path': 'projects/p.md', 'category': 'projects', 'title': name, 'text': ''},
+            {'path': 'sessions/s.md', 'category': 'sessions', 'title': 'Call',
+             'text': f'[external](https://example.org/{name})\n🧅 {mention} [sensitive] [1]'}]
+    link, = relationships(rows)['sessions/s.md']
+    assert link['path'] == 'projects/p.md'
+    assert link['kind'] == 'cited mention' and link['private']

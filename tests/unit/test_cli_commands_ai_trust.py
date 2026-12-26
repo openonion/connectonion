@@ -303,13 +303,15 @@ def test_trust_commands_list_and_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(trust_mod, "get_level", lambda addr, co_dir=None: "contact")
     trust_mod.handle_trust_level(ADDR)
 
-    monkeypatch.setattr(trust_mod, "promote_to_contact", lambda addr, co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "promote_to_whitelist", lambda addr, co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "demote_to_stranger", lambda addr, co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "block", lambda addr, reason="", co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "unblock", lambda addr, co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "add_admin", lambda addr, co_dir=None: "ok")
-    monkeypatch.setattr(trust_mod, "remove_admin", lambda addr, co_dir=None: "ok")
+    # The handlers say who made the change (`by`), and a removal's own sentence decides whether the
+    # command succeeded (#3563), so the stand-ins answer the way the real functions do when a line left.
+    monkeypatch.setattr(trust_mod, "promote_to_contact", lambda addr, co_dir=None, by=None: "ok")
+    monkeypatch.setattr(trust_mod, "promote_to_whitelist", lambda addr, co_dir=None, by=None: "ok")
+    monkeypatch.setattr(trust_mod, "demote_to_stranger", lambda addr, co_dir=None, by=None: f"{addr} demoted to stranger.")
+    monkeypatch.setattr(trust_mod, "block", lambda addr, reason="", co_dir=None, by=None: "ok")
+    monkeypatch.setattr(trust_mod, "unblock", lambda addr, co_dir=None, by=None: f"{addr} unblocked.")
+    monkeypatch.setattr(trust_mod, "add_admin", lambda addr, co_dir=None, by=None: "ok")
+    monkeypatch.setattr(trust_mod, "remove_admin", lambda addr, co_dir=None, by=None: f"{addr} removed from admins.")
 
     trust_mod.handle_trust_add(ADDR)
     trust_mod.handle_trust_add(ADDR, whitelist=True)
