@@ -195,11 +195,12 @@ with that rule on its card. Otherwise it is your question, as before.
 
 These are always yours: a topic marked ask-first or never, a red line, a sensitive fact, someone else's matter, a
 recipient nobody knows, a reply with a file, and anything about money, permanent deletion, passwords or trust.
-With no `trust_model:` or `model:` in the `host.yaml` beside the notebook, nothing changes.
+With no `trust_model:` in the `host.yaml` beside the notebook, nothing changes.
 
 ## What your answers teach it
 
-An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. The agent's
+An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. It reads these
+rules only when `host.yaml` has [`trust_model:`](network/host-config.md#trust-agent). The agent's
 record (`co approvals`) keeps what he answered. When there is a new answer, the night's `answers` stage
 (`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
 level-2 turn:
