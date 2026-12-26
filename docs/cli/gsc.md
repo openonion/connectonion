@@ -11,14 +11,25 @@ in a Google Cloud project. Use an identity with access to the property.
 Search Console uses [Google Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials).
 Your browser session and `co auth google` for Gmail are separate.
 
-For a human operator, create a Desktop OAuth client in that project. Store the
-client JSON privately outside the repository. In a dedicated shell, use an
-isolated gcloud configuration so the login leaves your usual cloud account alone.
+For a human operator, `co ga4 login` signs in once for `co gsc` and `co ga4`,
+with two read-only permissions, and leaves your gcloud login alone
+([setup, step by step](experimental-integrations.md#sign-in-once-for-ga4-and-search-console)):
+
+```sh
+co ga4 login --input-file ~/Downloads/client_secret.json
+co gsc sites
+```
+
+The gcloud way still works. In a dedicated shell, use an isolated gcloud
+configuration so the login leaves your usual cloud account alone. gcloud
+refuses a list of scopes without `cloud-platform`, which covers all your
+Google Cloud projects.
 
 ```sh
 export CLOUDSDK_CONFIG="$HOME/.config/gcloud-gsc"
 gcloud auth application-default login --client-id-file="$HOME/.config/gsc-client.json" \
-  --scopes=https://www.googleapis.com/auth/webmasters.readonly
+  --scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform
+export GOOGLE_APPLICATION_CREDENTIALS="$CLOUDSDK_CONFIG/application_default_credentials.json"
 co gsc sites
 ```
 
