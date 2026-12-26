@@ -1,4 +1,4 @@
-"""Drive CLI with frozen account-bound listings and read-only inspection."""
+"""Drive CLI, with frozen account-bound listings and read-only inspection."""
 
 import json
 import os
