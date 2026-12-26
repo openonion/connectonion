@@ -38,7 +38,8 @@ SCHEDULE_OWNER = "host:schedule"
 # process costs anyway. It is also the resolution this is for: "every 15
 # minutes", "weekday mornings". Nothing here wants a second hand.
 TICK_SECONDS = 60
-# How long an `exec:` command may run before its whole process group is killed.
+# How long an `exec:` command may run before its whole process group is killed,
+# unless the entry sets its own `timeout`.
 EXEC_TIMEOUT_SECONDS = 600
 
 _UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
@@ -67,6 +68,7 @@ class Entry:
     interval: Optional[timedelta] = None
     at: Optional[str] = None
     tz: Optional[str] = None
+    timeout: Optional[timedelta] = None
 
 
 def _parse_duration(text) -> Optional[timedelta]:
@@ -141,6 +143,18 @@ def load_entries(co_dir, report=False):
             problems.append(f"{where}: needs every or at")
             continue
 
+        timeout = None
+        if item.get("timeout") is not None:
+            if not has_exec:
+                # A prompt is a turn in this process, which nothing can kill
+                # half way. Accepting the limit would promise one.
+                problems.append(f"{where}: timeout only applies to exec")
+                continue
+            timeout = _parse_duration(item["timeout"])
+            if not timeout:
+                problems.append(f"{where}: timeout {item['timeout']!r} is not a duration like 30m or 2h")
+                continue
+
         # `or run` alone names an unnamed exec entry "None", since run is
         # None for those.
         name = str(item.get("name") or run or command).strip()
@@ -148,7 +162,8 @@ def load_entries(co_dir, report=False):
                       run=run.strip() if has_run else None,
                       exec=command.strip() if has_exec else None,
                       interval=interval, at=at,
-                      tz=str(item["tz"]).strip() if item.get("tz") else None)
+                      tz=str(item["tz"]).strip() if item.get("tz") else None,
+                      timeout=timeout)
 
         if at is not None and _parse_at(entry) is None:
             problems.append(f"{where}: {at!r} is not a time like '09:00' or 'Mon 09:00'")
@@ -486,11 +501,15 @@ def cadence(entry: Entry) -> str:
     """How the entry was written: `every 15m`, or its `at` time."""
     if entry.interval is None:
         return str(entry.at or "")
-    total = int(entry.interval.total_seconds())
+    return f"every {_duration(entry.interval)}"
+
+
+def _duration(length: timedelta) -> str:
+    total = int(length.total_seconds())
     for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
         if total % size == 0 and total >= size:
-            return f"every {total // size}{unit}"
-    return f"every {total}s"
+            return f"{total // size}{unit}"
+    return f"{total}s"
 
 
 def next_run(entry: Entry, state: dict, now: datetime) -> Optional[datetime]:
@@ -504,7 +523,7 @@ def next_run(entry: Entry, state: dict, now: datetime) -> Optional[datetime]:
         return now
     if st.get("paused"):
         return None
-    if is_due(entry, last_run(state, entry.name), now):
+    if is_due(entry, served_until(entry, state, now), now):
         return now
     if entry.interval is not None:
         return last_run(state, entry.name) + entry.interval
@@ -512,8 +531,28 @@ def next_run(entry: Entry, state: dict, now: datetime) -> Optional[datetime]:
     return min(moment for moment in upcoming if moment and moment > now)
 
 
+def served_until(entry: Entry, state: dict, now: datetime) -> Optional[datetime]:
+    """The moment before which this entry owes nothing: its last run, or when it was first seen.
+
+    An `at` entry added at 12:31 for 08:59 used to run on the next tick, so
+    moving a crontab into schedule.yaml at midday started every job whose time
+    had passed, all at once (#4193). An entry not seen before counts from one
+    tick ago, so one added seconds before its time still runs.
+
+    An `every` entry that never ran has no such moment. It starts right away.
+    """
+    ran = last_run(state, entry.name)
+    if ran or entry.interval is not None:
+        return ran
+    return _moment(state, entry.name, "first_seen") or now - timedelta(seconds=TICK_SECONDS)
+
+
 def last_run(state: dict, name: str) -> Optional[datetime]:
-    raw = (state.get(name) or {}).get("last_run")
+    return _moment(state, name, "last_run")
+
+
+def _moment(state: dict, name: str, field: str) -> Optional[datetime]:
+    raw = (state.get(name) or {}).get(field)
     if not raw:
         return None
     try:
@@ -554,18 +593,19 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         # subprocess.run(timeout=) kills only the `sh` that shell=True spawns;
         # the script under it kept running while the state said `failed`, and
         # the next tick started a second copy beside it (#1756).
+        limit = entry.timeout or timedelta(seconds=EXEC_TIMEOUT_SECONDS)
         proc = subprocess.Popen(entry.exec, shell=True, cwd=co_dir.parent,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
         try:
-            stdout, stderr = proc.communicate(timeout=EXEC_TIMEOUT_SECONDS)
+            stdout, stderr = proc.communicate(timeout=limit.total_seconds())
         except subprocess.TimeoutExpired:
             if hasattr(os, "killpg"):
                 os.killpg(proc.pid, signal.SIGKILL)
             else:  # Windows has no process groups to kill; the shell is what it can reach
                 proc.kill()
             proc.wait()
-            return "failed", f"timed out after {EXEC_TIMEOUT_SECONDS}s; the command was killed"
+            return "failed", f"timed out after {_duration(limit)}; the command was killed"
         if proc.returncode == 0:
             return "done", None
         detail = (stderr or stdout or "").strip()
@@ -623,6 +663,20 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
             # failures, so this never replaces that exception with another.
             await asyncio.gather(*runs)
 
+    def _remember_new(entries, state: dict, now: datetime) -> dict:
+        """Write down when each `at` entry was first seen, once. Returns the state to decide from."""
+        new = {entry.name: served_until(entry, state, now).isoformat() for entry in entries
+               if entry.at and not last_run(state, entry.name) and not _moment(state, entry.name, "first_seen")}
+        if not new:
+            return state
+
+        def change(saved):
+            for name, seen in new.items():
+                saved[name] = {**(saved.get(name) or {}), "first_seen": seen}
+
+        update_state(co_dir, change)
+        return load_state(co_dir)
+
     def _claim_due(entries, now: datetime) -> list:
         """Mark each due entry `running` in the state file before it starts.
 
@@ -631,12 +685,12 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         entry that outlives its interval is skipped out loud, because the
         schedule claims fifteen minutes and the truth is twenty-five (#537).
         """
-        state = load_state(co_dir)
+        state = _remember_new(entries, load_state(co_dir), now)
         claimed = []
         for entry in entries:
             st = state.get(entry.name) or {}
             wanted = st.get("run_requested") or (
-                not st.get("paused") and is_due(entry, last_run(state, entry.name), now))
+                not st.get("paused") and is_due(entry, served_until(entry, state, now), now))
             if not wanted:
                 continue
             if st.get("status") == "running":
