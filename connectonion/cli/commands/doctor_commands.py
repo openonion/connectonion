@@ -9,10 +9,13 @@ LLM-Note:
   Errors: lets errors crash naturally - no try-except unless absolutely needed
 """
 
+import errno
 import os
 import re
 import shlex
 import shutil
+import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -269,6 +272,25 @@ def model_pricing_note(model) -> "str | None":
             f"and costs shown for it are estimates")
 
 
+def local_network_allowed() -> "bool | None":
+    """Whether macOS lets this program talk to the local network. None: cannot tell.
+
+    The router is asked because it is always there: this Mac is using it. A NAS
+    that gives no answer may only be switched off. Any reply will do, even a
+    refusal or silence; a blocked program gets "no route to host" instead.
+    """
+    if sys.platform != "darwin":
+        return None
+    route = subprocess.run(["/sbin/route", "-n", "get", "default"], capture_output=True, text=True).stdout
+    gateway = re.search(r"gateway: ([\d.]+)$", route, re.MULTILINE)
+    # A VPN's own interface (utun) is not the local network.
+    if not gateway or not re.search(r"interface: en\d+$", route, re.MULTILINE):
+        return None
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex((gateway[1], 53)) != errno.EHOSTUNREACH
+
+
 def _shown(path: Path) -> str:
     """A path relative to where you are standing, so the panel stays readable.
 
@@ -295,7 +317,6 @@ def handle_doctor(*, fix: bool = False, yes: bool = False, json_output: bool = F
     """
     if json_output:
         import json
-        import subprocess
 
         from .doctor_runtime import runtime_json_report
 
@@ -385,6 +406,16 @@ def handle_doctor(*, fix: bool = False, yes: bool = False, json_output: bool = F
     else:
         system_table.add_row("Command", "[red]✗[/red] 'co' not found in PATH")
         found.append("'co' is not on PATH")
+
+    # Without this permission a NAS or printer on the same network looks switched off (#3577).
+    allowed = local_network_allowed()
+    if allowed is False:
+        from ...useful_tools.synology_connection import LOCAL_NETWORK_HELP
+        help_text = LOCAL_NETWORK_HELP.format(binary=python_path)
+        system_table.add_row("Local network", f"[yellow]○[/yellow] {escape(help_text)}")
+        warnings.append("macOS is probably keeping co off the local network, so a NAS on it cannot be reached")
+    elif allowed:
+        system_table.add_row("Local network", "[green]✓[/green] reachable")
 
     # Package location
     import connectonion
@@ -706,8 +737,6 @@ def _path_co_version(co_path: str) -> "tuple[str | None, str | None]":
 
     Two answers, not one None: "it did not run" is a finding, while "it ran
     and printed no version" is only something we cannot say."""
-    import subprocess
-
     # The usual case is doctor run *as* that co: same program, same version,
     # no reason to start a second interpreter to be told so.
     if Path(co_path).resolve() == Path(sys.argv[0]).resolve():
