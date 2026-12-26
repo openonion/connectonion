@@ -47,11 +47,22 @@ The CLI automatically:
 
 Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
 
-- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
+- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Around you:** `co planes` (which plane is overhead)
+- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Chat bots:** `co line`, `co qq`
+- **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
+- **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
+- **Your home:** `co hass` (Home Assistant)
+- **Personal:** `co ticktick`, `co anki`
+- **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
+- **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
@@ -261,7 +272,7 @@ from connectonion import llm_do
 # Use co/ prefix
 response = llm_do("Hello", model="co/gpt-5")
 response = llm_do("Hello", model="co/claude-sonnet-4")
-response = llm_do("Hello", model="co/gemini-4-hydrogen")
+response = llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
 **Available models:**
@@ -459,6 +470,9 @@ See [github.md](github.md).
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
 
 ```bash
+co imessage recent                     # your chats on this Mac, newest first
+co imessage read +61412345678          # one chat's newest messages
+co imessage search "invoice"           # every chat on this Mac
 co imessage check                      # macOS, Full Disk Access, Messages signed in
 co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
 co imessage receive                    # next message as one JSON line
@@ -467,8 +481,7 @@ echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
 
 Experimental and macOS only: the same verbs, reading the local Messages
 database read-only and sending through the Messages app as your own Apple ID.
-Needs Full Disk Access for the app `co` runs in. Never run against a real
-account yet. See [imessage.md](imessage.md).
+Needs Full Disk Access for the app `co` runs in. See [imessage.md](imessage.md).
 
 ---
 
@@ -757,6 +770,12 @@ A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 `co schedule` lists them with next and last run, `co schedule check`
 validates the file, and `co schedule run|pause|resume <name>` control one
 entry without editing the file. Full reference: [schedule.md](schedule.md).
+
+### `co project`: where a project stands, and what changed
+
+Experimental. An agent runs `co project show` before it starts, looks up earlier decisions with
+`co project find`, and records what it did with `co project update < update.json`.
+Full reference: [project.md](project.md).
 
 #### `co status` - Check Credentials and Account
 
@@ -1615,11 +1634,14 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
+| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress — [project.md](project.md) | No | ✅ Yes (`update` writes to the notebook) |
 | `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
+| `co vault` | Experimental: sign in with a login from REM's Keys page after your yes on your phone; the agent never sees the password — [vault.md](vault.md) | No | ✅ Yes (`fill`, after your yes) |
+| `co mujoco` | Experimental: work on a robot in the MuJoCo physics simulator: load, step, run a controller, look at it, go back — [mujoco.md](mujoco.md) | No | ✅ Yes (its own `.sim` file and pictures) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co arxiv` | arXiv papers: search, read one paper's metadata and abstract, download its PDF — [arxiv.md](arxiv.md) | No | ✅ Yes (`pdf` writes one local file) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
