@@ -346,7 +346,16 @@ def reddit_post(
     _reddit_write("api/submit", "Submit Reddit post", form, yes)
 
 
-LINKEDIN_VERSION = "202511"
+# LinkedIn retires each version about a year after it ships; 202611 ends on 2027-11-16.
+# https://learn.microsoft.com/en-us/linkedin/marketing/integrations/migrations
+LINKEDIN_VERSION = "202611"
+# Posts are "little text": LinkedIn reads these as markup unless a backslash precedes them.
+_LITTLE_TEXT = re.compile(r"(?<!\S)#[^\W_]+|[|{}@\[\]()<>#\\*_~]")
+
+
+def _little_text(text: str) -> str:
+    """The text exactly as typed once LinkedIn reads it; a #hashtag stays a hashtag."""
+    return _LITTLE_TEXT.sub(lambda m: m[0] if len(m[0]) > 1 else "\\" + m[0], text)
 
 
 def _linkedin(path: str, **kwargs):
@@ -364,11 +373,12 @@ def linkedin_post(
     text: str = typer.Argument(..., help="Post text"),
     yes: bool = typer.Option(False, help="Publish the post; otherwise preview"),
 ):
-    """Publishes a public post on your own LinkedIn profile only with --yes."""
+    """Publishes a public post on your own LinkedIn profile only with --yes; prints its ID."""
     body = {"commentary": text, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
             "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
             "isReshareDisabledByAuthor": False}
     if mutation(yes, "Publish LinkedIn post", body):
         member = _linkedin("v2/userinfo")["sub"]
-        emit(_linkedin("rest/posts", method="POST", body={"author": f"urn:li:person:{segment(member)}", **body},
+        emit(_linkedin("rest/posts", method="POST",
+                       body={**body, "author": f"urn:li:person:{segment(member)}", "commentary": _little_text(text)},
                        headers={"LinkedIn-Version": LINKEDIN_VERSION, "X-Restli-Protocol-Version": "2.0.0"}))
