@@ -106,11 +106,16 @@ reasons. `method-review.json` is a candidate improvement, never an executable sk
 rewrite. Original gathered evidence survives chunking under `.state/evidence/`.
 Structural validation identifies missing citations; it does not establish truth.
 
-## Review questions and candidate links
+## Questions and links from before
+
+REM asks nobody about its own pages (#4165). The turn that writes a page links it to
+another when an original shows the connection, and cites that original. What no source
+settles stays `Unknown`. Links that waited for a yes are withdrawn the next time topics
+are mapped; the rows stay in `.state/reviews.json`, marked `withdrawn`, and the page that
+mentions a topic is given to the turn that investigates that topic. Questions already
+saved can still be answered:
 
 ```bash
-co rem propose link projects/aurora.md 'Do these share the same constraint?' \
-  --related projects/storage.md --basis 'Compare the two recorded decisions'
 co rem review
 co rem review ID --verdict yes --author user --response 'Both require offline operation'
 co rem review ID --verdict no --author user --response 'Different constraints'
@@ -119,7 +124,7 @@ co rem review ID --verdict no --author user --response 'Different constraints'
 For a `question`, pass one subject and later `--verdict answer --response TEXT`.
 Decisions are retained in `.state/reviews.json`; exact rejected candidates do not
 reappear. Maintenance receives answered/accepted/rejected records as evidence.
-Models can propose at most two candidates per pass. In the live reader
+In the live reader
 (`co rem open`), **Questions & connections** (`#reviews=1`) decides them in place:
 a link has **Yes** / **No** / **Not sure**, a question a box for your answer with
 **Save answer** / **Not sure**. Each posts `{"id", "verdict", "response"?}` to

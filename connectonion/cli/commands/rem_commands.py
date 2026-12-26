@@ -3727,11 +3727,14 @@ def make_rem_app(factory):
                  previous=previous, applies=applies, kind=kind, sources=source, supersedes=supersedes),
                  ["investigate", subject]), ["list"])
 
-    @rem.command("propose", cls=V("co rem propose"))
+    @rem.command("propose", help="Old command: REM decides links and questions about its own pages itself; "
+                                              "retained as a compatibility alias of a question kept by hand.")
     def propose_review(ctx: typer.Context, kind: str, subject: str, question: str,
                        basis: str = typer.Option(..., "--basis"),
                        related: str = typer.Option("", "--related")):
         from ...rem.reviews import propose
+        rem_look.line(f"REM settles its own pages now: `{_next(ctx, ['investigate', subject])}` looks for the answer in the "
+                      "sources. This question is kept for `co rem review`.", err=True)
         _handle(ctx, lambda root: (propose(root, kind, [subject, related] if related else [subject],
                                          question, basis), ["review"]), ["list"])
 
