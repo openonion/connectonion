@@ -7,6 +7,7 @@ tabs, and cleans up deterministically behind #499's concurrent IPC.
 
 import ast
 import asyncio
+import base64
 import inspect
 import json
 import threading
@@ -141,6 +142,8 @@ class FakePage:
     async def evaluate(self, script, arg=None):
         if "document.activeElement" in script:
             return dict(self.focused)
+        if "document.body.innerText" in script:
+            return self.text_by_selector["body"]
         self.evaluate_calls.append((script, arg))
         if self.evaluate_results:
             return self.evaluate_results.pop(0)
@@ -997,6 +1000,120 @@ async def test_stalled_scroll_model_on_one_tab_does_not_block_another(
     assert scrolling.done() is False
     release.set()
     assert await scrolling == "Scrolled using AI strategy"
+
+
+# The WTF Browser's driver is playwright, so its errors are not patchright's classes.
+DriverError = type("Error", (Exception,), {"__module__": "playwright._impl._errors"})
+DriverTimeout = type("TimeoutError", (DriverError,), {"__module__": "playwright._impl._errors"})
+
+
+class StuckLoadingPage(FakePage):
+    """Lark's messenger in WTF Browser (#2957): it answers scripts, but it never
+    finishes loading, so the driver's own reads and screenshots run out."""
+
+    def __init__(self, cdp_answers=True):
+        super().__init__()
+        self.cdp_answers = cdp_answers
+        self.cdp_calls = []
+        self.context = self   # a page's context opens its CDP sessions
+
+    def locator(self, selector):
+        raise DriverTimeout("Locator.inner_text: Timeout 30000ms exceeded.")
+
+    async def screenshot(self, **kwargs):
+        raise DriverTimeout("Page.screenshot: Timeout exceeded.")
+
+    async def new_cdp_session(self, page):
+        return self
+
+    async def send(self, method, params=None):
+        self.cdp_calls.append((method, params))
+        if not self.cdp_answers:
+            await asyncio.Event().wait()
+        if method == "Page.getLayoutMetrics":
+            return {"cssContentSize": {"x": 0, "y": 0, "width": 800, "height": 4000}}
+        return {"data": base64.b64encode(b"as it is").decode()}
+
+    async def detach(self):
+        self.cdp_calls.append(("detach", None))
+
+
+@pytest.mark.asyncio
+async def test_get_text_reads_a_page_that_never_finishes_loading():
+    browser = async_mod.AsyncBrowserCore()
+    browser._pages[None] = StuckLoadingPage()
+
+    assert await browser.get_text() == "page body"
+
+
+@pytest.mark.asyncio
+async def test_get_text_waits_for_a_body_and_through_a_navigation():
+    answers = [
+        None,
+        DriverError(
+            "Page.evaluate: Execution context was destroyed, "
+            "most likely because of a navigation"
+        ),
+        "the next page",
+    ]
+
+    class LoadingPage(FakePage):
+        async def evaluate(self, script, arg=None):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    browser = async_mod.AsyncBrowserCore()
+    browser._pages[None] = LoadingPage()
+
+    assert await browser.get_text() == "the next page"
+
+
+@pytest.mark.asyncio
+async def test_get_text_gives_up_without_offering_a_timeout_it_does_not_take(
+    monkeypatch,
+):
+    class BusyPage(FakePage):
+        async def evaluate(self, script, arg=None):
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(async_mod, "TEXT_TIMEOUT", 0.05)
+    browser = async_mod.AsyncBrowserCore()
+    browser._pages[None] = BusyPage()
+
+    with pytest.raises(TimeoutError, match="did not answer within 0.05s") as caught:
+        await browser.get_text()
+    assert "--timeout" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("full_page", [False, True])
+async def test_a_page_that_never_finishes_loading_is_captured_as_it_is(
+    tmp_path, full_page
+):
+    browser = async_mod.AsyncBrowserCore()
+    page = browser._pages[None] = StuckLoadingPage()
+    shot = tmp_path / "new folder" / "lark.png"
+
+    data = await browser.take_screenshot(str(shot), full_page=full_page)
+
+    assert shot.read_bytes() == b"as it is"
+    assert data == "data:image/png;base64," + base64.b64encode(b"as it is").decode()
+    params = dict(page.cdp_calls)["Page.captureScreenshot"]
+    assert params["format"] == "png"
+    assert params.get("clip", {}).get("height") == (4000 if full_page else None)
+    assert page.cdp_calls[-1][0] == "detach"
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_draws_nothing_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(async_mod, "CAPTURE_TIMEOUT", 0.05)
+    browser = async_mod.AsyncBrowserCore()
+    browser._pages[None] = StuckLoadingPage(cdp_answers=False)
+
+    with pytest.raises(TimeoutError, match="drew no picture within 0.05s"):
+        await browser.take_screenshot(str(tmp_path / "lark.png"))
 
 
 @pytest.mark.asyncio

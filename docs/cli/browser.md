@@ -290,6 +290,8 @@ Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
 
+A page that never finishes loading is captured as it stands after 10 seconds, so text in a web font that has not arrived yet may be missing or in another font.
+
 > **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 
 ## Scripting
