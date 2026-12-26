@@ -135,7 +135,7 @@ def import_(
     positive: Optional[str] = typer.Option(None, help="CSV: in or out, what an amount without a minus is"),
     preview: bool = typer.Option(False, "--preview", help="Show how the file is read and save nothing"),
 ):
-    """Reads one statement file and keeps its transactions on this computer; importing it twice adds nothing. Prints totals to compare with the statement, and asks for what the file does not say."""
+    """Read one statement file. Writes its transactions to one private file on this computer; importing it twice adds nothing. Prints totals to compare with the statement, and asks for what the file does not say."""
     if currency and not re.fullmatch("[A-Za-z]{3}", currency):
         raise ExperimentError(f"--currency {currency} is not a currency code. Next: use three letters, such as AUD")
     saved = _load() if _store().exists() else {}
@@ -254,7 +254,7 @@ def _stand_out(rows: list) -> list:
 @bank_app.command("forget", epilog='Example: co bank forget --yes  |  co bank forget --account "everyday" --yes')
 def forget(account: Optional[str] = typer.Option(None, help="Only the account with exactly this name"),
            yes: bool = typer.Option(False, help="Delete; otherwise preview")):
-    """Delete the imported transactions from this computer, all of them or one account's. The downloaded files are not touched."""
+    """Delete the imported transactions from this computer, all of them or one account's. Deletes only co's copy, with --yes; the downloaded files stay."""
     going = [row for row in _pick(account) if account in (None, row["account"])]
     names = sorted({row["account"] for row in going})
     if not going:
