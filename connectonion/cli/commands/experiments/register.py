@@ -29,6 +29,7 @@ from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
+from .wordpress import wordpress_app
 from .zapier import zapier_app
 
 APPS = {
@@ -60,6 +61,7 @@ APPS = {
     "figma": figma_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
+    "wordpress": wordpress_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
