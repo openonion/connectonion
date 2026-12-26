@@ -41,8 +41,8 @@ tesla_app = typer.Typer(
     no_args_is_help=True,
     help="Experimental: check a Tesla's battery, charging, climate and doors, warm it up, set its charging, and lock "
          f"it. Problems? Write to {CONTACT} or open {ISSUES}. Commands preview until --yes, then read the car back. "
-         "Nothing here unlocks, opens or starts the car. Setup, once: your own app at developer.tesla.com and a web "
-         "domain of yours. Save TESLA_CLIENT_ID, TESLA_CLIENT_SECRET (--secret) and TESLA_DOMAIN with co env set, "
+         "Nothing here unlocks, opens or starts the car. Setup: once, make your own app at developer.tesla.com, with a "
+         "web domain of yours. Save TESLA_CLIENT_ID, TESLA_CLIENT_SECRET (--secret) and TESLA_DOMAIN with co env set, "
          "then co tesla register and co tesla connect. Commands also need TESLA_KEY_FILE and Tesla's tesla-control "
          f"program (macOS or Linux). Step by step: {SETUP}. Tesla bills your app: about 0.2 US cents a read, 0.1 a "
          "command and 2 a wake-up, with $10 a month free.",
@@ -216,7 +216,7 @@ def status(vin: Optional[str] = VIN):
 
 @tesla_app.command("wake", epilog="Example: co tesla wake --yes")
 def wake(vin: Optional[str] = VIN, yes: bool = YES):
-    """Wake a sleeping car, so that it answers and takes commands. Wakes it only with --yes, then waits up to a minute; otherwise previews. It goes back to sleep by itself."""
+    """Wake a sleeping car, so that it answers and takes commands. Changes the car only with --yes, then waits up to a minute; otherwise previews. It goes back to sleep by itself."""
     note = "Waking uses a little of the car's battery, and Tesla bills about 2 US cents."
     if not mutation(yes, "Wake the car", {"vin": vin or "TESLA_VIN, or your only car"}, note=note):
         return
@@ -323,7 +323,7 @@ def climate_on(
     vin: Optional[str] = VIN,
     yes: bool = YES,
 ):
-    """Warm up or cool the car. Turns its climate on only with --yes, then reads it back; otherwise previews. Undo with co tesla climate off."""
+    """Warm up or cool the car. Changes the car only with --yes, then reads it back; otherwise previews. Undo with co tesla climate off."""
     set_temp = [] if temp is None else [f"climate-set-temp {temp}C"]
     _act(vin, yes, "Turn the climate on", "This uses the car's battery until it is turned off. Check who is in it.",
          [*set_temp, "climate-on"],
@@ -365,8 +365,8 @@ def charge_stop(vin: Optional[str] = VIN, yes: bool = YES):
 
 @tesla_app.command("lock", epilog="Example: co tesla lock --yes")
 def lock(vin: Optional[str] = VIN, yes: bool = YES):
-    """Lock the car. Locks it only with --yes, then reads it back; otherwise previews. co cannot unlock it: use the Tesla app, a key card or the phone key."""
-    _act(vin, yes, "Lock the car", "co cannot unlock it again. A door that is open stays open.", ["lock"],
+    """Lock the car. Changes the car only with --yes, then reads it back; otherwise previews. Nothing here unlocks it: use the Tesla app, a key card or the phone key."""
+    _act(vin, yes, "Lock the car", "Nothing here can unlock it again. A door that is open stays open.", ["lock"],
          lambda charge, climate, body: body.get("locked") is True)
 
 
