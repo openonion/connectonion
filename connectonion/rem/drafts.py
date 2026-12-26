@@ -14,7 +14,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-from .files import Notebook, RemError, read_json, state_path, write_json
+from .files import Notebook, RemError, is_address, read_json, state_path, write_json
 from .mail import _address, _addresses
 from .service import mail_client, now
 from . import threads
@@ -548,7 +548,7 @@ def _lark_users(found):
 
 
 def _lark_emails(user):
-    return {str(user.get(key, '')).strip().casefold() for key in ('email', 'enterprise_email')} - {''}
+    return {str(user.get(key) or '').strip().casefold() for key in ('email', 'enterprise_email')} - {''}
 
 
 def _lark_open_id(found, to):
@@ -556,18 +556,22 @@ def _lark_open_id(found, to):
 
     The search used to send to its first hit, so a keyword that matched a
     colleague first, or two people with one name, sent the reply to the wrong
-    person. One hit is the person searched for; several are narrowed to the
-    one whose email is the draft's address, and are refused when that does
-    not leave exactly one.
+    person. The hit whose email is the draft's address is the one. Without it,
+    a single hit is still the person searched for, unless Lark shows that hit
+    with another email than the draft's address; several are refused.
     """
     users = list({user['open_id']: user for user in _lark_users(found)}.values())
     if not users:
         raise RemError(f'{to} was not found in Lark')
-    if len(users) == 1:
-        return users[0]['open_id']
     matching = [user for user in users if to.strip().casefold() in _lark_emails(user)]
     if len(matching) == 1:
         return matching[0]['open_id']
+    if len(users) == 1:
+        shown = ', '.join(sorted(_lark_emails(users[0])))
+        if not shown or not is_address(to):
+            return users[0]['open_id']
+        raise RemError(f'The one person Lark finds for {to} has another email there ({shown}), so the reply was '
+                       f'not sent to them. Send it from Lark yourself, or as mail')
     raise RemError(f'Lark has {len(users)} people matching {to} and none of them, or more than one, '
                    f'has that email, so the reply was not sent to any of them. Send it from Lark yourself, '
                    f'or as mail')
