@@ -395,8 +395,9 @@ class TestCli:
         words = {line.replace("│", " ").split()[0] for line in page.splitlines() if line.replace("│", " ").split()}
         assert {"listen", "receive", "send", "reply", "done", "check", "ls", "chats", "log", "consume"} <= words
 
-    def test_check_off_a_mac_exits_3_and_says_why(self):
+    def test_check_off_a_mac_exits_3_and_says_why(self, monkeypatch):
         from connectonion.cli import main as cli_main
+        monkeypatch.setitem(PROVIDERS, "imessage", ("connectonion.inbox.imessage", "IMessage", {"platform": "linux"}))
         result = CliRunner().invoke(cli_main.app, ["imessage", "check"])
         assert result.exit_code == 3
         assert "only on macOS" in ANSI.sub("", result.output)
