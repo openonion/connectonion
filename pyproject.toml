@@ -156,6 +156,21 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# Who made a device, for `co lan`: IEEE's public list of address prefixes, 10 MB, pure Python.
+lan = [
+    "netaddr>=1.3,<2",
+]
+# Tide constants for `co almanac tides`: standard library only, MIT, no dependencies of its own. An extra because
+# the data carries a licence for each gauge, some of them non-commercial.
+almanac = [
+    "opentideconstants>=0.1.3",
+]
+# Reading events for `co caldav`: repeats, time zones, whole days. Pure Python, about 9 MB with the time zone database.
+# Not the caldav package: it brings urllib3-future, which replaces the urllib3 that requests uses.
+caldav = [
+    "icalendar>=6.3,<8",
+    "recurring-ical-events>=3.8,<4",
+]
 # Smart devices for `co mqtt`. One small package without dependencies of its own.
 mqtt = [
     "paho-mqtt>=2.0,<3",
@@ -169,6 +184,11 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The lan extra, too.
+    "netaddr>=1.3,<2",
+    # The caldav extra, for the same reason.
+    "icalendar>=6.3,<8",
+    "recurring-ical-events>=3.8,<4",
     # The mqtt extra, for the same reason.
     "paho-mqtt>=2.0,<3",
     "pytest>=9.0.3",
