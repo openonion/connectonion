@@ -50,6 +50,7 @@ An address may use `http` only inside your home network.
 - Times are in the `--tz` zone, or this computer's. The answer names the zone it used.
 - A whole-day event has `last_day` in place of `end`.
 - Each date of a repeating event has its own line and the same ID. Dates that were moved or cancelled on their own are respected.
+- An event that is damaged is not shown. Its ID is listed under `unreadable`, and the others still appear.
 
 ## Deleting
 

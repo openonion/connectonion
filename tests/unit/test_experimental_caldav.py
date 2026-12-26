@@ -212,6 +212,29 @@ def test_the_password_does_not_follow_a_redirect_to_plain_http(server):
     assert all(url.startswith("https:") for _, url, _ in server.calls)
 
 
+@pytest.mark.parametrize("address, link", [("https://cloud.example.com", "http://cloud.example.com/dav/me/"),
+                                           ("http://192.168.1.20", "http://elsewhere.example/dav/me/")])
+def test_the_password_does_not_follow_a_link_to_plain_http(server, address, link):
+    server.settings["CALDAV_URL"] = address
+    server.answers[("PROPFIND", "/")] = listing(("/", f"<d:current-user-principal><d:href>{link}</d:href></d:current-user-principal>"))
+    assert "unencrypted" in refused("calendars")
+    assert [url for _, url, _ in server.calls] == [address]
+
+
+@pytest.mark.parametrize("damaged", [["DTSTART:garbage"], ["SUMMARY:No date"]])
+def test_one_damaged_event_is_named_and_does_not_hide_the_others(server, capsys, damaged):
+    server.events[HOME + "home/bad.ics"] = ics(damaged)
+    zone = module._zone("Europe/Berlin")
+    module._show("Home", module.datetime(2026, 1, 27, tzinfo=zone), module.datetime(2026, 1, 28, tzinfo=zone))
+    said = json.loads(capsys.readouterr().out)
+    assert [one["title"] for one in said["events"]] == ["Choir"] and said["unreadable"] == [HOME + "home/bad.ics"]
+
+
+def test_a_task_is_not_read_as_an_event(server):
+    server.events[CHOIR] = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VTODO", "UID:t", "SUMMARY:Wash up", "END:VTODO", "END:VCALENDAR", ""])
+    assert "not an event" in refused("read", CHOIR)
+
+
 def test_a_web_page_that_is_no_calendar_server_is_named_as_such(server):
     server.answers[("PROPFIND", "/.well-known/caldav")] = httpx.Response(404)
     assert "not as a calendar server" in refused("calendars")

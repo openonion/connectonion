@@ -59,11 +59,20 @@ def _zone(name: Optional[str]):
         raise ExperimentError(f"{name} is not a time zone. Next: use a name such as Europe/Berlin or UTC") from None
 
 
+def _server() -> str:
+    return KNOWN.get(key("CALDAV_URL").strip().lower()) or own_server("CALDAV_URL")
+
+
 def _send(method: str, url: str, body="", **headers):
     """One CalDAV request. Redirects are followed here, because httpx would turn some of them into GET."""
     login, write = (key("CALDAV_USERNAME"), key("CALDAV_PASSWORD")), method in ("PUT", "DELETE")
     headers["Content-Type"] = "text/calendar; charset=utf-8" if write else "application/xml; charset=utf-8"
+    home = urlparse(_server())
     for _ in range(5):
+        to = urlparse(url)  # a redirect, or an address inside an answer, can lead away from the server
+        if to.scheme != "https" and (to.scheme, to.hostname) != (home.scheme, home.hostname):
+            raise ExperimentError("The server pointed to an unencrypted http address, so nothing was sent there. "
+                                  "Next: co env set CALDAV_URL <the full https address>")
         try:
             response = httpx.request(method, url, content=body, headers=headers, auth=login, timeout=30)
         except httpx.TransportError as error:
@@ -71,11 +80,7 @@ def _send(method: str, url: str, body="", **headers):
             raise ExperimentError(f"No answer from {urlparse(url).hostname}: {error}. {after}") from None
         if not response.has_redirect_location:
             break
-        moved = urljoin(url, response.headers["location"])
-        if url.startswith("https:") and not moved.startswith("https:"):
-            raise ExperimentError("The server pointed to an unencrypted http address, so nothing was sent there. "
-                                  "Next: co env set CALDAV_URL <the full https address>")
-        url = moved
+        url = urljoin(url, response.headers["location"])
     if response.status_code == 401:
         raise ExperimentError("The calendar server refused the login. iCloud, Fastmail and accounts with two-step sign-in "
                               "need an app password. Next: co env set CALDAV_PASSWORD <app password> --secret")
@@ -105,7 +110,7 @@ def _link(url: str, name: str) -> Optional[str]:
 
 def _calendars(name: Optional[str] = None) -> list:
     """The address leads to the user's own page, that to the folder their calendars are in."""
-    server = KNOWN.get(key("CALDAV_URL").strip().lower()) or own_server("CALDAV_URL")
+    server = _server()
     user = _link(server, "d:current-user-principal") or _link(urljoin(server, "/.well-known/caldav"), "d:current-user-principal")
     home = user and _link(user, "c:calendar-home-set")
     if not home:
@@ -143,17 +148,22 @@ def _event(item, zone) -> dict:
 
 def _show(calendar: Optional[str], start: datetime, end: datetime) -> None:
     """Every event that touches start to end. Repeats are worked out here, since servers differ in how they do it."""
-    (icalendar, recurring), zone, rows = _ics(), start.tzinfo, []
+    (icalendar, recurring), zone, rows, unreadable = _ics(), start.tzinfo, [], []
     # One day wider on both sides, because whole days have no time zone.
     asked = [f"{moment.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}" for moment in (start - DAY, end + DAY)]
     for one in _calendars(calendar):
         for url, answer in _found("REPORT", one.url, FIND.format(*asked), "1"):
-            data = icalendar.Calendar.from_ical(answer.findtext(".//c:calendar-data", "", NS))
-            repeats = {"repeats": True} if any("RRULE" in event for event in data.walk("VEVENT")) else {}
-            rows += [{"id": urlparse(url).path, "calendar": one.name, **_event(item, zone), **repeats}
-                     for item in recurring.of(data).between(start, end)]
+            path = urlparse(url).path
+            try:
+                data = icalendar.Calendar.from_ical(answer.findtext(".//c:calendar-data", "", NS))
+                repeats = {"repeats": True} if any("RRULE" in event for event in data.walk("VEVENT")) else {}
+                rows += [{"id": path, "calendar": one.name, **_event(item, zone), **repeats}
+                         for item in recurring.of(data).between(start, end)]
+            except (ValueError, KeyError):  # one damaged event is named, and does not hide the others
+                unreadable.append(path)
     rows.sort(key=lambda row: row["start"])
-    emit({"from": _iso(start, zone), "to": _iso(end, zone), "timezone": str(zone), "events": rows})
+    emit({"from": _iso(start, zone), "to": _iso(end, zone), "timezone": str(zone), "events": rows,
+          **({"unreadable": unreadable} if unreadable else {})})
 
 
 @caldav_app.command("calendars", epilog="Example: co caldav calendars")
@@ -187,14 +197,16 @@ def _open(event_id: str, zone, version: Optional[str] = None, write: bool = Fals
     if write and not calendar.writable:
         raise ExperimentError(f"{calendar.name} {FIXED}")
     url = urljoin(calendar.url, event_id)
-    response = _send("GET", url)
+    response = _send("GET", url, **{"Accept-Encoding": "identity"})  # a compressed answer can carry another version
     if response.status_code != 200:
         raise ExperimentError(f"There is no event {event_id} (HTTP {response.status_code}). Next: co caldav list")
     now = response.headers.get("etag", "").strip('"')
     if write and (not now or version not in (None, now)):
         raise ExperimentError(f"The event is not that version any more. Next: co caldav read {event_id}")
     data = icalendar.Calendar.from_ical(response.content)
-    event = min(data.walk("VEVENT"), key=lambda one: "RECURRENCE-ID" in one)  # the series, not a date that was moved
+    event = min(data.walk("VEVENT"), key=lambda one: "RECURRENCE-ID" in one, default=None)  # the series, not a moved date
+    if event is None:
+        raise ExperimentError(f"{event_id} is a task or a note, not an event. Next: co caldav list")
     people = event.get("ATTENDEE", [])
     people = [str(one).removeprefix("mailto:") for one in (people if isinstance(people, list) else [people])]
     more = {"description": event.get("DESCRIPTION"), "organizer": event.get("ORGANIZER", "").removeprefix("mailto:"),
