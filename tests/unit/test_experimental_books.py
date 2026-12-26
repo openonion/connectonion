@@ -147,6 +147,14 @@ def test_two_libraries_still_answer_when_one_is_down(web):
     assert answer["books"][0]["copies"] and "Open Library did not answer (HTTP 503)" in answer["notes"][0]
 
 
+@pytest.mark.parametrize("part", ["search.json", "advancedsearch", "pg_catalog.csv.gz"])
+def test_a_web_page_in_place_of_an_answer_is_said_and_not_kept(web, part):
+    usual, web.answers[part] = web.answers[part], httpx.Response(200, text="<html>Back soon</html>")
+    assert "no usable answer" in books("search", "sherlock holmes")["notes"][0]
+    web.answers[part] = usual
+    assert "notes" not in books("search", "sherlock holmes")
+
+
 def test_no_library_at_all_is_an_error(web):
     for part in ("search.json", "advancedsearch", "pg_catalog.csv.gz"):
         web.answers[part] = httpx.ConnectError("offline")

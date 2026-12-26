@@ -56,21 +56,30 @@ def _agent() -> dict:
     return {"User-Agent": f"connectonion/{__version__} (co books; {CONTACT})"}
 
 
-def _kept(name: str, days: int, fetch) -> bytes:
-    """What fetch() gives, kept on this computer, so that asking again soon does not bother the library."""
+def _kept(name: str, days: int, fetch, check=bytes) -> bytes:
+    """What fetch() gives, kept on this computer, so that asking again soon does not bother the library.
+
+    check() reads it first: a busy library can answer with a web page, and that must not be kept for days."""
     from ....environment import global_config_dir
 
     path = global_config_dir() / "books" / hashlib.sha256(name.encode()).hexdigest()[:24]
     if not path.exists() or time.time() - path.stat().st_mtime > days * 86400:
         found = fetch()
+        try:
+            check(found)
+        except (ValueError, KeyError, OSError, EOFError):
+            raise ExperimentError("The library sent something that is not its usual answer. Next: wait a minute and run "
+                                  "it again") from None
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(found)
     return path.read_bytes()
 
 
-def _json(url: str, days: int = 1, **params) -> dict:
-    return json.loads(_kept(url + json.dumps(params), days, lambda: request(
-        url, params=params, headers=_agent(), whole=True).content))
+def _json(url: str, need: str = None, **params) -> dict:
+    """One answer kept for a day, if it holds the field that is needed."""
+    return json.loads(_kept(url + json.dumps(params), 1, lambda: request(
+        url, params=params, headers=_agent(), whole=True).content,
+        lambda found: json.loads(found)[need] if need else json.loads(found)))
 
 
 def _words(text: str) -> list:
@@ -86,7 +95,7 @@ def _one(value) -> str:
 
 def _gutenberg(words: list, language: Optional[str]):
     packed = _kept("gutenberg catalog", 7, lambda: request(
-        f"{MIRROR}/feeds/pg_catalog.csv.gz", headers=_agent(), whole=True, timeout=120).content)
+        f"{MIRROR}/feeds/pg_catalog.csv.gz", headers=_agent(), whole=True, timeout=120).content, gzip.decompress)
     for row in csv.DictReader(io.StringIO(gzip.decompress(packed).decode("utf-8"), newline="")):
         if row["Type"] == "Text" and set(words) <= set(_words(f"{row['Title']} {row['Authors']}")) \
                 and (not language or language in row["Language"].split("; ")):
@@ -95,7 +104,7 @@ def _gutenberg(words: list, language: Optional[str]):
 
 def _archive(words: list, language: Optional[str]):
     """Its search also looks into descriptions, so what has the words nowhere in title or creator is dropped here."""
-    found = _json(f"{ARCHIVE}/advancedsearch.php", q=f"({' '.join(words)}) AND {FREE} AND mediatype:texts", rows=100,
+    found = _json(f"{ARCHIVE}/advancedsearch.php", need="response", q=f"({' '.join(words)}) AND {FREE} AND mediatype:texts", rows=100,
                   output="json", **{"fl[]": "identifier,title,creator,year,language"})
     for book in found["response"]["docs"]:
         title, author = _one(book.get("title")), _one(book.get("creator"))
@@ -107,7 +116,7 @@ def _archive(words: list, language: Optional[str]):
 def _open_library(words: list, language: Optional[str]):
     """Open Library lists books and holds no files, so its rows say where to read or borrow one."""
     query = " ".join(words) + (f" language:{LANGUAGES[language][0]}" if language else "")
-    for book in _json(f"{OPEN_LIBRARY}/search.json", q=query, limit=20,
+    for book in _json(f"{OPEN_LIBRARY}/search.json", need="docs", q=query, limit=20,
                       fields="key,title,author_name,first_publish_year,ebook_access,edition_count")["docs"]:
         yield {"title": book["title"], "author": _one(book.get("author_name")), "year": book.get("first_publish_year"),
                "open_library": {"access": book.get("ebook_access"), "editions": book.get("edition_count"),
@@ -145,7 +154,8 @@ def search(words: str = typer.Argument(..., help="Words from the title and the a
         try:
             found += library(asked, language and language.value)
         except (ExperimentError, httpx.HTTPError) as error:  # two libraries are still an answer
-            what = f"HTTP {error.status}" if isinstance(error, ExperimentError) else type(error).__name__
+            status = getattr(error, "status", None)
+            what = f"HTTP {status}" if status else type(error).__name__ if isinstance(error, httpx.HTTPError) else "no usable answer"
             notes.append(f"{name} did not answer ({what}), so its books are missing here.")
     if len(notes) == 3:
         raise ExperimentError(" ".join(notes) + " Next: check the internet connection and repeat the command")
