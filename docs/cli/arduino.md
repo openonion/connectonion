@@ -28,11 +28,11 @@ arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.
 
 ## Which board is it?
 
-Arduino's own boards say what they are. Many others, most ESP32 boards included, only show a general USB-to-serial chip. `co arduino boards` then shows their port with `"board": null`, and `build` and `flash` need `--board`. Find the full name with `arduino-cli board listall nano`.
+Arduino's own boards say what they are. Many others, most ESP32 boards included, only show a general USB-to-serial chip. `co arduino boards` then shows their port with `"board": null`, and `build` and `flash` need `--board`. Find the full name with `arduino-cli board listall nano`. The same goes for a port that fits several boards; `name` then holds the candidates.
 
 ## What flash does
 
-It replaces the program on the board, and the new one starts at once. If a motor or a heater is wired to the board, the program can switch it on. `co` keeps no copy of the old program. The preview says this and names the board and the port. It is for the agent to judge: go on with `--yes`, or ask its user first.
+It replaces the program on the board, and the new one starts at once. If a motor or a heater is wired to the board, the program can switch it on. `co` keeps no copy of the old program. The preview says this and names the board and the port. If you name another board than the one the port reports, it shows both. It is for the agent to judge: go on with `--yes`, or ask its user first.
 
 `co arduino flash` builds the sketch first, so a sketch that does not compile never reaches the board.
 

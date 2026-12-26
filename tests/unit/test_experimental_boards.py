@@ -129,6 +129,24 @@ def test_flash_without_yes_builds_but_does_not_touch_the_board(desk):
     assert ran(desk, "compile") and not ran(desk, "upload")
 
 
+def test_the_preview_shows_when_the_port_holds_another_board_than_the_one_named(desk):
+    preview = json.loads(co("arduino", "flash", "blink", "--port", desk.uno, "--board", "arduino:avr:mega").stdout)
+    assert preview["target"] == {"board": "arduino:avr:mega", "port": desk.uno, "port_says": UNO}
+    same = json.loads(co("arduino", "flash", "blink", "--port", desk.uno, "--board", UNO + ":speed=16").stdout)
+    assert "port_says" not in same["target"]
+
+
+@pytest.mark.parametrize("matches, name", [
+    ([{"name": "Board A", "fqbn": "x:y:a"}, {"name": "Board B", "fqbn": "x:y:b"}], "Board A or Board B"),
+    ([{"name": "ESP32 Family Device", "fqbn": "esp32:esp32:esp32_family", "is_hidden": True}], "ESP32 Family Device")])
+def test_a_port_that_fits_several_boards_is_never_flashed_as_the_first_of_them(desk, matches, name):
+    desk.answers["board"]["detected_ports"][1]["matching_boards"] = matches
+    unknown = json.loads(co("arduino", "boards").stdout)[1]
+    assert (unknown["board"], unknown["name"]) == (None, name)
+    assert "--board" in failure("arduino", "flash", "blink", "--port", desk.unknown, "--yes")
+    assert not ran(desk, "upload")
+
+
 def test_flash_uploads_what_was_built_and_says_how_to_read_it(desk):
     desk.answers["upload"]["updated_upload_port"]["address"] = "ttyACM1"
     answer = json.loads(co("arduino", "flash", "blink", "--port", desk.uno, "--yes").stdout)

@@ -64,11 +64,15 @@ def _arduino(*args: str, seconds: int = 60) -> dict:
 
 
 def _ports() -> list:
-    """What is plugged in. A board without its own USB chip does not say what it is, and then board is null."""
-    listed = _arduino("board", "list").get("detected_ports") or []
-    seen = [(one["port"], (one.get("matching_boards") or [{}])[0]) for one in listed]
-    return [{"port": port["address"], "board": match.get("fqbn"), "name": match.get("name"), "kind": port.get("protocol_label")}
-            for port, match in seen]
+    """What is plugged in. A board without its own USB chip does not say what it is, and then board is null. So it is when
+    several boards share one USB number, or when the match is a family of chips, which arduino-cli marks as hidden."""
+    ports = []
+    for one in _arduino("board", "list").get("detected_ports") or []:
+        matches, port = one.get("matching_boards") or [], one["port"]
+        sure = len(matches) == 1 and not matches[0].get("is_hidden")
+        ports.append({"port": port["address"], "board": matches[0].get("fqbn") if sure else None,
+                      "name": " or ".join(match.get("name", "") for match in matches) or None, "kind": port.get("protocol_label")})
+    return ports
 
 
 def _existing_port(port: str) -> Optional[dict]:
@@ -133,12 +137,14 @@ def arduino_flash(
 ):
     """Build a sketch and put it on a board. Changes the board only with --yes, and replaces the program on it."""
     there = _existing_port(port)
-    board = board or (there or {}).get("board")
+    says = (there or {}).get("board")
+    board = board or says
     if not board:
         raise ExperimentError(f"{port} does not say which board it is. Give its full name with --board, such as "
                               "arduino:avr:uno. Next: arduino-cli board listall <word on the board>")
     built = _build(sketch, board)
-    if not mutation(yes, "Replace the program on the board", built, {"board": board, "port": port}, REPLACED):
+    other = {"port_says": says} if says and says.split(":")[:3] != board.split(":")[:3] else {}
+    if not mutation(yes, "Replace the program on the board", built, {"board": board, "port": port, **other}, REPLACED):
         return
     answer = _arduino("upload", str(sketch), "--fqbn", board, "--port", port, "--input-dir", built["files"], seconds=600)
     if answer.get("error"):
