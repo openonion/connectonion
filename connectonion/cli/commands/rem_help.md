@@ -1897,6 +1897,8 @@ one, otherwise do-ID/work.
 The prompt defines done and names do-ID/result.md as the reviewable deliverable.
 A zero exit without a nonempty result is failed, never completed work.
 One session per ID: failed and stopped receipts stay; run does not retry them.
+The night does, once: a task it started itself that failed or ran out of time gets a
+second and last try, which is told why the first one failed and where its files are.
 Morning approval starts tasks, and so does the night after its drafts
 (tasks.auto, default true; set it false to wait for approval). Tasks run side
 by side with no nightly count; only the week's quota floor holds one back. The reader's Undo removes a task's work and the
