@@ -134,6 +134,11 @@ def test_playing_ends_by_itself_even_when_nobody_said_when(air):
     assert "--length=3600" in asked(air, "mpv")[0][1]
 
 
+def test_other_streams_in_a_stations_list_do_not_play_on_after_the_minutes(air):
+    run("play", ID)
+    assert ("ask", ("playlist-clear",), None) in air.calls
+
+
 def test_a_second_play_ends_the_first(air):
     run("play", ID)
     air.calls.clear()

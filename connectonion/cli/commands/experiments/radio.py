@@ -148,6 +148,7 @@ def _start(player: str, url: str, minutes: int) -> None:
     deadline = time.monotonic() + PATIENCE
     while running.poll() is None and time.monotonic() < deadline:
         if ((_mpv("get_property", "time-pos") or {}).get("data") or 0) > 0:
+            _mpv("playlist-clear")  # a station's address can list several streams, and --minutes counts for each
             return
         time.sleep(0.2)
     running.kill()
