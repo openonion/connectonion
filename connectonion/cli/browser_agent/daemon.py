@@ -873,7 +873,8 @@ class BrowserDaemon:
         """What to tell a caller whose command ran out of time."""
         try:
             _, _, tab, line, _, _ = self._parse_envelope(raw)
-            verb = (shlex.split(line) or [""])[0]
+            tokens = shlex.split(line) or [""]
+            verb, line = tokens[0], _recorded_line(line, tokens)
         except (ValueError, TypeError):
             tab, line, verb = None, raw, ""
         label = _tab_label(_key(tab))
@@ -1029,6 +1030,7 @@ class BrowserDaemon:
         if session is None and not _browser_wide(verb, tokens):
             return 2, (_OLD_CLIENT if old_client else _name_your_tab(verb, tokens))
 
+        line = _recorded_line(line, tokens)
         # Every page-driving command (and a targeted close) claims its tab: a DIFFERENT
         # agent mid-task there fails loudly (exit 4) and is taught the tab lifecycle —
         # never silent interleaving on one page.
@@ -2684,6 +2686,17 @@ def _quiet_closed_targets(loop, context) -> None:
     ):
         return
     loop.default_exception_handler(context)
+
+
+def _recorded_line(line: str, tokens: list[str]) -> str:
+    """The command as `status` and `tab ls` show it, without the text it types.
+
+    Every agent reads those, and `--stdin` exists to keep a secret out of sight.
+    """
+    shown = {"keyboard_type": 1, "type_text_by_selector": 2, "fill_text_by_selector": 2}.get(tokens[0])
+    if shown is None:
+        return line
+    return shlex.join(token for token in tokens[:shown] if not token.startswith("--")) + " (text left out)"
 
 
 def _short_line(line: str, limit: int = 60) -> str:
