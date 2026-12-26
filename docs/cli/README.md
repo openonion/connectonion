@@ -47,11 +47,22 @@ The CLI automatically:
 
 Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
 
-- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
+- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Around you:** `co planes` (which plane is overhead)
+- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Chat bots:** `co line`, `co qq`
+- **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
+- **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
+- **Your home:** `co hass` (Home Assistant)
+- **Personal:** `co ticktick`, `co anki`
+- **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
+- **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
@@ -261,7 +272,7 @@ from connectonion import llm_do
 # Use co/ prefix
 response = llm_do("Hello", model="co/gpt-5")
 response = llm_do("Hello", model="co/claude-sonnet-4")
-response = llm_do("Hello", model="co/gemini-4-hydrogen")
+response = llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
 **Available models:**
@@ -459,6 +470,9 @@ See [github.md](github.md).
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
 
 ```bash
+co imessage recent                     # your chats on this Mac, newest first
+co imessage read +61412345678          # one chat's newest messages
+co imessage search "invoice"           # every chat on this Mac
 co imessage check                      # macOS, Full Disk Access, Messages signed in
 co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
 co imessage receive                    # next message as one JSON line
@@ -467,8 +481,7 @@ echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
 
 Experimental and macOS only: the same verbs, reading the local Messages
 database read-only and sending through the Messages app as your own Apple ID.
-Needs Full Disk Access for the app `co` runs in. Never run against a real
-account yet. See [imessage.md](imessage.md).
+Needs Full Disk Access for the app `co` runs in. See [imessage.md](imessage.md).
 
 ---
 
@@ -758,10 +771,16 @@ A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 validates the file, and `co schedule run|pause|resume <name>` control one
 entry without editing the file. Full reference: [schedule.md](schedule.md).
 
-#### `co status` - Check Credentials, Account, and Deployments
+### `co project`: where a project stands, and what changed
+
+Experimental. An agent runs `co project show` before it starts, looks up earlier decisions with
+`co project find`, and records what it did with `co project update < update.json`.
+Full reference: [project.md](project.md).
+
+#### `co status` - Check Credentials and Account
 
 Shows redacted provider credential availability and source paths, followed by your
-managed-keys balance, usage, and deployed agents. Credential values are hidden by
+managed-keys balance and usage. Credential values are hidden by
 default and shown in full only when you explicitly pass `--reveal`.
 
 **Basic usage:**
@@ -789,12 +808,7 @@ Address:  0x7a9f3b2c8d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a
 Email:    0x7a9f3b2c@mail.openonion.ai
 Balance:  $5.00
 
-Deployed Agents
-┏━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Project     ┃ Status  ┃ Active ┃ Container ┃ URL                                        ┃
-┡━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ co-ai-agent │ running │ yes    │ running   │ https://co-ai-agent-0x....agents.openonion.ai │
-└─────────────┴─────────┴────────┴───────────┴────────────────────────────────────────────┘
+Agents on your servers: co server ls
 ```
 
 **When to use:**
@@ -806,7 +820,6 @@ Deployed Agents
 - Check remaining credits
 - Verify authentication
 - See account details
-- See deployed agents and their URLs
 
 **At a zero balance** `co status` ends with the free ways to keep going:
 
@@ -1138,30 +1151,35 @@ router, your NAS, or anything else on your LAN.
 
 Drive one persistent browser from the shell. Call a browser function directly, or give a quoted task to the AI agent. State persists between commands until you `close`. See [browser.md](browser.md).
 
+Every page command needs `-t <tab>`; open the tab once with `--who` and `--for` (both required). A page command without `-t` stops with exit 2 and prints the command that opens a tab.
+
 **Direct function calls:**
 ```bash
-co browser go_to localhost:3000       # navigate
-co browser take_screenshot shot.png   # screenshot
-co browser get_current_url            # print current URL
-co browser get_links_from_page        # one link per line (pipeable)
-co browser close                      # close browser, stop daemon
+co browser tab open dev --who me --for "check the app"   # your tab for this task
+co browser -t dev go_to localhost:3000       # navigate
+co browser -t dev take_screenshot shot.png   # screenshot
+co browser -t dev get_current_url            # print current URL
+co browser -t dev get_links_from_page        # one link per line (pipeable)
+co browser tab close dev                     # release your tab
+co browser close                             # close browser, stop daemon
 ```
 
 **Natural language (AI agent on the same browser):**
 ```bash
-co browser "click the login button and open the dashboard"
+co browser -t dev "click the login button and open the dashboard"
 ```
 
 **Scripting (clean stdout, exit codes):**
 ```bash
-url=$(co browser get_current_url)
-co browser get_links_from_page | grep github
-co browser --headless go_to "$DEPLOY_URL"   # --headless for CI
+co browser tab open ci --who ci --for "check the deploy"
+url=$(co browser -t ci get_current_url)
+co browser -t ci get_links_from_page | grep github
+co browser --headless -t ci go_to "$DEPLOY_URL"   # --headless for CI
 ```
 
 **When to use:**
 - Scripting exact browser steps (direct calls)
-- Letting the agent handle a quoted task (`co browser "<instruction>"`)
+- Letting the agent handle a quoted task (`co browser -t <tab> "<instruction>"`)
 - Visual verification and debugging
 
 ---
@@ -1186,14 +1204,15 @@ co receive                           # on the receiving machine
 #### `co call <address> <command>` - Run a Command on a Remote Agent
 
 The **remote twin of `co browser`**: run one command on a remote agent and print
-the result — no LLM, no session. What `co browser take_screenshot` does locally,
-`co call <address> co browser take_screenshot` does on a remote agent. See
+the result — no LLM, no session. What `co browser -t shot take_screenshot` does locally,
+`co call <address> co browser -t shot take_screenshot` does on a remote agent. See
 [call.md](call.md).
 
 ```bash
 co call 0x3d40... co status                                   # run co status remotely
-co call 0x3d40... co browser go_to https://example.com        # drive its browser
-co call --out shot.png 0x3d40... co browser take_screenshot   # save its screenshot
+co call 0x3d40... co browser tab open shot --who me --for "screenshot"   # a tab on its browser
+co call 0x3d40... co browser -t shot go_to https://example.com        # drive its browser
+co call --out shot.png 0x3d40... co browser -t shot take_screenshot   # save its screenshot
 co call 0x3d40... uptime                                      # any whitelisted command
 ```
 
@@ -1557,37 +1576,21 @@ co init ./  # Updates .co/docs/ without changing code
 
 ---
 
-#### `co deploy` - Deploy to Cloud
+#### `co deploy --to` - Deploy to Your Own Server
 
-Deploy your agent to ConnectOnion Cloud.
-
-**Basic usage:**
 ```bash
-co deploy
+co server add prod --ssh you@1.2.3.4     # once per server
+co deploy --to prod
 ```
 
 **Requirements:**
-- Git repository with committed code
-- `.co/host.yaml` (created by `co create` or `co init ./`)
-- Authenticated (`co auth`)
+- `.co/host.yaml` and `agent.py` (created by `co create` or `co init ./ --template co-ai`)
+- A server you can ssh into; `co server check prod` names anything it lacks
 
-**Example:**
-```bash
-$ co deploy
-
-Deploying to ConnectOnion Cloud...
-
-  Project: my-agent
-  Env vars: 3 keys
-
-Uploading...
-Building...
-
-Deployed!
-Agent URL: https://my-agent-abc123.agents.openonion.ai
-```
-
-> **Beta**: This feature is in beta. See [Deploy Guide](../network/deploy.md) for details.
+ConnectOnion Cloud, the hosted deploy, was retired on 2026-12-21. `co deploy` without
+`--to` says so and exits 1 before it packages anything. `--template`, `--skills` and
+`--name` belonged to it and no longer do anything; the next major version removes them.
+See the [Deploy Guide](../network/deploy.md).
 
 #### `co server` - Servers You Own
 
@@ -1621,8 +1624,8 @@ See [server.md](server.md).
 | `co setup` | Global identity + skill library | No | ✅ Yes (idempotent) |
 | `co sub` | Subscribe to a publisher's skills | No | ✅ Yes (idempotent) |
 | `co auth` | Get managed keys | No | ✅ Yes |
-| `co status` | Check balance and deployments | No | ✅ Yes |
-| `co deploy` | Deploy to cloud | No | ✅ Yes |
+| `co status` | Check balance and credentials | No | ✅ Yes |
+| `co deploy --to` | Deploy to your own server | No | ✅ Yes |
 | `co server` | Servers you own, and deploy targets | No | ✅ Yes (except `destroy`) |
 | `co reset` | Reset account | Yes | ⚠️ Destructive |
 | `co doctor` | Diagnose issues | No | ✅ Yes |
@@ -1631,11 +1634,14 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
+| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress — [project.md](project.md) | No | ✅ Yes (`update` writes to the notebook) |
 | `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
+| `co vault` | Experimental: sign in with a login from REM's Keys page after your yes on your phone; the agent never sees the password — [vault.md](vault.md) | No | ✅ Yes (`fill`, after your yes) |
+| `co mujoco` | Experimental: work on a robot in the MuJoCo physics simulator: load, step, run a controller, look at it, go back — [mujoco.md](mujoco.md) | No | ✅ Yes (its own `.sim` file and pictures) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |

@@ -169,7 +169,8 @@ def test_direct_chat_prepares_the_existing_page_and_checkpoints_once(tmp_path, m
     config["limits"]["items_per_batch"] = 2
     batch = service.prepare_sync(tmp_path, {"wechat": _sub(["*"])}, {}, config)
     assert batch["leads"] == [record]
-    cursor = {"batch": batch, "batch_index": 0, "phase": "daily-update"}
+    cursor = {"batch": batch, "batch_index": 0, "phase": "daily-update", "run": {"id": "run_1", "started_at": service.now().isoformat(),
+                  "phase": "daily-update", "outcome": "pending"}}
     batch["progress_before"] = {}
     originals = batch["items"]
     assert batch["record"]["extracted"]
@@ -188,7 +189,7 @@ def test_direct_chat_prepares_the_existing_page_and_checkpoints_once(tmp_path, m
     assert task["record"] == record
     assert task["task"]["before"] == {record: book.read(record)}
     assert not read_json(state_path(tmp_path, "progress.json"), {}).get("wechat")
-    native_round._advance_batch(tmp_path, cursor, task, {"changed": [record]})
+    native_round._advance_batch(tmp_path, cursor, {**task, "directory": task["task"]["directory"]}, {"changed": [record]})
     assert native_round.prepare_batch(tmp_path, cursor, config, tmp_path / "next") is None
     progress = read_json(state_path(tmp_path, "progress.json"), {})
     assert not chat.collect_chat(_sub(["*"]), progress["wechat"], 40, 100000).items
@@ -638,7 +639,8 @@ def test_wechat_mixed_batch_isolates_each_writer_and_audit_before_checkpoint(tmp
         config["limits"]["items_per_batch"] = 2 if extracted else 10
         batch = service.prepare_sync(tmp_path, {"wechat": _sub(["*"])}, {}, config)
         batch["progress_before"] = {}
-        cursor = {"batch": batch, "batch_index": 0, "phase": "daily-update"}
+        cursor = {"batch": batch, "batch_index": 0, "phase": "daily-update", "run": {"id": "run_1", "started_at": service.now().isoformat(),
+                  "phase": "daily-update", "outcome": "pending"}}
         originals = batch["items"]
         assert batch["leads"] == ["people/mara.md", "people/ren.md"]
         if extracted:
@@ -649,6 +651,7 @@ def test_wechat_mixed_batch_isolates_each_writer_and_audit_before_checkpoint(tmp
             items = task["task"]["items"]
             assert [m["source"] for m in original_items(items) if m.get("correspondent")] == [m["source"] for m in own]
             foreign = next(m for m in originals if m not in own)
+            assert foreign["source"] not in task["task"]["prompt"]  # nor when it asks what no page has used
             for path in directory.rglob("*"):
                 if path.is_file():
                     assert foreign["source"] not in path.read_text()
@@ -658,7 +661,7 @@ def test_wechat_mixed_batch_isolates_each_writer_and_audit_before_checkpoint(tmp
             errors = page_review.validate(record, candidate, before, items, root=tmp_path)
             assert any("outside this WeChat conversation" in error for error in errors)
             assert not read_json(state_path(tmp_path, "progress.json"), {}).get("wechat")
-            native_round._advance_batch(tmp_path, cursor, task, {"changed": [record]})
+            native_round._advance_batch(tmp_path, cursor, {**task, "directory": str(directory)}, {"changed": [record]})
         assert native_round.prepare_batch(tmp_path, cursor, config, tmp_path / "next") is None
         progress = read_json(state_path(tmp_path, "progress.json"), {})
         assert not chat.collect_chat(_sub(["*"]), progress["wechat"], 40, 100000).items
@@ -690,3 +693,12 @@ def test_manual_wechat_maintenance_holds_only_each_contacts_own_originals(tmp_pa
         held = refusals.refused_for(tmp_path, record)
         assert held["material"] == [expected]
         assert held["sources"] == [expected["source"]]
+
+
+def test_wechat_fills_remaining_space_without_advancing_unread_rows(monkeypatch):
+    rows = [_row(n, 'a' if n == 1 else 'b', str(n)) for n in range(1, 7)]
+    _streams(monkeypatch, rows)
+    first = chat.collect_chat(_sub(['*']), {}, 4, 100000, max_chats=2)
+    second = chat.collect_chat(_sub(['*']), first.progress, 4, 100000, max_chats=2)
+    assert [len(first.items), len(second.items)] == [4, 2]
+    assert [i['text'] for i in first.items + second.items] == list('123456')

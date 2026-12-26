@@ -381,7 +381,8 @@ def listing(root: Path) -> list[dict]:
 
 def _state(task: dict, bot: str) -> str:
     """Where a task stands for its Bot, in Orca's order: needs you, in progress, planned, done."""
-    if task["status"] != "open":
+    from .task_records import CLOSED
+    if task["status"] in CLOSED:
         return "done"
     if task.get("asking"):
         return "needs_you"

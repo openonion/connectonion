@@ -57,7 +57,7 @@ def owner_first(ctx, root) -> list[str]:
     record = (state.get("owner") or {}).get("record")
     lines = []
     notebook = Notebook(root)
-    if record and notebook.path(record).is_file():
+    if record and notebook.exists(record):
         status = next((line for line in notebook.read(record).splitlines() if line.startswith("Investigation:")), "")
         if last_investigated(status) is None:
             lines.append(f"Your own page ({record}) has not been written.")

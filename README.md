@@ -19,6 +19,8 @@ work, keep it on your machine, and carry it into the next task.
 
 [Website](https://www.connectonion.com) · [Docs](https://docs.connectonion.com) · [Get started](#install-and-start) · [co rem](#co-rem--decentralized-context-flow) · [Releases](https://github.com/openonion/connectonion/releases) · [Discord](https://discord.gg/4xfD9k8AUF)
 
+For enterprise internal development and FDE deployments, ConnectOnion is a new architecture that replaces both MCP and Skills, and the CLI is the gold standard: [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp).
+
 </div>
 
 <p align="center">
@@ -45,9 +47,11 @@ work, keep it on your machine, and carry it into the next task.
 <a href="docs/cli/obsidian.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/obsidian.svg" width="80" height="80" alt="Obsidian" title="Obsidian · co obsidian"></a>
 <a href="docs/cli/notion.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/notion.svg" width="80" height="80" alt="Notion" title="Notion · co notion"></a>
 <a href="docs/cli/granola.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/granola.svg" width="80" height="80" alt="Granola" title="Granola · co granola"></a>
+<a href="docs/cli/experimental-integrations.md#anki"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/anki.svg" width="80" height="80" alt="Anki" title="Anki · co anki"></a>
 <a href="docs/cli/outlook.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/teams.svg" width="80" height="80" alt="Teams meetings" title="Teams meetings · co outlook calendar"></a>
 <a href="docs/cli/experimental-integrations.md#gtasks"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gtasks.svg" width="80" height="80" alt="Google Tasks" title="Google Tasks · co gtasks"></a>
 <a href="docs/cli/experimental-integrations.md#todo"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/todo.svg" width="80" height="80" alt="Microsoft To Do" title="Microsoft To Do · co todo"></a>
+<a href="docs/cli/experimental-integrations.md#ticktick"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ticktick.svg" width="80" height="80" alt="TickTick" title="TickTick · co ticktick"></a>
 <a href="docs/cli/experimental-integrations.md#meet"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet-transcripts.svg" width="80" height="80" alt="Meet transcripts" title="Meet transcripts · co meet"></a>
 <a href="docs/cli/experimental-integrations.md#teams-meeting"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/teams-transcripts.svg" width="80" height="80" alt="Teams transcripts" title="Teams transcripts · co teams-meeting"></a></p>
 
@@ -61,11 +65,15 @@ work, keep it on your machine, and carry it into the next task.
 <a href="docs/cli/feishu.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/feishu.svg" width="80" height="80" alt="Feishu / Lark" title="Feishu / Lark · co feishu, co lark"></a>
 <a href="docs/cli/sms.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sms.svg" width="80" height="80" alt="SMS" title="SMS · co sms"></a>
 <a href="docs/cli/imessage.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/imessage.svg" width="80" height="80" alt="iMessage" title="iMessage · co imessage"></a>
-<a href="docs/cli/experimental-integrations.md#dingtalk"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dingtalk.svg" width="80" height="80" alt="DingTalk" title="DingTalk · co dingtalk"></a></p>
+<a href="docs/cli/experimental-integrations.md#dingtalk"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dingtalk.svg" width="80" height="80" alt="DingTalk" title="DingTalk · co dingtalk"></a>
+<a href="docs/cli/experimental-integrations.md#wecom"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wecom.svg" width="80" height="80" alt="WeCom" title="WeCom · co wecom"></a>
+<a href="docs/cli/experimental-integrations.md#line"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/line.svg" width="80" height="80" alt="LINE" title="LINE · co line"></a>
+<a href="docs/cli/experimental-integrations.md#qq"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/qq.svg" width="80" height="80" alt="QQ" title="QQ · co qq"></a></p>
 
 <p><b>Browser &amp; files</b><br>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/chrome.svg" width="80" height="80" alt="Your Chrome" title="Your Chrome · co browser"></a>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/remote.svg" width="80" height="80" alt="Remote browser" title="Remote browser · co remote-browser"></a>
+<a href="docs/cli/experimental-integrations.md#screen"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/screen.svg" width="80" height="80" alt="Your screen" title="Your screen · co screen"></a>
 <a href="docs/cli/gdrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gdrive.svg" width="80" height="80" alt="Google Drive" title="Google Drive · co gdrive"></a>
 <a href="docs/cli/gsheet.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsheets.svg" width="80" height="80" alt="Google Sheets" title="Google Sheets · co gsheet"></a>
 <a href="docs/cli/onedrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onedrive.svg" width="80" height="80" alt="OneDrive" title="OneDrive · co onedrive"></a>
@@ -80,27 +88,39 @@ work, keep it on your machine, and carry it into the next task.
 <a href="docs/cli/experimental-integrations.md#sharepoint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sharepoint.svg" width="80" height="80" alt="SharePoint" title="SharePoint · co sharepoint"></a>
 <a href="docs/cli/experimental-integrations.md#dropbox"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dropbox.svg" width="80" height="80" alt="Dropbox" title="Dropbox · co dropbox"></a>
 <a href="docs/cli/experimental-integrations.md#figma"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/figma.svg" width="80" height="80" alt="Figma" title="Figma · co figma"></a>
+<a href="docs/cli/experimental-integrations.md#elevenlabs"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/elevenlabs.svg" width="80" height="80" alt="ElevenLabs" title="ElevenLabs · co elevenlabs"></a>
+<a href="docs/cli/experimental-integrations.md#minimax"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/minimax.svg" width="80" height="80" alt="MiniMax" title="MiniMax · co minimax"></a>
 <a href="docs/cli/experimental-integrations.md#airtable"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/airtable.svg" width="80" height="80" alt="Airtable" title="Airtable · co airtable"></a>
-<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a></p>
+<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a>
+<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kmb.svg" width="80" height="80" alt="Hong Kong buses" title="Hong Kong buses (KMB) · co maps departures"></a>
+<a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/tfnsw.svg" width="80" height="80" alt="NSW buses and trains" title="NSW buses and trains · co maps departures"></a>
+<a href="docs/cli/experimental-integrations.md#planes"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/planes.svg" width="80" height="80" alt="Planes overhead" title="Planes overhead (adsb.lol) · co planes"></a></p>
 
 <p><b>Issues &amp; feedback</b><br>
 <a href="docs/cli/linear.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/linear.svg" width="80" height="80" alt="Linear" title="Linear · co linear"></a>
 <a href="docs/cli/jira.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/jira.svg" width="80" height="80" alt="Jira" title="Jira · co jira"></a>
 <a href="docs/cli/canny.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/canny.svg" width="80" height="80" alt="Canny" title="Canny · co canny"></a>
 <a href="docs/cli/asana.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/asana.svg" width="80" height="80" alt="Asana" title="Asana · co asana"></a>
+<a href="docs/cli/experimental-integrations.md#clickup"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/clickup.svg" width="80" height="80" alt="ClickUp" title="ClickUp · co clickup"></a>
 <a href="docs/cli/github.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/github.svg" width="80" height="80" alt="GitHub" title="GitHub · co github"></a>
+<a href="docs/cli/experimental-integrations.md#gitlab"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gitlab.svg" width="80" height="80" alt="GitLab" title="GitLab · co gitlab"></a>
 <a href="docs/cli/experimental-integrations.md#trello"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/trello.svg" width="80" height="80" alt="Trello" title="Trello · co trello"></a>
 <a href="docs/cli/experimental-integrations.md#todoist"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/todoist.svg" width="80" height="80" alt="Todoist" title="Todoist · co todoist"></a>
 <a href="docs/cli/experimental-integrations.md#confluence"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/confluence.svg" width="80" height="80" alt="Confluence" title="Confluence · co confluence"></a>
-<a href="docs/cli/experimental-integrations.md#zendesk"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zendesk.svg" width="80" height="80" alt="Zendesk" title="Zendesk · co zendesk"></a></p>
+<a href="docs/cli/experimental-integrations.md#zendesk"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zendesk.svg" width="80" height="80" alt="Zendesk" title="Zendesk · co zendesk"></a>
+<a href="docs/cli/experimental-integrations.md#servicenow"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/servicenow.svg" width="80" height="80" alt="ServiceNow" title="ServiceNow · co servicenow"></a></p>
 
 <p><b>Business</b><br>
 <a href="docs/cli/experimental-integrations.md#hubspot"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hubspot.svg" width="80" height="80" alt="HubSpot" title="HubSpot · co hubspot"></a>
+<a href="docs/cli/experimental-integrations.md#salesforce"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/salesforce.svg" width="80" height="80" alt="Salesforce" title="Salesforce · co salesforce"></a>
 <a href="docs/cli/experimental-integrations.md#stripe"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/stripe.svg" width="80" height="80" alt="Stripe" title="Stripe · co stripe"></a>
+<a href="docs/cli/zapier.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zapier.svg" width="80" height="80" alt="Zapier" title="Zapier · co zapier"></a>
 <a href="docs/cli/experimental-integrations.md#shopify"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/shopify.svg" width="80" height="80" alt="Shopify" title="Shopify · co shopify"></a>
 <a href="docs/cli/experimental-integrations.md#xero"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/xero.svg" width="80" height="80" alt="Xero" title="Xero · co xero"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a>
-<a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a></p>
+<a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
+<a href="docs/cli/experimental-integrations.md#ga4"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ga4.svg" width="80" height="80" alt="Google Analytics" title="Google Analytics · co ga4"></a>
+<a href="docs/cli/gsc.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsc.svg" width="80" height="80" alt="Google Search Console" title="Google Search Console · co gsc"></a></p>
 
 <p><b>Social</b><br>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bluesky.svg" width="80" height="80" alt="Bluesky" title="Bluesky · co bluesky"></a>
@@ -135,9 +155,17 @@ work, keep it on your machine, and carry it into the next task.
 <a href="docs/cli/call.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/call.svg" width="80" height="80" alt="Remote agents" title="Remote agents · co call"></a>
 <a href="docs/features/trust.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/trust.svg" width="80" height="80" alt="Trust" title="Trust · co trust"></a>
 <a href="docs/cli/proxy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/proxy.svg" width="80" height="80" alt="Your internet" title="Your internet · co proxy"></a>
+<a href="docs/cli/experimental-integrations.md#android"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/android.svg" width="80" height="80" alt="Android" title="Android · co android"></a>
+<a href="docs/cli/experimental-integrations.md#iphone"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/iphone.svg" width="80" height="80" alt="iPhone" title="iPhone · co iphone"></a>
+<a href="docs/cli/experimental-integrations.md#watch"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/watch.svg" width="80" height="80" alt="Apple Watch" title="Apple Watch · co watch"></a>
+<a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
+<a href="docs/cli/experimental-integrations.md#cloudflare"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cloudflare.svg" width="80" height="80" alt="Cloudflare" title="Cloudflare · co cloudflare"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
-<a href="docs/cli/schedule.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/schedule.svg" width="80" height="80" alt="Schedules" title="Schedules · co schedule"></a></p>
+<a href="docs/cli/experimental-integrations.md#octoprint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/octoprint.svg" width="80" height="80" alt="OctoPrint" title="OctoPrint · co octoprint"></a>
+<a href="docs/cli/schedule.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/schedule.svg" width="80" height="80" alt="Schedules" title="Schedules · co schedule"></a>
+<a href="docs/cli/mujoco.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mujoco.svg" width="80" height="80" alt="MuJoCo" title="MuJoCo · co mujoco"></a>
+<a href="docs/cli/experimental-integrations.md#ros"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ros.svg" width="80" height="80" alt="ROS 2 robots" title="ROS 2 robots · co ros"></a></p>
 
 <p><a href="docs/cli/README.md">Every command</a> · <code>co commands</code> lists them all.</p>
 <!-- /connections -->
@@ -369,6 +397,38 @@ Outlook inbox" and it reads `co commands` and `co outlook --help` before it
 acts. `co skills link` also links ConnectOnion's skills into Claude Code and
 Codex ([`co skills`](docs/cli/skills.md)).
 
+Step-by-step guides:
+
+- **By agent:** [Claude Code](https://docs.connectonion.com/guides/connect-claude-code-to-apps) ·
+  [Codex](https://docs.connectonion.com/guides/connect-codex-to-apps) ·
+  [OpenCode](https://docs.connectonion.com/guides/connect-opencode-to-apps) ·
+  [Hermes Agent](https://docs.connectonion.com/guides/connect-hermes-agent-to-apps)
+- **By app:** [Gmail](https://docs.connectonion.com/guides/claude-code-gmail) ·
+  [Outlook](https://docs.connectonion.com/guides/claude-code-outlook) ·
+  [Google Calendar](https://docs.connectonion.com/guides/claude-code-google-calendar) ·
+  [Google Drive](https://docs.connectonion.com/guides/claude-code-google-drive) ·
+  [YouTube](https://docs.connectonion.com/guides/claude-code-youtube) ·
+  [Notion](https://docs.connectonion.com/guides/claude-code-notion) ·
+  [Slack](https://docs.connectonion.com/guides/claude-code-slack) ·
+  [WhatsApp](https://docs.connectonion.com/guides/ai-agent-whatsapp) ·
+  [Telegram](https://docs.connectonion.com/guides/claude-code-telegram) ·
+  [Discord](https://docs.connectonion.com/guides/claude-code-discord) ·
+  [Feishu and Lark](https://docs.connectonion.com/guides/claude-code-feishu) ·
+  [WeChat](https://docs.connectonion.com/guides/claude-code-wechat) ·
+  [Synology NAS](https://docs.connectonion.com/guides/claude-code-synology) ·
+  [Obsidian](https://docs.connectonion.com/guides/claude-code-obsidian) ·
+  [Linear](https://docs.connectonion.com/guides/claude-code-linear) ·
+  [Google Sheets](https://docs.connectonion.com/guides/claude-code-google-sheets) ·
+  [Microsoft Teams](https://docs.connectonion.com/guides/claude-code-microsoft-teams) ·
+  [all guides](https://docs.connectonion.com/guides) ([中文](https://docs.connectonion.com/zh/guides))
+- **By task:** [daily email summary](https://docs.connectonion.com/guides/daily-email-summary-claude-code) ·
+  [meeting notes to Linear issues](https://docs.connectonion.com/guides/meeting-notes-to-linear-issues)
+- **Already using MCP?** [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp), and
+  [call your Codex MCP servers from the terminal](https://docs.connectonion.com/guides/codex-mcp-from-terminal)
+
+If `co` works in your terminal but fails in Codex with a network error, its
+sandbox is blocking it; the Codex guide has the one-line rule that fixes it.
+
 ConnectOnion is also a Python framework for building your own agents on the
 same harness; see the [documentation](https://docs.connectonion.com).
 
@@ -389,6 +449,32 @@ tasks you approved. In the morning every unfinished item in the reader has
 work while you watch the row, Stop and Undo stay one click away, and the result
 opens in place. Replies to people you trust can go on their own through a
 10-minute hold. See [the 1.9.3 notes](docs/releases/1.9.3.md).
+
+## Use with Meta Muse / Muse Code and Manus Cue
+
+These skills require the ConnectOnion CLI (`pip install connectonion`).
+
+**Meta Muse / Muse Code**
+
+Paste a folder link below into Muse chat and ask it to install the skill. Or run the first two commands and the copy command for each skill you want.
+
+```bash
+git clone https://github.com/openonion/connectonion.git
+mkdir -p ~/.muse/skills
+cp -R connectonion/skills/connectonion-cli ~/.muse/skills/
+cp -R connectonion/skills/rem-memory ~/.muse/skills/
+cp -R connectonion/skills/session-handoff ~/.muse/skills/
+cp -R connectonion/skills/wechat-reader ~/.muse/skills/
+```
+
+**Manus Cue**
+
+Go to **Settings → Skills → Add → Import from GitHub** and paste one folder URL at a time. Choose the folder containing `SKILL.md` to avoid “SKILL.md not found in zip file”.
+
+- `connectonion-cli` · <https://github.com/openonion/connectonion/tree/main/skills/connectonion-cli>
+- `rem-memory` · <https://github.com/openonion/connectonion/tree/main/skills/rem-memory>
+- `session-handoff` · <https://github.com/openonion/connectonion/tree/main/skills/session-handoff>
+- `wechat-reader` · <https://github.com/openonion/connectonion/tree/main/skills/wechat-reader>
 
 ## Project
 

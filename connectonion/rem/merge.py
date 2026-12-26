@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .files import Notebook, RemError, archive_path, read_json, state_path, write_json
 from .page_review import prose
+from .source import ABSOLUTE_PATH
 
 ALIASES = "aliases.json"
 PLACEHOLDER = re.compile(r"^(?:- )?Unknown\b")
@@ -168,7 +169,7 @@ def _merged(kept: str, other: str) -> tuple[str, int]:
     for heading, body in sorted(theirs, key=lambda part: part[0] == "Sources"):
         lines = [_renumber(line, offset) for line in body.splitlines() if _meaningful(line)]
         if heading == "Paths":
-            lines = [line for line in lines if line.startswith("- /")]
+            lines = [line for line in lines if re.match("- " + ABSOLUTE_PATH, line)]
         if heading == "Sources":
             defined = [(re.match(r"^\s*(?:- )?\[(W?\d+)\]", line), line) for line in lines]
             lines = [line for match, line in defined if not match or match[1] in used]
@@ -191,7 +192,7 @@ def _merged(kept: str, other: str) -> tuple[str, int]:
         if not any(_meaningful(line) or MAP_LINES.match(line.strip()) for line in mine):
             body = new  # the kept section said only Unknown
         elif heading == "Paths":  # folders first, then the map's counts
-            last = max((i for i, line in enumerate(mine) if line.startswith("- /")), default=-1)
+            last = max((i for i, line in enumerate(mine) if re.match("- " + ABSOLUTE_PATH, line)), default=-1)
             body = mine[:last + 1] + new + mine[last + 1:]
         else:
             # A restored generated block may open another section. Keep the
@@ -263,10 +264,8 @@ def promote_merge(notebook: Notebook, plan: dict) -> dict:
     if old.startswith("projects/"):
         from .project_material import adopt
         adopt(root, old, kept)
-    target = root / plan["aliases"][old]["archived"]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if notebook.path(old).is_file():
-        notebook.path(old).replace(target)
+    if notebook.exists(old):
+        notebook.archive(old, root / plan["aliases"][old]["archived"])
     write_json(state_path(root, ALIASES), plan["aliases"])
     for record, text in plan["relinked"].items():
         notebook.write(record, text)

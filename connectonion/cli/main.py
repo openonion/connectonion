@@ -445,8 +445,12 @@ def host(
         else:
             _show_host_or_fail(_host_target())
             return
+    # The .env host() reads: the project's, which wins over ~/.co/keys.env (#2768).
+    from ..environment import agent_environment
+    from ..project import project_co_dir
+    env = agent_environment(project_co_dir().parent / ".env",
+                            **({"AGENT_PORT": str(port)} if port else {}))
     # install.sh puts co in a uv tool environment the system python cannot import from (#2438).
-    env = {**os.environ, **({"AGENT_PORT": str(port)} if port else {})}
     script = str(agent_file)
     if os.name == "nt":  # Windows' exec spawns a new process and returns the prompt early
         raise typer.Exit(subprocess.call([sys.executable, script], env=env))
@@ -455,43 +459,60 @@ def host(
     os.execve(sys.executable, [sys.executable, script], env)
 
 
-@app.command(epilog="Example:  co deploy  |  co deploy --to prod")
+@app.command(epilog="Example:  co server add prod --ssh ubuntu@203.0.113.10  |  co deploy --to prod")
 def deploy(
-    template: Optional[str] = typer.Option(None, "-t", "--template", help="Create and deploy a template project"),
-    skills: Optional[List[str]] = typer.Option(None, "--skills", help="Skill directory (contains SKILL.md) or directory of skills to bundle into .co/skills/ (repeatable: --skills a --skills b)"),
-    name: Optional[str] = typer.Option(None, "--name", help="Project name for template deploys (default: {template}-agent)"),
+    template: Optional[str] = typer.Option(None, "-t", "--template", help="Retired with ConnectOnion Cloud; use co create, then co deploy --to"),
+    skills: Optional[List[str]] = typer.Option(None, "--skills", help="Retired with ConnectOnion Cloud; put the skill in .co/skills/ and it travels with co deploy --to"),
+    name: Optional[str] = typer.Option(None, "--name", help="Retired with ConnectOnion Cloud; the name comes from .co/host.yaml"),
     to: Optional[str] = typer.Option(None, "--to", help="Deploy onto a server you own (see: co server ls)"),
     own_identity: bool = typer.Option(False, "--own-identity", help="With --to, let the agent mint its own identity instead of deriving it from your recovery phrase — for an agent you are handing to someone else"),
+    new: bool = typer.Option(False, "--new", help="With --to, start a separate agent even when this one already runs on the server from another folder"),
     push_trust_lists: bool = typer.Option(False, "--push-trust-lists", help="With --to, replace the server's .co/whitelist.txt and .co/blocklist.txt with your local copies. Without it the server's lists are kept, since blocks made on the server live there"),
 ):
-    """Deploy to ConnectOnion Cloud, or with --to onto a server you own. Deploys the project in this directory."""
+    """Deploys the project in this directory to your own server: co deploy --to <server>. Add the server first with co server add. ConnectOnion Cloud is retired; there is no hosted deploy."""
     if to:
         # A different destination, not a variant of the same one: this path holds
         # no container and never touches the server's .co/ state.
         if template or skills or name:
             console.print("[red]--to cannot be combined with --template, --skills or --name.[/red]")
-            console.print("[dim]Those belong to the cloud deploy. --to syncs the project you are in.[/dim]")
+            console.print("[dim]Those belonged to ConnectOnion Cloud, which is retired. --to syncs the project you are in.[/dim]")
             raise typer.Exit(2)
         from .commands.deploy_to_server import handle_deploy_to
-        if not handle_deploy_to(server=to, own_identity=own_identity,
+        if not handle_deploy_to(server=to, own_identity=own_identity, new=new,
                                 push_trust_lists=push_trust_lists):
             raise typer.Exit(1)
         return
 
     if own_identity:
         console.print("[red]--own-identity only applies with --to.[/red]")
-        console.print("[dim]A Cloud deploy does not carry an identity you derived.[/dim]")
+        console.print("[dim]Next: co deploy --to <server> --own-identity[/dim]")
+        raise typer.Exit(2)
+    if new:
+        console.print("[red]--new only applies with --to.[/red]")
+        console.print("[dim]Next: co deploy --to <server> --new[/dim]")
         raise typer.Exit(2)
     if push_trust_lists:
         console.print("[red]--push-trust-lists only applies with --to.[/red]")
         console.print("[dim]Next: co deploy --to <server> --push-trust-lists[/dim]")
         raise typer.Exit(2)
 
-    from .commands.deploy_commands import handle_deploy
-    # Every refusal and failure in handle_deploy returns False; 1.8.8b9 dropped
-    # it here, so "Entrypoint not found" exited 0.
-    if handle_deploy(template=template, skills=skills, name=name) is False:
-        raise typer.Exit(1)
+    # ConnectOnion Cloud was retired on 2026-12-21. Say so before anything is
+    # packaged or uploaded: the server only refused at the very end (#4029).
+    from .commands.server_commands import _load as registered_servers
+    unused = [flag for flag, value in (("--template", template), ("--skills", skills), ("--name", name)) if value]
+    console.print("[yellow]ConnectOnion Cloud is retired: we no longer host agents. "
+                  "Deploy to your own server instead.[/yellow]", soft_wrap=True)
+    if unused:
+        console.print(f"[dim]{', '.join(unused)} only worked with Cloud and did nothing here.[/dim]")
+    servers = sorted(registered_servers())
+    if servers:
+        console.print(f"Your servers: {', '.join(servers)}", markup=False)
+        console.print(f"Next: co deploy --to {servers[0] if len(servers) == 1 else '<server>'}", markup=False)
+    else:
+        console.print("  1. Add your server:  co server add prod --ssh you@your-server\n"
+                      "  2. Deploy to it:     co deploy --to prod", markup=False)
+        console.print("Next: co server add prod --ssh you@your-server", markup=False)
+    raise typer.Exit(1)
 
 
 @app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
@@ -506,6 +527,10 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                    help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
          add: bool = typer.Option(False, "--add",
                                   help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
+         transcripts: bool = typer.Option(False, "--transcripts",
+                                          help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
+                                               "on its own. Your organisation's administrator may have to approve it once; "
+                                               "the normal sign-in never asks for it."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -531,9 +556,15 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if add and service != "microsoft":
         print("--add is only supported for Microsoft. Next: co auth microsoft --add")
         raise typer.Exit(2)
+    if transcripts and (service != "microsoft" or core or read_only or add or app_id):
+        print("Use co auth microsoft --transcripts on its own; it adds one permission to your saved sign-in.")
+        raise typer.Exit(2)
     if service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
+    elif service == "microsoft" and transcripts:
+        from .commands.auth_commands import handle_microsoft_transcripts
+        handle_microsoft_transcripts()
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
         handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
@@ -602,7 +633,7 @@ def status(
         help="Show full provider credential values",
     ),
 ):
-    """Show your credit balance, account, credential sources and deployments. Read-only."""
+    """Show your credit balance, account and credential sources. Read-only."""
     from .commands.status_commands import handle_status
     handle_status(reveal=reveal)
 
@@ -795,7 +826,7 @@ class _BrowserCommand(typer.core.TyperCommand):
 
 @app.command(cls=_BrowserCommand,
              context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-             epilog='Example:  co browser go_to example.com  |  co browser "find the pricing page"')
+             epilog='Example:  co browser tab open mytask --who me --for "pricing"  |  co browser -t mytask go_to example.com  |  co browser -t mytask "find the pricing page"')
 def browser(
     headless: Optional[bool] = typer.Option(
         None, "--headless/--no-headless",
@@ -812,10 +843,11 @@ def browser(
 ):
     """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: your installed Chrome (free) unless you choose the WTF Browser, whose sessions are billed.
 
-    Run a function directly (co browser go_to x.com),
-    give a quoted task to the AI agent (co browser "..."), or `co browser help` to list functions.
+    Open your tab once (co browser tab open mytask --who me --for "..."), then run a
+    function directly (co browser -t mytask go_to x.com), give a quoted task to the AI
+    agent (co browser -t mytask "..."), or `co browser help` to list functions.
 
-    Also: -t TAB to target your own tab · tab open|ls|close · status · network ·
+    Every page command needs -t TAB · tab open|ls|close · status · network ·
     cookies · close. Local Chrome data: {history,import} — history lists visits;
     import carries Chrome logins into this browser.
     `co browser help` shows how to use each one."""
@@ -912,7 +944,8 @@ def call(
     if the allow list in its .co/host.yaml permits it:
 
         co call 0x3d40... co status
-        co call --out shot.png 0x3d40... co browser take_screenshot
+        co call 0x3d40... co browser tab open shot --who caller --for "screenshot"
+        co call --out shot.png 0x3d40... co browser -t shot take_screenshot
 
     Type `co`, not a path like `.venv/bin/co`: the default allow list permits
     commands that start with `co `, so the path form is refused.
@@ -1596,6 +1629,11 @@ from .commands.rem_commands import make_rem_app
 app.add_typer(make_rem_app(_typer_app), name="rem",
               short_help="Experimental: co rem — map first, investigate next. Targets 1.9.0.")
 
+from .commands.project_commands import make_project_app
+
+app.add_typer(make_project_app(_typer_app), name="project",
+              short_help="Experimental: REM's projects: where one stands, search, and record progress.")
+
 
 @app.command("wiki", hidden=True, add_help_option=False,
              context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
@@ -1727,7 +1765,7 @@ def trust_list(
 
 @trust_app.command("level", epilog=f"Example:  co trust level {EXAMPLE_ADDRESS}  |  co trust level {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust level {EXAMPLE_ADDRESS} --global")
 def trust_level(
-    address: str = typer.Argument(..., help="Address to check"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the address itself"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1736,9 +1774,23 @@ def trust_level(
     handle_trust_level(address, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("ask", epilog=f'Example:  co trust ask "May I send Mira the demo schedule?" --global  |  co trust ask "Which report?" --option Short --option Long  |  co trust ask "May they read the calendar?" --who {EXAMPLE_ADDRESS} --json')
+def trust_ask(
+    question: str = typer.Argument(..., help="The question, as an agent would put it to you"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    who: Optional[str] = typer.Option(None, "--who", help="Judge it as a request from this address instead of from your own agent"),
+    json_output: bool = typer.Option(False, "--json", help="Print outcome, answer, basis and by as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    from .commands.trust_commands import handle_trust_ask, trust_target
+    handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
+
+
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
-    address: str = typer.Argument(..., help="Full 0x address of the agent to allow, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
     whitelist: bool = typer.Option(False, "-w", "--whitelist", help="Add to whitelist instead of contacts"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
@@ -1750,7 +1802,7 @@ def trust_add(
 
 @trust_app.command("remove", epilog=f"Example:  co trust remove {EXAMPLE_ADDRESS}  |  co trust remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust remove {EXAMPLE_ADDRESS} --global")
 def trust_remove(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1773,7 +1825,7 @@ def trust_block(
 
 @trust_app.command("unblock", epilog=f"Example:  co trust unblock {EXAMPLE_ADDRESS}  |  co trust unblock {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust unblock {EXAMPLE_ADDRESS} --global")
 def trust_unblock(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1801,13 +1853,57 @@ def admin_add(
 
 @admin_app.command("remove", epilog=f"Example:  co trust admin remove {EXAMPLE_ADDRESS}  |  co trust admin remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust admin remove {EXAMPLE_ADDRESS} --global")
 def admin_remove(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
     """Stop an address from commanding your agent. Removes it from .co/admins.txt."""
     from .commands.trust_commands import handle_admin_remove, trust_target
     handle_admin_remove(address, co_dir=trust_target(co_dir, global_))
+
+
+# Phone subcommand group. `co trust phone` (no args) pairs one.
+phone_app = _typer_app(help="Your phones that may answer what this agent asks, with OpenOnion Auth. "
+                            "Bare 'co trust phone' shows a QR code to pair one.",
+                       epilog="Example:  co trust phone --global  |  co trust phone list  |  co trust phone remove 1")
+trust_app.add_typer(phone_app, name="phone")
+
+
+@phone_app.callback(invoke_without_command=True)
+def phone_callback(
+    ctx: typer.Context,
+    wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait until the phone has scanned the code"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Pair a phone: shows a QR code that works once, for ten minutes. Writes .co/phones.json when the phone answers."""
+    if ctx.invoked_subcommand is None:
+        from .commands.phone_commands import handle_phone_pair
+        from .commands.trust_commands import trust_target
+        handle_phone_pair(co_dir=trust_target(co_dir, global_), wait=wait)
+
+
+@phone_app.command("list", epilog="Example:  co trust phone list  |  co trust phone list --global")
+def phone_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the paired phones. Read-only."""
+    from .commands.phone_commands import handle_phone_list
+    from .commands.trust_commands import trust_target
+    handle_phone_list(co_dir=trust_target(co_dir, global_))
+
+
+@phone_app.command("remove", epilog="Example:  co trust phone remove 1  |  co trust phone remove 0x3f5a --global")
+def phone_remove(
+    phone: str = typer.Argument(..., help="Row number from 'co trust phone list', or the start of the phone's address"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Stop a phone from answering. Removes it from .co/phones.json; an open app is cut off within a second."""
+    from .commands.phone_commands import handle_phone_remove
+    from .commands.trust_commands import trust_target
+    handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
 
 
 # SMS command group. `co sms` (no args) shows the inbox without changing state.
@@ -2751,13 +2847,59 @@ app.add_typer(_slack_app, name="slack",
 # iMessage on the Mac co runs on: the local Messages database, read-only, and
 # the Messages app through osascript. Experimental: never run against a real
 # Apple ID, only a fake chat.db and a fake osascript (#1919).
-app.add_typer(
-    _inbox_group("imessage", "Experimental: iMessage on this Mac as an inbox: listen, receive, send, reply. "
-                             "Reads the local Messages database (read-only). Sends through the Messages app "
-                             "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
-                             "then co imessage check. Not yet tested against a real account; report problems "
-                             "at https://github.com/openonion/connectonion/issues"),
-    name="imessage", short_help="Experimental: iMessage on a Mac as an inbox (macOS only).")
+_imessage_app = _inbox_group(
+    "imessage", "Experimental: iMessage on this Mac: read and search your chats (recent, read, search), and an "
+                "inbox: listen, receive, send, reply. "
+                "Reads the local Messages database (read-only). Sends through the Messages app "
+                "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
+                "then co imessage check. Problems? Write to aaron@openonion.ai or open "
+                "https://github.com/openonion/connectonion/issues")
+_IMESSAGE_READ = "Read the history on this Mac"
+_IMESSAGE_WHO = "a phone number, an email, a group's name, or a chat id from `co imessage recent` (quote it: it has semicolons)"
+
+
+@_imessage_app.command("recent", rich_help_panel=_IMESSAGE_READ,
+                       epilog="Example:  co imessage recent  |  co imessage recent -n 50 --json")
+def _imessage_recent(
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many chats, newest first"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """List your recent iMessage and SMS chats on this Mac, newest first: chat id, direct or group, local time, name, last message. Read-only. Unlike `chats`, which lists only what `listen` received."""
+    from .commands.imessage_commands import handle_recent
+    handle_recent(last, json_output)
+
+
+@_imessage_app.command("read", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage read +61412345678  |  co imessage read "Climbing" -n 100  |  '
+                              'co imessage read "iMessage;+;chat123456789" --since 7d --json')
+def _imessage_read(
+    who: str = typer.Argument(..., help="Which chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(30, "--last", "-n", min=1, max=10000, help="How many of the newest messages"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Show one chat's newest messages, oldest first: local time, sender (me is you), text. Read-only; needs no listener and leaves messages unread in Messages. Exits 1 when no chat, or more than one, fits."""
+    from .commands.imessage_commands import handle_read
+    handle_read(who, last, since, json_output)
+
+
+@_imessage_app.command("search", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage search "invoice"  |  '
+                              'co imessage search "invoice" --chat +61412345678 --since 30d  |  co imessage search 合同 --json')
+def _imessage_search(
+    words: str = typer.Argument(..., help="Text to look for, in messages and file names; upper and lower case match"),
+    chat: Optional[str] = typer.Option(None, "--chat", help="Only this chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many matches, newest first"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Find messages that contain your words, across all your chats on this Mac, newest first: local time, chat id, chat name, sender, text. Read-only. Says when some text could not be decoded, and searches only what is on this Mac."""
+    from .commands.imessage_commands import handle_search
+    handle_search(words, chat, last, since, json_output)
+
+
+app.add_typer(_imessage_app, name="imessage",
+              short_help="Experimental: iMessage on a Mac: read and search chats, and an inbox (macOS only).")
 _whatsapp_app = _inbox_group("whatsapp", "WhatsApp as an inbox: listen, receive, send, reply. Sends as your linked account.",
                              writes=True, media=True)
 _whatsapp_groups = _typer_app(
@@ -2983,17 +3125,27 @@ def gmail_callback(ctx: typer.Context, json_output: bool = typer.Option(
 @gmail_app.command("inbox", cls=MailboxCommand,
                    epilog="Example:  co gmail inbox --unread -n 20  |  co gmail inbox --since 7d")
 def gmail_inbox(
-    last: int = typer.Option(10, "--last", "-n", min=1, max=500, help="How many emails to show"),
+    last: Optional[int] = typer.Option(
+        None, "--last", "-n", min=1, max=500,
+        help="Newest N. Defaults to 10; with --since, the whole window.",
+    ),
     unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails"),
     json_output: bool = typer.Option(False, "--json", help="Print JSON with full IDs and the account used"),
     cursor: Optional[str] = typer.Option(None, "--cursor", help="Continuation from the same account, query and limit (15 minute expiry)"),
     since: str = typer.Option(
         None, "--since", metavar="30d|2026-06-01",
-        help="Everything in a window instead of the last -n. Nd/Nw/Nm/Ny or a date.",
+        help=("Everything in a window: Nd/Nw/Nm/Ny or a date. -n still caps it. "
+              "A numbered list holds 500; --json pages 500 at a time (follow next_cursor)."),
     ),
     until: str = typer.Option(None, "--until", help="End of the window; defaults to now"),
 ):
     """List recent inbox emails, numbered for read/reply. Read-only."""
+    if last is None and not since:
+        last = 10
+    elif last is None and (json_output or cursor):
+        # No -n with --since is the whole window (#4048). The JSON envelope
+        # pages, so there it is its largest page, with next_cursor for the rest.
+        last = 500
     if json_output or cursor:
         # The window composes by narrowing the query the envelope already pages
         # through, so the cursor, the cap and `complete` keep the meanings they
@@ -3055,10 +3207,27 @@ def gmail_send(
     bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
     attach: list[str] = typer.Option(None, "--attach", "-a",
                                      help="File to attach (repeat for several)"),
+    at: Optional[str] = typer.Option(None, "--at", help="Send later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
+                                     "This computer sends it, so it goes late if the computer is asleep; "
+                                     "see or take it back with co gmail scheduled and co gmail cancel <id>"),
 ):
-    """Send an email from your Gmail account. Sends immediately, without a preview."""
+    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it."""
     from .commands.gmail_commands import handle_gmail_send
-    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach)
+    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+
+
+@gmail_app.command("scheduled", epilog="Example:  co gmail scheduled")
+def gmail_scheduled():
+    """List emails waiting to be sent by co gmail send --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
+    from .commands.gmail_commands import handle_gmail_scheduled
+    handle_gmail_scheduled()
+
+
+@gmail_app.command("cancel", epilog="Example:  co gmail cancel <id>")
+def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail scheduled")):
+    """Cancel an email scheduled with co gmail send --at. Removes it from this computer's queue, so it is never sent."""
+    from .commands.gmail_commands import handle_gmail_cancel
+    handle_gmail_cancel(job_id)
 
 
 @gmail_app.command("sent", cls=MailboxCommand, epilog="Example:  co gmail sent -n 5")
@@ -3594,6 +3763,15 @@ app.add_typer(wechat_app, name="wechat")
 # Linear (#2049): our own commands on Linear's GraphQL API, with LINEAR_API_KEY.
 from .commands.linear_commands import linear_app
 app.add_typer(linear_app, name="linear")
+# The vault agents may use and never see. Experimental: tested with a made-up
+# Keychain and dialog, never yet with the real ones.
+from .commands.vault_commands import vault_app
+app.add_typer(vault_app, name="vault",
+              short_help="Experimental: sign in with a saved password the agent never sees.")
+# MuJoCo: a robot simulator an agent can work in, one small command at a time.
+from .commands.mujoco_commands import mujoco_app
+app.add_typer(mujoco_app, name="mujoco",
+              short_help="Experimental: move, film and test a robot in the MuJoCo physics simulator.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")
@@ -4224,13 +4402,14 @@ def outlook_folders(
 
 @outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20  |  co outlook inbox --mailbox quotes@example.com --folder Inbox/Quotes --since 1d --json")
 def outlook_inbox(
-    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Newest N. Defaults to 10, or all pages for --folder or --mailbox with --since."),
+    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Newest N. Defaults to 10; with --since, the whole window."),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address (read only)."),
     folder: Optional[str] = typer.Option(None, "--folder", help="Path from co outlook folders, e.g. Inbox/Quotes."),
     unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails"),
     since: str = typer.Option(
         None, "--since", metavar="30d|2026-06-01",
-        help="Everything in a window instead of the last -n. Nd/Nw/Nm/Ny or a date.",
+        help=("Everything in a window: Nd/Nw/Nm/Ny or a date. -n still caps it. "
+              "A numbered list holds 500; --json has no limit."),
     ),
     until: str = typer.Option(None, "--until", help="End of the window; defaults to now"),
     json_output: bool = typer.Option(
@@ -4240,7 +4419,7 @@ def outlook_inbox(
     """List recent emails in your Outlook inbox. Read-only."""
     from .commands.outlook_commands import handle_outlook_inbox
     options = {"mailbox": mailbox, "folder": folder} if mailbox is not None or folder is not None else {}
-    if last is None and not (options and since):
+    if last is None and not since:
         last = 10
     handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
@@ -4526,7 +4705,7 @@ def cli():
         console.print(str(error), markup=False)
         raise SystemExit(1) from None
     except ExperimentError as error:
-        Console(stderr=True, highlight=False).print(str(error), markup=False)
+        Console(stderr=True, highlight=False).print(str(error), markup=False, soft_wrap=True)
         raise SystemExit(1) from None
     except httpx.HTTPError:
         # Uncaught httpx failures (the experimental connectors use it directly); the

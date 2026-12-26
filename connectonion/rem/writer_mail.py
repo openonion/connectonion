@@ -49,8 +49,7 @@ def _citation_levels(root, records, omitted):
         collect(_page_citations(record['path'], record['text']))
     paths = book.list() if records is None else (p for category in omitted for p in book.list(category))
     for path in paths:
-        stat = book.path(path).stat()
-        collect(_file_citations(root, path, (stat.st_ino, stat.st_size, stat.st_ctime_ns, stat.st_mtime_ns)))
+        collect(_file_citations(root, path, book.stamp(path)))
     return levels
 
 
@@ -80,7 +79,7 @@ def _message(row, saved, level, limit, *, sample=False):
             'excerpt': words[:limit], 'truncated': len(words) > limit, 'level': level}
 
 
-def _writer_sources(root, db, draft, level_for, owners):
+def _writer_sources(root, db, draft, level_for, owners, *, preview_only=False):
     row = db.execute('SELECT * FROM messages WHERE id = ? AND thread = ? AND source = ?',
                      (draft['version'], draft['thread'], draft['provider'])).fetchone()
     if row is None or not owners or (row['sender'] or '').casefold() in owners:
@@ -97,6 +96,8 @@ def _writer_sources(root, db, draft, level_for, owners):
     if level is None or draft.get('private') or _level(str(saved)):
         level = 'sensitive'
     original = _message(row, saved, level or 'personal', 16384)
+    if preview_only:
+        return {'original': original}
     from .attachments import attachment_path, attachment_type
     short = sha256(draft["in_reply_to"].encode()).hexdigest()[:12] if draft.get("in_reply_to") else ""
     files = []
@@ -135,7 +136,7 @@ def _examples(root, db, recipient, before, level_for, owners):
     return examples
 
 
-def attach_writer_mail(root: Path, drafts, records=None, omitted=()):
+def attach_writer_mail(root: Path, drafts, records=None, omitted=(), *, preview_only=False):
     prepared = [draft for draft in drafts if draft['status'] == 'prepared']
     if not prepared:
         return
@@ -156,4 +157,4 @@ def attach_writer_mail(root: Path, drafts, records=None, omitted=()):
             return _source_level(levels, row, resolve)
 
         for draft in prepared:
-            draft['writer_mail'] = _writer_sources(root, db, draft, level_for, owners)
+            draft['writer_mail'] = _writer_sources(root, db, draft, level_for, owners, preview_only=preview_only)

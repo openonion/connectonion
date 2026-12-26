@@ -460,6 +460,8 @@ def _logged(root, record, phase, call, quiet=False):
                    evidence=result.get("evidence") or [], report=result.get("report") or "",
                    **{key: result[key] for key in ("hedged_lines", "rounds", "refused_rounds") if result.get(key)})
         run.update({key: result[key] for key in ("mode", "feedback_items", "feedback_deferred") if key in result})
+        if result.get("quick"):
+            run["quick"] = True
         _WRITTEN.append(record)
         # Said, not left to the record: an accepted page had no outcome line (#2044).
         if not quiet:
@@ -608,9 +610,9 @@ def _first_page_skipped(ctx, root, result, *, want, problem, fix, retry, init, r
     if want is False or problem:
         return f"Your page was not written: {_spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)} " \
                "Background updates can write it when enabled."
-    page = Notebook(root).path(owner["record"])
-    status = next((line for line in page.read_text(encoding="utf-8").splitlines()
-                   if line.startswith("Investigation:")), "") if page.is_file() else ""
+    book = Notebook(root)
+    status = next((line for line in book.read(owner["record"]).splitlines()
+                   if line.startswith("Investigation:")), "") if book.exists(owner["record"]) else ""
     if status and "not investigated" not in status:
         return "Your page was already written; scheduled runs handle refreshes. Nothing spent."
     shared = _spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)
@@ -787,12 +789,13 @@ def _first_org_rows(root, cap) -> list[dict]:
     return _capped(rows, cap)
 
 
-def _in_parallel(jobs, *, workers, gate, done):
+def _in_parallel(jobs, *, workers, gate, done, spent=lambda error: ""):
     """Run `jobs` with up to `workers` at once; `gate()` says why not to start the next, or ''.
 
     A refused or failed page does not stop the others. `done(job, outcome)` is
     called in this thread as each one finishes; the jobs it returns join the
-    end of the queue. Returns (outcomes, stopped).
+    end of the queue. `spent(error)` says who ran out of quota, or ''; that stops the
+    queue at this page. Returns (outcomes, stopped).
     """
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
@@ -822,6 +825,9 @@ def _in_parallel(jobs, *, workers, gate, done):
                     "page": job["record"], "mode": job["mode"], "why": str(error)[:300],
                     "outcome": "refused" if "rejected" in str(error) else
                                "nothing_new" if isinstance(error, NothingFound) else "failed"}
+                if outcome["outcome"] == "failed" and not stopped and (who := spent(error)):
+                    stopped = f"{who} ran out of quota"
+                    outcome["quota"] = True
                 if outcome["outcome"] == "failed" and not stopped and not job.get("retried"):
                     # A timeout or a dropped connection under load (1.9.2b2 lost three
                     # pages so): once more, behind the pages still waiting.
@@ -933,11 +939,13 @@ def _first_pages(ctx, root, config, say, gate, *, people, projects, orgs, skills
         return []
 
     from ...rem.investigate import warm_session_windows
+    from ...rem.runner import quota_spent
     from ...rem.service import subscriptions
     if jobs:
         warm_session_windows(root, subscriptions(root))
     try:
-        outcomes, stopped = _in_parallel(jobs, workers=workers, gate=gate, done=done)
+        outcomes, stopped = _in_parallel(jobs, workers=workers, gate=gate, done=done,
+                                         spent=lambda error: quota_spent(error, config))
     finally:
         progress.close()
     if stopped:
@@ -946,10 +954,16 @@ def _first_pages(ctx, root, config, say, gate, *, people, projects, orgs, skills
                    "antigravity": "agy login"}.get(config["runner"], "co auth status")
             say(f"Stopped before the rest: {stopped}. Run {fix}, then retry {_next(ctx, ['init'])}; "
                 "completed pages are retained.")
+        elif "ran out of quota" in stopped:
+            say(f"Stopped before the rest: {stopped}.")
         else:
             say(f"Stopped before the rest: {stopped}. Write them later with "
                 f"{_next(ctx, ['investigate', 'all'])} and {_next(ctx, ['projects', 'write'])}.")
     result = {KEYS[kind]: _kind_result(kind, jobs, outcomes, stopped) for kind, jobs in kinds.items()}
+    if stopped.endswith("ran out of quota"):
+        at = next(outcome["page"] for _, outcome in outcomes if outcome.get("quota"))
+        result["quota_stop"] = {"reason": stopped, "at": at, "pages": len(jobs), "written": sum(
+            outcome["outcome"] in ("accepted", "nothing_new") for job, outcome in outcomes if job["kind"] != "deepen")}
     deepened = [outcome for job, outcome in outcomes if job["kind"] == "deepen" and job["older"]()]
     result["people_deepened"] = {"started": bool(deepened),
                                  "backfilled": sum(future.result() for future in backfill.values()
@@ -986,6 +1000,16 @@ def _skill_jobs(root, rows) -> list[dict]:
         return {"kind": "skills", "record": row["path"], "mode": "full", "row": row,
                 "run": lambda: _investigate_page(root, Notebook(root), row["path"], quiet=True)}
     return [job(row) for row in rows]
+
+
+def _not_finished(ctx, stop, background) -> str:
+    """A first run cut short by quota (#2172): how far it came, where it stopped, and what goes on by itself."""
+    done = stop["written"]
+    nights = ("The nights go on from there by themselves once there is quota again"
+              if background.get("started") else "Nothing goes on by itself yet: background upkeep is off")
+    return (f"Not finished: {stop['reason']} at {stop['at']}. {done} of {stop['pages']} pages investigated "
+            f"({100 * done // max(1, stop['pages'])}%). {nights}. To go on yourself when it is back: "
+            + _next(ctx, ["catchup"]))
 
 
 def _first_tidy(root, say) -> dict:
@@ -1374,7 +1398,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 from ...rem.files import read_json, write_json
                 from ...rem.mail_archive import archive_init
                 previous = read_json(state_path(root, "mail/archive.json"), {})
-                incomplete_scan = any(row.get("source") in ("gmail", "outlook")
+                incomplete_scan = any(row.get("source") in ("gmail", "outlook") and not row.get("later")
                                       for row in result.get("errors", []))
                 if previous and (not clients or incomplete_scan):
                     body_report = {"phase": "previous_preserved", "started": previous.get("started"),
@@ -1387,7 +1411,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 write_json(state_path(root, "map.json"), result)
         finally:
             progress.close()
-        unread = {row.get("source") for row in result.get("errors") or []}
+        # A mailbox whose oldest years are left for the nights is a working mailbox (#2298).
+        failures = [row for row in result.get("errors") or [] if not row.get("later")]
+        unread = {row.get("source") for row in failures}
         subscribe_read_mail(root, [kind for kind in clients if kind not in unread])
         tips = []
         waiting = [name for name, source in sources.items()
@@ -1395,6 +1421,11 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         if waiting:
             tips.append("Skipped " + ", ".join(waiting) + ": waiting for approval; not scanned. Approve with "
                         + _next(ctx, ["init", *init_window, "--yes"]) + ".")
+        from ...rem.mail_history import left_in_words
+        for kind in sorted({row["source"] for row in result.get("errors") or [] if row.get("later")}):
+            why = next(row["error"] for row in result["errors"] if row.get("later") and row["source"] == kind)
+            tips.append(f"{kind.title()}: mail from {left_in_words(root, kind)} is not read yet ({why}). What was read is "
+                        "kept. Nightly upkeep reads on from there; to go on now: " + _next(ctx, ["catchup"]) + ".")
         unsaved = (result.get("mail_archive") or {}).get("failed")
         if unsaved:
             # A cache miss, not a mailbox problem: a real first run lost every
@@ -1441,7 +1472,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         result["translation"] = {"started": False, "reason": translation_skip or
                                  ("Estimate only; no translations started." if estimate_only else
                                   "First run has not reached translation yet.")}
-        if result.get("errors"):
+        if failures:
             retry = ["init", *init_window]
             if mail:
                 retry += [part for kind in mail for part in ("--mail", kind)]
@@ -1564,6 +1595,10 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         if not problem:
             say("Checking access to the selected model before the page queue…")
             access_problem, access_fix = rem_runner.model_access(root, config)
+            if access_problem and (who := rem_runner.quota_spent(access_problem, config)):
+                result["quota_stop"] = {"reason": f"{who} ran out of quota", "at": "the start", "written": 0,
+                                        "pages": total["pages"]}
+                return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
             if access_problem:
                 from datetime import datetime, timezone
                 from uuid import uuid4
@@ -1590,6 +1625,11 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                               investigate_me={"started": True, "outcome": "interrupted"})
                 _interrupted(ctx, retry_me, result)
             except (RemError, rem_runner.RunFailed) as error:
+                if "rejected" not in str(error) and (who := rem_runner.quota_spent(error, config)):
+                    result.update(investigate_me={"started": True, "outcome": "failed", "why": str(error)},
+                                  quota_stop={"reason": f"{who} ran out of quota", "at": "your page", "written": 0,
+                                              "pages": total["pages"]})
+                    return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
                 # One page among the first run's: the others still go on (2026-10-01).
                 result.update(investigation="failed",
                               investigate_me={"started": True, "outcome": "failed", "why": str(error)})
@@ -1612,6 +1652,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
             if result[key].get("reason"):
                 say(result[key]["reason"])
         result["tidy"] = _first_tidy(root, say)
+        if result.get("quota_stop"):
+            result["translation"] = {"started": False, "reason": result["quota_stop"]["reason"] + "; the nights translate."}
+            return (result if ctx.obj["json"] else _init_done(ctx, result)), ["open"]
         result["abstract"] = _first_abstract(root, config, say, result)
         result["translation"] = _first_translation(root, config, say, language=language, reason=translation_skip)
         if result.get("investigation") == "failed":
@@ -1623,6 +1666,9 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         result = run_state.get("result", {})
         incomplete = any((result.get(key) or {}).get("left", 0) for key in KEYS.values())
         failed = bool(response[2]) if len(response) > 2 else False
+        # Out of quota is not a page to repair: the nights are what finishes it, so they start (#2172).
+        stop = result.get("quota_stop")
+        incomplete = incomplete and not stop
         if incomplete and next_step == ["open"]:
             failed_page = next((page for key in KEYS.values()
                                 for page in (result.get(key) or {}).get("pages", [])
@@ -1660,9 +1706,14 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                                             + _next(ctx, ["start", "--yes"]) + " after reviewing its summary.")
             except RemError as error:
                 background = {"started": False, "reason": f"Background upkeep could not start: {error}"}
+        if stop:
+            stop["message"] = _not_finished(ctx, stop, background)
+            next_step = ["open"] if background["started"] else ["catchup"]
         if isinstance(value, dict):
             value["background"] = background
         else:
+            if stop:
+                value = stop["message"] + "\n" + value
             detail = (f"Background upkeep: scheduled ({_scheduler_name(background)})." if background["started"] else
                       "Background upkeep: " + background["reason"])
             value += "\n" + detail
@@ -2397,6 +2448,9 @@ def make_rem_app(factory):
                                     "name. Run `co rem init --name \"Your Name\"`")
                 category = page.split("/")[0]
             elif not record.endswith(".md"):
+                from ...rem.mail_store import cited, written_out
+                if mail := cited(root, record):
+                    return written_out(mail), ["list"]
                 page = _resolve_page(Notebook(root), record)
                 category = page.split("/")[0]
             from ...rem.merge import resolve
@@ -2407,9 +2461,14 @@ def make_rem_app(factory):
     @rem.command("search", cls=V("co rem search"))
     def search_records(ctx: typer.Context, query: str = typer.Argument(...),
                        within: str = typer.Option("", "--in"),
-                       old_type: str = typer.Option("", "--type")):
+                       old_type: str = typer.Option("", "--type"),
+                       mail: bool = typer.Option(False, "--mail")):
         from ...rem.files import Notebook
         def operation(root):
+            if mail:
+                from ...rem.mail_store import search
+                found = search(root, query)
+                return found, ["show", found[0]["source"]] if found else ["list"]
             found = Notebook(root).search(query, within or old_type)
             return found, ["show", found[0]["record"]] if found else ["list"]
         _handle(ctx, operation, ["list"])
@@ -2647,9 +2706,10 @@ def make_rem_app(factory):
     from rich.markup import escape
 
     def native_text(value):
+        outputs = "\n".join(value.get("candidates") or [value.get("candidate") or ""])
         # 1200: an audit refusal carries up to three findings under its first line (#3083).
         repair = (f"Refused: {value['reason'][:1200]}\nFix: {value['fix']} — \"Required corrections\" first"
-                  + f"\nEdit: {value['candidate']}\nSubmit: {value['submit']}") if value.get("fix") else ""
+                  + f"\nEdit: {outputs}\nSubmit: {value['submit']}") if value.get("fix") else ""
         if value.get("outcome") == "refused":
             if value.get("stage") == "claim-audit":
                 return (f"Stage: claim-audit\n{value['audit_progress']}\n{value['reason']}"
@@ -2664,7 +2724,7 @@ def make_rem_app(factory):
             reason = "\n" + value['reason'] if value.get('reason') else ""
             return (f"Task: {value['id']}\nStage: {value['stage']}\nWorkspace: {value['material']}"
                     + progress + reason
-                    + f"\nWrite: {value['candidate']}\nSubmit: {value['submit']}"
+                    + f"\nWrite: {outputs}\nSubmit: {value['submit']}"
                     + f"\nInstructions: {Path(value['material']) / 'instructions.md'} ({lines} lines)" + notices)
         parked = [f"Parked {row['record'] or 'a task'}: {row['reason'].removeprefix('parked: ')}"
                   + (f" (candidate kept at {row['candidate']})"
@@ -2702,7 +2762,11 @@ def make_rem_app(factory):
 
         def wechat_text(value):
             count = value.get('wechat', 0)
-            return f" · {count} new WeChat message{'s' if count != 1 else ''}" if count or show_wechat else ''
+            pages = value.get('wechat_summaries', [])
+            if count or show_wechat or pages:
+                return (f" · {count} new WeChat message{'s' if count != 1 else ''}"
+                        f" · {len(pages)} {'page' if len(pages) == 1 else 'pages'} updated with WeChat citations")
+            return ''
 
         def written_text(value):
             """Decision pages are among the pages written: "81 pages written · 66 decisions written" read as 147."""
@@ -2756,8 +2820,10 @@ def make_rem_app(factory):
             where = kept or (f"{'candidate' if count == 1 else 'first candidate'} kept at {candidate}"
                              if candidate else 'no candidate is kept')
             named = f"{rows[0]['record'] or 'a task'}: " if count == 1 else ''
+            actions = ''.join(f" · {row['record']} held, retry with {row['recovery']}"
+                              for row in rows if row.get('recovery'))
             return (f" · {count} {'page' if count == 1 else 'pages'} parked "
-                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)")
+                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)" + actions)
 
         def shares_text(row):
             from ...rem.native_round import shares_in_words
@@ -2766,6 +2832,8 @@ def make_rem_app(factory):
 
         def left_text(row):
             left = row.get('translations_waiting')
+            if left and row.get('translation_limit_reached') is False:
+                return f" ({left} still waiting)"
             return f" ({left} wait for the next round: limits.translations_per_round)" if left else ''
 
         def tags_left(row):
@@ -2775,6 +2843,9 @@ def make_rem_app(factory):
         def progress(number, row):
             from ...rem.fetch_stalls import NAMES, PHRASES
             _WRITTEN.extend(row['changed'])
+            for page in row['parked']:
+                if isinstance(page.get('recovery'), list):
+                    page['recovery'] = _next(ctx, page['recovery'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
                 if row.get('review_waiting'):
@@ -3542,10 +3613,15 @@ def make_rem_app(factory):
         write_decisions(ctx, rounds, _handle, _WRITTEN)
 
     @rem.command("capture", cls=V("co rem capture"))
-    def capture_session(ctx: typer.Context, transcript: Path, source: str = typer.Option(..., "--source")):
-        from ...rem.capture import capture
-        _handle(ctx, lambda root: (capture(root, transcript.expanduser().resolve(), source),
-                                  ["sync", "--dry-run"]), ["status"])
+    def capture_session(ctx: typer.Context, transcript: Optional[Path] = typer.Argument(None),
+                        source: str = typer.Option(..., "--source")):
+        from ...rem.capture import capture, read_hook
+
+        def operation(root):
+            # No FILE: run as a PreCompact / PostCompact / SessionEnd hook, which names it on stdin.
+            path, trigger = (transcript.expanduser().resolve(), None) if transcript else read_hook(sys.stdin.read())
+            return capture(root, path, source, trigger=trigger), ["sync", "--dry-run"]
+        _handle(ctx, operation, ["status"])
 
     # ------------------- Project pages from the user's own messages (#1943)
     from .rem_projects import add_projects_app

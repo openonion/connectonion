@@ -240,7 +240,7 @@ def _knowledge(notebook, knowledge_rows, write):
     out = {"create": [], "merge": [], "known": 0, "skip": 0}
     for row in knowledge_rows:
         record = _record("knowledge", row["name"], row["name"])
-        if notebook.path(record).is_file():
+        if notebook.exists(record):
             out["known"] += 1
             continue
         out["create"].append(record)

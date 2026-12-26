@@ -80,7 +80,7 @@ glob, grep, bash, plan mode, a todo list, background tasks, subagents, skills, a
 credits, DuckDuckGo when out). Interactive browsing is via bash calling `co browser`. Email is **not** a wired tool
 on this agent — it is a separate CLI path (§3).
 
-**Default model** for `co ai` is `co/gemini-4-hydrogen`, sourced from the shared
+**Default model** for `co ai` is `co/gemini-3.6-flash`, sourced from the shared
 `core.usage.DEFAULT_MODEL` constant used by the CLI, `Agent()`, `llm_do()`,
 transcription, and project templates. Gemini 3.7 stays selectable as an explicit
 rollback; OpenAI and Anthropic remain selectable and are never chosen as a silent
@@ -139,7 +139,7 @@ answer to "do I have to buy into all of this?" is that you do not.
 
 | Command | What it does |
 |---|---|
-| `co browser` | a persistent daemon owning **one real browser**. Log in by hand once — including 2FA — and every later command reuses that session. ~40 operations: click, type, upload, extract a table, screenshot, run a script. `co browser "…"` puts an LLM on the same live browser (`cli/commands/browser_commands.py:20-40`, `useful_tools/browser_tools/browser.py`) |
+| `co browser` | a persistent daemon owning **one real browser**. Log in by hand once — including 2FA — and every later command reuses that session. ~40 operations: click, type, upload, extract a table, screenshot, run a script. `co browser -t <tab> "…"` puts an LLM on the same live browser (`cli/commands/browser_commands.py:20-40`, `useful_tools/browser_tools/browser.py`) |
 | `co gmail` | inbox, read, reply, send, sent, search (`cli/main.py:498-569`) |
 | `co outlook` | mail plus contacts, deferred and scheduled send |
 | `co gdrive` | list, search, get, put, rm |
@@ -242,12 +242,11 @@ managed-key balance and **all local and public IP endpoints**, unless you pass
 1.7 client, or an older host — which still gets a bare link, so a session is only as
 private as its older side.
 
-**`co deploy`** packages git-tracked files, ships `.env` separately as secrets, POSTs
-to `https://oo.openonion.ai/api/v1/deploy`, polls, and prints the agent URL and
-container logs (`cli/commands/deploy_commands.py:250-474`). Requires `.co/host.yaml`,
-a DNS-safe name, an entrypoint containing a `host(...)` call, and `co auth`.
-**Limit: cloud only.** There is no `--to <server>` flag and no self-host automation —
-self-hosting means running `host()` yourself.
+**`co deploy --to <server>`** syncs the project to a server you registered with
+`co server add`, ships `.env` separately as secrets, and runs the agent as a systemd
+service that keeps its address and logs across deploys (`cli/commands/deploy_to_server.py`).
+**Limit: your own server only.** ConnectOnion Cloud, the hosted deploy, was retired on
+2026-12-21; `co deploy` without `--to` says so and stops.
 
 **Your logs are files.** `.co/logs/{agent}.log` plain text, and `.co/evals/{slug}.yaml`
 per unique input with tokens, cost, duration and the full message array

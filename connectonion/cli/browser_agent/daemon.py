@@ -52,7 +52,8 @@ from connectonion.network.oip.framing import (
 
 from connectonion._version import __version__ as DAEMON_CO_VERSION
 
-from . import transport
+from connectonion import _browser_preparation as preparation
+from . import transport, vault_fill
 from .artifacts import ArtifactStager, StagedArtifact
 
 
@@ -206,6 +207,11 @@ def _driver_error_text(verb: str, exc: BaseException, tab) -> str | None:
     text = _DRIVER_API_PREFIX.sub("", text.splitlines()[0] if text else "")
     flag = "" if tab is None else f" -t {shlex.quote(str(tab))}"
     if name == "TimeoutError":
+        if verb == "go_to":
+            # A big page can need more than the default 30 seconds (#2884).
+            return (f"{verb} timed out: {text or 'no answer'}\n"
+                    f"Next: retry, giving a big page longer: co browser{flag} go_to <url> --timeout 120; "
+                    f"co browser{flag} get_current_url shows where the tab is")
         return (f"{verb} timed out: {text or 'no answer'}\n"
                 f"Next: retry; co browser{flag} get_current_url shows where the tab is")
     if verb in ("run_page_script", "run_frame_script"):
@@ -312,6 +318,11 @@ REPLY_TIMEOUT = 120.0
 # A command whose own --timeout is longer gets that plus OPERATION_MARGIN.
 OPERATION_TIMEOUT = 120.0
 OPERATION_MARGIN = 15.0
+# How long the tab board of a browser that died is kept for the next daemon.
+# Past this, nobody is coming back for those tabs (#2884).
+KEPT_TABS_FOR = 600.0
+_KEPT_TAB_FIELDS = ("who", "purpose", "opened_by", "opened_at", "caller",
+                    "claim_at", "needs_until", "hours")
 # How long a cancelled command gets to unwind before its caller is answered
 # anyway. Cleanup can shield itself from cancellation; the answer cannot wait.
 CANCEL_GRACE = 5.0
@@ -441,6 +452,58 @@ def _held_by_other(meta, caller: str) -> bool:
     if _declared_hold(meta):
         return True  # inside the window its owner asked for
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
+
+
+# What _parse_envelope reports as the tab of a plain-line (pre-envelope) client.
+_OLD_CLIENT_TAB = object()
+
+# Commands that act on the browser as a whole, not on one tab's page. Every
+# other command names its tab with -t (#2297): with several agents on one
+# browser, an unnamed command cannot be told apart from anyone else's.
+_BROWSER_WIDE_VERBS = frozenset({"open_browser", "list_pages", "help"})
+
+
+def _browser_wide(verb: str, tokens) -> bool:
+    """True when this command needs no tab: it acts on the browser as a whole."""
+    if verb in _BROWSER_WIDE_VERBS:
+        return True
+    return verb == "cookies" and "--all" in tokens
+
+
+def _owner_of(meta) -> str:
+    """Who opened (or has since taken over) this tab: its identity for the guard."""
+    return meta.get("caller") or meta.get("opened_by") or ""
+
+
+def _acting_as(meta, caller: str) -> str:
+    """The identity a command on this tab acts as (#2297).
+
+    Each `co browser` call is its own process and carries a name only when
+    CO_WHO is set. The tab name is what an agent repeats on every command, so
+    a command with -t X and no name acts for X's opener; a command that does
+    carry a name keeps it, and a name other than the opener's is refused.
+    """
+    return caller or _owner_of(meta)
+
+
+def _name_your_tab(verb: str, tokens) -> str:
+    """The refusal for a page command with no -t: one ready command, then the retry."""
+    rest = shlex.join(tokens)
+    return (
+        "Name your tab first: every agent on this browser works in a tab of its own,\n"
+        "the main tab included, so two agents never drive one page.\n"
+        "  1. co browser tab open my-tab --who <your-name> --for \"<what you are doing>\"\n"
+        f"  2. co browser -t my-tab {rest}\n"
+        "Add -t my-tab to every command, including quoted tasks; close it when done:\n"
+        "  co browser tab close my-tab"
+    )
+
+
+_OLD_CLIENT = (
+    "This co is too old to name a tab, and every page command now needs one (#2297).\n"
+    "Upgrade co, then run the command again:\n"
+    "  pip install -U connectonion"
+)
 
 
 def _macos_session() -> str:
@@ -585,7 +648,8 @@ class BrowserDaemon:
         (a caller or tab name can hold any character without breaking shlex). A plain
         line (old client) is accepted as an anonymous request for the main tab."""
         if not raw.startswith("{"):
-            return "", "", None, raw, False, self.engine_mode
+            # An old client: it cannot send a tab name, so it gets no tab.
+            return "", "", _OLD_CLIENT_TAB, raw, False, self.engine_mode
         req = json.loads(raw)
         tab = req.get("tab")
         return (
@@ -739,13 +803,24 @@ class BrowserDaemon:
         """
         request_id = request_id or uuid.uuid4().hex
         operations = self.__dict__.setdefault("_operations", {})  # tests may use __new__
-        work = asyncio.ensure_future(self._dispatch_unbounded(
-            raw, artifact_stager=artifact_stager, request_id=request_id,
-        ))
+        # Only the task doing its own paid preparation gets that time back.
+        clock = preparation.Preparation()
+        token = preparation.current.set(clock)
+        try:
+            work = asyncio.ensure_future(self._dispatch_unbounded(
+                raw, artifact_stager=artifact_stager, request_id=request_id,
+            ))
+        finally:
+            preparation.current.reset(token)
         operations[request_id] = work
         deadline = self._deadline_for(raw)
         try:
             done, _ = await asyncio.wait({work}, timeout=deadline)
+            granted = 0.0
+            while not done and (extra := clock.elapsed() - granted) > 0:
+                granted += extra
+                deadline += extra
+                done, _ = await asyncio.wait({work}, timeout=extra)
         except asyncio.CancelledError:
             await self._abandon(work)
             raise
@@ -822,7 +897,7 @@ class BrowserDaemon:
                 f"or start over: co browser close"
             )
         if (
-            verb in {"go_to", "newtab", "open_browser"}
+            verb in preparation.LAUNCH_VERBS
             and getattr(self.browser, "_engine_mode", None) == "onion"
             and self.browser.browser is None
         ):
@@ -891,6 +966,9 @@ class BrowserDaemon:
         ):
             return False, "EGRESS_GATEWAY_UNAVAILABLE"
         verb = tokens[0]
+        old_client = tab is _OLD_CLIENT_TAB
+        if old_client:
+            tab = None
         if not _engine_agnostic(verb, tokens):
             conflict = await self._engine_conflict(requested_engine)
             if conflict is not None:
@@ -938,14 +1016,20 @@ class BrowserDaemon:
         # unknown verb BEFORE the claim, or a typo would hold the tab for GUARD_WINDOW.
         if verb == "do":
             return 2, (
-                'The do verb was removed. Upgrade this client and run: co browser "<instruction>"'
+                'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
-        if not _is_verb(self.browser, verb):
+        if verb == vault_fill.VERB and self._remote_egress:
+            return False, vault_fill.OWN_BROWSER_ONLY
+        if verb != vault_fill.VERB and not _is_verb(self.browser, verb):
             return False, (
                 f"unknown command: {verb}\n"
                 f"Run 'co browser help' to list functions, or "
-                f"'co browser \"<instruction>\"' for natural language."
+                f"'co browser -t <tab> \"<instruction>\"' for natural language."
             )
+
+        # A page command must name its tab (#2297): the main tab is no exception.
+        if session is None and not _browser_wide(verb, tokens):
+            return 2, (_OLD_CLIENT if old_client else _name_your_tab(verb, tokens))
 
         # Every page-driving command (and a targeted close) claims its tab: a DIFFERENT
         # agent mid-task there fails loudly (exit 4) and is taught the tab lifecycle —
@@ -955,9 +1039,16 @@ class BrowserDaemon:
         request_id = request_id or uuid.uuid4().hex
         async with self._registry_lock:
             meta = self._register_tab(session, caller)
-            if _held_by_other(meta, caller):
-                return 4, self._tab_busy(session, meta)
-            self._stamp_claim(meta, caller, line)
+            if session is not None:
+                caller = _acting_as(meta, caller)
+                if _held_by_other(meta, caller):
+                    return 4, self._tab_busy(session, meta)
+                self._stamp_claim(meta, caller, line)
+            else:
+                # Only a browser-wide command gets here without a tab (#2297). It
+                # drives no page, so it claims nothing: a second agent's
+                # `list_pages` is not "tab 'main' is in use".
+                meta["last_line"], meta["last_at"] = line, time.time()
             meta.setdefault("active_requests", {})[request_id] = {
                 "caller": caller,
                 "line": line,
@@ -965,6 +1056,8 @@ class BrowserDaemon:
             }
             self.last_command = {"line": line, "at": time.time()}
         try:
+            if verb == vault_fill.VERB:
+                return await vault_fill.run(self.browser, tokens[1:], meta)
             ok, payload = await self._call_verb_async(
                 verb,
                 tokens[1:],
@@ -972,7 +1065,8 @@ class BrowserDaemon:
                 artifact_stager=artifact_stager,
                 request_id=request_id,
             )
-            return _result_code(verb, payload, tab) if ok is True else (ok, payload)
+            ok, payload = _result_code(verb, payload, tab) if ok is True else (ok, payload)
+            return ok, self._with_reopen_note(session, payload)
         finally:
             async with self._registry_lock:
                 active = meta.get("active_requests")
@@ -980,6 +1074,89 @@ class BrowserDaemon:
                     active.pop(request_id, None)
                     if not active:
                         meta.pop("active_requests", None)
+
+    def _with_reopen_note(self, key, payload):
+        """The reply, carrying the note about a tab whose page was reopened (#2884).
+
+        The tab's page was recreated -- its browser restarted, or it sat idle
+        and was closed to save memory -- and reopened by address. Whoever
+        drives the tab is told once, on this reply, that in-page state (form
+        input, scroll position, script state) did not come back.
+        """
+        take = getattr(self.browser, "_take_reopen_note", None)
+        note = take(key) if callable(take) else None
+        if not note:
+            return payload
+        if not isinstance(payload, str) or payload.startswith("data:image/"):
+            # An image or a file: no room for words. The next reply says it.
+            self.browser._reopen_notes[key] = note
+            return payload
+        return f"{transport.NOTE_MARK}{note}{transport.NOTE_MARK}{payload}"
+
+    def _save_tabs_for_restart(self) -> None:
+        """Keep the tab board of a browser that died, for the daemon after this one.
+
+        A dead browser stops this daemon, and the next command starts a new
+        one. Each agent's tab used to be gone with it ("no tab named ..."), so
+        an agent mid-task lost its place for something it did not do (#2884).
+        The board and each tab's address go in a file only this user can
+        read; the next daemon takes them back and reopens each tab at its
+        address on that tab's next command.
+        """
+        if self._remote_egress or self.browser is None:
+            return
+        ended = getattr(self.browser, "_paid_session_ended", None)
+        if callable(ended) and ended():
+            return  # "its tabs went with it" is what the caller was told
+        keep = getattr(self.browser, "_keep_tabs_through_restart", None)
+        if not callable(keep):
+            return
+        tabs = []
+        for key, (meta, url) in keep().items():
+            entry = {"name": _tab_label(key), "url": url}
+            for field in _KEPT_TAB_FIELDS:
+                value = meta.get(field)
+                if isinstance(value, datetime):
+                    value = value.isoformat()
+                if isinstance(value, (str, int, float)):
+                    entry[field] = value
+            tabs.append(entry)
+        if not tabs:
+            return
+        path = Path(transport.tabs_path(self.sock_path))
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"saved_at": time.time(), "tabs": tabs}, handle)
+
+    def _adopt_saved_tabs(self) -> None:
+        """Take back the tabs a daemon whose browser died left behind (#2884)."""
+        path = Path(transport.tabs_path(self.sock_path))
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        finally:
+            with contextlib.suppress(OSError):
+                path.unlink()
+        adopt = getattr(self.browser, "_adopt_tabs_after_restart", None)
+        if self._remote_egress or not callable(adopt) or not isinstance(saved, dict):
+            return
+        if time.time() - float(saved.get("saved_at") or 0) > KEPT_TABS_FOR:
+            return
+        kept = {}
+        for entry in saved.get("tabs") or []:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                continue
+            meta = {field: entry[field] for field in _KEPT_TAB_FIELDS if field in entry}
+            opened = meta.get("opened_at")
+            try:
+                meta["opened_at"] = datetime.fromisoformat(opened)
+            except (TypeError, ValueError):
+                meta["opened_at"] = datetime.now()
+            kept[_key(entry["name"])] = (meta, str(entry.get("url") or ""))
+        adopt(kept)
 
     def _register_tab(self, key, caller: str) -> dict:
         """Return the tab's board entry, creating the shared main tab's on first use.
@@ -1206,7 +1383,7 @@ class BrowserDaemon:
         else:
             open_state = "open" if alive else "not open"
         headless = str(getattr(self.browser, "_headless", False)).lower()
-        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab>; bare = main)"]
+        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab> on every page command)"]
         stale = _stale_daemon_note()
         lines.append(f"Daemon: pid {os.getpid()} · co {DAEMON_CO_VERSION}"
                      + ("" if stale is None else f"\n⚠ {stale}"))
@@ -1244,6 +1421,10 @@ class BrowserDaemon:
             if engine.get("paid_session_id")
             else ""
         )
+        preparing = (engine["requested_engine"] == "onion"
+                     and getattr(self.browser, "_preparing_engine", False))
+        if preparing:
+            engine = dict(engine, resolved_engine="preparing", reason="preparing_wtf")
         lines.append(
             "Engine: "
             f"requested={engine['requested_engine']} · "
@@ -1273,7 +1454,7 @@ class BrowserDaemon:
         # while every page was served by a Chromium under .onionwright/runtimes,
         # which is the wrong answer to the one question this line exists for.
         binary = engine.get("executable")
-        if not binary:
+        if not binary and not preparing:
             try:
                 # The fallback starts Patchright's synchronous driver. Running it
                 # on this event loop raises and falsely reports Chromium missing.
@@ -1282,12 +1463,14 @@ class BrowserDaemon:
                 )
             except Exception:
                 binary = None  # status is what you run when things are broken
-        lines.append(f"Browser binary: ✓ {binary}" if binary else
-                     "Browser binary: ✗ none installed — run: patchright install chromium")
-        # The runtime above is the copy co launches. The one a person double-clicks
-        # is a second copy in /Applications, and until #2932 nothing kept it current.
+        if preparing:
+            lines.append("Browser binary: Preparing WTF Browser. A first download can take several minutes.")
+        else:
+            lines.append(f"Browser binary: ✓ {binary}" if binary else
+                         "Browser binary: ✗ none installed — run: patchright install chromium")
         app_line = browser_engine.applications_app_line(
-            engine.get("executable"), browser_engine.APPLICATIONS
+            engine.get("executable"), browser_engine.APPLICATIONS,
+            running=alive is True and not preparing,
         )
         if app_line:
             lines.append(app_line)
@@ -1383,27 +1566,43 @@ class BrowserDaemon:
             elif not tok.startswith("-") and not name:
                 name = tok
             i += 1
+        if not who.strip() or not purpose.strip():
+            # Both are required (#2297): --who is how other agents see whose tab
+            # it is, and the guard keeps them out of it; --for says what it is for.
+            shown = name or "my-tab"
+            return 2, (
+                "tab open needs --who and --for, so other agents on this browser see\n"
+                "whose tab it is and what it is for:\n"
+                f"  co browser tab open {shown} --who <your-name> --for \"<what you are doing>\""
+            )
+        # The opener's identity for the guard: the CO_WHO it sent, else --who.
+        opener = caller or who.strip()
         if not name:  # auto-name only when none given; guarantee it is fresh
             while f"t-{self._next_tab}" in self.browser._tab_meta:
                 self._next_tab += 1
             name = f"t-{self._next_tab}"
             self._next_tab += 1
         if _key(name) is None:
-            return 2, "'main' is the shared default tab — it always exists; just run commands without -t."
+            return 2, (
+                "'main' is not a tab you can open: every agent names a tab of its own.\n"
+                f"  co browser tab open my-tab --who {who.strip()} --for {shlex.quote(purpose.strip())}"
+            )
         existing = self.browser._tab_meta.get(name)
         if existing is not None:
-            if not _held_by_other(existing, caller):
+            if not _held_by_other(existing, opener):
                 # yours, or the previous owner's claim has expired → (re)claim the name
-                existing.update(who=who or caller or name, purpose=purpose or existing.get("purpose") or name,
-                                caller=caller, claim_at=time.time() if caller else 0,
+                existing.update(who=who, purpose=purpose,
+                                caller=opener, claim_at=time.time(),
                                 needs_until=time.time() + _parse_duration(needs) if needs else 0)
+                if existing.get("opened_by") != opener:
+                    existing["opened_by"] = opener
                 return True, name
             # A DIFFERENT agent is mid-task under this name: sharing would collide.
-            return 4, self._tab_busy(name, existing) + "\n\nor pick a different name for your own tab."
+            return 4, self._tab_busy(name, existing, who=who, purpose=purpose)
         self.browser._tab_meta[name] = {
-            "who": who or caller or name, "purpose": purpose or name,
-            "opened_by": caller or "",
-            "opened_at": datetime.now(), "caller": caller, "claim_at": time.time() if caller else 0,
+            "who": who, "purpose": purpose,
+            "opened_by": opener,
+            "opened_at": datetime.now(), "caller": opener, "claim_at": time.time(),
             # How long the opener says it needs the tab. Other agents leave it
             # alone until then, and may clean it up afterwards.
             "needs_until": time.time() + _parse_duration(needs) if needs else 0,
@@ -1423,9 +1622,9 @@ class BrowserDaemon:
             "Without it, 120s of silence is enough for another agent to take the tab."
         )
 
-    def _tab_busy(self, key, meta) -> str:
+    def _tab_busy(self, key, meta, who: str = "", purpose: str = "") -> str:
         """Error-as-documentation: another agent owns this tab right now — get your own."""
-        who = meta.get("who") or meta.get("caller") or "someone"
+        holder = meta.get("who") or meta.get("caller") or "someone"
         ago = _ago(time.time() - (meta.get("claim_at") or meta.get("last_at") or time.time()))
         left = _declared_hold(meta)
         window = (f" · declared for {_fmt_duration(left)} more" if left
@@ -1434,15 +1633,26 @@ class BrowserDaemon:
         # made `"go_to 'data:…'"`, and a tab opened but not yet used showed `last: ""`.
         last = _short_line(meta.get("last_line") or "")
         doing = f"last: {last} · {ago}" if last else f"claimed {ago}, no command yet"
+        mine = self._free_name(f"{_tab_label(key)}-{who}" if who else "my-tab")
+        who_arg = shlex.quote(who) if who else "<your-name>"
+        for_arg = shlex.quote(purpose) if purpose else '"<what you are doing>"'
         return (
-            f"tab '{_tab_label(key)}' is in use by {who} — {doing}{window}\n\n"
+            f"tab '{_tab_label(key)}' is in use by {holder} — {doing}{window}\n\n"
             f"You are a second agent on this browser. Two agents cannot share one tab.\n"
             f"Run your task in your own tab — three commands:\n"
-            f"  1. co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n"
-            f"  2. co browser -t <name> <verb> [args]      # add -t <name> to EVERY command, including quoted tasks\n"
-            f"  3. co browser tab close <name>             # when your task is done\n\n"
+            f"  1. co browser tab open {mine} --who {who_arg} --for {for_arg}\n"
+            f"  2. co browser -t {mine} <verb> [args]      # add -t {mine} to EVERY command, including quoted tasks\n"
+            f"  3. co browser tab close {mine}             # when your task is done\n\n"
             f"see who owns what:  co browser tab ls"
         )
+
+    def _free_name(self, base: str) -> str:
+        """A tab name nobody holds, for a ready-to-run command."""
+        base = re.sub(r"[^A-Za-z0-9_.-]+", "-", base).strip("-") or "my-tab"
+        name, n = base, 2
+        while name in self.browser._tab_meta:
+            name, n = f"{base}-{n}", n + 1
+        return name
 
     async def _reap_abandoned_tabs(self) -> None:
         """Close tabs whose opener never came back. Runs before tab listings.
@@ -1554,10 +1764,43 @@ class BrowserDaemon:
             return asyncio.run(self._closetab_async(args, caller))
         raise RuntimeError("await _closetab_async() inside an event loop")
 
+    async def _close_task_async(self, args, caller: str) -> tuple:
+        """`tab close --for "<purpose>" [--who <agent>]`: every tab one agent opened for one task."""
+        flags = {"--for": "", "--who": ""}
+        words = iter(args)
+        for word in words:
+            flag, given, value = word.partition("=")
+            if flag not in flags:
+                return 2, ('usage: co browser tab close <tab>\n'
+                           '   or: co browser tab close --for "<purpose>" [--who <agent>]   every tab of one task')
+            flags[flag] = value if given else next(words, "")
+        purpose, who = flags["--for"], flags["--who"] or caller
+        tabs = {key: meta for key, meta in self.browser._tab_meta.items()
+                if key is not None and meta.get("purpose") == purpose
+                and (not who or who in (meta.get("opened_by"), meta.get("who")))}
+        if not tabs:
+            return 3, (f"{who or 'nobody'} has no tab open for {purpose!r} — nothing to close.\n"
+                       f"Next: co browser tab ls   (who has which tab, and for what)")
+        owners = sorted({meta.get("who") for meta in tabs.values()})
+        if len(owners) > 1:
+            # Two agents can be on the same task. Each closes its own half.
+            return 2, (f"{', '.join(owners)} each have tabs for {purpose!r}. Say whose to close:\n"
+                       f"  co browser tab close --for {shlex.quote(purpose)} --who {shlex.quote(owners[0])}")
+        for name, meta in tabs.items():
+            # --who names the opener, so it acts for them where CO_WHO is not set.
+            # A tab another agent has since taken over is still refused.
+            acting = caller or (who and meta.get("opened_by") or "")
+            ok, message = await self._closetab_async([name], acting)
+            if ok is not True:
+                return ok, message
+        return True, f"Closed {len(tabs)} tab(s) for {purpose!r}: {', '.join(tabs)}"
+
     async def _closetab_async(self, args, caller: str = "") -> tuple:
         """Close one tab atomically with respect to claim admission."""
         if not args:
             return 2, "usage: co browser tab close <tab>   (a name from `co browser tab ls`)"
+        if args[0].startswith("--"):
+            return await self._close_task_async(args, caller)
         target = args[0]
         key = _key(target)
         async with self._registry_lock:
@@ -1573,6 +1816,8 @@ class BrowserDaemon:
             # passed — every agent here is cooperative, and a declaration that
             # elapsed with the tab still open means its owner is gone, not busy.
             # Before that, refuse: 120s of silence is not evidence a task ended.
+            if meta and key is not None:
+                caller = _acting_as(meta, caller)
             if meta and _held_by_other(meta, caller):
                 return 4, self._tab_busy(key, meta)
             # What the person typed, not the legacy verb it is routed through.
@@ -1601,6 +1846,7 @@ class BrowserDaemon:
             # daemon that actually owns the socket.
             self._bind()
             await self._prepare_runtime()
+            self._adopt_saved_tabs()
             atexit.register(self._cleanup)
             if threading.current_thread() is threading.main_thread():
                 with contextlib.suppress(NotImplementedError, RuntimeError):
@@ -2092,6 +2338,7 @@ class BrowserDaemon:
 
     async def _should_stop(self, ok, payload: str) -> bool:
         """Serialize shared runtime health transitions after concurrent replies."""
+        _, payload = transport.split_note(payload)  # judge the result, not the note
         async with self._health_lock:
             if ok is False and re.match(r"^(TimeoutError:|\w+ timed out: )", payload):
                 self._had_browser = True
@@ -2139,6 +2386,10 @@ class BrowserDaemon:
         """
         async def check():
             if await self._should_stop(ok, payload):
+                if not self._launch_failed():
+                    # The browser died under its tabs (a deliberate close has
+                    # already emptied the board, so nothing is kept for it).
+                    self._save_tabs_for_restart()
                 self._begin_shutdown()
 
         task = asyncio.create_task(check())

@@ -2,8 +2,8 @@
 Purpose: `co handoff` — hand the context of one coding-agent session to another person's coding agent
 LLM-Note:
   Dependencies: imports from [typer, handoff.{sessions,bundle,transport,opener}, cli.style, command_tips.print_tip] | registered in cli/main.py via make_handoff_app(_typer_app)
-  Data flow: send → resolve recipient → read the current coding-agent session: Codex, Claude Code, Gemini CLI, opencode, droid, Cursor or Grok (or --from-file) → one llm_do draft → credential scan → preview (default) or deliver by agent mail (--yes) | inbox/show → fetch agent mail → decode bundle | open → write HANDOFF.md/bundle.json → seed a codex/claude session
-  State/Effects: ~/.co/handoff/{contacts.json, drafts/<id>.json, sent/<id>.json, received/<id>/} | mail only with --yes | a model call in send (draft) and open (seed turn)
+  Data flow: send → resolve recipient → read the current coding-agent session: Codex, Claude Code, Gemini CLI, opencode, droid, Cursor or Grok (or --from-file) → report from --report (the calling agent wrote it) or a local extract → credential scan → preview (default) or deliver by agent mail (--yes) | inbox/show → fetch agent mail → decode bundle | open → write HANDOFF.md/bundle.json → seed a codex/claude session
+  State/Effects: ~/.co/handoff/{contacts.json, drafts/<id>.json, sent/<id>.json, received/<id>/} | mail only with --yes | send makes no model call; open still seeds a coding-agent turn
 """
 
 import json
@@ -22,9 +22,10 @@ from rich.markup import escape
 
 from .. import style
 from .command_tips import print_tip
+from ... import approvals
 from ...environment import global_config_dir
 from ...handoff import bundle as bundles
-from ...handoff import opener, other_agents, private, replies, sealing, sessions, transport
+from ...handoff import opener, other_agents, replies, sealing, sessions, transport
 
 out = style.console()
 # Past this, the message is a lot to paste into a coding agent's box; the preview suggests --since.
@@ -50,16 +51,23 @@ def _fail(message: str, next_cmd: str) -> None:
 
 def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[str],
                 draft_id: Optional[str], edit: bool, yes: bool, session: Optional[str] = None, since: int = 1,
-                via: str = "auto", no_code: bool = False, lang: str = "", mentions: str = "") -> None:
+                via: str = "auto", no_code: bool = False, lang: str = "", mentions: str = "",
+                report: Optional[Path] = None) -> None:
     from ...environment import load_environment
     load_environment()
-    if os.environ.get("CODEX_SANDBOX") and not mentions:
-        # Inside Codex's sandbox a Codex started for the private-sentence pass cannot connect, network or
-        # not, and the DNS traceback made Codex give up instead of asking to run it outside (#2504).
-        _fail("co handoff send cannot run inside Codex's sandbox: it drafts with a model and starts your own "
-              "Codex to read the handoff for private sentences, which cannot connect from in there. Nothing was "
-              "drafted or sent. Run this same command again outside the sandbox (with escalated permissions).",
-              f"co handoff send {shlex.quote(who)} ... (outside the sandbox)")
+    if os.environ.get("CODEX_SANDBOX") and yes and not mentions:
+        # Sending talks to the server; Codex's sandbox cannot connect even with network on (#2504).
+        _fail("co handoff send --yes cannot run inside Codex's sandbox: sending needs the network, which "
+              "cannot connect from in there. Nothing was sent. Run this same command again outside the "
+              "sandbox (with escalated permissions).",
+              f"co handoff send {shlex.quote(who)} --draft <id> --yes (outside the sandbox)")
+    caller = opener.inside()
+    if caller and not draft_id and not report:
+        name = "Codex" if caller == "codex" else "Claude Code"
+        _fail(f"You are {name}. Write the handoff report yourself (title, task, where_it_stands, and the rest "
+              "of the schema in the handoff skill), redact private sentences in the conversation, then pass "
+              "--report. co handoff packages and sends; it does not call a model to summarise.",
+              f'write report.json, then co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
     to = _recipient(who)
     if draft_id:
         bundle = _load_draft(draft_id)
@@ -67,7 +75,12 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Draft {draft_id} was prepared for {bundle['to']}, not {to}. A draft is approved for one recipient.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>"')
     else:
-        bundle = _new_bundle(to, what, from_file, agent, session, since, lang)
+        try:
+            bundle = _new_bundle(to, what, from_file, agent, session, since, lang, report)
+        except (OSError, ValueError) as error:
+            _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
+                  "the handoff report schema, then pass --report.",
+                  f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -143,7 +156,8 @@ def _recipient(who: str) -> str:
 
 
 def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[str],
-                session: Optional[str], since: int = 1, lang: str = "") -> dict:
+                session: Optional[str], since: int = 1, lang: str = "",
+                report: Optional[Path] = None) -> dict:
     if from_file:
         path = Path(from_file).resolve()
         talk = [{"at": "", "user": path.read_text(encoding="utf-8"), "ai": ""}]
@@ -159,15 +173,19 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
         found = sessions.code_with_folders(kind, path, since=talk[0]["at"] if since > 1 and talk else "")
         # Only where the handed-off work happened last travels; a long session also visited a shared
         # checkout with others' changes and a private repository (b24 audit). The rest are listed only.
-        code, patches = [entry for entry, _ in found], [_travelling(*found[0])] + [None] * (len(found) - 1) if found else []
+        code = [entry for entry, _ in found]
+        patches = [None if code[0].get("read_only") else _travelling(*found[0])] + [None] * (len(found) - 1) if found else []
+        if not found:
+            out.print(style.warn("No code goes with it: this session worked in no git repository with a commit. To send "
+                                 "its files, commit them first (git init, git add -A, git commit), then run this again."))
         titles = sessions.titles(kind, path)
     # The local path is printed here and never put in the bundle.
     out.print(style.muted(f"Drafting from {path}: {len(talk)} of your messages go word for word, "
                           "the AI's replies quoted…"))
-    keep_names = [_my_name(), *_their_names(to)]
-    talk, removed, names = _without_private(talk, keep_names, source["kind"])
-    top = bundles.draft(talk, what, sender=_my_name(), agent=source["kind"], lang=lang)
-    top, more = _report_without_private(top, keep_names, source["kind"])
+    # The calling agent redacts private sentences (#4116). Deterministic masking still runs in assemble.
+    talk, removed, names = [dict(e) for e in talk], {}, []
+    top = bundles.draft(talk, what, sender=_my_name(), agent=source["kind"], lang=lang, report=report)
+    more = []
     sender = os.getenv("AGENT_EMAIL") or "unknown sender"
     bundle = bundles.assemble(handoff_id=bundles.new_id(), sender=sender, to=to, what=what, source=source,
                               code=code, top=top, exchanges=talk, titles=titles, sender_name=_my_name(),
@@ -182,36 +200,6 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
              "drafted": bundle["conversation"], "removed": removed, "names": names + more,
              "read": sessions.reads_private(kind, path)}, ensure_ascii=False), encoding="utf-8")
     return bundle
-
-
-def _without_private(talk: list[dict], keep_names: list[str], agent: str) -> tuple[list[dict], dict, list[str]]:
-    """Every message with its private sentences replaced (#2500); what was removed, by message time, for
-    the session copy, which reads the whole AI reply from the session file again; and names no rule caught."""
-    out.print(style.muted(f"{private.READERS[private.reader(agent)]} is reading {len(talk)} messages for private "
-                          "sentences…"))
-    found, names = private.find({(n, f): e[f] for n, e in enumerate(talk) for f in ("user", "ai") if e[f]}, keep_names, agent)
-    talk = [dict(e) for e in talk]
-    removed = {}
-    for (n, field), hits in found.items():
-        talk[n][field] = private.remove(talk[n][field], hits)
-        if field == "ai" and talk[n].get("final"):
-            talk[n]["final"] = private.remove(talk[n]["final"], hits)
-        removed.setdefault(talk[n]["at"], []).extend(hits)
-    return talk, removed, names
-
-
-def _report_without_private(top: "bundles.Top", keep_names: list[str], agent: str) -> tuple["bundles.Top", list[str]]:
-    """The report is written from the filtered messages, and can still put a private line back together."""
-    fields = top.model_dump()
-    texts = {(k, i): v for k, value in fields.items() if k != "diagram"
-             for i, v in (enumerate(value) if isinstance(value, list) else [(None, value)]) if v}
-    found, names = private.find(texts, keep_names, agent)
-    for (k, i), hits in found.items():
-        if i is None:
-            fields[k] = private.remove(fields[k], hits)
-        else:
-            fields[k][i] = private.remove(fields[k][i], hits)
-    return bundles.Top(**fields), names
 
 
 CODE_BUDGET = 1_500_000   # the drop holds 5 MB: the bundle and this, and the session copy
@@ -231,10 +219,9 @@ def _travelling(entry: dict, folder: Path) -> Optional[dict]:
 
 
 def _without_code(bundle: dict) -> dict:
-    """The draft with no code going along: its patches dropped, the record of them too."""
+    """The draft with nothing about code: no patches, and no repository the recipient was not meant to hear of (#2524)."""
     (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
-    code = [{k: v for k, v in entry.items() if k != "patch"} for entry in bundle.get("code") or []]
-    return bundles.seal(dict(bundle, code=code))
+    return bundles.seal(dict(bundle, code=[]))
 
 
 def _draft_code(handoff_id: str) -> list:
@@ -472,16 +459,26 @@ def _code_line(repo: dict, patch: Optional[dict]) -> str:
         parts = [f"{commits} commit{'s' if commits != 1 else ''}"] if commits else []
         parts += ["uncommitted changes"] if patch["changes"] else []
         size = sessions.patch_digest(patch)["bytes"] // 1024
-        files = sorted(set(re.findall(r"^diff --git a/(\S+) b/", patch["commits"] + patch["changes"], re.M)))
+        files = _files_in(patch["commits"] + patch["changes"])
         shown = ", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
         return (f"The code goes with it: {' and '.join(parts)} from {where} ({size} KB, checked for credentials): "
                 f"{shown}. To send no code: --no-code.")
     if (repo.get("patch") or {}).get("too_large"):
         return (f"! The code in {where} is too large to send ({repo['patch']['too_large'] // 1024} KB): push it "
                 "first, or they will ask you to.")
+    if repo.get("read_only"):
+        return f"The session only read {where}: they are told where it is, and nothing in it goes with this."
     if not repo.get("pushed"):
         return f"! The code is not pushed ({where}) and does not go with it: git push first, or they will ask you to."
-    return f"The code is pushed ({where}): they can fetch it."
+    return f"The code is pushed ({where}): they can fetch it if they have access to that repository."
+
+
+def _files_in(diff: str) -> list[str]:
+    """The files a patch touches, by name. Git quotes a name with a space or outside ASCII: "a/\\346\\225\\260.txt"."""
+    names = re.findall(r'^diff --git (?:"a/(.*?)" "?b/|a/(.*) b/)', diff, re.M)
+    plain = [quoted.encode("latin-1", "replace").decode("unicode_escape").encode("latin-1", "replace").decode("utf-8", "replace")
+             if quoted else bare for quoted, bare in names]
+    return sorted(set(plain))
 
 
 def _deliver(bundle: dict, via: str = "auto") -> None:
@@ -528,6 +525,10 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
     path = sent / f"{bundle['id']}.json"
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
+    # In the record like every other act (#2375, #2408): what left, to whom, from which mailbox.
+    approvals.append(global_config_dir(), {
+        "path": "handoff", "subject": f"email:{bundle['to']}", "tool": "co handoff send", "decision": "done",
+        "via": record["via"], "reason": f"handoff {bundle['id']} (content hash {bundle['content_hash']})"})
     if record["via"] == "mcp":
         _print_for_mail_tool(bundle, mail)
     else:
@@ -1235,14 +1236,15 @@ def make_handoff_app(factory) -> typer.Typer:
         no_code: bool = typer.Option(False, "--no-code", help="Send no code with it, even unpushed work"),
         mentions: str = typer.Option("", "--mentions", help="List every place this name appears in the draft, and send nothing"),
         lang: str = typer.Option("", "--lang", help="Write the report and the mail in en or zh (default: the language you wrote in); your words stay as you wrote them"),
+        report: Optional[Path] = typer.Option(None, "--report", exists=True, dir_okay=False, help="JSON report written by the calling agent (title, task, where_it_stands, …). co handoff does not call a model."),
     ):
         """Hand this session's context to someone: drafts a handoff from this directory's coding-agent session (Codex, Claude Code,
         Gemini CLI, opencode, droid, Cursor or Grok) and previews it. Sends only with --yes; writes a local draft.
 
-        Drafting reads the whole session (or --from-file): every message you wrote goes
-        word for word, and the AI's replies quoted (a long one cut in the middle). The preview shows the
-        recipient and every byte that would leave this machine; credentials are refused.
-        Send exactly what you saw with --draft <id> --yes.
+        Inside Codex or Claude Code, write the report yourself and pass --report. Drafting reads the whole
+        session (or --from-file): every message you wrote goes word for word, and the AI's replies quoted
+        (a long one cut in the middle). The preview shows the recipient and every byte that would leave
+        this machine; credentials are refused. Send exactly what you saw with --draft <id> --yes.
         """
         if agent and agent not in READ_FROM:
             _fail(f"--agent must be one of {', '.join(READ_FROM)}, not {agent}.",
@@ -1251,7 +1253,7 @@ def make_handoff_app(factory) -> typer.Typer:
             _fail(f"--via must be one of {', '.join(transport.VIA)}, not {via}.", f'co handoff send {shlex.quote(who)} --via auto')
         if lang not in ("", "en", "zh"):
             _fail(f"--lang must be en or zh, not {lang}.", f'co handoff send {shlex.quote(who)} "<what to hand off>" --lang en')
-        handle_send(who, what, from_file, agent, draft, edit, yes, session, since, via, no_code, lang, mentions)
+        handle_send(who, what, from_file, agent, draft, edit, yes, session, since, via, no_code, lang, mentions, report)
 
     @app.command("withdraw", epilog="Example:  co handoff withdraw ho-1a2b3c4d")
     def withdraw(handoff_id: str = typer.Argument(..., help="The ho-… id of a handoff you sent")):

@@ -5,9 +5,13 @@
 #   claude-code/<model>    the same, on that Claude model (codex/<model> too)
 #   antigravity            native Antigravity (agy), the Google account you are signed into
 #   antigravity/<model>    the same, on that agy model (see `agy models`)
-#   co/gemini-4-hydrogen   the built-in agent on that model (the default)
-# model: co/gemini-4-hydrogen
+#   co/gemini-3.6-flash   the built-in agent on that model (the default)
+# model: co/gemini-3.6-flash
 trust: careful
+# Which provider the Trust Agent judges with (same values as `model:`; left out,
+# it uses `model:`). It answers an agent's question from your policies first, and
+# asks you when none settles it. Try it: co trust ask "May I send Mira the slides?"
+# trust_model: codex
 port: 8000
 workers: 1
 result_ttl: 86400
@@ -114,10 +118,11 @@ permissions:
   # co CLI — the framework's own commands (status, auth, browser, ...). Safe to
   # run directly; they operate on this project's own .co config and identity.
   #
-  # This is ALSO the browser remote-control entry point. `co browser <verb>`
+  # This is ALSO the browser remote-control entry point. `co browser -t <tab> <verb>`
   # drives the persistent browser DAEMON (a separate process that arbitrates
   # tabs, ownership, and lifecycle itself), so a remote client steers the
-  # browser with RemoteAgent.call("bash", command="co browser take_screenshot").
+  # browser with RemoteAgent.call("bash", command="co browser tab open shot --who
+  # caller --for 'screenshot'"), then command="co browser -t shot take_screenshot".
   # Do NOT whitelist the in-process browser tool names (go_to, take_screenshot,
   # ...) for direct exec: those bypass the daemon's tab arbitration and the
   # per-session tab binding, and hit the purpose/who guard meant for the AI.

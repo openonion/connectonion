@@ -84,6 +84,9 @@ below-threshold evidence too. Mark family details `[#personal]` and health, priv
 One bullet per fact, under the headings above (only those you use). Every
 non-noise message yields at least one bullet. Each bullet gives the fact, who said
 it (`user`, `assistant`, or the sender), the date, and its source ids.
+A `model-summary` item is the coding tool's own summary at compaction: say
+`model summary`, never `user`, as who said it, mark the bullet `(lower confidence)`,
+and take no `Quote:` from it as the user's words.
 
 **Carry the words.** A bullet about a request, offer, promise, term (number,
 price, date, condition), decision, correction, instruction or "how to reach me"

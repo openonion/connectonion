@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 from datetime import timedelta
 from pathlib import Path
 
@@ -116,6 +117,28 @@ def test_two_nights_reuse_exec_reset_abstract_and_print_lines(book, model, monke
     assert 'Night 2: 0 mail read · 0 sessions read · 20 pages written (20 of them decisions) · 0 pages translated' in result.output
     assert 'Done: 2 nights · 40 pages written (40 of them decisions) · 0 pages translated' in result.output
     assert result.output.rstrip().endswith(f'Next: co rem --root {book.root} open')
+
+
+def test_catchup_says_each_task_as_it_starts_and_ends_and_names_a_long_one(book, model, monkeypatch):
+    """#3893: an hour and a half passed with no new line while tasks were finishing."""
+    from connectonion.rem import round_voice
+    backlog(book, 20)
+    monkeypatch.setattr(round_voice, 'SILENCE_SECONDS', 0.05)
+    run_task, waited = runner.run_task, threading.Event()
+
+    def slow(*args, **options):
+        waited.wait(0.5)  # longer than the silence allowed
+        return run_task(*args, **options)
+
+    monkeypatch.setattr(runner, 'run_task', slow)
+    result = invoke(book, json_out=True)
+    assert result.exit_code == 0, result.output
+    said = result.stderr
+    assert 'abstract…' in said and 'Still working after 1 min: abstract' in said
+    assert re.search(r'Updated decisions/choice-\d+\.md and 19 more pages \(abstract\)', said)
+    # At this short a silence it may also speak before the task starts; the line that names the task comes after.
+    assert said.index('abstract…') < said.index('Still working after 1 min: abstract') < said.index('Updated decisions/')
+    assert json.loads(result.stdout)['data']['written'] == 20  # the lines are on standard error, never in the JSON
 
 
 def test_each_night_runs_exec_then_the_default_logged_deepen_slot(book, model, monkeypatch):
@@ -985,6 +1008,7 @@ def test_new_night_only_checkpoints_a_fully_served_batch(book, monkeypatch, stat
                                  {'notes': native_round.extract.NOTHING})
         elif state != 'pending':
             task = native_round.prepare_batch(book.root, cursor, config, book.root / 'task')
+            task['directory'] = str(book.root / 'task')
             result = {'discarded': 'cancelled'} if state == 'abandoned' else {'changed': [record]}
             native_round.advance(book.root, cursor, task, result)
         cursor = read_json(state_path(book.root, 'round.json'), {})
@@ -1255,3 +1279,108 @@ def test_retry_scopes_legacy_mixed_wechat_before_counting_and_clearing(book, mon
     remaining = refusals.refused_for(book.root, record)
     assert daily.prepare_retry(book.root, record, remaining, default_config()) is None
     assert refusals.refused_for(book.root, record)['material'] == [other]
+
+
+@pytest.mark.parametrize('supported', ['pass', 'fail', 'empty', 'insufficient', 'foreign'])
+def test_catchup_recovers_cited_wechat_once_or_reports_held_page(book, monkeypatch, supported):
+    from connectonion.rem import page_review, project_claim_review
+
+    record = wechat_backlog(book, monkeypatch)
+    old = book.read(record).replace('## Sources', '## History\n- Prior exchange [1]\n\n## Sources\n- [1] gmail:first')
+    book.write(record, old)
+    set_config(book.root, ['limits.runner_calls_per_day', '5'])
+    attempts, sources = [], []
+
+    def run(directory, prompt, config, stage, **options):
+        if not stage.startswith('maintain'):
+            return {'result': 'No change'}
+        attempts.append(prompt)
+        items = read_json(directory / 'material.json', [])
+        sources[:] = [m['source'] for m in items if m.get('role') == 'other']
+        patch = '## History\n- Mara sent message 1. [1]\n## Sources\n- [1] ' + sources[0] + '\n'
+        if len(attempts) <= 2:
+            patch = '# Replacement page\n'
+        elif supported == 'empty':
+            (directory / 'candidate.md').write_text('')
+            return {'result': 'NO CHANGE: nothing to add'}
+        elif supported == 'foreign':
+            patch = patch.replace(sources[0], 'wechat:123456abcdef')
+        (directory / 'candidate.md').write_text(patch)
+        return {'result': 'Updated'}
+
+    monkeypatch.setattr(runner, 'run_task', run)
+    audits = []
+
+    def audit(notebook, text, **kwargs):
+        audits.append(text)
+        return {'report': {'verdict': supported, 'findings': []}}
+
+    monkeypatch.setattr(project_claim_review, 'prepare', audit)
+    result = invoke(book, '--nights', '1', json_out=True)
+    assert result.exit_code == 0, result.exception or result.output
+    row = json.loads(result.stdout)['data']['nights'][0]
+    assert len(attempts) == 3, (row, [p[:80] for p in attempts])
+    assert all('Occupied citation numbers: [1]. First free: [2]' in p for p in attempts)
+    assert 'only ## History' in attempts[-1]
+    assert len(audits) == (0 if supported in ('empty', 'foreign') else 1)
+    assert row['wechat'] == 3
+    if supported == 'pass':
+        page = book.read(record)
+        assert '- Prior exchange [1]' in page and 'Mara sent message 1. [2]' in page
+        assert page_review._cited_sources(page) == {'1': 'gmail:first', '2': sources[0]}
+        assert row['wechat_summaries'] == [record] and not row['parked']
+    else:
+        assert book.read(record) == old and not row['wechat_summaries']
+        assert row['parked'][0]['recovery'] == f'co rem --root {book.root} catchup --retry-wechat {record}'
+
+
+def test_wechat_history_recovery_respects_daily_cap(book, monkeypatch):
+    record = wechat_backlog(book, monkeypatch)
+    old = book.read(record).replace('## Sources', '## History\n- Prior [1]\n\n## Sources\n- [1] gmail:first')
+    book.write(record, old)
+    set_config(book.root, ['limits.runner_calls_per_day', '1'])
+    attempts = []
+
+    def reject(directory, prompt, config, stage, **options):
+        attempts.append(stage)
+        (directory / 'candidate.md').write_text('# Replacement page\n')
+        return {'result': 'Updated'}
+
+    monkeypatch.setattr(runner, 'run_task', reject)
+    result = invoke(book, json_out=True)
+    assert result.exit_code == 0, result.output
+    row = json.loads(result.stdout)['data']['nights'][0]
+    assert len(attempts) == 2 and book.read(record) == old
+    assert 'daily cap reached' in row['parked'][0]['why']
+    assert not row['wechat_summaries']
+
+
+def test_history_numbering_preserves_old_labels_and_rejects_ambiguous_patches():
+    from connectonion.rem.files import RemError
+    from connectonion.rem.page_review import merge_patch, _cited_sources
+
+    before = '# A\n\n## History\n- Prior [1] [3]\n\n## Sources\n- [1] gmail:x\n- [3] gmail:y\n'
+    patch = ('## History\n- Answer [1] [2]\n## Sources\n'
+             '- [1] wechat:123456abcdef\n- [2] wechat:000000000001\n')
+    allowed = {'wechat:123456abcdef', 'wechat:000000000001'}
+    after = merge_patch(before, runner._number_history(before, patch, allowed))
+    assert 'Prior [1] [3]' in after and 'Answer [4] [2]' in after
+    assert _cited_sources(after) == {'1': 'gmail:x', '3': 'gmail:y',
+                                     '4': 'wechat:123456abcdef', '2': 'wechat:000000000001'}
+    for bad in (patch.replace('Answer', '“[1]”'), patch.replace('[2]', '[1]'),
+                patch.replace('Answer', 'Answer [3]'), patch.replace('Answer', '[1](url)')):
+        with pytest.raises(RemError):
+            runner._number_history(before, bad, allowed)
+
+
+def test_resumed_wechat_review_counts_on_the_night_it_saved_the_page(book):
+    from connectonion.rem import catchup
+
+    record = 'people/mara.md'
+    write_json(state_path(book.root, 'runs/run_resumed.json'),
+               {'id': 'run_resumed', 'started_at': service.now().isoformat(), 'phase': 'sync',
+                'catchup_night': 1, 'outcome': 'completed', 'changed': [record],
+                'wechat_summary': record, 'wechat_summary_night': 2})
+    assert not catchup._counts(book.root, 1)['wechat_summaries']
+    row = catchup._counts(book.root, 2)
+    assert row['wechat_summaries'] == [record] and record in row['changed']

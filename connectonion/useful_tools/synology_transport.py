@@ -5,12 +5,20 @@ import re
 import ssl
 import time
 from functools import wraps
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Callable
 
 import httpx
 
+from .synology_connection import failure, tls_context
 from .synology_profiles import ProfileError, validate_settings
 
+DEFAULT_TIMEOUT = 60
+# Asking again cannot change anything on the NAS. Login is not here: repeating one
+# can spend a one-time password or count towards DSM's lockout.
+REPEATABLE = {'list', 'list_share', 'getinfo', 'get', 'query', 'status'}
+READ_ATTEMPTS = 3
+FIRST_READ_SECONDS = 20
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 STALE_SESSION = {106, 107, 119}
 
@@ -27,22 +35,41 @@ def command_budget(function):
             return function(self, *args, **kwargs)
         finally:
             self._budget_depth = depth
+            if depth == 0 and getattr(self, '_shared', None) is not None:
+                self._close_client()
     return run
 
 
+def transfer_budget(function):
+    """A transfer may take hours. Unless the caller set a limit, stop it when
+    nothing has moved for the default wait, not when that wait has passed."""
+    @wraps(function)
+    def run(self, *args, **kwargs):
+        previous, self._until_idle = self._until_idle, not self._timeout_given
+        try:
+            self._progress()
+            return function(self, *args, **kwargs)
+        finally:
+            self._until_idle = previous
+    return command_budget(run)
+
+
 class SynologyError(ProfileError):
-    def __init__(self, message: str, code: str = 'synology_error'):
+    def __init__(self, message: str, code: str = 'synology_error', reason: str | None = None):
         super().__init__(code, message)
+        self.reason = reason
 
 
 class SynologyTransport:
     """One NAS/account connection; credentials never fall back field by field."""
 
     def __init__(self, url: str, account: str, password: str = '', *, sid: str = '',
-                 ca_cert: str | None = None, timeout: float = 60, persist: bool = True,
+                 ca_cert: str | None = None, timeout: float | None = None, persist: bool = True,
                  otp_callback: Callable[[], str] | None = None,
                  on_session: Callable[[str], None] | None = None):
         settings = validate_settings({'url':url, 'account':account, 'ca_cert':ca_cert})
+        self._timeout_given = timeout is not None
+        timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         if not 0 < timeout <= 3600:
             raise SynologyError('Timeout must be greater than zero and at most 3600 seconds.', 'invalid_input')
         self.url, self.account = settings['url'], settings['account']
@@ -54,37 +81,83 @@ class SynologyTransport:
         self._otp_callback, self._on_session = otp_callback, on_session
         self._paths = {}
         self._transport = None
+        self._shared = None
+        self._until_idle = False
         self.tls_verified = True
 
     def _remaining(self) -> float:
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
-            raise SynologyError('The command waiting budget expired.', 'timeout')
+            raise SynologyError(f'Nothing moved for {self.timeout:g} seconds, so the transfer stopped.' if self._until_idle
+                                else 'The command waiting budget expired.', 'timeout')
         return remaining
 
+    def _progress(self) -> None:
+        """Bytes moved or the NAS answered: a transfer starts its wait again."""
+        if self._until_idle:
+            self._deadline = time.monotonic() + self.timeout
+
     def _client(self) -> httpx.Client:
+        """One client for the whole command. A folder is thousands of small calls,
+        and a new connection for each cost more than the calls themselves."""
+        if self._shared is not None and self._shared[0] is self._transport:
+            return self._shared[1]
+        self._close_client()
         try:
-            verification = ssl.create_default_context(cafile=self.ca_cert) if self.ca_cert else True
+            verification = tls_context(self.ca_cert)
         except (OSError, ssl.SSLError):
             raise SynologyError('The selected CA certificate could not be loaded.', 'tls_setup_required') from None
-        return httpx.Client(base_url=self.url, timeout=self._remaining(), verify=verification,
-                            follow_redirects=False, transport=self._transport)
+        # The session travels as _sid. A cookie kept from one reply could outlive it.
+        cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+        client = httpx.Client(base_url=self.url, verify=verification, cookies=cookies,
+                              follow_redirects=False, transport=self._transport)
+        self._shared = (self._transport, client)
+        return client
 
-    def _json_request(self, method: str, path: str, *, mutation: bool = False, **kwargs) -> dict:
+    def _close_client(self) -> None:
+        shared, self._shared = self._shared, None
+        if shared is not None:
+            shared[1].close()
+
+    def _json_request(self, method: str, path: str, *, mutation: bool = False,
+                      repeatable: bool = False, **kwargs) -> dict:
+        attempt = 1
+        while True:
+            # Leave time to ask again: a lost reply would otherwise use it all up.
+            wait = self._remaining()
+            if repeatable and attempt == 1:
+                wait = min(wait, FIRST_READ_SECONDS)
+            try:
+                result = self._one_json_request(method, path, wait, mutation, kwargs)
+                self._progress()
+                return result
+            except httpx.TransportError as error:
+                code, reason, message = failure(error, self.url)
+            if repeatable and code == 'network_error' and attempt < READ_ATTEMPTS:
+                pause = .5 * attempt
+                if self._deadline - time.monotonic() > pause:
+                    time.sleep(pause)
+                    attempt += 1
+                    continue
+            if mutation and code != 'tls_error':
+                code = 'submission_unknown'
+                message += ' The change may still have been made; inspect remote state before retrying a write.'
+            raise SynologyError(message, code, reason)
+
+    def _one_json_request(self, method: str, path: str, wait: float, mutation: bool, kwargs: dict) -> dict:
         try:
-            with self._client() as client:
-                with client.stream(method, path, **kwargs) as reply:
-                    if not 200 <= reply.status_code < 300:
-                        code = 'permission_denied' if reply.status_code in {401,403} else 'http_error'
-                        if mutation and (reply.status_code >= 500 or reply.status_code == 408):
-                            code = 'submission_unknown'
-                        raise SynologyError(f'DSM returned HTTP {reply.status_code}; inspect remote state before retrying a write.', code)
-                    raw = bytearray()
-                    for chunk in reply.iter_bytes(chunk_size=65536):
-                        self._remaining()
-                        raw.extend(chunk)
-                        if len(raw) > MAX_RESPONSE_BYTES:
-                            raise SynologyError('DSM response exceeded the 8 MiB limit.', 'response_too_large')
+            with self._client().stream(method, path, timeout=wait, **kwargs) as reply:
+                if not 200 <= reply.status_code < 300:
+                    code = 'permission_denied' if reply.status_code in {401,403} else 'http_error'
+                    if mutation and (reply.status_code >= 500 or reply.status_code == 408):
+                        code = 'submission_unknown'
+                    raise SynologyError(f'DSM returned HTTP {reply.status_code}; inspect remote state before retrying a write.', code)
+                raw = bytearray()
+                for chunk in reply.iter_bytes(chunk_size=65536):
+                    self._remaining()
+                    raw.extend(chunk)
+                    if len(raw) > MAX_RESPONSE_BYTES:
+                        raise SynologyError('DSM response exceeded the 8 MiB limit.', 'response_too_large')
             result = json.loads(raw)
             if not isinstance(result, dict) or not isinstance(result.get('success'), bool):
                 raise ValueError
@@ -93,19 +166,13 @@ class SynologyTransport:
             if mutation and error.code in {'timeout','response_too_large'}:
                 raise SynologyError('The mutation response was incomplete; inspect remote state before retrying.', 'submission_unknown') from None
             raise
-        except httpx.TransportError as error:
-            tls = 'CERTIFICATE_VERIFY_FAILED' in str(error) or isinstance(error.__cause__, ssl.SSLError)
-            code = 'tls_error' if tls else ('submission_unknown' if mutation else 'network_error')
-            message = ('TLS certificate verification failed; configure a trusted CA with co syno login --ca-cert.' if tls
-                       else 'The connection failed; inspect remote state before retrying a write.')
-            raise SynologyError(message, code) from None
         except (ValueError, UnicodeError):
             raise SynologyError('DSM returned malformed JSON; inspect state before retrying a write.',
                                 'submission_unknown' if mutation else 'invalid_response') from None
 
     def _api(self, api: str, version: int | None = None) -> tuple[str, int]:
         if not self._paths:
-            response = self._json_request('GET', '/webapi/query.cgi', params={
+            response = self._json_request('GET', '/webapi/query.cgi', repeatable=True, params={
                 'api':'SYNO.API.Info', 'version':1, 'method':'query', 'query':'all'})
             if not response['success'] or not isinstance(response.get('data'), dict):
                 raise SynologyError('DSM API discovery failed.', 'unsupported_api')
@@ -163,7 +230,7 @@ class SynologyTransport:
                 encoded = isinstance(value, (dict,list,bool)) or (isinstance(value,str) and key in {'folder_path','dest_folder_path','taskid'})
                 values[key] = json.dumps(value, separators=(',', ':')) if encoded else value
         return self._json_request('POST', f'/webapi/{path}', data=values,
-                                  mutation=self._is_mutation(api, method))
+                                  mutation=self._is_mutation(api, method), repeatable=method in REPEATABLE)
 
     def _request(self, api: str, method: str, version: int = 2, **params) -> dict:
         # Negotiate before authenticating, so unsupported operations send no

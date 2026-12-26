@@ -36,6 +36,11 @@ class ActiveSession:
     owner: object = None         # address that started it; None = nobody (#696)
 
 
+def _asks_the_owner(io) -> bool:
+    waiting = getattr(io, "waiting_for", None)
+    return bool(waiting and waiting())
+
+
 class ActiveSessionRegistry:
     """Thread-safe registry: session_id → ActiveSession."""
 
@@ -89,7 +94,11 @@ class ActiveSessionRegistry:
                 sess.last_ping = time.time()
 
     def cleanup_expired(self) -> int:
-        """Remove expired sessions. Returns count removed."""
+        """Remove expired sessions. Returns count removed.
+
+        A turn that waits for its owner stays, however long that takes: they may
+        be away from the computer, and answer from their phone.
+        """
         now = time.time()
         to_remove = []
 
@@ -98,7 +107,7 @@ class ActiveSessionRegistry:
                 idle = now - sess.last_ping
                 if sess.status == 'connected' and idle > 600:
                     to_remove.append(sid)
-                elif sess.status == 'running' and idle > 3600:
+                elif sess.status == 'running' and idle > 3600 and not _asks_the_owner(sess.io):
                     to_remove.append(sid)
 
             for sid in to_remove:

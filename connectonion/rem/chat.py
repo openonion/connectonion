@@ -141,7 +141,8 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
     order = sorted(pending, key=lambda chat: min(entry[0] for entry in pending[chat]))
     for chat in order[:max_chats]:
         rows = sorted(pending[chat], key=lambda entry: (entry[0], entry[1]))
-        if items and len(items) + len(rows) > max_items:
+        # WeChat can checkpoint a prefix independently for each contact.
+        if kind != "wechat" and items and len(items) + len(rows) > max_items:
             break   # the next chat waits whole for the next batch
         for when, message_id, role, row, text in rows:
             item = _item(kind, chat, row, role, when, text)
@@ -313,10 +314,18 @@ def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> N
         if source not in cited or not WECHAT_CITATION.fullmatch(source) or not isinstance(body, str):
             continue
         path = state_path(root, f"chat-sources/{source.split(':', 1)[1]}.json")
-        if not path.is_file():
-            write_json(path, {"source": source, "excerpt": KEY_SHAPES.sub(REDACTED, body),
-                              "time": item.get("timestamp", ""), "sender": item.get("speaker", ""),
-                              "truncated": False})
+        room = item.get("correspondent")
+        thread = "wechat:" + hashlib.sha256(room.encode()).hexdigest() if room else source
+        direction = {"user": "outgoing", "other": "incoming"}.get(item.get("role"), "unknown")
+        original = {"source": source, "excerpt": KEY_SHAPES.sub(REDACTED, body),
+                    "time": item.get("timestamp", ""), "sender": item.get("speaker", ""), "truncated": False}
+        if path.is_file():
+            # Legacy IDs can recur across databases. Never replace an existing quote or infer its room.
+            saved = read_json(path, {})
+            if not room or saved.get("thread") or any(saved.get(k) != v for k, v in original.items()):
+                continue
+            original = saved
+        write_json(path, {**original, "thread": thread, "direction": direction})
 
 
 def wechat_context(root: Path, source: str, private: bool) -> dict | None:

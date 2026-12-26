@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .files import CATEGORIES, Notebook, RemError, state_path
+from .mail_store import revision as mail_revision
 from .store_build import (
     GROUPS,
     PRIVATE,
@@ -132,13 +133,16 @@ def refresh(root: Path, groups=GROUPS) -> dict:
                 continue
             found = fingerprints(root, group, paths)
             known_group = {path: value for path, value in known.items() if value[2] == group}
-            mail_identity = json.dumps(sorted(owner_addresses(root))) if group == "mail" else ""
+            mail_identity = json.dumps([sorted(owner_addresses(root)), mail_revision(root)]) if group == "mail" else ""
             saved_identity = db.execute("select value from meta where key = 'mail_identity'").fetchone() if group == "mail" else None
             identity_changed = group == "mail" and saved_identity != (mail_identity,)
             if fresh or found != known_group or identity_changed:
                 _rebuild(db, root, group, found, known_group=known_group, fresh=fresh,
                          mail_identity=mail_identity)
                 rebuilt.append(group)
+        if "mail" in groups or "pages" in groups:
+            from .source_messages import sync_source_messages
+            sync_source_messages(db, root)
         cached = sync_caches(db, root)
         if rebuilt or cached:
             _vacuum(db)
@@ -169,6 +173,8 @@ def prepare_reader_index(root: Path) -> bool:
             with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
                 version = db.execute("select value from meta where key = 'schema_version'").fetchone()
                 built = db.execute("select 1 from meta where key = 'built_at'").fetchone()
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name='source_messages'").fetchone():
+                    return True
                 return not version or version[0] != SCHEMA_VERSION or not built or db.execute(
                     "pragma auto_vacuum").fetchone()[0] != 2
         except sqlite3.DatabaseError:

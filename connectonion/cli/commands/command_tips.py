@@ -117,6 +117,17 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co ros topics": "co ros read <topic>",
+    "co ros read": HANDLER,           # the message is the answer
+    "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
+    "co ros actions": "co ros goal <action> '<goal>'",
+    "co ros goal": HANDLER,           # the preview names --yes; a goal that failed names what to read or stop
+    "co ros drive": HANDLER,
+    "co ros stop": HANDLER,           # what was stopped is the answer
+    "co screen windows": "co screen shot --window <id>",
+    "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
+    "co screen record": HANDLER,      # in the background it names co screen stop
+    "co screen stop": HANDLER,        # the video is the answer
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
@@ -132,7 +143,7 @@ NEXT = {
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
     "co create": HANDLER,             # "co deploy" after the resources block
-    "co deploy": HANDLER,             # cloud: "co status"; --to: the journalctl line
+    "co deploy": HANDLER,             # no --to: "co server add"; --to: the journalctl line
     "co host": HANDLER,               # runs until stopped; agent.py's banner is the output, or exits by raise
     "co doctor": HANDLER,             # "run 'co auth'" only when not authenticated
     "co benchmark list": HANDLER,     # empty: the schema and "check"; else "check <first invalid>"
@@ -142,7 +153,7 @@ NEXT = {
     "co eval legacy": HANDLER,        # the older evals print their own tip (LEGACY_EVAL_TIP in main.py)
     "co fetch": HANDLER,              # the page is the output; a cross-site redirect names "co fetch <target>"
     "co search": HANDLER,             # "co fetch <first result>"; a failure names "--engine ddg"
-    "co init": HANDLER,               # global: "co init ./"; project: "co deploy"
+    "co init": HANDLER,               # global: "co init ./"; project: "co deploy --to <server>"
     "co keys": HANDLER,               # "co keys --reveal" / "co status" / "co keys --ssh --write"
     "co proxy": HANDLER,              # every verb ends with a co proxy command; exits by raise
     "co remote-browser": HANDLER,     # prints the remote's next_actions; exits by raise
@@ -222,6 +233,9 @@ NEXT = {
     "co imessage chats": HANDLER,
     "co imessage log": "co imessage ls",
     "co imessage consume": "co imessage ls",
+    "co imessage recent": HANDLER,  # names the newest chat it listed
+    "co imessage read": HANDLER,
+    "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
@@ -392,6 +406,9 @@ NEXT = {
     # it found: `list` points at the first page, `search` at the first hit, a failed
     # `show` back at the category. A static line here would contradict that.
     "co rem *": HANDLER,
+    "co project show": "Record what you did:  co project update --help",
+    "co project find": "Read a whole project:  co project show <name>",
+    "co project update": HANDLER,  # `attention` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",
@@ -454,12 +471,20 @@ NEXT = {
     "co telegram consume": "co telegram ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
+    "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
     "co trust add": HANDLER,  # handler retains the selected trust directory
     "co trust remove": HANDLER,  # handler retains the selected trust directory
     "co trust block": HANDLER,  # handler retains the selected trust directory
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    "co trust phone list": HANDLER,  # handler retains the selected trust directory
+    "co trust phone remove": HANDLER,  # handler retains the selected trust directory
+    # co vault: the first entry that can be filled, or the tab that was signed in.
+    "co vault find": HANDLER,
+    "co vault fill": HANDLER,
+    # co mujoco: the same command line with the caller's own simulation file in it.
+    "co mujoco *": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,
@@ -492,6 +517,7 @@ NEXT = {
     "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
+    "co zapier *": HANDLER,  # each step names the next with the app filled in; a run prints Zapier's answer
 }
 
 
@@ -558,9 +584,14 @@ def print_next_step(path: str) -> None:
         tip = next_step_for(path)
     except KeyError:
         return          # the coverage test, not the user, reports this
-    if not tip:
-        return
-    _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
+    if tip:
+        say_next(tip)
+
+
+def say_next(tip: str) -> None:
+    """A handler's own `Next:` line, on stderr like the table's: stdout stays one JSON object."""
+    if success_tips_enabled():
+        _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
 
 
 # What `co status` teaches, one per run. Each names a command, not a page:

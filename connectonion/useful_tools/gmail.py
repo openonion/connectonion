@@ -70,7 +70,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
-from .gmail_mailbox import GmailMailbox
+from .gmail_mailbox import GmailMailbox, retry_mailbox_read
 
 GMAIL_ATTACHMENT_LIMIT = 25_000_000
 GOOGLE_API_TIMEOUT_SECONDS = 30
@@ -272,7 +272,7 @@ class Gmail(GmailMailbox):
     def get_account_email(self) -> str:
         """Return the provider-confirmed account for this client, not saved metadata."""
         if not getattr(self, "_account_email", None):
-            profile = self._get_service().users().getProfile(userId='me').execute()
+            profile = retry_mailbox_read(lambda: self._get_service().users().getProfile(userId='me').execute())
             value = profile.get('emailAddress')
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("Gmail did not return an account identity")
@@ -936,6 +936,17 @@ class Gmail(GmailMailbox):
         Raises:
             FileNotFoundError: naming the attachment that does not exist
         """
+        raw_message = self.compose_raw(to, subject, body, cc=cc, bcc=bcc,
+                                       attachments=attachments, html=html)
+        return f"Email sent successfully to {to}. Message ID: {self.send_raw(raw_message)}"
+
+    def compose_raw(self, to: str, subject: str, body: str, cc: str = None,
+                    bcc: str = None, attachments: list = None, html: str = None) -> str:
+        """The exact message `send` would send, base64url-encoded, without sending it.
+
+        A scheduled send (#934) stores this and hands it to send_raw when it is
+        due, so it goes through the same attachment and size checks as a send now.
+        """
         from contextlib import ExitStack
         from email.mime.text import MIMEText
 
@@ -962,17 +973,15 @@ class Gmail(GmailMailbox):
         if bcc:
             message['Bcc'] = bcc
 
-        # Encode message
-        raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+        return base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
 
-        # Send via Gmail API
-        service = self._get_service()
-        sent_message = service.users().messages().send(
+    def send_raw(self, raw_message: str) -> str:
+        """Send a message built by compose_raw; return its Gmail message ID."""
+        sent_message = self._get_service().users().messages().send(
             userId='me',
             body={'raw': raw_message}
         ).execute()
-
-        return f"Email sent successfully to {to}. Message ID: {sent_message['id']}"
+        return sent_message['id']
 
     def reply(self, email_id: str, body: str, cc: str = None, bcc: str = None,
               attachments: list = None, reply_all: bool = False, draft: bool = False, *,
