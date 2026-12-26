@@ -17,7 +17,7 @@ from pathlib import Path
 from .files import Notebook, RemError, read_json, state_path, write_json
 from .mail import _address, _addresses
 from .service import mail_client, now
-from . import threads
+from . import earlier, threads
 from ..skills_catalog import useful_skills_dir
 
 
@@ -251,6 +251,14 @@ def _owner_samples(root, row):
     return (matching + other)[:3]
 
 
+def _case(row):
+    """What this reply is about, to match earlier decisions with: what is owed, the subject and the latest message."""
+    from .languages import own_words
+    latest = next((item['message'] for item in reversed(row.get('material', [])) if item.get('message')), {})
+    return '\n'.join([*(item.get('text', '') for item in row.get('obligations', [])), row.get('subject', ''),
+                      own_words(latest.get('body') or '')[:1500]])
+
+
 def prepare(root, row, config, *, directory):
     from .languages import native_name, owner_language
     from .runner import today_note
@@ -268,8 +276,9 @@ def prepare(root, row, config, *, directory):
     public = policy.public_topics(root, [item['record'] for item in row.get('obligations', []) if item.get('record')])
     if public:
         listed = {**(listed or {'open': [], 'ask': [], 'never': []}), 'public': list(public)}
+    decided = earlier.matching(root, _case(row))
     write_json(material, {**row, 'channel': row.get('channel', 'mail'), **identities, 'owner_samples': _owner_samples(root, row),
-                          **({'policy': listed} if listed else {})})
+                          **({'policy': listed} if listed else {}), **({'earlier': decided} if decided else {})})
     candidate = directory / 'candidate.json'
     language = owner_language(root) or config['language']
     skill = useful_skills_dir() / 'rem-reply-draft' / 'SKILL.md'
@@ -287,6 +296,7 @@ def prepare(root, row, config, *, directory):
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
             'topics': [topic for part in (listed or {}).values() for topic in part],
+            'earlier': [item['page'] for item in decided],
             # A public-project topic goes to the gate in either mode: `auto` passes it, `ask` makes it the card.
             'auto_topics': [*policy.auto_topics(root, row.get('to', '')), *public], 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
 
@@ -431,7 +441,13 @@ def check(task, output):
     # no slot, nothing the owner must supply. Private material and the hold are checked where it is sent.
     his_choice = (named.get('topic') in task.get('auto_topics', []) and verdict == 'reply'
                   and '【需要你' not in body and not needs_owner)
-    send = 'now' if his_choice else _check_send(task, value, body, needs_owner)
+    # Which earlier decisions the body follows, believed only as pages the writer was shown. Such a reply waits for
+    # the owner's click: without the decision it would have asked them.
+    followed = value.get('based_on')
+    followed = [page for page in followed if page in task.get('earlier', [])] if isinstance(followed, list) else []
+    send = 'owner' if followed else 'now' if his_choice else _check_send(task, value, body, needs_owner)
+    if followed:
+        named['based_on'] = followed
     notes = {key: value[key].strip() for key in ('gist', 'why', 'overview_title') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {
         'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes | named

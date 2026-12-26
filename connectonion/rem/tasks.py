@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import codex_exec
 from .config import read_config
+from .earlier import matching
 from .files import RemError, read_json, state_path, write_json
 from .service import now
 
@@ -82,6 +83,10 @@ def reserve(root, outcome, by='owner', agent='codex', bot=None):
                    'prompt': outcome.get('task', {}).get('prompt') or f"Prepare the work owed: {outcome['text']}",
                    'receipt': str(folder / 'receipt.json'), 'deliverable': str(folder / 'result.md'),
                    'last_message': str(folder / 'last.md'), 'log': str(folder / 'codex.jsonl')}
+        if not outcome.get('continuation'):
+            decided = matching(root, f"{outcome['title']}\n{outcome['text']}")
+            if decided:
+                receipt['earlier'] = decided
         if bot:
             receipt.update(bot=bot, headline=outcome.get('headline') or outcome['text'])
         receipt.update(outcome.get('continuation', {}))
@@ -135,6 +140,16 @@ def run_origin(receipt):
     return f"run:{receipt['id']}:{receipt['queued_at']}"
 
 
+def _earlier(receipt):
+    """The owner's earlier decisions for this work, as the worker reads them; '' when none matched."""
+    if not receipt.get('earlier'):
+        return ''
+    return ('What the owner decided before, which may settle a choice in this work:\n'
+            + ''.join(f"- {item['page']}: {item['said']}\n" for item in receipt['earlier'])
+            + 'Follow one only where it clearly fits this case, and name its page in the report. If two disagree, '
+              'say so and leave that choice to the owner.\n')
+
+
 def _prompt(receipt):
     from .languages import native_name
     language = receipt.get('language', 'en')
@@ -149,7 +164,7 @@ def _prompt(receipt):
     if receipt.get('branch'):
         place += (f"Your copy is the worktree {receipt['cwd']} on branch {receipt['branch']}: "
                   'change files there and leave them uncommitted for review.\n')
-    return (receipt['prompt'] + '\n\n' + place +
+    return (receipt['prompt'] + '\n\n' + place + _earlier(receipt) +
             f"Done means: produce reviewable work satisfying this obligation: {receipt['text']} "
             'Include evidence and validation. If inputs are missing, explain them and do not claim completion.\n'
             f"Deliverable: {receipt['deliverable']} — write the result here, including any changed files and checks.\n"
@@ -734,7 +749,7 @@ def deliver_bot(root, task_id, bot_turn):
                     write_json(folder / 'receipt.json', receipt)
                     return receipt
             else:
-                prompt = f"Task {receipt['decision_task']}\n\n{receipt['prompt']}"
+                prompt = '\n\n'.join(filter(None, [f"Task {receipt['decision_task']}", receipt['prompt'], _earlier(receipt).strip()]))
             if bot_turn(receipt['bot_session'], prompt) is not False:
                 receipt.update(result='handed', finished_at=now().isoformat())
                 write_json(folder / 'receipt.json', receipt)

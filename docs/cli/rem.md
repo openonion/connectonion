@@ -2142,6 +2142,8 @@ pinned to that edge: it comes into view with the draft.
   the relationship, how they write), decides on each ask in the latest message, and
   writes in your register for that relationship, using your own `email-writing`
   skill when one is installed under `~/.claude`, `~/.codex`, `~/.cursor` or `~/.co`.
+  A draft and a task also start with your earlier Decisions and Principles that match the case, five at most (#4165).
+  A reply that follows one names the page and waits for your click, whoever it goes to. A task names the page in its report.
   A prepared reply is shown as the mail it becomes: recipient, subject, the body in
   the thread's language, a gist in your language, and **Why this reply** (who they
   are, what was agreed, what you owe and since when). **Send** replies in the thread
