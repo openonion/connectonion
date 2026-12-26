@@ -162,6 +162,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#ros"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ros.svg" width="80" height="80" alt="ROS 2 robots" title="ROS 2 robots · co ros"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
 <a href="docs/cli/experimental-integrations.md#octoprint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/octoprint.svg" width="80" height="80" alt="OctoPrint" title="OctoPrint · co octoprint"></a>
+<a href="docs/cli/opentrons.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/opentrons.svg" width="80" height="80" alt="Opentrons" title="Opentrons · try a lab robot's program, then run it"></a>
 <a href="docs/cli/mujoco.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mujoco.svg" width="80" height="80" alt="MuJoCo" title="MuJoCo · co mujoco"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
 <a href="docs/cli/proxy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/proxy.svg" width="80" height="80" alt="Your internet" title="Your internet · co proxy"></a>
