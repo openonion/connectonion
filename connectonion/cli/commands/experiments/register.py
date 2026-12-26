@@ -5,6 +5,7 @@ who hits a problem reaches a person who can fix it.
 """
 
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .audience import audience_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -67,6 +68,7 @@ APPS = {
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,
+    "audience": audience_app,
     "bluesky": bluesky_app,
     "mastodon": mastodon_app,
     "reddit": reddit_app,
