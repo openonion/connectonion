@@ -34,6 +34,7 @@ def calls(monkeypatch):
             "JIRA_URL": "https://example.atlassian.net",
             "ZENDESK_URL": "https://example.zendesk.com",
             "SHOPIFY_URL": "https://example.myshopify.com",
+            "DROPBOX_REFRESH_TOKEN": None,  # a hand-made DROPBOX_TOKEN; renewing is test_dropbox_renews_itself.py
         }.get(name, "fake-secret"),
     )
     return captured

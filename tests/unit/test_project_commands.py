@@ -81,3 +81,33 @@ def test_without_a_notebook_nothing_is_made(tmp_path, example):
     missing = tmp_path / "none"
     assert "co rem init" in run(missing, "update", sent=example).stderr
     assert answer(missing, "show") == {"projects": []} and not missing.exists()
+
+
+@pytest.fixture
+def shareable(tmp_path, example, monkeypatch):
+    from connectonion.network.trust import nodes
+    from connectonion.rem.files import Notebook
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "home"))
+    root = tmp_path / "rem"
+    Notebook(root).write("people/fern.md", "# Fern\n")
+    nodes.ensure(root, "people/fern", {"kind": "person"})
+    answer(root, "update", sent=example)
+    return root
+
+
+def test_share_asks_the_owner_and_prints_what_may_be_passed_on_after_the_yes(shareable):
+    from connectonion.rem import approvals
+    share = ("share", "harbour-search", "--with", "people/fern.md")
+    waiting = answer(shareable, *share)
+    assert waiting["shared"] is False and "To Do" in waiting["waiting"] and "they_see" not in waiting
+    approvals.approve(shareable, [row["id"] for row in approvals.outcomes(shareable, rows=(), prepared=())])
+    done = answer(shareable, *share)
+    assert done["shared"] is True and done["they_see"]["name"] == "Harbour search" and "Nothing was sent" in done["do"]
+    assert answer(shareable, "show", "harbour-search")["shared_with"] == ["people/fern.md"]
+    assert answer(shareable, *share, "--stop")["shared"] is False
+    assert "shared_with" not in answer(shareable, "show", "harbour-search")
+
+
+def test_share_refuses_a_reader_rem_does_not_know(shareable):
+    result = run(shareable, "share", "harbour-search", "--with", "people/fren.md")
+    assert result.exit_code == 1 and result.stdout == "" and "Did you mean people/fern.md?" in result.stderr

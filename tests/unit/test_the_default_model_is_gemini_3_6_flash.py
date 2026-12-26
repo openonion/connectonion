@@ -92,8 +92,11 @@ class TestExplicitModelsStayExplicit:
         assert agent.llm.model == "gemini-3.8-flash"
 
     def test_default_and_rollback_are_advertised(self):
+        # The default is the one free model; the rollback needs a purchase.
+        from connectonion.core.usage import PAID_MANAGED_MODELS
+
         assert MANAGED_DEFAULT in FREE_MANAGED_MODELS
-        assert ROLLBACK in FREE_MANAGED_MODELS
+        assert ROLLBACK in PAID_MANAGED_MODELS
 
 
 class TestNoEarlierDefaultRemains:
@@ -140,7 +143,12 @@ class TestFreeModelsAreATipNotTheDefault:
     Free models are what `co status` suggests when the balance is 0."""
 
     def test_the_free_models_stay_selectable(self):
-        assert {"co/llama", "co/gemma"} <= set(FREE_MANAGED_MODELS)
+        # Since 2026-12-21 the backend requires a purchase for llama and gemma
+        # too; they stay advertised, on the paid list, and are never the default.
+        from connectonion.core.usage import PAID_MANAGED_MODELS
+
+        assert {"co/llama", "co/gemma"} <= set(PAID_MANAGED_MODELS)
+        assert MANAGED_DEFAULT not in {"co/llama", "co/gemma"}
 
     def test_active_docs_do_not_call_llama_the_default(self):
         found = []
