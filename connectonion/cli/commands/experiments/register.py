@@ -10,6 +10,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .glasses import glasses_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
@@ -85,6 +86,7 @@ APPS = {
     "planes": planes_app,
     "alexa": alexa_app,
     "xiaodu": xiaodu_app,
+    "glasses": glasses_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,

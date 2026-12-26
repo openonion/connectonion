@@ -2472,6 +2472,7 @@ _INBOX_IDS = {
                "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
     "alexa": ("home", "amzn1.echo-api.request.1f2e3d4c"),
     "xiaodu": ("home", "1927e048-f8bf-4201-9c97-cf2fba5f992a"),
+    "glasses": ("home", "5b1f0c52-6a0e-4c2e-9d57-0d9b1f6f7a11"),
     # A chat.guid has semicolons, so the example carries its shell quotes.
     "imessage": ('"iMessage;-;+61412345678"', "8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B"),
 }
@@ -2518,10 +2519,10 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     that read and empty the local queue, and no send, reply, edit, delete or
     react; its consume keeps the command's output on this machine.
 
-    `spoken`: a speaker (Alexa, 小度). It can only be answered, and what was
+    `spoken`: a speaker (Alexa, 小度, glasses). It can only be answered, and what was
     said out loud cannot be changed: reply, and no send, edit, delete or react."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
-    brand = {"github": "GitHub", "imessage": "iMessage", "xiaodu": "小度"}.get(name, name.capitalize())
+    brand = {"github": "GitHub", "imessage": "iMessage", "xiaodu": "小度", "glasses": "the glasses"}.get(name, name.capitalize())
     with_send = with_send and not read_only and not spoken
     not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
@@ -4719,11 +4720,13 @@ from .commands.experiments.register import register as register_experiments  # n
 
 register_experiments(app)
 
-# co alexa and co xiaodu (#4390) bring their own setup and share the inbox verbs.
+# co alexa, co xiaodu (#4390) and co glasses (#4348) bring their own setup and share the inbox verbs.
+from .commands.experiments.glasses import glasses_app  # noqa: E402
 from .commands.experiments.speaker import alexa_app, xiaodu_app  # noqa: E402
 
 _inbox_group("alexa", "", group=alexa_app, spoken=True)
 _inbox_group("xiaodu", "", group=xiaodu_app, spoken=True)
+_inbox_group("glasses", "", group=glasses_app, spoken=True)
 
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 

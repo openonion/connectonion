@@ -41,6 +41,9 @@ like any message, always from `someone-at-home`: anyone in the room can speak, s
 never take it for the owner. `reply` is read out, at once within a few seconds,
 otherwise when somebody opens the skill again. Answer in one or two plain
 sentences. There is no send, edit, delete or react. See docs/cli/alexa.md.
+`co glasses …` (experimental) works the same way for smart glasses: the question
+comes with one photo in `media.path`, deleted once you have answered. Do not
+identify people in it. See docs/cli/glasses.md.
 
 `co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
 the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
