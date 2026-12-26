@@ -141,7 +141,9 @@ def _flow(root, item, body, release_at):
     a reply into the 10-minute hold, a task into the queue. From there it is an ordinary outbox item."""
     from ..network.trust import flow
     from . import policy
+    from . import project_share
     flow.answer(root, item['flow_id'], True, decided_by=_answerer(item))
+    project_share.answered(root, item['flow_id'])
     held = next((other for other in outcomes(root) if other['kind'] != 'flow' and policy.holds(item, other)), None)
     if held is None:
         return {**item, 'status': 'done', 'answer': 'allow'}
