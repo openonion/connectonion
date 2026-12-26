@@ -38,6 +38,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/notion.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/notion.svg" width="80" height="80" alt="Notion" title="Notion · co notion"></a>
 <a href="docs/cli/gcalendar.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet.svg" width="80" height="80" alt="Google Meet" title="Google Meet · co gcalendar meet"></a>
 <a href="docs/cli/onenote.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onenote.svg" width="80" height="80" alt="OneNote" title="OneNote · co onenote"></a>
+<a href="docs/cli/zotero.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zotero.svg" width="80" height="80" alt="Zotero" title="Zotero · co zotero"></a>
 <a href="docs/cli/obsidian.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/obsidian.svg" width="80" height="80" alt="Obsidian" title="Obsidian · co obsidian"></a>
 <a href="docs/cli/outlook.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/teams.svg" width="80" height="80" alt="Teams meetings" title="Teams meetings · co outlook calendar"></a>
 <a href="docs/cli/experimental-integrations.md#gtasks"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gtasks.svg" width="80" height="80" alt="Google Tasks" title="Google Tasks · co gtasks"></a>

@@ -30,6 +30,7 @@ from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
+from .zotero import zotero_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -82,6 +83,7 @@ APPS = {
     "qq": qq_app,
     "ros": ros_app,
     "anki": anki_app,
+    "zotero": zotero_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
