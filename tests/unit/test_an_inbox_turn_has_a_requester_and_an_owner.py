@@ -185,7 +185,7 @@ def test_the_record_names_the_sender(rig, tmp_path):
     approvals.record_tool(agent, {"name": "read_file", "status": "success", "args": {}})
 
     assert "feishu:u1" in tmp_path.joinpath("approvals.jsonl").read_text()
-    assert approvals.stops_here(agent), "a chat message does not answer for the owner"
+    assert approvals.stops_here(agent, "as_owner"), "a chat message does not answer for the owner"
 
 
 def test_a_scheduled_run_is_the_operators_and_nobody_can_name_its_session(tmp_path):

@@ -49,17 +49,35 @@ Ask first turn.
 
 On its first web-server start, `co ai` creates a private owner invite in
 `~/.co/keys.env`. When you run `co ai` in your own terminal, it shows the
-agent's address, the invite code and the link to open it in O Chat:
+agent's address, a one-time code for your own browser, the invite code and the
+link to open it in O Chat:
 
 ```text
   Your agent is starting
   Address  0x3d40…
+  You      q3Zk…   (type it in your own browser, once, within 10 minutes: the agent then knows it is you)
   Invite   ABCDE-FGHJK-MNPQR   (give it only to people you let in)
   Open     https://chat.openonion.ai/0x3d40…
 ```
 
+**Use the `You` code yourself, where O Chat asks for an invite code.** The
+invite lets a guest in. A guest can't approve what only you may:
+[who may do what](../network/who-may-do-what.md#what-only-the-owner-may-approve).
+The line is gone once a browser is known as yours.
+
+If your browser came in with the invite before, it counts as a guest. Tell the
+agent once that it is yours:
+
+```bash
+co trust list --global                    # your browser is under Contacts
+co trust admin add <its address> --global
+```
+
+For another browser or phone of yours later, `co rem open --live --pair` shows
+a link that does the same.
+
 When the output is not a terminal (a deployed host, where it becomes the system
-log), the code is never printed; the line says `run co keys --reveal to see
+log), no code is ever printed; the line says `run co keys --reveal to see
 it` instead:
 
 ```bash

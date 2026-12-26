@@ -31,6 +31,10 @@ ADMIN = "0x" + "1" * 64
     ("bash", {"command": "co env get OPENAI_API_KEY"}, "credentials"),
     ("read_file", {"path": ".co/keys.env"}, "credentials"),
     ("bash", {"command": "ls && co trust add 0xab"}, "authority"),
+    # Pairing makes a phone or a browser the owner's.
+    ("bash", {"command": "co trust phone --global"}, "authority"),
+    ("bash", {"command": "co rem --root x open --live --pair"}, "authority"),
+    ("bash", {"command": "co rem open --live"}, None),
     ("write", {"path": ".co/host.yaml", "content": "x"}, "authority"),
     ("bash", {"command": "co transfer 0xab 5"}, "money"),
     ("bash", {"command": "co server new prod"}, "money"),
@@ -180,14 +184,35 @@ def test_a_subclass_of_the_owners_mailbox_still_sends_as_the_owner(project):
     assert "as_owner" in _call(agent, "send", {"to": "b", "subject": "s", "body": "b"})["result"]
 
 
-def test_with_someone_connected_the_approval_flow_still_asks(project):
-    """The owner in co ai's web UI is a contact, not an admin: invites promote
-    to contact. A hard decline there would refuse the owner; with a client
-    connected the call goes on to the existing approval flow, as before."""
-    agent = _turn(project, [bash], {"address": CONTACT, "level": "contact"}, plugins=())
-    agent.io = MagicMock()  # a connected client
+def _connected(project, level, command, tools=None):
+    agent = _turn(project, tools or [bash], {"address": CONTACT, "level": level}, plugins=())
+    agent.io = MagicMock()
+    return _call(agent, "bash" if not tools else "send", command)
 
-    entry = _call(agent, "bash", {"command": "co server new prod"})
 
-    assert entry["status"] == "success"
-    assert entry["class"] == "money"
+@pytest.mark.parametrize("level", ["contact", "whitelist"])
+@pytest.mark.parametrize("command", ["co server new prod", "co trust add 0xab", "co env get OPENAI_API_KEY", "rm -rf build"])
+def test_nobody_connected_approves_for_the_owner(project, level, command):
+    """Being connected used to hand the question to whoever asked, so a guest answered it alone (#2506)."""
+    entry = _connected(project, level, {"command": command})
+
+    assert entry["status"] == "error" and "owner" in entry["result"]
+    assert f"co trust admin add {CONTACT}" in entry["result"], "the owner's own browser is told what makes it theirs"
+
+
+def test_the_owners_own_browser_goes_on_to_the_approval_flow(project):
+    assert _connected(project, "admin", {"command": "co server new prod"})["status"] == "success"
+
+
+def test_only_a_whitelisted_person_may_be_asked_about_the_owners_mailbox(project):
+    mail = {"to": "b", "subject": "s", "body": "b"}
+    assert _connected(project, "whitelist", mail, [Gmail()])["status"] == "success"
+    assert "as_owner" in _connected(project, "contact", mail, [Gmail()])["result"]
+
+
+@pytest.mark.parametrize("path", [
+    ".co/phones.json", ".co/owner_questions.db", ".co/phones/.state/remote-pair.json",
+    ".co/own-browser/.state/remote-pair.json", ".co/rem/.state/remote-pair.json"])
+def test_what_makes_a_phone_or_a_browser_the_owners_is_the_owners_to_write(path, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert special_class("write", {"path": path, "content": "x"}) == "authority"

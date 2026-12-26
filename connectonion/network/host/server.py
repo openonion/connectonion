@@ -1534,6 +1534,8 @@ def host(
     )
     _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    from ...rem.pairing import own_browser
+    route_handlers["own_browser"] = own_browser(co_dir)
     if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
