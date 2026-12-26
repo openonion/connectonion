@@ -33,15 +33,15 @@ const PLACE_HOLDS = {
   orgs: ["Organisations will hold the companies, schools and teams your people belong to.", "investigate"],
   projects: ["Projects will hold what you are building: where each one stands and what moved last.", "investigate"],
   devices: ["Devices will hold the machines your agents run on and what each one is for.", "sync"],
-  knowledge: ["Knowledge will hold how things work, what went wrong and why, and the methods that worked.", "abstract"],
-  decisions: ["Decisions will hold each question you settled: what you chose, why, and what it cost.", "abstract"],
-  principles: ["Principles will hold the reasons that keep coming back, each drawn from at least three decisions.", "abstract"],
+  knowledge: ["Knowledge will hold how things work, what went wrong and why, and the methods that worked.", "catchup --only abstract"],
+  decisions: ["Decisions will hold each question you settled: what you chose, why, and what it cost.", "catchup --only abstract"],
+  principles: ["Principles will hold the reasons that keep coming back, each drawn from at least three decisions.", "catchup --only abstract"],
   skills: ["Skills will hold what your agents can do and how often each skill is used.", "map-skills"],
   opportunities: ["Opportunities will hold what you could do next and have not committed to.", "sync"],
   works: ["Works will hold the reusable things you made and where each one lives.", "sync"]
 };
 const PLACE_FILLS = {
-  abstract: "It fills from your agent sessions when you run",
+  "catchup --only abstract": "It fills from your agent sessions when you run",
   investigate: "It fills from your mail, chats and files when you run",
   sync: "It fills on REM's nightly run, or when you run",
   "map-skills": "It fills from your installed skills when you run"
