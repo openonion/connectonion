@@ -13,6 +13,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
+from .jotform import jotform_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -37,6 +38,7 @@ APPS = {
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,
+    "jotform": jotform_app,
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
