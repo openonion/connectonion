@@ -1538,6 +1538,7 @@ def host(
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
+    route_handlers["registry"] = registry
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
@@ -1724,6 +1725,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
         project_dir=replay_dir.parent,
     )
     _configure_admin_home(trust_agent, sample)
+    route_handlers["registry"] = registry
     balance_startup, balance_shutdown = _create_balance_lifespan(
         sample, agent_metadata
     )
