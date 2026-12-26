@@ -294,7 +294,7 @@ class TestGetPutRm:
                 handle_gdrive_get("9")
 
         drive.download.assert_not_called()
-        assert "--listing" in capsys.readouterr().out
+        assert "--listing" in capsys.readouterr().err
 
     def test_put_uploads_and_shows_the_link(self, tmp_path, capsys):
         local = tmp_path / "report.pdf"

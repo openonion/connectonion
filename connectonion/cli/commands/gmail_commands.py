@@ -17,7 +17,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
-from .google_errors import google_errors
+from .google_errors import google_errors, google_refusal
 from .mail_window import numbered_window
 from .command_tips import print_tip
 from .gmail_listings import save_listing, resolve_reference, ListingError
@@ -415,6 +415,8 @@ def _draft_call(action, retry_command: str):
     try:
         return action()
     except HttpError as exc:
+        if google_refusal(exc):
+            raise    # google_errors says why
         status = getattr(exc.resp, "status", None)
         if status in (401, 403):
             cause = "Google rejected the Gmail/Drive permission."
