@@ -112,6 +112,9 @@ Settings are environment variables, for example in the project's `.env`:
 | `CO_OUTLOOK_EVERY` | `60s` | How often to look: `90`, `90s`, `5m`. Never less than 15 seconds |
 | `CO_OUTLOOK_SINCE` | now | How far back the first listen starts: `7d`, `12h` or a date |
 
+The listener keeps its place: stopped or offline for a while, it picks up the mail that came in between, back to
+the moment you first started it.
+
 Junk Email is read only with `CO_OUTLOOK_FROM`. A quote request from a new customer often lands there, but
 without a sender list the listener would queue every spam message for your agent to answer.
 
@@ -131,6 +134,8 @@ co outlook accounts remove sam@partner.example  # forget it on this computer
 ```
 
 `--account` goes before the command and works for every `co outlook` command, the calendar and contacts included. Without it, commands use the default account.
+
+Only one listener runs per computer, and it follows one account. `co outlook --account sam@partner.example listen --restart` switches it to that account, and `co outlook listen --restart` switches it back. Each account keeps its own place in its mailbox. The queue is shared: `co outlook receive` hands out what is waiting, whichever account it came to.
 
 The default account is the `MICROSOFT_*` record in `~/.co/keys.env`, as before, so nothing changes for one account. Each extra account is a file of its own in `~/.co/microsoft-accounts/`, holding only that account's sign-in, so refreshing one account never touches another. `co outlook accounts default` swaps the two files' records; neither sign-in is lost. The default can't be removed until another account is the default.
 
@@ -435,12 +440,19 @@ co outlook calendar create "Standup" 2026-09-10T09:00:00+10:00 2026-09-10T09:15:
 
 Times: an ISO offset is converted to UTC, and a naive time means UTC — Graph
 receives every event with `timeZone: UTC`. Every printed time names its zone:
-listings say `UTC`, and a create typed with an offset is confirmed in that
+`list`, `read` and `meetings` say `UTC`, and a create typed with an offset is confirmed in that
 offset (`Start: 2026-09-10 09:00 AM +10:00`), so it can be checked against what
 was typed. Before 1.8.9 times printed bare, and a 4 pm Sydney meeting read as
-`06:00 AM` (#1755). `update` preserves omitted fields;
-empty strings do not clear a field. `free` covers 09:00–17:00 UTC on this
-calendar only, not attendees'. Needs the `Calendars` scope.
+`06:00 AM` (#1755). An all-day event prints as its date,
+`2026-12-28 (all day)`; `read` also gives the day after its last one,
+`End: 2026-12-29 (not included)`. Two dates and no times make an all-day event, the end
+being the day after its last: `create "Day off" 2026-12-28 2026-12-29`. `update --start`
+without `--end` moves the event and keeps its length. `update` preserves omitted fields;
+empty strings do not clear a field. `today` and `free` go by this
+computer's clock and print its offset: midnight to midnight, and 09:00–17:00. On
+a server that runs in UTC those are UTC hours; set `TZ` to change that. `free`
+covers this calendar only, not attendees'; an event shown as free (a holiday,
+a birthday) or cancelled does not fill a slot. Needs the `Calendars` scope.
 
 Exit 0 is a read, a preview, or a successful write; 1 is an operational failure
 with a recovery command; 2 is invalid arguments. A Graph error prints its HTTP

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from .google_errors import google_errors
@@ -109,7 +110,7 @@ def _print_listing(gmail, emails: list, title: str):
         print_tip(f"Read one with: co gmail read {next_id}")
         return
 
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
     table.add_column("From", max_width=28, no_wrap=True)
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
@@ -117,7 +118,7 @@ def _print_listing(gmail, emails: list, title: str):
 
     for i, email in enumerate(emails, 1):
         unread_mark = "[bold green]●[/bold green] " if email["unread"] else ""
-        table.add_row(str(i), email["from"], f"{unread_mark}{email['subject']}", _when(email["date"]))
+        table.add_row(str(i), escape(email["from"]), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
 
     console.print()
     console.print(table)
@@ -136,7 +137,7 @@ def handle_gmail_inbox(last: int | None = None, unread: bool = False,
         try:
             emails = numbered_window(gmail, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
-            console.print(f"[red]{error}[/red]")
+            console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None
         # The page status line describes one provider call; a window is many,
         # and says itself on stderr when it came back incomplete.
@@ -173,7 +174,7 @@ def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | 
     body = gmail.get_email_body(resolved)
     header, _, content = body.partition("\n--- Email Body ---\n")
     console.print()
-    console.print(Panel.fit(header.replace("From:", "[cyan]From:[/cyan]")
+    console.print(Panel.fit(escape(header).replace("From:", "[cyan]From:[/cyan]")
                             .replace("To:", "[cyan]To:[/cyan]", 1)
                             .replace("Subject:", "[cyan]Subject:[/cyan]")
                             .replace("Date:", "[cyan]Date:[/cyan]"),
@@ -240,7 +241,7 @@ def _check_attachments(attachments: list):
     paths = [Path(p).expanduser() for p in attachments]
     for given, path in zip(attachments, paths):
         if not path.is_file():
-            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {given}\n")
+            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {escape(given)}\n")
             print_tip("Check attachment syntax: co gmail send --help")
             raise typer.Exit(1)
     if sum(p.stat().st_size for p in paths) > GMAIL_ATTACHMENT_LIMIT:
@@ -264,7 +265,7 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
         return _schedule_send(gmail, to, subject, message, at, cc=cc, bcc=bcc, attachments=attachments)
     gmail.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments)
 
-    console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
+    console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
     console.print(f"  From: {resolve_provider_credentials('google').get('EMAIL') or ''}")
     scopes = resolve_provider_credentials("google").scopes
     if "gmail.send" in scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
@@ -291,7 +292,7 @@ def _schedule_send(gmail, to, subject, message, at, *, cc, bcc, attachments):
     job = gmail_scheduled.schedule(gmail, to, subject, message, due, cc=cc, bcc=bcc,
                                    attachments=attachments)
     _start_sender()
-    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{to}[/cyan] for [bold]{due}[/bold] (id {job['id']})")
+    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{escape(to)}[/cyan] for [bold]{due}[/bold] (id {job['id']})")
     console.print("  This computer sends it, not Gmail: if it is asleep or off at that time, "
                   "the email goes out when co runs again, late.")
     print_tip("Next: co gmail scheduled")
@@ -342,7 +343,7 @@ def handle_gmail_scheduled():
              "stuck": "may have been sent: check co gmail sent"}
     for job in jobs:
         state = words[job["state"]] + (f" ({job['error']})" if job.get("error") else "")
-        table.add_row(job["id"], job["to"], job["subject"], job["due"], state)
+        table.add_row(job["id"], escape(job["to"]), escape(job["subject"]), job["due"], escape(state))
     console.print(table)
     print_tip(f"Take one back before it goes: co gmail cancel {jobs[0]['id']}")
 
@@ -354,14 +355,14 @@ def handle_gmail_cancel(job_id: str):
     try:
         record = gmail_scheduled.cancel(job_id)
     except LookupError:
-        console.print(f"\n❌ [bold red]No scheduled email {job_id}.[/bold red]\n")
+        console.print(f"\n❌ [bold red]No scheduled email {escape(job_id)}.[/bold red]\n")
         print_tip("Next: co gmail scheduled")
         raise typer.Exit(1)
     except RuntimeError as error:
-        console.print(f"\n❌ [bold red]Too late to cancel {job_id}: {error}.[/bold red]\n")
+        console.print(f"\n❌ [bold red]Too late to cancel {job_id}: {escape(str(error))}.[/bold red]\n")
         print_tip("Next: co gmail sent")
         raise typer.Exit(1)
-    console.print(f"\n[green]✓ Cancelled[/green] the email to [cyan]{record['to']}[/cyan] due {record['due']}; "
+    console.print(f"\n[green]✓ Cancelled[/green] the email to [cyan]{escape(record['to'])}[/cyan] due {record['due']}; "
                   "it will not be sent.")
     print_tip("Next: co gmail scheduled")
 
@@ -392,7 +393,7 @@ def handle_gmail_search(query: str, last: int = 10):
     emails = gmail.list_search(query, max_results=last)
     if not emails:
         _print_listing(gmail, [], "Gmail")
-        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{query}[/bold]\n")
+        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{escape(query)}[/bold]\n")
         print_tip("Show recent mail: co gmail inbox")
         return
     _print_listing(gmail, emails, f"🔎 Gmail — {query}")
@@ -463,7 +464,7 @@ def _print_draft_list(gmail, drafts: list) -> None:
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Files", justify="right")
     for i, draft in enumerate(drafts, 1):
-        table.add_row(str(i), draft["to"] or "-", draft["subject"] or "(no subject)",
+        table.add_row(str(i), escape(draft["to"] or "-"), escape(draft["subject"] or "(no subject)"),
                       str(draft["attachments"]))
     console.print()
     console.print(table)

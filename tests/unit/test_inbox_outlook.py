@@ -5,7 +5,8 @@ LLM-Note: Tests for connectonion.inbox.outlook
 What it tests:
 - The delta round: every page followed, each email delivered once, the delta link saved only
   after the whole round, the next round starting from that link
-- Graph's 410 restarts a folder from the last mail delivered; a revoked grant or an unknown
+- Graph's 410, or a 400 on a saved link, restarts a folder from the last mail delivered, or from the
+  first start when none was; a revoked grant or an unknown
   folder stops the listener; a network error is retried
 - Shared mailboxes are read under /users/<address>; every request asks for immutable ids
 - Junk Email is read only when CO_OUTLOOK_FROM names who to accept, and that filter drops others
@@ -102,7 +103,8 @@ def queued(box):
 
 
 class TestDeltaRound:
-    def test_every_page_is_delivered_and_the_delta_link_saved_after_the_round(self, box):
+    def test_every_page_is_delivered_and_the_delta_link_saved_after_the_round(self, box, monkeypatch):
+        monkeypatch.setenv("CO_OUTLOOK_SINCE", "2026-12-01")
         graph = FakeGraph({
             "/me/mailFolders/INBOX-ID/messages/delta": {"value": [mail("A")], "@odata.nextLink": f"{GRAPH}/me/page2"},
             "/me/page2": {"value": [mail("B", at="2026-12-18T02:00:00Z")], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"},
@@ -134,7 +136,8 @@ class TestDeltaRound:
             "/me/page2": ConnectionError("reset"),
         })
         run(Outlook(client=graph), box)
-        assert not (box.root / "outlook-delta.json").exists()
+        state = json.loads((box.root / "outlook-delta.json").read_text())
+        assert "link" not in state["/me|INBOX-ID"]
         assert queued(box) == ["A"]
 
     def test_every_request_asks_for_immutable_ids(self, box):
@@ -164,10 +167,11 @@ class TestDeltaRound:
 
 
 class TestErrors:
-    def test_a_forgotten_delta_link_restarts_the_folder_from_the_last_mail(self, box):
+    @pytest.mark.parametrize("status", [410, 400])
+    def test_a_refused_delta_link_restarts_the_folder_from_the_last_mail(self, box, status):
         (box.root / "outlook-delta.json").write_text(json.dumps(
             {"/me|INBOX-ID": {"link": f"{GRAPH}/me/delta?old", "last": "2026-12-17T00:00:00Z"}}))
-        gone = ProviderCredentialError("provider_unavailable", "gone", "co outlook inbox", status=410)
+        gone = ProviderCredentialError("provider_unavailable", "gone", "co outlook inbox", status=status)
         graph = FakeGraph({
             "/me/delta?old": gone,
             "/me/mailFolders/INBOX-ID/messages/delta": {"value": [mail("A")], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"},
@@ -175,6 +179,24 @@ class TestErrors:
         run(Outlook(client=graph), box, rounds=2)
         assert graph.calls[1][2]["params"]["$filter"] == "receivedDateTime ge 2026-12-17T00:00:00Z"
         assert queued(box) == ["A"]
+
+    def test_a_listener_restarted_before_its_first_round_begins_where_it_was_first_started(self, box, monkeypatch):
+        clock = iter(["2026-12-26T09:00:00Z", "2026-12-26T09:30:00Z"])
+        monkeypatch.setattr(module, "iso_utc", lambda: next(clock))
+        run(Outlook(client=FakeGraph({"/me/mailFolders": ConnectionError("offline")})), box)
+        graph = FakeGraph({"/me/mailFolders": {"value": [], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"}})
+        run(Outlook(client=graph), box)
+        assert graph.calls[0][2]["params"]["$filter"] == "receivedDateTime ge 2026-12-26T09:00:00Z"
+
+    def test_a_link_forgotten_before_any_mail_came_goes_back_to_the_first_start(self, box, monkeypatch):
+        clock = iter(["2026-12-26T09:00:00Z", "2026-12-26T12:00:00Z"])
+        monkeypatch.setattr(module, "iso_utc", lambda: next(clock))
+        quiet = {"value": [], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"}
+        run(Outlook(client=FakeGraph({"/me/mailFolders": quiet})), box)
+        gone = ProviderCredentialError("provider_unavailable", "gone", "co outlook inbox", status=410)
+        graph = FakeGraph({"/me/delta?t=1": gone, "/me/mailFolders": quiet})
+        run(Outlook(client=graph), box, rounds=2)
+        assert graph.calls[1][2]["params"]["$filter"] == "receivedDateTime ge 2026-12-26T09:00:00Z"
 
     @pytest.mark.parametrize("code", ["permission_denied", "reauth_required"])
     def test_a_revoked_grant_stops_the_listener(self, box, code):
@@ -187,10 +209,57 @@ class TestErrors:
         with pytest.raises(ListenerStopped):
             run(Outlook(client=FakeGraph({"/me/mailFolders": bad})), box)
 
+    def test_a_refused_link_is_dropped_once_and_a_second_refusal_stops(self, box):
+        (box.root / "outlook-delta.json").write_text(json.dumps(
+            {"/me|INBOX-ID": {"link": f"{GRAPH}/me/delta?old", "last": "2026-12-17T00:00:00Z"}}))
+        bad = ProviderCredentialError("provider_unavailable", "bad", "co outlook inbox", status=400)
+        graph = FakeGraph({"/me": bad})
+        with pytest.raises(ListenerStopped):
+            run(Outlook(client=graph), box, rounds=5)
+        assert len(graph.calls) == 2
+
     def test_a_network_error_is_retried(self, box):
         graph = FakeGraph({"/me/mailFolders": [ConnectionError("down"),
                                                {"value": [mail("A")], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"}]})
         run(Outlook(client=graph), box, rounds=2)
+        assert queued(box) == ["A"]
+
+    @pytest.mark.parametrize("code", ["network_error", "invalid_response"])
+    def test_a_token_that_cannot_be_renewed_just_now_is_retried(self, box, code):
+        offline = ProviderCredentialError(code, "Cannot reach the authorization service", "co status")
+        graph = FakeGraph({"/me/mailFolders": [offline, {"value": [mail("A")], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"}]})
+        run(Outlook(client=graph), box, rounds=2)
+        assert queued(box) == ["A"]
+
+    def test_a_laptop_that_wakes_without_a_network_keeps_listening(self, box, tmp_path, monkeypatch):
+        """The real Graph client with an expired token: the renewal is the
+        first request to meet the missing network, before any folder is found."""
+        import httpx
+        from connectonion import provider_credentials as credentials
+        from connectonion.useful_tools import outlook as tool
+        record = credentials.ProviderCredentials("microsoft", {
+            "MICROSOFT_ACCESS_TOKEN": "old", "MICROSOFT_REFRESH_TOKEN": "r", "MICROSOFT_EMAIL": "me@example.com",
+            "MICROSOFT_SCOPES": "Mail.Read", "MICROSOFT_TOKEN_EXPIRES_AT": "2026-01-01T00:00:00Z"})
+        monkeypatch.setattr(tool, "resolve_provider_credentials", lambda provider: record)
+        monkeypatch.setattr(tool, "require_ambient_api_key", lambda: "key")
+        # A nested folder is looked up on Graph during setup.
+        monkeypatch.setattr(Outlook, "_resolved", lambda self: [("Clients", self._box().resolve("Inbox/Clients"))])
+        outages = [httpx.ConnectError("no network"), httpx.ConnectError("no network")]
+
+        def post(url, **kwargs):
+            if outages:
+                raise outages.pop()
+            return httpx.Response(200, json={"access_token": "new", "expires_at": "2126-01-01T00:00:00Z"})
+
+        def request(method, url, **kwargs):
+            if url.endswith("/delta"):
+                return httpx.Response(200, json={"value": [mail("A")], "@odata.deltaLink": f"{GRAPH}/me/delta?t=1"})
+            return httpx.Response(200, json={"value": [{"id": "CLIENTS", "displayName": "Clients"}]})
+        monkeypatch.setattr(httpx, "post", post)
+        monkeypatch.setattr(httpx, "request", request)
+        slept = []
+        Outlook(client=tool.Outlook()).run(box, sleep=slept.append, rounds=1)
+        assert slept == [1.0, 2.0]
         assert queued(box) == ["A"]
 
 

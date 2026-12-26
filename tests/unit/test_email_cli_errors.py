@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 import typer
+from rich.console import Console
 
 from connectonion.cli.commands import email_commands
 
@@ -82,3 +83,26 @@ def test_sent_read_keeps_bracketed_content_literal(monkeypatch,capsys):
     email_commands.handle_email_sent_read('7')
     output=capsys.readouterr().out
     assert '[draft]' in output and '[bold]Literal[/bold]' in output and 'a[b]' in output
+
+
+@pytest.mark.parametrize("text", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_rows_files_and_server_errors_stay(monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    from connectonion.useful_tools import email_attachments
+    monkeypatch.setattr(email_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    monkeypatch.setattr(email_commands, "_require_auth", lambda: True)
+    monkeypatch.setattr(email_commands, "load_api_key", lambda: "key")
+    monkeypatch.setattr(get_emails, "get_emails", lambda **kwargs: [{"id": 1, "from": text, "subject": text}])
+    monkeypatch.setattr(get_emails, "get_sent", lambda **kwargs: [{"id": 1, "to": text, "subject": text}])
+    monkeypatch.setattr(email_attachments, "get_email_attachments", lambda email_id, sent: [
+        {"id": 1, "filename": text, "content_type": "video/mp4", "size": 3}])
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: MagicMock(ok=False, headers={}, text=text))
+
+    def refused():
+        with pytest.raises(typer.Exit):
+            email_commands.handle_email_addresses()
+
+    for run, times in ((email_commands.handle_email_inbox, 2), (email_commands.handle_email_sent, 2),
+                       (lambda: email_commands.handle_email_attachments("7"), 1), (refused, 1)):
+        run()
+        assert capsys.readouterr().out.count(text) == times

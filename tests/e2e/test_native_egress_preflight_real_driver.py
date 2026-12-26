@@ -1,8 +1,8 @@
 """Real-driver acceptance for the native egress preflight.
 
-Run explicitly (the ordinary matrix deselects slow tests):
+Run explicitly (it needs the network, so neither the ordinary matrix nor a release runs it):
 
-    python -m pytest tests/e2e/test_native_egress_preflight_real_driver.py -m slow -q
+    python -m pytest tests/e2e/test_native_egress_preflight_real_driver.py -m network -q
 
 Everything else that exercises this preflight uses a fake page, and a fake page
 is where its two blocking defects hid: it returned a response object where real
@@ -28,6 +28,8 @@ from connectonion.useful_tools.browser_tools.native_egress import (
     NativeEgressPreflightError,
     run_native_egress_preflight,
 )
+
+pytestmark = pytest.mark.network   # a leak is only a leak if the real network answers
 
 _CHROME_CANDIDATES = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
