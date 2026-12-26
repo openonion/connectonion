@@ -12,6 +12,7 @@ Components under test:
 
 import os
 import pytest
+from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
 
 
@@ -413,3 +414,72 @@ class TestMicrosoftCalendarSaysWhichZone:
         calendar = self._calendar({"value": []})
 
         assert "UTC" in calendar.find_free_slots("2026-09-28")
+
+
+class TestMicrosoftCalendarBusyDay:
+    """Graph pages calendarView ten events at a time, so a full day was read as its first ten."""
+
+    @staticmethod
+    def _calendar(events):
+        from connectonion.useful_tools.microsoft_calendar import MicrosoftCalendar
+        calendar = MicrosoftCalendar.__new__(MicrosoftCalendar)
+
+        def graph(method, endpoint, params=None, **kwargs):
+            skip = int(endpoint.partition("$skip=")[2] or 0)
+            page = {"value": events[skip:skip + 10]}
+            if skip + 10 < len(events):
+                page["@odata.nextLink"] = f"{MicrosoftCalendar.GRAPH_API_URL}/me/calendar/calendarView?$skip={skip + 10}"
+            return page
+        calendar._request = graph
+        return calendar
+
+    @staticmethod
+    def _event(start, end, **fields):
+        return {"id": start, "subject": f"Event {start}", "start": {"dateTime": start}, "end": {"dateTime": end},
+                "attendees": [{"emailAddress": {"address": "sam@example.com"}}], **fields}
+
+    def _half_hours(self):
+        """Back to back for three days, so 28 December is full in any time zone."""
+        times = [(datetime(2026, 12, 27) + timedelta(minutes=30 * i)).isoformat() for i in range(145)]
+        return [self._event(start, end) for start, end in zip(times, times[1:])]
+
+    def test_a_fully_booked_day_has_no_free_slot(self):
+        assert "No free slots" in self._calendar(self._half_hours()).find_free_slots("2026-12-28")
+
+    def test_today_and_meetings_show_every_event(self):
+        calendar = self._calendar(self._half_hours())
+
+        assert calendar.get_today_events().count("Event ") == 144
+        assert calendar.get_upcoming_meetings().count("Event ") == 144
+
+    @pytest.mark.parametrize("fields", [{"showAs": "free", "isAllDay": True}, {"showAs": "busy", "isCancelled": True}])
+    def test_a_holiday_or_a_cancelled_event_does_not_fill_the_day(self, fields):
+        calendar = self._calendar([self._event("2026-12-28T00:00:00.0000000", "2026-12-29T00:00:00.0000000", **fields)])
+
+        assert "09:00 AM - 05:00 PM" in calendar.find_free_slots("2026-12-28")
+        assert "FREE" in calendar.check_availability("2026-12-28 10:00")
+
+
+class TestMicrosoftCalendarAllDay:
+    """An all-day event is a date; "12:00 AM UTC" is the morning, or the day before, for most people."""
+
+    # Graph gives the midnight in UTC, or shifted from the zone the event was made in.
+    @pytest.mark.parametrize("start, end", [
+        ("2026-12-28T00:00:00.0000000", "2026-12-29T00:00:00.0000000"),
+        ("2026-12-27T13:00:00.0000000", "2026-12-28T13:00:00.0000000"),
+        ("2026-12-28T08:00:00.0000000", "2026-12-29T08:00:00.0000000"),
+    ], ids=["UTC", "Sydney", "Los Angeles"])
+    def test_every_read_shows_the_date(self, start, end, monkeypatch):
+        class ThatDay(datetime):
+            now = utcnow = classmethod(lambda cls, tz=None: cls(2026, 12, 28, 12))
+        monkeypatch.setattr("connectonion.useful_tools.microsoft_calendar.datetime", ThatDay)
+        holiday = {"id": "H", "subject": "Holiday", "isAllDay": True, "attendees": [{"emailAddress": {"address": "sam@example.com"}}],
+                   "start": {"dateTime": start}, "end": {"dateTime": end}}
+        calendar = TestMicrosoftCalendarSaysWhichZone._calendar({"value": [holiday]})
+        read = TestMicrosoftCalendarSaysWhichZone._calendar(holiday).get_event("H")
+
+        for shown in (calendar.list_events(), calendar.get_today_events(), calendar.get_upcoming_meetings()):
+            assert "- 2026-12-28 (all day): Holiday" in shown
+        assert "Start: 2026-12-28 (all day)\nEnd: 2026-12-29 (not included)" in read
+        assert "Holiday at 2026-12-28 (all day)" in calendar.check_availability("2026-12-28 10:00")
+        assert all("isAllDay" in sent[2]["params"]["$select"] for sent in calendar.sent)
