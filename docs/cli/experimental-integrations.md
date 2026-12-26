@@ -214,6 +214,9 @@ co weather Shanghai --days 7             # one line a day
 co weather 31.2,121.4 --hourly           # the next 24 hours, by coordinates
 co weather Sydney --provider open-meteo  # ask another provider, once
 co weather Sydney --json
+co weather -33.89,151.28 --waves         # the sea at 06:00 on the next mornings
+co weather -36.50,148.30 --snow          # snow of the last 24 hours at 06:00, and how deep it lies
+co weather -33.89,151.28 --waves --at-least 1 --at-most 2 --days 5   # only such mornings, or nothing
 ```
 
 | Provider | Terms | What differs |
@@ -228,7 +231,15 @@ co weather Sydney --json
 - **Asking again** soon gives the saved answer from `~/.co/weather-cache.json`, for as long as the provider asks, or ten minutes.
 - **Not for safety:** there are no storm warnings.
 
-[MET Norway terms](https://docs.api.met.no/doc/TermsOfService), [Open-Meteo terms](https://open-meteo.com/en/terms), city list from [GeoNames](https://www.geonames.org) (CC BY 4.0), #4306.
+**Waves and snow** come from Open-Meteo, so its terms apply. Someone who chose `met-norway` has to add `--provider open-meteo`.
+
+- **Six in the morning:** each line is one morning. New snow is what fell in the 24 hours before it, so a night's snow is one number, although midnight is in the middle.
+- **Waves:** height, seconds between waves and where they come from, for all waves and for the swell alone. The model's sea is a grid of about 8 km. The first line says which point it used and how far away that is. Reefs, sandbars and shelter change the waves at the beach.
+- **Snow:** the first line says for which height above the sea it is. Give the coordinates of the top of a lift and of the village to compare them. It is a forecast, and does not say which runs are open.
+- **Only the good days:** `--at-least` and `--at-most` count metres of waves or centimetres of new snow. When no morning fits, the command prints nothing. For a message on such days only, let [`co schedule`](schedule.md) run an agent in the evening with `run: "Run co weather -33.89,151.28 --waves --days 1 --at-least 1 --at-most 2. If it prints a morning, send it to me, else stay silent"`.
+- **Offshore wind** is not worked out: that needs to know which way the beach faces.
+
+[MET Norway terms](https://docs.api.met.no/doc/TermsOfService), [Open-Meteo terms](https://open-meteo.com/en/terms), city list from [GeoNames](https://www.geonames.org) (CC BY 4.0), [marine forecast](https://open-meteo.com/en/docs/marine-weather-api), #4306, #4372.
 
 ### planes
 

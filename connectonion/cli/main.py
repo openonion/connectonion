@@ -3487,13 +3487,19 @@ class _Degrees(str, Enum):
 
 @app.command("weather", cls=NegativeIds, rich_help_panel=EXPERIMENTS_PANEL,
              short_help="Experimental: the weather now and for the next days, for any place.",
-             epilog="Example: co weather Sydney  |  co weather Shanghai --days 7  |  co weather 31.2,121.4 --hourly --json")
+             epilog="Example: co weather Sydney  |  co weather Shanghai --days 7  |  co weather 31.2,121.4 --hourly --json  |  "
+                    "co weather -33.89,151.28 --waves --days 3")
 def weather(
     place: str = typer.Argument(..., help="A city of more than 15,000 people, or coordinates such as 31.2,121.4"),
     days: int = typer.Option(2, "--days", min=1, max=7, help="How many days, today included"),
     hourly: bool = typer.Option(False, "--hourly", help="The next 24 hours instead of days"),
     provider: Optional[str] = typer.Option(None, "--provider", help="met-norway or open-meteo"),
     unit: Optional[_Degrees] = typer.Option(None, "--unit", help="Degrees; by default the ones the country uses"),
+    waves: bool = typer.Option(False, "--waves", help="The waves at 06:00 on the next mornings"),
+    snow: bool = typer.Option(False, "--snow", help="The snow of the last 24 hours at 06:00 on the next mornings"),
+    at_least: Optional[float] = typer.Option(None, "--at-least", min=0, help="Only mornings with this much, "
+                                             "metres of waves or cm of new snow"),
+    at_most: Optional[float] = typer.Option(None, "--at-most", min=0, help="Only mornings with no more than this"),
     as_json: bool = typer.Option(False, "--json", help="Print JSON, with the provider's terms"),
 ):
     """Experimental: the weather now and for the next days, for any place. No key and no account. Read-only.
@@ -3501,9 +3507,19 @@ def weather(
     The city is looked up on this computer; only its coordinates, to two decimals, are sent to the provider.
     MET Norway is the default and is free for any use, with credit. Open-Meteo is free for non-commercial use, and
     gives a chance of rain everywhere. To keep a choice: co env set CO_WEATHER_PROVIDER open-meteo.
+    --waves and --snow come from Open-Meteo. With --at-least or --at-most they print nothing when no morning fits.
     Problems? Write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues.
     """
-    from .commands.weather_commands import handle_weather
+    from .commands.experiments.api import ExperimentError
+    from .commands.weather_commands import handle_morning, handle_weather
+    if waves or snow:
+        if (waves and snow) or hourly or unit:
+            raise ExperimentError("Use --waves or --snow, one at a time, without --hourly or --unit: they answer in "
+                                  "metres and cm. Next: co weather --help")
+        handle_morning("waves" if waves else "snow", place, days, provider, at_least, at_most, as_json)
+        return
+    if at_least is not None or at_most is not None:
+        raise ExperimentError("--at-least and --at-most work with --waves or --snow. Next: co weather --help")
     handle_weather(place, days, hourly, provider, unit.value if unit else None, as_json)
 
 

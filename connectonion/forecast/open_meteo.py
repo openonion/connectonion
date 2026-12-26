@@ -8,6 +8,9 @@ TERMS = 'the free service is for non-commercial use, under 10,000 calls a day (o
 PLACES = 'https://geocoding-api.open-meteo.com/v1/search'
 FORECAST = 'https://api.open-meteo.com/v1/forecast'
 DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+MARINE = 'https://marine-api.open-meteo.com/v1/marine'
+WAVES = 'wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction'
+SNOW = 'snowfall,snow_depth'
 HOURLY = 'weather_code,temperature_2m,precipitation_probability,precipitation,wind_speed_10m'
 # WMO weather interpretation codes (WW) as Open-Meteo lists them (open-meteo.com/en/docs, read 2026-11-17),
 # folded into the eight conditions the page has a word and a picture for. Drizzle and freezing rain are rain.
@@ -48,3 +51,31 @@ def outlook(place: dict, zone: str, unit: str, days: int, hours: int) -> tuple[l
                 {'time': time, 'condition': condition(code), 'temperature': round(degrees), 'rain': rain, 'rain_mm': mm,
                  'wind_kmh': round(wind)}
                 for time, code, degrees, rain, mm, wind in zip(*(hourly.get(name, []) for name in ('time', *HOURLY.split(','))))], ''
+
+
+def _hours(url: str, names: str, place: dict, zone: str, days: int) -> tuple[dict, list[dict]]:
+    """The whole answer, and its hours as rows. They begin yesterday, for what fell in the night before today."""
+    answer = fetch.get_json(url, {'latitude': place['latitude'], 'longitude': place['longitude'], 'hourly': names,
+                                  'timezone': zone, 'past_days': 1, 'forecast_days': days})
+    columns = ['time', *names.split(',')]
+    return answer, [dict(zip(columns, row)) for row in zip(*(answer['hourly'][name] for name in columns))]
+
+
+def waves(place: dict, zone: str, days: int) -> dict:
+    """The sea point the model used, and its waves every hour. Directions are where the waves come from."""
+    answer, rows = _hours(MARINE, WAVES, place, zone, days)
+    return {'at': {'latitude': round(answer['latitude'], 2), 'longitude': round(answer['longitude'], 2)}, 'hours': [
+        {'time': row['time'], 'height_m': row['wave_height'], 'period_s': row['wave_period'],
+         'from_degrees': row['wave_direction'], 'swell_m': row['swell_wave_height'],
+         'swell_period_s': row['swell_wave_period'], 'swell_from_degrees': row['swell_wave_direction']}
+        for row in rows if row['wave_height'] is not None]}
+
+
+def snow(place: dict, zone: str, days: int) -> dict:
+    """The height above the sea the forecast is for, and for every hour the snow of the 24 hours before it."""
+    answer, rows = _hours(FORECAST, SNOW, place, zone, days)
+    fallen = [row['snowfall'] for row in rows]
+    return {'at': {'elevation_m': round(answer['elevation'])}, 'hours': [
+        {'time': row['time'], 'new_cm': round(sum(fallen[n - 23:n + 1]), 1),
+         'depth_cm': None if row['snow_depth'] is None else round(row['snow_depth'] * 100)}
+        for n, row in enumerate(rows) if n >= 23 and None not in fallen[n - 23:n + 1]]}
