@@ -16,7 +16,7 @@ from connectonion import Agent, approvals
 from connectonion.core.tool_executor import execute_single_tool
 from connectonion.network.host.server import _make_ws_exec
 from connectonion.network.trust import TrustAgent
-from connectonion.network.trust.tools import add_admin, promote_to_contact
+from connectonion.network.trust.tools import add_admin, promote_to_contact, promote_to_whitelist
 from connectonion.useful_plugins.tool_approval import tool_approval
 from connectonion.useful_plugins.tool_approval.approval import is_tool_permitted
 from connectonion.useful_plugins.tool_approval.policy import special_class
@@ -148,7 +148,7 @@ def test_the_owner_at_the_terminal_is_not_declined(project):
 
 def _exec(project, caller, command):
     trust = TrustAgent("careful", co_dir=project)
-    promote_to_contact(CONTACT, project)
+    promote_to_whitelist(CONTACT, project)
     add_admin(ADMIN, project)
     permissions = {"Bash(co *)": {"allowed": True, "source": "config", "reason": "shipped default"}}
     handle = _make_ws_exec(lambda: Agent("t", tools=[bash], llm=MockLLM()), permissions, trust, project)

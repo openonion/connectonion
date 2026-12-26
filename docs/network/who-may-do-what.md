@@ -82,6 +82,11 @@ else: a level cannot change the prompt or the environment. The Host's own
 operator turn gets no level's extras. The same file applies to a web caller and
 to a WhatsApp sender answered by the Host.
 
+## Using this computer directly
+
+`co call` (a command with no conversation) and Remote Browser are for an `admin`
+and the `whitelist`. A `contact` talks to the agent.
+
 ## What only the owner may approve
 
 Five kinds of action are the owner's, whoever is connected: credentials, changes
