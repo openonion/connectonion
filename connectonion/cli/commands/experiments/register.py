@@ -5,15 +5,21 @@ who hits a problem reaches a person who can fix it.
 """
 
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .bank import bank_app, up_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
+from .cast import cast_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .godot import godot_app
+from .footage import footage_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
+from .health import health_app
 from .jianying import jianying_app
+from .lan import lan_app
+from .kindle import kindle_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -24,7 +30,10 @@ from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
+from .postgres import postgres_app
+from .printer import print_app
 from .ros import ros_app
+from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
@@ -46,7 +55,12 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "footage": footage_app,
+    "print": print_app,
+    "scan": scan_app,
     "hass": hass_app,
+    "cast": cast_app,
+    "lan": lan_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
@@ -69,21 +83,26 @@ APPS = {
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,
+    "bank": bank_app,
+    "up": up_app,
     "bluesky": bluesky_app,
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
+    "postgres": postgres_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "health": health_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
     "anki": anki_app,
+    "kindle": kindle_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
