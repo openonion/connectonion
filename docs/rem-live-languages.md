@@ -9,7 +9,7 @@ The same page should be readable in several languages.
 ```bash
 co rem config set language zh      # new pages are written in Chinese (rem/q-language)
 co rem open                        # live reader on this computer; starts co ai if needed
-co rem translate "Alice Chen" --to zh    # the same from the terminal
+co rem catchup --only translate "Alice Chen" --to zh    # the same from the terminal
 co rem open --local                # offline snapshot, starts nothing
 co rem open --live                 # O Chat view, for another device
 ```

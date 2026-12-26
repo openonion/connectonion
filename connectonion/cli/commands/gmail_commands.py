@@ -32,7 +32,7 @@ INBOX_CACHE = global_config_dir() / "gmail_last_inbox.json"
 DRAFT_CACHE = global_config_dir() / "gmail_last_drafts.json"
 
 
-def _gmail(require_draft_write: bool = False):
+def _gmail(require_draft_write: bool = False, *, send: bool = False):
     """Load the selected global or explicit GOOGLE_* record and return a Gmail instance. Exits 1 with a hint if not connected."""
     from ...environment import load_environment
     load_environment()
@@ -46,11 +46,9 @@ def _gmail(require_draft_write: bool = False):
         print(f"Next: {auth_tip}")
         raise typer.Exit(1)
 
-    # Gmail() itself requires both scopes — check them here so a partially
-    # authorized token gets the hint instead of a raw ValueError traceback.
-    from ...useful_tools.google_scopes import granted_scopes
-    scopes = granted_scopes()
-    if scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+    scopes = record.scopes
+    required = "gmail.send" if send else "gmail.readonly"
+    if scopes and not scopes.intersection({required, "gmail.modify", "https://mail.google.com/"}):
         console.print("\n❌ [bold red]Gmail permission missing[/bold red]")
         console.print("\n[cyan]Reconnect Google to grant it:[/cyan]")
         print(f"Next: {auth_tip}")
@@ -67,7 +65,7 @@ def _gmail(require_draft_write: bool = False):
     from ...useful_tools.gmail import Gmail
     # A person invoking the CLI explicitly names every path. Agent tool
     # instances keep Gmail's project-only default instead.
-    return Gmail(allow_external_attachments=True)
+    return Gmail(allow_external_attachments=True, send_only=send)
 
 
 def _when(date: str) -> str:
@@ -261,14 +259,18 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
     if attachments:
         _check_attachments(attachments)
 
-    gmail = _gmail()
+    gmail = _gmail(send=True)
     if at:
         return _schedule_send(gmail, to, subject, message, at, cc=cc, bcc=bcc, attachments=attachments)
     gmail.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments)
 
     console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
     console.print(f"  From: {resolve_provider_credentials('google').get('EMAIL') or ''}")
-    print_tip("Check sent mail: co gmail sent")
+    scopes = resolve_provider_credentials("google").scopes
+    if "gmail.send" in scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+        print_tip("Next: co gmail send --help")
+    else:
+        print_tip("Check sent mail: co gmail sent")
 
 
 def _schedule_send(gmail, to, subject, message, at, *, cc, bcc, attachments):

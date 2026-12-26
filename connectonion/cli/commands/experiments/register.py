@@ -4,6 +4,7 @@ Each group's help says it is experimental and names who to write to, so a user
 who hits a problem reaches a person who can fix it.
 """
 
+from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .developer import cloudflare_app, gitlab_app
@@ -78,6 +79,10 @@ APPS = {
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
+    "grokbot": grokbot_app,
+    "muse": muse_app,
+    "cue": cue_app,
+    "dots": dots_app,
     "zapier": zapier_app,
 }
 
