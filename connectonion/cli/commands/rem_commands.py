@@ -12,7 +12,7 @@ import typer
 
 from ...rem.files import MAP_DAYS
 from . import rem_look
-from .rem_help import show, verbatim
+from .rem_help import NIGHT_STAGES, only_stage, show, spelled, verbatim
 from .rem_output import render
 
 
@@ -74,7 +74,7 @@ def _next(ctx, arguments):
     root = ctx.obj["root"]
     default = (Path.home() / ".co/rem").expanduser().resolve()
     location = [] if root == default else ["--root", str(root)]
-    return shlex.join([*program, *location, *arguments])
+    return shlex.join([*program, *location, *spelled(arguments)])
 
 
 def _carry_over(ctx):
@@ -1099,7 +1099,7 @@ def _first_abstract(root, config, say, result) -> dict:
     try:
         out = run_stage(Notebook(root), [], config, stage="abstract")
     except RunFailed as error:
-        say(f"Decisions, knowledge and principles were not written ({str(error)[:160]}); retry with co rem abstract.")
+        say(f"Decisions, knowledge and principles were not written ({str(error)[:160]}); retry with co rem catchup --only abstract.")
         return {"started": True, "outcome": "failed", "why": str(error), "usage": error.usage}
     pages = [page for page in out.get("changed", []) if page.startswith(("decisions/", "knowledge/", "principles/"))]
     counts = {category: sum(page.startswith(category + '/') for page in pages)
@@ -1774,6 +1774,13 @@ def make_rem_app(factory):
                                                 or rest[:2] == ["policy", "migrate"])
             return super().invoke(ctx)
 
+        def resolve_command(self, ctx, args):
+            # `catchup --only tag ...` is that stage's command, with that stage's own options and help (#4165).
+            stage, rest = only_stage(args)
+            if stage:
+                ctx.meta["rem_only"] = stage
+            return super().resolve_command(ctx, [stage, *rest] if stage else args)
+
     rem.info.cls = RemGroup
 
     @rem.callback(invoke_without_command=True)
@@ -1797,6 +1804,22 @@ def make_rem_app(factory):
                 _handle(ctx, operation, ["config"], draw=_card(ctx))
 
     V = verbatim
+
+    def night_stage(stage):
+        """Register one stage: `catchup --only STAGE` runs it, and so does its old name, which says the new one."""
+        base = V(f"co rem catchup --only {stage}")
+
+        class NightStage(base):
+            def make_context(self, info_name, args, parent=None, **extra):
+                # A usage error and a result's title name the command as it is spelled now.
+                return super().make_context(f"catchup --only {stage}", args, parent=parent, **extra)
+
+            def invoke(self, ctx):
+                if ctx.meta.get("rem_only") != stage:
+                    _moved(ctx, stage, [stage])
+                return super().invoke(ctx)
+        return rem.command(stage, cls=NightStage, help=f"Old name for `co rem catchup --only {stage}`; "
+                                                       "retained as a compatibility alias.")
 
     # ------------------------------------------------------------------ Build
 
@@ -2266,7 +2289,7 @@ def make_rem_app(factory):
 
         _handle(ctx, operation, ["headlines"])
 
-    @rem.command("translate", cls=V("co rem translate"))
+    @night_stage("translate")
     def translate_page(ctx: typer.Context, page: str = typer.Argument(""),
                        to: str = typer.Option("", "--to", help="Language tag; defaults to the language you read REM in"),
                        all_pages: bool = typer.Option(False, "--all", help="Old spelling of translating every page"),
@@ -2337,7 +2360,7 @@ def make_rem_app(factory):
             return {"changed": changed}, ["status"]
         _handle(ctx, operation, ["status"])
 
-    @rem.command("tag", cls=V("co rem tag"))
+    @night_stage("tag")
     def tag_pages(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                   name: str = typer.Argument("", metavar="NAME"),
                   pages: int = typer.Option(200, "--pages", min=1, help="Tag at most N pages that have no tag"),
@@ -2813,8 +2836,13 @@ def make_rem_app(factory):
 
     @rem.command("catchup", cls=V("co rem catchup"))
     def catchup(ctx: typer.Context, nights: int = typer.Option(1, "--nights", min=1),
+                only: str = typer.Option("", "--only", metavar="STAGE"),
                 retry_wechat: str = typer.Option("", "--retry-wechat")):
         from ...rem.catchup import retry_wechat as retry_page, run
+        if only:
+            # A stage that can run alone never gets here: RemGroup hands it to its own command.
+            raise typer.BadParameter(f"--only takes {', '.join(NIGHT_STAGES[:-1])} or {NIGHT_STAGES[-1]}. "
+                                     "For the other two run co rem investigate or co rem deepen.")
         if retry_wechat:
             if nights != 1:
                 raise typer.BadParameter("Use --retry-wechat for one page without multiple nights.")
@@ -2832,7 +2860,11 @@ def make_rem_app(factory):
 
         def wechat_text(value):
             count = value.get('wechat', 0)
-            return f" · {count} new WeChat message{'s' if count != 1 else ''}" if count or show_wechat else ''
+            pages = value.get('wechat_summaries', [])
+            if count or show_wechat or pages:
+                return (f" · {count} new WeChat message{'s' if count != 1 else ''}"
+                        f" · {len(pages)} {'page' if len(pages) == 1 else 'pages'} updated with WeChat citations")
+            return ''
 
         def written_text(value):
             """Decision pages are among the pages written: "81 pages written · 66 decisions written" read as 147."""
@@ -2886,8 +2918,10 @@ def make_rem_app(factory):
             where = kept or (f"{'candidate' if count == 1 else 'first candidate'} kept at {candidate}"
                              if candidate else 'no candidate is kept')
             named = f"{rows[0]['record'] or 'a task'}: " if count == 1 else ''
+            actions = ''.join(f" · {row['record']} held, retry with {row['recovery']}"
+                              for row in rows if row.get('recovery'))
             return (f" · {count} {'page' if count == 1 else 'pages'} parked "
-                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)")
+                    f"({named}{causes_in_words([row['cause'] for row in rows])}; {where}; co rem status lists them)" + actions)
 
         def shares_text(row):
             from ...rem.native_round import shares_in_words
@@ -2907,6 +2941,9 @@ def make_rem_app(factory):
         def progress(number, row):
             from ...rem.fetch_stalls import NAMES, PHRASES
             _WRITTEN.extend(row['changed'])
+            for page in row['parked']:
+                if isinstance(page.get('recovery'), list):
+                    page['recovery'] = _next(ctx, page['recovery'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
                 if row.get('review_waiting'):
@@ -2971,7 +3008,7 @@ def make_rem_app(factory):
             return value, ["submit", task_id] if refused else ["next"], refused
         _handle(ctx, operation, ["next"], draw=lambda value: escape(native_text(value)))
 
-    @rem.command("collect", cls=V("co rem collect"))
+    @night_stage("collect")
     def collect_rem(ctx: typer.Context,
                     source: str = typer.Option("", "--source"),
                     with_person: str = typer.Option("", "--with"),
@@ -3668,7 +3705,7 @@ def make_rem_app(factory):
                     if review_id else listing(root)), ["review"]
         _handle(ctx, operation, ["review"])
 
-    @rem.command("abstract", cls=V("co rem abstract"))
+    @night_stage("abstract")
     def abstract_pages(ctx: typer.Context, rounds: Optional[int] = typer.Option(None, "--rounds", min=1)):
         from .rem_decisions import write_decisions
         write_decisions(ctx, rounds, _handle, _WRITTEN)
@@ -3765,8 +3802,8 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag privacy-migrate catchup open list show search edit delete start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map investigate deepen enrich muse headlines privacy-migrate catchup open list show search decisions edit delete start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
-             "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+             "collect abstract translate tag unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem

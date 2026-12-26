@@ -1115,7 +1115,11 @@ def test_the_estimate_matches_the_2026_10_20_release_check():
 
 
 def test_ctrl_c_says_what_was_written_and_what_continues(people, monkeypatch):
+    from connectonion.rem.config import set_config
     root, init, calls, people_written, projects_written = people
+    # Finish recording the first project before the second raises Ctrl-C.
+    # Concurrent writers can legitimately leave only one completed page.
+    set_config(root, ["limits.workers", "1"])
 
     def second_project_is_stopped(root, record, **kw):
         if projects_written:
@@ -1128,6 +1132,8 @@ def test_ctrl_c_says_what_was_written_and_what_continues(people, monkeypatch):
     assert result.exit_code == 130
     text = Text.from_ansi(result.output).plain
     assert "pages written before the stop" in text and "and kept." in text
+    assert projects_written == ["projects/alpha.md"]
+    assert "projects/alpha.md" in text.split("Stopped:")[-1]
     assert "Work queued for the next scheduled run." not in text
     assert text.rstrip().endswith(f"Next: co rem --root {root} investigate all")
 
@@ -1330,7 +1336,7 @@ def test_the_first_run_ends_by_drawing_decisions_and_principles_from_its_pages(t
         raise RunFailed("model denied access", {"input_tokens": 1})
     monkeypatch.setattr("connectonion.rem.runner.run_stage", refuse)
     failed = rem_commands._first_abstract(tmp_path, {}, said.append, wrote)
-    assert failed["outcome"] == "failed" and "co rem abstract" in said[-1]
+    assert failed["outcome"] == "failed" and "co rem catchup --only abstract" in said[-1]
 
 
 def test_people_whose_backfill_found_older_mail_are_deepened_on_the_parts_before_the_window(tmp_path, monkeypatch):

@@ -446,6 +446,8 @@ def _create_route_handlers(
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
+        # ask_user puts its question to this first, and to the owner when no rule settles it.
+        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.
@@ -1540,6 +1542,11 @@ def host(
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
+    # The owner's paired phones see and answer what running turns ask (phones.py).
+    from .phones import Phones
+    from .push import wake
+    route_handlers["phones"] = Phones(co_dir, registry, trust_agent, addr_data["address"],
+                                      agent_metadata.get("name") or "agent", push=partial(wake, addr_data))
     # Where files other agents send land (file_inbox.py, `co send`).
     from .file_inbox import files_dir
     route_handlers["files_dir"] = files_dir(co_dir)

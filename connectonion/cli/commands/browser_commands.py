@@ -50,7 +50,7 @@ USAGE = (
     "if CO_WHO is set to a different name, they are refused.\n"
     "Add --headless before the function to run without a visible window.\n"
     "stdout = data, stderr = errors; exit 0 ok · 1 failure · 2 usage · 3 unknown tab or no browser open · 4 tab busy\n"
-    "· 5 a quoted task has no account to bill (co auth) · 6 daemon pinned to another engine. Every command ends within 120s."
+    "· 5 a quoted task has no account to bill (co auth) · 6 daemon pinned to another engine. Commands normally have 120s. WTF preparation gets up to 15 extra minutes."
 )
 
 TIPS = [
@@ -204,7 +204,8 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
             "co browser --engine system <verb>",
             file=sys.stderr,
         )
-    if engine_mode == "onion" and os.environ.get("CO_BROWSER_DAEMON_PID") is None:
+    # Closing a paid session must work even when a driver upgrade cannot.
+    if engine_mode == "onion" and args != ["close"] and os.environ.get("CO_BROWSER_DAEMON_PID") is None:
         failure = _ensure_paid_client()
         if failure is not None:
             print(failure, file=sys.stderr)
