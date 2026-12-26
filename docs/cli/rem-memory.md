@@ -1,4 +1,4 @@
-# co rem reflections and investigation
+# co rem reflect and investigation
 
 co rem keeps raw evidence separate from the current interpretation. The preview adds
 explicit commands for corrections, questions, connections and stage models.
@@ -9,8 +9,8 @@ explicit commands for corrections, questions, connections and stage models.
 co rem reflect projects/aurora.md 'Still a prototype' --author user \
   --kind correction --previous 'Released' --basis 'No release tag exists' \
   --applies 'As of 2026-09-20'
-co rem reflections projects/aurora.md
-co rem reflections projects/aurora.md --compact
+co rem reflect projects/aurora.md
+co rem reflect projects/aurora.md --compact
 co rem sync
 ```
 

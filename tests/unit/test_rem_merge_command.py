@@ -59,10 +59,10 @@ def test_merge_missing_page_raises_clean_error(notebook, missing, json_output):
         payload = json.loads(result.stdout)
         assert payload["ok"] is False
         assert f"Record not found: {missing}" in payload["data"]
-        assert payload["next"].endswith(" list")
+        assert payload["next"].endswith(" search")
     else:
         assert f"Record not found: {missing}" in result.stderr
-        assert "Next: co rem" in result.stderr and " list" in result.stderr
+        assert "Next: co rem" in result.stderr and " search" in result.stderr
     assert not notebook.exists(missing)
     other = "people/alice-copy.md" if missing == "people/alice.md" else "people/alice.md"
     assert notebook.exists(other)

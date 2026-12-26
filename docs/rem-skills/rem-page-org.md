@@ -25,7 +25,7 @@ agreement and who handles contracts would sit on 24 pages and drift 24 ways.
 A mailbox provider is never an organisation: `gmail.com` is where someone keeps
 their mail, not who they answer to.
 
-## Reading `co rem scan orgs`
+## Reading `co rem map orgs --scan`
 
 `two_way` is the column that separates a counterparty from a vendor. Read
 against the names, the real list separated cleanly:

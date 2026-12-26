@@ -160,7 +160,7 @@ def test_rem_relationship_cli_table_defaults_to_recent_mail(tmp_path):
     with sqlite3.connect(store.db_path(tmp_path)) as db:
         db.execute("update messages set time = '2020-01-01T00:00:00+00:00' where sender = 'person0@example.test' or recipients like '%person0@example.test%'")
         db.execute("update people set last_contact = '2026-11-07' where record = 'people/person0.md'")
-    result = CliRunner().invoke(app, ["rem", "--root", str(tmp_path), "--json", "list", "people", "--table"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(tmp_path), "--json", "search", "--in", "people", "--table"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["data"][0]["record"] == "people/person1.md"
 

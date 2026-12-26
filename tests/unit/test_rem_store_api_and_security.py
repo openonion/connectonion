@@ -111,7 +111,7 @@ def test_devices_is_a_first_class_category_across_store_cli_and_reader(tmp_path,
     from typer.testing import CliRunner
     from connectonion.cli.main import app
 
-    res = CliRunner().invoke(app, ["rem", "--root", str(root), "list", "devices"])
+    res = CliRunner().invoke(app, ["rem", "--root", str(root), "search", "--in", "devices"])
     assert res.exit_code == 0, res.output
     assert "devices/aaron-dev-vm.md" in res.output or "aaron-dev GCP VM" in res.output
 

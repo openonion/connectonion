@@ -94,7 +94,7 @@ def test_manual_decisions_drains_several_rounds_and_reports_each(book, model):
     assert 'Round 1: 20 captured lines read · 20 pages written · 0 pages refused' in result.output
     assert 'Round 3: 5 captured lines read · 5 pages written · 0 pages refused' in result.output
     assert 'Done: 3 rounds · 45 pages written · 0 pages refused · 0 slices set aside for a later retry · 0 captured lines left' in result.output
-    assert result.output.rstrip().endswith(f'Next: co rem --root {book.root} list decisions')
+    assert result.output.rstrip().endswith(f'Next: co rem --root {book.root} search --in decisions')
     runs = [read_json(path, {}) for path in state_path(book.root, 'runs').glob('*.json')]
     assert len(runs) == 3 and all(run['outcome'] == 'completed' for run in runs)
     assert not state_path(book.root, 'abstract-night.json').exists()
@@ -292,9 +292,8 @@ def test_round_limit_must_be_positive(book, model, value):
 def test_decisions_are_discoverable_and_help_teaches_the_workflow():
     from connectonion.cli.audit import listed_commands
     main = CliRunner().invoke(app, ['rem', '--help'])
-    assert 'decisions' in listed_commands(main.output)
-    group = CliRunner().invoke(app, ['rem', 'decisions', '--help'])
-    assert group.exit_code == 0 and 'write' not in listed_commands(group.output)
+    assert 'search' in listed_commands(main.output) and 'decisions' not in listed_commands(main.output)
+    assert 'co rem search --in principles' in CliRunner().invoke(app, ['rem', 'search', '--help']).output
     help_page = CliRunner().invoke(app, ['rem', 'catchup', '--only', 'abstract', '--help'])
     assert help_page.exit_code == 0, help_page.output
     for text in ['Usage:', 'Example:', 'Output:', 'Effects:', 'Next:', 'Back:', '--rounds',

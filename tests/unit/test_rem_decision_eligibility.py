@@ -136,7 +136,7 @@ def test_cli_explains_eligibility_and_reports_skips_once(book):
     assert 'Captured lines waiting: 1' in result.output
     assert '1 no quote captured' in result.output
     data = CliRunner().invoke(app, ['rem', '--root', str(book.root), '--json', 'decisions'])
-    assert json.loads(data.output)['data']['skipped'] == {'no_quote': 1, 'no_source': 0, 'not_owner': 0, 'not_decision': 0}
+    assert json.loads(data.stdout)['data']['skipped'] == {'no_quote': 1, 'no_source': 0, 'not_owner': 0, 'not_decision': 0}
 
 
 def test_prompt_makes_cap_optional_and_requires_copying_supplied_definitions(book):

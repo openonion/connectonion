@@ -9,7 +9,7 @@ the line lost the state. Each task has a stable ID across both storage formats.
 
 ## Default file store
 
-`<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem list` and the reader's
+`<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem search` and the reader's
 categories do not show it, the night does not investigate it, and no search indexes it.
 
 ## Try the SQLite Task preview

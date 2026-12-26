@@ -11,7 +11,7 @@ Experimental: its commands may still change between 1.9.x releases.
 
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
-  map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
+  map           Make pages for what one source holds, any time: people, orgs, projects, skills, topics or devices. No model.
 Investigate — fill pages from originals
   investigate   Fill a page, a whole category, or your own page, using a model; --enrich follows its leads,
                 --insights thinks it through, --deepen does both where it matters most.
@@ -19,10 +19,8 @@ Run the night's work now
   catchup       Do a whole night's work now, or one stage of it: --only collect, abstract, translate or tag.
 Read
   open          Browse the notebook in your browser.
-  list          List pages in a category (people, projects, orgs, skills).
   show          Print one page.
-  search        Find text across pages. No model.
-  decisions     Count decision and principle pages and decisions waiting. No model.
+  search        Find text across pages, or list a kind of page: people, projects, decisions, principles. No model.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
@@ -63,10 +61,11 @@ Use co rem init to rebuild; a terminal prints its summary, undo block and estima
 Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
-Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
-              reflections, propose, review, capture, projects, policy, headlines,
+Advanced:     co rem advanced --help   (import, merge, person, reflect,
+              propose, review, capture, projects, policy, headlines,
               privacy-migrate)
-Old names:    collect, abstract, translate, tag, deepen, enrich, muse, unfinished, people, daily, subscriptions,
+Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections,
+              scan, map-skills, backfill, stub, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
               print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
@@ -301,6 +300,9 @@ Usage:
   co rem investigate all --deepen [--limit N]
                                               The same round on the pages with much activity and little detail,
                                                most useful first (default limits.depth_pages_per_slot, 3).
+  co rem investigate person NAME --email ADDRESS
+                                              The map did not find them: this makes the page, then fills it.
+                                               org NAME --domain DOMAIN and project NAME --path DIR too.
   co rem investigate KIND NAME --quick        The same as no option: write or append only.
   co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material as a draft; the page
                                                itself does not change until you accept the draft.
@@ -380,6 +382,9 @@ Options:
   --budget N     With CATEGORY: stop starting pages once this run has used N points of
                  the Codex week (1-100).
   --handle TEXT  PAGE only: another address or name for the subject (repeatable)
+  --email ADDRESS  person: how a page that does not exist yet recognises them
+  --domain NAME  org: a mail domain it owns (repeatable); --person PAGE adds someone who belongs to it
+  --path DIR     project: a folder it lives in (repeatable). These four change no existing page
   --eval-dir DIR skills only: where the run records are
   --source NAME  With CATEGORY: only pages that source reaches by handle (see co rem sources)
   --new          With --source: only pages it created and not yet investigated
@@ -593,6 +598,7 @@ Back:     co rem catchup --help
 
 ```
 Create people, org or project pages from one enabled source, without calling a model.
+The night does this by itself for enabled sources, Skills and topics.
 Each source yields its own kinds of page:
 gmail and outlook yield people and orgs, wechat yields people, codex and
 claude-code yield projects. Calls no model; adds pages and handles, never
@@ -602,10 +608,22 @@ source gets the new handle added to that page.
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
           co rem map devices [--dry-run]  this machine and devices named in local SSH files (#3506, #3542)
+          co rem map skills [--skills-dir DIR]...   a catalog page for each installed Skill; none is run
+          co rem map topics [--propose] [--dry-run] topics REM already holds evidence about
+          co rem map [people|orgs|projects|topics] --scan [--days N] [--min-mails N] [--min-people N]
+                                          list what the raw sources hold; works before co rem init
 Example:  co rem map people --source wechat --dry-run
+          co rem map people --scan --days 30 --min-mails 5
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
           KIND        only this kind; refused when the source doesn't yield it
+          --scan      list from mail headers and session metadata; writes nothing. A listed
+                      subject gets its page with the Next line. Its thresholds:
+                      --days (default 150), --min-mails for people (3), --min-people for
+                      orgs (2), --mine ADDRESS for an address of yours (repeatable)
+          --propose   topics: ask the summary model for subject names (one call, reused for
+                      7 days). Code files a subject only when 3 independent sources over
+                      14 days touch 2 records; a name with no evidence is never filed
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
@@ -616,20 +634,6 @@ Writes:   new pages under people/, orgs/ or projects/, and handles on existing
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status
-Back:     co rem --help
-```
-
-## co rem list
-
-```
-List pages in one category, or every category with its count. Read-only.
-
-Usage:    co rem list [people|projects|orgs|skills|notes] [--aliases | --review]
-Example:  co rem list people --aliases
-          --aliases shows each person's addresses and other names.
-          --review  shows the addresses held back: no name, and you never wrote
-                    to them. A reply, a name, or investigating one brings it back.
-Next:     co rem show PAGE
 Back:     co rem --help
 ```
 
@@ -656,11 +660,22 @@ Back:     co rem --help
 ## co rem search
 
 ```
-Find text across pages, case-insensitive. Exact text, not meaning. No model.
+Find text across pages, or list pages when you give no words. Exact text, not meaning. No model.
+Look here before you ask the owner: decisions and principles hold what they settled before.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
+Usage:    co rem search [TEXT] [--in KIND] [--mail]
+          co rem search [--in KIND]                         every kind with its count, or one kind's pages
+          co rem search --in people [--aliases | --review | --table]
 Example:  co rem search "term sheet" --in people
+          co rem search "pricing" --in decisions
+          co rem search --in principles
           co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+          --in       people, projects, orgs, skills, notes, decisions, knowledge, principles or devices
+          --aliases  each person's addresses and other names
+          --review   the addresses held back: no name, and you never wrote to them.
+                     A reply, a name, or investigating one brings it back.
+          --table    people with company, role, email, last contact and what is open;
+                     narrow it with --company NAME and --open, order it with --sort FIELD
 Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
@@ -1154,11 +1169,7 @@ Commands for building and testing the notebook by hand, and experimental feature
 Everyday use needs none of them.
 
 Build by hand
-  scan          List the people, organisations or projects a map would find. No pages written.
-  backfill      File topics REM already holds evidence about; subjects named by the summary model.
-  map-skills    Map installed Skills only, without re-reading mail or sessions.
   import        Write one page per Codex / Claude Code session you typed in. No model.
-  stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
   headlines     Preview or fill missing to-do headlines and Bot roles.
   privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
@@ -1166,8 +1177,7 @@ Manage pages
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
 Experimental: corrections and questions (#1611, #1609)
-  reflect       Record a correction, a change, or a reflection about a page.
-  reflections   Read the records for a page, or write a compact copy of them.
+  reflect       Record a correction, a change, or a reflection about a page, or read what is recorded.
   propose       Save a question about a page, or a possible link between two pages.
   review        Answer the saved questions and links.
 Experimental: session capture (#1520)
@@ -1544,78 +1554,8 @@ Effects:  Reads enabled local coding sources and writes sessions/ pages and priv
           with the configured runner; failed batches are left for next time. Usage is in rem logs.
 Output:   Imported, updated and unchanged pages; skipped files by reason; seconds.
           With --summarise, a summary report (under "summary" in JSON).
-Next:     co rem list sessions
+Next:     co rem search --in sessions
 Back:     co rem import --help
-```
-
-## co rem scan
-
-```
-List what a map would find, without writing pages. Useful to check a threshold
-before init. Reads mail headers and session metadata; topics read existing
-extraction notes and cited pages. No model.
-
-Usage:    co rem scan [people|orgs|projects|topics] [--days N] [--min-mails N]
-                       [--min-people N] [--mine ADDRESS]...
-Example:  co rem scan people --days 30 --min-mails 5
-          --min-mails   people: fewer messages than this is not listed (default 3)
-          --min-people  orgs: a domain fewer people write from is not listed (default 2)
-          --mine        an address that is yours, so it is not listed as someone else
-Next:     co rem init
-Back:     co rem advanced --help
-```
-
-## co rem backfill
-
-```
-File topics for subjects REM already holds evidence about. The summary model
-names subjects from page summaries at most once a week; code files a subject
-only when 3 independent sources over 14 days touch 2 records. Personal topics
-are marked before filing. Repeated runs reuse pages.
-
-Usage:    co rem backfill topics [--dry-run] [--propose]
-Example:  co rem backfill topics --propose --dry-run
-          --propose  ask the summary model for subject names (one call; reused for 7 days)
-          --dry-run  report candidates, counts, qualification and privacy; no notebook writes
-Effects:  Without --dry-run, files qualifying topic pages under the maintenance
-          lock and keeps this week's proposal. A name with no evidence is never
-          filed. The nightly round files from the saved proposal and never asks
-          the model itself. Reads at most
-          2,000 pages, 1,000 extracts and 5,000 archived messages.
-Next:     co rem investigate topics --list
-Back:     co rem advanced --help
-```
-
-## co rem map-skills
-
-```
-Map the installed Skills only: a catalog page for each, plus missing page frames.
-Reads Skill files. Does not run them, does not read mail. No model.
-
-Usage:    co rem map-skills [--skills-dir DIR]...
-Example:  co rem map-skills --skills-dir ~/.claude/skills
-          --skills-dir  read these folders instead of the defaults (repeatable)
-Next:     co rem list skills
-Back:     co rem advanced --help
-```
-
-## co rem stub
-
-```
-Create one page by hand, with its sections in place and every one marked Unknown,
-for a subject the map did not find. Does nothing if the page exists. No model.
-
-Usage:    co rem stub person|org|project NAME [--email ADDRESS] [--handle TEXT]...
-                                                [--domain DOMAIN]... [--person PAGE]...
-                                                [--path DIR]...
-Example:  co rem stub person "Mei Lin" --email mei@harbourlabs.example
-          --email   person: the address they are known by
-          --handle  person: another spelling, address or alias (repeatable)
-          --domain  org: a mail domain it owns (repeatable)
-          --person  org: a person page that belongs to it (repeatable)
-          --path    project: a folder it lives in (repeatable)
-Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
 ```
 
 ## co rem person
@@ -1635,7 +1575,7 @@ Example:  co rem person wxid_example123 --not-person
 Effects:  Writes one line to .state/people-marks.txt. Undo with --reset.
 JSON:     co rem --json person HANDLE, with one of the three choices
           Prints one {"ok", "data", "next"} result.
-Next:     co rem list people
+Next:     co rem search --in people
 Back:     co rem advanced --help
 ```
 
@@ -1664,31 +1604,22 @@ kept as an attributed record, not written into the page. The next investigate
 or sync of that page reads it as evidence, weighed against the rest; it is not
 obeyed as an instruction.
 
-Usage:    co rem reflect PAGE STATEMENT --author NAME --basis TEXT
+Usage:    co rem reflect [PAGE] [--compact]   (read the records of one page, or of every page)
+          co rem reflect PAGE STATEMENT --author NAME --basis TEXT
                           [--kind reflection|correction|change] [--previous TEXT]
                           [--applies WHEN] [--source ID]... [--supersedes RECORD]...
 Example:  co rem reflect people/mei-lin.md "Mei now leads partnerships" \
             --kind change --author "Sam" --basis "told me on a call" --applies 2026-09-20
-          --author      who is asserting it (required)
-          --basis       why it is believed (required)
+          --author      who is asserting it (required with a STATEMENT)
+          --basis       why it is believed (required with a STATEMENT)
+          --compact     without a STATEMENT: write a smaller copy that loses nothing;
+                        the original records are never deleted
           --previous    what the page said before, for a correction
           --applies     from when it is true
           --source      a source id that supports it (repeatable)
           --supersedes  an earlier record of this page that it replaces (repeatable)
 Effects:  Writes one record under .state/reflections/. The page itself is unchanged.
 Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
-```
-
-## co rem reflections
-
-```
-Read the records kept for a page, or for every page. --compact writes a smaller
-copy that loses nothing; the original records are never deleted. No model.
-
-Usage:    co rem reflections [PAGE] [--compact]
-Example:  co rem reflections people/mei-lin.md
-Next:     co rem reflect PAGE STATEMENT --author NAME --basis TEXT
 Back:     co rem advanced --help
 ```
 
@@ -1725,21 +1656,6 @@ Next:     co rem review
 Back:     co rem advanced --help
 ```
 
-## co rem decisions
-
-```
-Count your decision and principle pages and the supported captured decisions waiting to be written.
-Reads the decisions already on session and project pages. No model; no files written.
-Waiting counts only lines with a verbatim quote and a bound original source, excluding known authorship contradictions.
-
-Usage:    co rem decisions
-Example:  co rem decisions
-Output:   Decision pages, principle pages, decisions waiting, N to retry and skipped captures by reason, then the next command.
-Effects:  Reads notebook pages and saved progress. No model; no writes.
-Next:     co rem catchup --only abstract
-Back:     co rem --help
-```
-
 ## co rem catchup --only abstract
 
 ```
@@ -1753,7 +1669,7 @@ Output:   Decision, knowledge and principle counts, progress per round, and refu
 Effects:  Calls the model once per round. Writes reviewed pages under decisions/, knowledge/ and principles/.
           Existing knowledge pages can only gain clearly headed sections. Saves progress for the next run.
           Stops when no work remains or after two empty rounds in a row.
-Next:     co rem list decisions
+Next:     co rem search --in decisions
 Back:     co rem catchup --help
 ```
 
