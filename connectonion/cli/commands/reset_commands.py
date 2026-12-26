@@ -1,6 +1,6 @@
 """
 Purpose: Delete global ConnectOnion configuration and create fresh account with new Ed25519 keypair
-LLM-Note:
+LLM-Note: ~/.co below is the default; $AGENT_CONFIG_PATH selects another folder
   Dependencies: imports from [sys, shutil, yaml, pathlib, rich.console, rich.prompt, rich.panel, address, auth_commands.authenticate, __version__, datetime] | imported by [cli/main.py via handle_reset()] | tested by [tests/e2e/cli/test_cli_reset.py]
   Data flow: receives no args → checks ~/.co/ exists → prompts user for 'Y' confirmation with clear warnings → deletes ~/.co/keys/, ~/.co/keys.env → recreates directory structure → address.generate() creates new Ed25519 keypair with seed phrase → address.save() saves to ~/.co/keys/ → creates fresh keys.env with new agent identity → calls authenticate(global_dir, save_to_project=False) to register new account and get bonus credits → displays seed phrase in Rich panel → warns user to update project .env files
   State/Effects: DESTRUCTIVE OPERATION | deletes ~/.co/keys/ and ~/.co/keys.env, and nothing else — skills/, subs/, backups/, blocklist.txt and agent.json all survive | creates fresh ~/.co/ with new keypair | calls authenticate() which creates new backend account and writes OPENONION_API_KEY to keys.env | writes to stdout via rich.Console with warnings and confirmations | existing projects still have old API key (requires manual 'co init' to update)
@@ -11,13 +11,13 @@ LLM-Note:
 
 import shutil
 import sys
-from pathlib import Path
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 
 from ... import address
+from ...environment import display_path, global_config_dir
 from .auth_commands import authenticate
 
 console = Console()
@@ -26,14 +26,16 @@ console = Console()
 def handle_reset():
     """Reset ConnectOnion global configuration and create new account.
 
-    WARNING: This deletes ~/.co/keys/ and ~/.co/keys.env, which means:
+    WARNING: This deletes keys/ and keys.env in the selected folder
+    ($AGENT_CONFIG_PATH, normally ~/.co), which means:
     - Your Ed25519 keypair, and with it access to the current account
     - The balance and history that account had
 
-    Everything else in ~/.co stays where it is — skills, subscriptions,
+    Everything else in that folder stays where it is — skills, subscriptions,
     backups, the blocklist. You get a fresh account, not a fresh machine.
     """
-    global_dir = Path.home() / ".co"
+    global_dir = global_config_dir()
+    shown = display_path(global_dir)
 
     # Check if global config exists
     if not global_dir.exists():
@@ -44,10 +46,10 @@ def handle_reset():
     # Show clear warning
     console.print("\n[bold yellow]⚠️  WARNING: This deletes your keypair — the account goes with it[/bold yellow]\n")
     console.print("[red]You will lose:[/red]")
-    console.print("  • Your Ed25519 keypair (~/.co/keys/)")
-    console.print("  • Your credentials (~/.co/keys.env)")
+    console.print(f"  • Your Ed25519 keypair ({shown}/keys/)")
+    console.print(f"  • Your credentials ({shown}/keys.env)")
     console.print("  • The account those belong to: its balance and its history\n")
-    console.print("[dim]Everything else in ~/.co stays: skills, subscriptions, backups, blocklist.[/dim]\n")
+    console.print(f"[dim]Everything else in {shown} stays: skills, subscriptions, backups, blocklist.[/dim]\n")
 
     console.print("[green]You will get:[/green]")
     console.print("  • Fresh new account")
@@ -61,16 +63,16 @@ def handle_reset():
         console.print("\n[yellow]Cancelled.[/yellow]\n")
         return
 
-    # The keypair and the credentials. Nothing else in ~/.co is touched.
+    # The keypair and the credentials. Nothing else in the folder is touched.
     keys_dir = global_dir / "keys"
     if keys_dir.exists():
         shutil.rmtree(keys_dir)
-        console.print("✓ Deleted ~/.co/keys/")
+        console.print(f"✓ Deleted {shown}/keys/")
 
     keys_env = global_dir / "keys.env"
     if keys_env.exists():
         keys_env.unlink()
-        console.print("✓ Deleted ~/.co/keys.env")
+        console.print(f"✓ Deleted {shown}/keys.env")
 
     # Recreate directory structure
     global_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +102,7 @@ def handle_reset():
         f.write(f"AGENT_EMAIL={agent_email}\n")
     if sys.platform != 'win32':
         keys_env.chmod(0o600)
-    console.print("✓ Created ~/.co/keys.env")
+    console.print(f"✓ Created {shown}/keys.env")
 
     # Authenticate to get fresh bonus
     console.print("\n🔐 Authenticating with OpenOnion...")
