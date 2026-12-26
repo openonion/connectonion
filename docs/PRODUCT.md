@@ -370,10 +370,8 @@ Worth saying out loud on any page that sells to a business:
 
 ### Written but not wired — do not market
 
-- `co ai`'s built-in slash commands `/init /help /cost /compact /tasks /export
-  /sessions /new /resume /undo /redo` are defined and imported nowhere — issue #965.
-  Working slash commands are skill names.
-- `cli/co_ai/sessions.py` and its SQLite store are reachable only from those commands.
+- `co ai` has no built-in slash commands. The working ones are skill names, such as
+  `/commit`. The eleven that were written and never wired in are gone (#965).
 - `create_app()` advertises `sha256(agent.name)` as the agent address — a fake
   unrelated to the Ed25519 key, inconsistent with `host()`.
 - `@expose` has a design document and no implementation.

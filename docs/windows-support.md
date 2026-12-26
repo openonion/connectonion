@@ -108,7 +108,7 @@ env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 **Fixed in:**
 - `useful_tools/shell.py`, `useful_tools/bash.py`, `useful_tools/read_file.py`
 - `cli/co_ai/tools/background.py` (the `co ai` background runner)
-- `cli/co_ai/context.py`, `cli/co_ai/commands/undo.py` (git subprocess calls)
+- `cli/co_ai/context.py` (git subprocess calls)
 
 ### Problem 5: Console Output Codepage
 
