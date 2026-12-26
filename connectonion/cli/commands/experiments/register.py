@@ -21,6 +21,7 @@ from .native import dingtalk_app
 from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
+from .paypal import paypal_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
 from .printer import print_app
@@ -58,6 +59,7 @@ APPS = {
     "trello": trello_app,
     "hubspot": hubspot_app,
     "stripe": stripe_app,
+    "paypal": paypal_app,
     "confluence": confluence_app,
     "zendesk": zendesk_app,
     "dropbox": dropbox_app,
