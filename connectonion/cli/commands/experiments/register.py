@@ -13,6 +13,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
+from .lan import lan_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -46,6 +47,7 @@ APPS = {
     "watch": watch_app,
     "screen": screen_app,
     "hass": hass_app,
+    "lan": lan_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
