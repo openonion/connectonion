@@ -118,7 +118,13 @@ def _wake(co_dir) -> None:
 
     me = address.load(Path(co_dir))
     if me:
-        wake_all(co_dir, partial(wake, me))
+        wake_all(co_dir, partial(wake, me, tell=_not_woken))
+
+
+def _not_woken(error: Exception) -> None:
+    """Not a word on the screen, and no warning, which Python prints when nobody set logging up: an agent reads both
+    as part of the answer. The answer says it: a question that no phone has shown is NOT_SHOWN."""
+    logger.info("Could not wake the phone: %s", type(error).__name__)
 
 
 # ----------------------------------------------------------------- the Host that shows it
