@@ -149,6 +149,7 @@ NEXT = {
     "co receive": "Another agent sends here with:  co send <this agent's address> <file>",
     "co commands": HANDLER,
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
+    "co credit": HANDLER,             # "co status" once the sign-in page is open
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
     "co create": HANDLER,             # "co deploy" after the resources block
     "co deploy": HANDLER,             # no --to: "co server add"; --to: the journalctl line
