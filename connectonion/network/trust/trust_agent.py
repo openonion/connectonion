@@ -564,12 +564,13 @@ justify admitting them, it is not enough."""
 
     # === Answering a question ===
 
-    def answer(self, question: str, options: list, who: str = None):
+    def answer(self, question: str, options: list, who: str = None, call: tuple = None):
         """Yes, no (one of `options`), or ask the owner: a judge.Verdict with the rule it rests on.
 
         Fast rules first, then the owner's policies read by the provider he chose (judge.py). It asks nobody and
         changes nothing. `who` is whoever wants this, when it is not the owner's own agent. The Host's own address
         is that agent: it counts as an admin on the lists, but it must not approve itself, so the policies decide.
+        `call` is (tool, arguments) when the question is whether a tool call may run.
         """
         from . import judge
         own = self.get_self_address()
@@ -582,7 +583,7 @@ justify admitting them, it is not enough."""
             if level != 'blocked' and self.is_admin(who):
                 level = 'admin'
         return judge.judge(question, list(options), trust=self.trust, prompt=self._prompt, co_dir=self._co_dir,
-                           notebook=notebook if notebook.is_dir() else None, who=who, level=level)
+                           notebook=notebook if notebook.is_dir() else None, who=who, level=level, call=call)
 
     def is_stranger(self, client_id: str) -> bool:
         """Check if client is a stranger."""

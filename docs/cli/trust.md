@@ -87,8 +87,9 @@ admin: that stays `co trust admin add <address>`.
 
 ## Test a decision: `co trust ask`
 
-On a Host, an agent's `ask_user` goes to the Trust Agent first, and to you only
-when your rules don't settle it ([design](https://github.com/openonion/connectonion/issues/4163)).
+On a Host, an agent's `ask_user`, and a tool call of its that needs approval, go
+to the Trust Agent first, and to you only when your rules don't settle it
+([design](https://github.com/openonion/connectonion/issues/4163)).
 `co trust ask` gives the same verdict for a question you type. It asks no person
 and does nothing.
 
@@ -119,12 +120,12 @@ How it judges, in this order:
    another admin is a yes. Your own agent never gets that yes, although its
    address counts as an admin.
 2. **What you decided, by a model.** It reads your own trust policy (a file
-   named by `trust:`), `policy.md` in the REM notebook and the policy files of
-   the people and places the question names. Then your Principles, and the past
-   Decisions closest to the question. It must quote the rule it goes by, and the
-   quote is checked against those. The pages of whoever the question names are
-   shown as background: other people's words may stand there, so a quote from
-   them is never a rule. The model is `trust_model:` in
+   named by `trust:`), `policy.md` in the REM notebook and the topics you opened
+   or closed for the people and places the question names. Then your Principles,
+   and the past Decisions closest to the question. It must quote the rule it goes
+   by, and the quote is checked against those. What REM wrote about whoever the
+   question names is shown as background: other people's words may stand there,
+   so a quote from it is never a rule. The model is `trust_model:` in
    [host.yaml](../network/host-config.md#trust-agent), else `model:`.
 3. **You.** Also when nothing you decided bears on it, no model is set, or the
    model fails or takes longer than 60 seconds.
