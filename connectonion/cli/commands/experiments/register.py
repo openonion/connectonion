@@ -10,6 +10,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .evernote import evernote_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
@@ -88,6 +89,7 @@ APPS = {
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
+    "evernote": evernote_app,
     "grokbot": grokbot_app,
     "muse": muse_app,
     "cue": cue_app,
