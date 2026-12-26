@@ -264,8 +264,11 @@ agent = Agent("analyst", tools=[db])
 ### Quick Setup
 
 ```bash
-# One-time authentication (includes 100K free tokens)
+# One-time authentication
 co auth
+
+# Free credit, once per account (also: gmail, outlook)
+co credit github
 
 # Create new agent from template
 co create my-agent
@@ -301,10 +304,9 @@ co auth
 ```
 
 **Benefits:**
-- 100K free tokens to start
+- Free credit for connecting an account: `co credit github`
 - No API key setup needed
 - Use `co/` prefix for models
-- ⭐ Star repo for +100K tokens
 
 ```python
 # After co auth, just use co/ prefix
@@ -1058,7 +1060,7 @@ This keeps the main system prompt lean and provides just-in-time guidance.
    - State persists across tool calls in same conversation
 
 4. **CLI Commands**: Use co create & co auth
-   - `co auth` for managed keys (100K free tokens)
+   - `co auth` for managed keys, `co credit github` for free credit
    - `co create` to bootstrap new agents
    - `co ai` for interactive coding assistant
 

@@ -39,7 +39,7 @@ The CLI automatically:
 1. Creates your global identity (`~/.co/`)
 2. Guides you through API key setup
 3. Generates complete project structure
-4. Authenticates for managed keys (free credits)
+4. Authenticates for managed keys
 
 ## All Commands
 
@@ -254,7 +254,7 @@ OPENAI_API_KEY=sk-proj-xxx                 # ← added
 
 #### `co auth` - Authenticate for Managed Keys
 
-One-time setup for managed LLM keys (free credits included).
+One-time setup for managed LLM keys.
 
 **Basic usage:**
 ```bash
@@ -282,7 +282,7 @@ response = llm_do("Hello", model="co/gemini-3.6-flash")
 - Free on every account (`FREE_MANAGED_MODELS`): `co/gemini-3.8-flash` (default), `co/llama` (free), `co/gemma` (free), `co/gemini-3.7-flash` (rollback), `co/gemini-3.6-flash`, `co/gemini-3.5-flash`, `co/gemini-2.5-pro`, `co/gemini-2.5-flash`
 
 **Benefits:**
-- Free credits to start
+- Free credit for connecting an account: `co credit github`
 - No separate API keys needed
 - Unified billing
 - Automatic rate limiting
@@ -296,6 +296,24 @@ $ co auth
 ✓ Saved to ~/.co/keys.env
 ✓ Saved to .env
 ```
+
+---
+
+#### `co credit <account>` - Free Credit for Connecting an Account
+
+```bash
+co credit github
+co credit gmail
+co credit outlook
+```
+
+Sign in once with each to add free credit to your balance. `co` prints the amount before you sign in,
+and the page your browser ends on says whether it was added.
+
+- Each GitHub, Gmail or Outlook account counts once, for one OpenOnion account.
+- Gmail and Outlook mean personal addresses (gmail.com, outlook.com, hotmail.com, live.com, msn.com). With a work address, use GitHub.
+- The sign-in only shows who you are. It cannot read mail or repositories, and your address and username are not kept.
+- To connect Gmail or Outlook so your agent can use them, run `co auth google` or `co auth microsoft`.
 
 ---
 
@@ -1491,7 +1509,10 @@ co create second-project --yes  # No prompt!
 # Authenticate once
 co auth
 
-# Free credits in code
+# Free credit, once per account
+co credit github
+
+# Then in code
 agent = Agent("dev", model="co/o4-mini")
 ```
 

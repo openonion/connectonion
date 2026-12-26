@@ -524,6 +524,7 @@ def handle_status(reveal: bool = False):
         # going are named, not only the purchase page.
         console.print("\n" + style.warn("No credits left. Add credits at https://o.openonion.ai/purchase") + "\n"
                       "   Or keep going for free:\n"
+                      "   • co credit github            free credit for signing in with GitHub; also gmail, outlook\n"
                       "   • model=\"co/gemma\"            Google's free Gemma on ConnectOnion's GPU (no credits needed)\n"
                       "   • model=\"ollama/<model>\"      a model on your own machine, e.g. ollama/llama3.2")
 

@@ -265,7 +265,7 @@ The payoff. Run `co status`, then translate it — **don't paste the raw panel**
     • python agent.py                — run your agent
 
   If the balance ever runs low, add more at https://o.openonion.ai/purchase —
-  the free credit is enough to get going.
+  or get free credit once for signing in:  co credit github   (also gmail, outlook)
 ```
 
 Adjust: **balance $0/low** → say it gently with the top-up link, no alarm. **Path B (own
