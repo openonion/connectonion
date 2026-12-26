@@ -193,7 +193,10 @@ record (`co approvals`) keeps what he answered. When there is a new answer, the 
 level-2 turn:
 
 1. The model proposes rules. An answer that says it lasts ("yes, always") is enough for one; otherwise several
-   answers of the same kind have to agree. A plain yes stays a yes for that one time.
+   distinct answers to the same question with the same choices have to agree. A plain yes by itself applies once.
+   The judge checks the question and choices again before using a generated rule. Older records without a
+   choice fingerprint apply only to the original Yes/No options. A new answer to that question suspends an
+   earlier rule until the evidence supports it again. The policy file stays intact.
 2. Code checks each rule: it cites answers he really gave, stands nowhere yet, and is not about money, permanent
    deletion, passwords or trust.
 3. Code adds it to `policy.md`:

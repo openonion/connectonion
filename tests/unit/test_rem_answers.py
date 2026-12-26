@@ -163,3 +163,53 @@ def test_a_round_through_next_and_submit_writes_the_rule(root, monkeypatch):
     assert native.submit(root, task['id'])['outcome'] == 'accepted'
     assert answers.standing(root) == [RULE]
     assert native.next_task(root)['reason'] == 'round done'
+
+
+@pytest.mark.parametrize("reply", ["Yes", "Only this time", "这次可以", "Yes, always, except on Fridays"])
+def test_a_real_citation_does_not_make_a_single_limited_answer_permanent(root, reply):
+    answered(root, "Send the schedule?", reply)
+    result = night(root, {"rule": RULE, "answers": ["a1", "a1"]})
+    assert result["rules"] == []
+    assert not (root / "policy.md").exists()
+
+
+def test_the_owner_can_change_the_answer_while_a_summary_is_running(root):
+    answered(root, "Send the schedule?", "Yes, always")
+    task = native_round.prepare_answers(root, {"phase": "sync"}, read_config(root), root / "work")
+    answered(root, "Send the schedule?", "Ask next time")
+    output = {"result": json.dumps({"rules": [{"rule": RULE, "answers": ["a1"]}]})}
+    assert native_round.check_task(root, task, output)["rules"] == []
+    assert answers.waiting(root)[-1]["answer"] == "Ask next time"
+
+
+def test_the_judge_checks_the_original_question_and_current_consent_without_rewriting_policy(root):
+    question = "May I send Mira the demo schedule?"
+    (root.parent / "host.yaml").write_text("trust_model: codex\n", encoding="utf-8")
+    answered(root, question, "以后都可以")
+    assert night(root, {"rule": RULE, "answers": ["a1"]})["rules"] == [RULE]
+    saved = (root / "policy.md").read_bytes()
+
+    def decide(text, options=YES_NO):
+        return judge.judge(text, options, trust="careful", prompt="", co_dir=root.parent,
+                           notebook=root, model=says("Yes", RULE)).outcome
+
+    assert decide(question) == "answered"
+    assert decide(question.replace("Mira", "Alex")) == "ask"
+    assert decide(question, ["Yes", "Post publicly"]) == "ask"
+    answered(root, question, "不要再发")
+    assert decide(question) == "ask"
+    assert (root / "policy.md").read_bytes() == saved
+
+
+def test_distinct_replies_must_belong_to_the_same_choice(root):
+    question = "Send the schedule?"
+    for i, choices in enumerate([YES_NO, ["Yes", "Later"], YES_NO]):
+        approvals.append(root.parent, {"path": "ask", "by": "owner", "args": question,
+                                       "answer": "Yes", "ts": f"2026-12-26T00:00:0{i}Z",
+                                       "choices": approvals.choice_id(choices)})
+    answered(root, "Send the minutes?", "Yes, always")
+    result = night(root, {"rule": RULE, "answers": ["a2", "a3"]},
+                   {"rule": RULE, "answers": ["a3", "a4"]},
+                   {"rule": RULE, "answers": ["a1", "a3"]})
+    assert len(result["refused_rules"]) == 2
+    assert result["rules"] == [RULE]

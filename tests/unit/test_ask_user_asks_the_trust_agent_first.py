@@ -65,6 +65,7 @@ def test_the_owner_is_asked_once_when_no_rule_settles_it_and_his_answer_is_kept(
     assert [call.args[0]['type'] for call in hosted.io.send.call_args_list] == ['ask_user']
     kept, = record(hosted)
     assert kept['answer'] == 'Send' and 'the owner' in kept['reason'] and 'no policy' in kept['reason']
+    assert kept['choices'] == approvals.choice_id(OPTIONS)
 
 
 def test_with_nobody_there_an_unsettled_question_stays_unanswered(tmp_path):
