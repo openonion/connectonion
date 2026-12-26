@@ -50,6 +50,7 @@ The smallest model needed 3 minutes for an hour of speech on two processor cores
 - A cut is for your own listening. `co podcast` publishes and shares nothing. When you write about an episode, name the show, link the episode and quote little.
 - Loading an episode counts as one listener for the show, so it is loaded once and kept in `podcast/` in co's folder (`~/.co`). An hour is often 50 to 150 MB. `unfollow` deletes it.
 - A show for paying listeners needs the private feed address that the show gave you. That address is a password: `co podcast` keeps it on this computer and prints it nowhere.
+- A feed can name any address. `co podcast` opens none inside your own network, unless the feed itself is served from there, and stops at 2 GB for a sound file.
 - Many transcripts name no speaker. The output says so, because an agent should not guess who said something.
 - Some shows put different advertisements into each download, which moves every time in the transcript. `cut` says so when the file is not as long as the show claims.
 

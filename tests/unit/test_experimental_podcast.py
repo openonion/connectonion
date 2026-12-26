@@ -59,15 +59,17 @@ def tagged(url, kind):
 @pytest.fixture
 def web(monkeypatch, tmp_path):
     """The internet, as {address: body or status}; web.asked holds each address that was read."""
-    web = SimpleNamespace(pages={}, asked=[], settings={}, folder=tmp_path / "podcast")
+    web = SimpleNamespace(pages={}, asked=[], settings={}, inside={}, folder=tmp_path / "podcast")
 
     def stream(method, url, follow_redirects, **kwargs):
-        assert follow_redirects  # podcast addresses go through counting services first
+        assert not follow_redirects  # each address on the way is checked first
         web.asked.append(url)
         answer = web.pages[url]
         if isinstance(answer, Exception):
             raise answer
         body = {"status_code": answer} if isinstance(answer, int) else {"status_code": 200, "content": answer}
+        if isinstance(answer, str):
+            body = {"status_code": 302, "headers": {"location": answer}}
 
         class Opened:
             def __enter__(self):
@@ -79,6 +81,7 @@ def web(monkeypatch, tmp_path):
         return Opened()
 
     monkeypatch.setattr(httpx, "stream", stream)
+    monkeypatch.setattr(podcast.socket, "getaddrinfo", lambda host, port: [(0, 0, 0, "", (web.inside.get(host, "8.8.8.8"), 0))])
     monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
     monkeypatch.setattr(environment, "load_environment", lambda: None)
     monkeypatch.setattr(environment, "setting", lambda name: web.settings.get(name))
@@ -139,6 +142,46 @@ def test_a_private_feed_address_never_shows_in_an_error(web, answer):
     web.pages[SECRET_FEED] = answer
     problem = failure("follow", SECRET_FEED)
     assert "Next:" in problem and "fake-secret" not in problem
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "192.168.1.1", "169.254.169.254", "::1", "::ffff:10.0.0.1"])
+def test_a_feed_cannot_make_this_computer_call_an_address_at_home(web, address):
+    web.inside["router.example"] = address
+    inside = "http://router.example/reboot"
+    episode = one_episode(web, tagged(inside, "text/vtt"))
+    assert "inside your own network" in failure("transcript", episode)
+    web.pages[FEED] = feed(item("one", more=tagged("https://tea.example/one.vtt", "text/vtt")))
+    run("new", "--since", "2026-12-01")
+    web.pages["https://tea.example/one.vtt"] = inside
+    assert "inside your own network" in failure("transcript", episode)
+    assert web.asked.count(inside) == 0
+
+
+def test_a_show_served_at_home_and_a_proxy_that_answers_for_every_name_both_work(web):
+    web.inside.update({"shows.example": "192.168.1.5", "tea.example": "198.18.0.7"})
+    episode = one_episode(web, tagged("https://tea.example/one.vtt", "text/vtt"))
+    web.pages["https://tea.example/one.vtt"] = "/moved.vtt"
+    web.pages["https://tea.example/moved.vtt"] = VTT.encode()
+    assert "2 passages" in run("transcript", episode)
+
+
+def test_a_sound_file_without_end_is_stopped_and_not_kept(studio, monkeypatch, tmp_path):
+    monkeypatch.setattr(podcast, "LARGEST_SOUND", 5)
+    assert "not kept" in failure("cut", one_episode(studio), "--from", "0:17", "--to", "0:52", "--out", str(tmp_path / "a.mp3"))
+    assert [path.name for path in studio.folder.iterdir()] == ["state.json"]
+
+
+def test_an_item_with_impossible_numbers_does_not_hide_the_others(web):
+    web.pages[FEED] = feed(item("far", "Fri, 31 Dec 9999 23:59:00 -1200"), item("long", length="9" * 400), item("one"))
+    run("follow", FEED)
+    assert {one["title"] for one in said("new", "--since", "2026-12-01")["episodes"]} == {"long", "one"}
+
+
+def test_a_transcript_that_cannot_be_read_offers_to_make_one(web):
+    episode = one_episode(web, tagged("https://tea.example/one.json", "application/json"))
+    for broken in (b'{"segments": [', b'{"segments": [{"text": "x"}]}', b'{}'):
+        web.pages["https://tea.example/one.json"] = broken
+        assert "--make" in failure("transcript", episode)
 
 
 def test_a_name_is_looked_up_with_a_signed_request_and_several_matches_change_nothing(web, monkeypatch):

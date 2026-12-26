@@ -5,9 +5,11 @@ of each episode that was opened, so that an episode is loaded once.
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -16,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 import typer
@@ -39,6 +41,9 @@ AGENT = "co-podcast (+https://github.com/openonion/connectonion)"
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 KINDS = (".mp3", ".m4a", ".ogg", ".flac", ".wav")
 FORMATS = ("vtt", "json", "srt", "subrip")  # those with times, the one most likely to name speakers first
+LARGEST_TEXT, LARGEST_SOUND = 100_000_000, 2_000_000_000  # bytes: a feed can name a stream that never ends
+# Proxy apps such as Clash and sing-box answer every name with one of these. They lead outside.
+FAKE = [ipaddress.ip_network("198.18.0.0/15"), ipaddress.ip_network("fc00::/18")]
 EPISODE = typer.Argument(..., help="The episode's id, from co podcast new")
 
 
@@ -65,24 +70,63 @@ def _save(name: str, data) -> None:
     os.replace(file.name, _folder() / name)
 
 
-def _load(url: str, what: str, to: Path = None) -> bytes:
-    """One GET that follows redirects. A private feed's address is a secret, so no error shows it."""
+def _keep_out(url: str, home: str) -> None:
+    """A feed is written by a stranger. It may not make this computer call a router or a program at home, unless the
+    feed itself is served from there."""
+    host = urlparse(url).hostname or ""
+    if host == home:
+        return
     try:
-        with httpx.stream("GET", url, follow_redirects=True, timeout=60, headers={"User-Agent": AGENT}) as answer:
-            if not answer.is_success:
-                paid = " It may be for paying listeners only." if answer.status_code in (401, 402, 403) else ""
-                raise ExperimentError(f"{what} answered HTTP {answer.status_code}.{paid} Next: check on the show's own "
-                                      "page that it is still there")
-            if to is None:
-                return answer.read()
-            part = to.with_suffix(".part")
-            with part.open("wb") as file:
-                for block in answer.iter_bytes(1 << 20):
-                    file.write(block)
-            os.replace(part, to)
-    except (httpx.HTTPError, httpx.InvalidURL) as error:
+        found = [ipaddress.ip_address(one[4][0].split("%")[0]) for one in socket.getaddrinfo(host, None)]
+    except socket.gaierror:
+        return  # the request itself says what is wrong, or a proxy knows the name
+    for one in (getattr(ip, "ipv4_mapped", None) or ip for ip in found):
+        if not one.is_global and not any(one in fake for fake in FAKE):
+            raise ExperimentError("The feed points to an address inside your own network, so it was not opened. "
+                                  "Next: check that you trust this show")
+
+
+def _load(url: str, what: str, home: str, to: Path = None) -> bytes:
+    """One GET. home is the host that the user named. A private feed's address is a secret, so no error shows it."""
+    try:
+        for _ in range(10):  # podcast addresses go through several counting services
+            _keep_out(url, home)
+            with httpx.stream("GET", url, follow_redirects=False, timeout=60, headers={"User-Agent": AGENT}) as answer:
+                if answer.has_redirect_location:
+                    url = urljoin(url, answer.headers["location"])
+                    continue
+                if not answer.is_success:
+                    paid = " It may be for paying listeners only." if answer.status_code in (401, 402, 403) else ""
+                    raise ExperimentError(f"{what} answered HTTP {answer.status_code}.{paid} Next: check on the show's "
+                                          "own page that it is still there")
+                return _received(answer, what, to)
+    except ExperimentError:
+        raise
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
         raise ExperimentError(f"{what} could not be loaded ({type(error).__name__}). Next: check the address and the "
                               "internet connection, then run it again") from None
+    raise ExperimentError(f"{what} sends from one address to the next without end. Next: check the show's own page")
+
+
+def _received(answer, what: str, to: Optional[Path]) -> bytes:
+    """The body, or nothing when it went into the file to."""
+    kept, size, part = [], 0, to.with_suffix(".part").open("wb") if to else None
+    try:
+        for block in answer.iter_bytes(1 << 20):
+            size += len(block)
+            if size > (LARGEST_SOUND if to else LARGEST_TEXT):
+                raise ExperimentError(f"{what} is larger than {size // 1_000_000} MB, so it was not kept. Next: check on "
+                                      "the show's own page what it is")
+            part.write(block) if part else kept.append(block)
+    except BaseException:
+        if part:
+            part.close()
+            Path(part.name).unlink()
+        raise
+    if part:
+        part.close()
+        os.replace(part.name, to)
+    return b"".join(kept)
 
 
 def _tags(item, name: str) -> list:
@@ -96,7 +140,7 @@ def _text(item, name: str) -> str:
 
 def _seconds(clock: Optional[str]) -> Optional[float]:
     """3725, 62:05 or 1:02:05."""
-    if not re.fullmatch(r"\d+|(\d+:)?\d+:\d\d", clock or ""):
+    if not re.fullmatch(r"\d{1,6}|(\d{1,3}:)?\d{1,3}:\d\d", clock or ""):
         return None
     return sum(int(part) * 60 ** place for place, part in enumerate(reversed(clock.split(":"))))
 
@@ -109,15 +153,15 @@ def _clock(seconds: float) -> str:
 def _published(item) -> str:
     try:
         when = parsedate_to_datetime(_text(item, "pubDate"))
-    except ValueError:
-        when = datetime.fromtimestamp(0)
-    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError):
+        return datetime.fromtimestamp(0, timezone.utc).isoformat()
 
 
 def _read_feed(url: str) -> tuple:
     """(show title, episodes by id) of one feed. An item without a sound file is not an episode."""
     try:
-        channel = ElementTree.fromstring(_load(url, "The feed")).find("channel")
+        channel = ElementTree.fromstring(_load(url, "The feed", urlparse(url).hostname)).find("channel")
     except ElementTree.ParseError:
         channel = None
     if channel is None:
@@ -224,7 +268,7 @@ def _audio(name: str, episode: dict) -> Path:
     path = _folder() / f"{name}{kind if kind in KINDS else '.mp3'}"
     if not path.exists():
         print("Loading the whole episode, once.", file=sys.stderr)
-        _load(episode["sound"], "The sound file", to=path)
+        _load(episode["sound"], "The sound file", urlparse(episode["feed"]).hostname, to=path)
     return path
 
 
@@ -232,7 +276,8 @@ def _cues(name: str, episode: dict, model: str = None) -> list:
     """The transcript kept here, else the published one, else one made here when a model is given, else nothing."""
     cues = _kept(f"{name}.json", [])
     if not cues and episode["transcript"]:
-        cues = read_cues(_load(episode["transcript"], "The transcript").decode("utf-8", "replace"))
+        text = _load(episode["transcript"], "The transcript", urlparse(episode["feed"]).hostname)
+        cues = read_cues(text.decode("utf-8", "replace"))
     if not cues and model:
         need_model(model)
         cues = make_cues(_audio(name, episode), model)
@@ -268,7 +313,7 @@ def transcript(
     found = [part for part in passages(sentences(cues)) if part["end"] > first and part["start"] < last
              and all(word in part["text"].casefold() for word in search.casefold().split())]
     who = "" if any(cue["who"] for cue in cues) else " No speaker is named, so do not say who said what."
-    made = "" if one["transcript"] else " A model on this computer made it, so check names and quotes against the sound."
+    made = "" if not cues[0].get("made") else " A model on this computer made it, so check names and quotes against the sound."
     print(f"{one['show']} | {one['title']} | {one['link'] or 'no link'}\n{len(found)} passages.{who}{made}")
     for part in found:
         print(f"[{_clock(part['start'])}] {part['who'] + ': ' if part['who'] else ''}{part['text']}")

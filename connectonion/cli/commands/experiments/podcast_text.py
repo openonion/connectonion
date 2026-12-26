@@ -27,10 +27,14 @@ def _at(hours, minutes, seconds) -> float:
 
 
 def read_cues(text: str) -> list:
-    """[{start, end, who, text}] of an SRT, WebVTT or podcast JSON transcript. who stays empty when nobody is named."""
-    if text.lstrip("\ufeff \n").startswith("{"):
-        return [{"start": float(one["startTime"]), "end": float(one.get("endTime") or one["startTime"]),
-                 "who": line(one.get("speaker")), "text": line(one["body"])} for one in json.loads(text).get("segments", [])]
+    """[{start, end, who, text}] of an SRT, WebVTT or podcast JSON transcript. who stays empty when nobody is named.
+    Nothing when it cannot be read."""
+    if text.lstrip("\ufeff \r\n").startswith("{"):
+        try:
+            return [{"start": float(one["startTime"]), "end": float(one.get("endTime") or one["startTime"]), "who": line(
+                one.get("speaker")), "text": line(one["body"])} for one in json.loads(text.lstrip("\ufeff"))["segments"]]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return []
     cues, current = [], None
     for row in text.splitlines():
         timed = CUE.match(row)
@@ -136,6 +140,6 @@ def make_cues(audio: Path, model: str) -> list:
             end = whole if whole - start < 15 else pause(audio, start + 12, 2.5)
             media(export_window, audio, piece, start, end)
             text = line(media(recognize, piece, model))
-            cues += [{"start": start, "end": end, "who": "", "text": text}] if text else []
+            cues += [{"start": start, "end": end, "who": "", "text": text, "made": True}] if text else []
             start = end
     return cues
