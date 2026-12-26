@@ -204,6 +204,10 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+#### Shared bikes
+
+`co maps bikes --system oslobysykkel --lat 59.911 --lon 10.752` says how many bikes and docks are free near a place now. `co maps bike-systems Oslo` finds the system's ID. No key. See [co maps bikes](bikes.md).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
