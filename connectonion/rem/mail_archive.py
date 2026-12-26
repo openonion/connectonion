@@ -93,6 +93,12 @@ def header_rows(root: Path, provider: str, start: datetime, end: datetime) -> li
             if start <= datetime.fromisoformat(str(row["date"]).replace("Z", "+00:00")) < end]
 
 
+def listed_mail(root: Path) -> dict[tuple[str, str], dict]:
+    """Every header in the ledger, by provider and the 12-character name a page cites the mail by."""
+    return {(row["source"], mail_store.short_id(row["id"])): row
+            for path in state_path(root, "mail/headers").glob("*/*.jsonl") for row in _read_ledger(path)}
+
+
 def person_index_path(root: Path, record: str) -> Path:
     return state_path(root, f"mail/people/{_key(record)}.jsonl")
 
