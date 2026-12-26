@@ -5,6 +5,7 @@ who hits a problem reaches a person who can fix it.
 """
 
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .ble import ble_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -50,6 +51,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "ble": ble_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,

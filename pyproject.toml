@@ -156,6 +156,10 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# Bluetooth for `co ble`. An extra because on macOS and Windows it brings about ten system bindings.
+ble = [
+    "bleak>=2.0,<4",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -165,6 +169,8 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The ble extra, for the same reason.
+    "bleak>=2.0,<4",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
