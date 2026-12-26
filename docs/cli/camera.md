@@ -30,6 +30,8 @@ Connect one camera with a USB cable that carries data and switch it on. In its U
 
 ## What acts at once
 
+`photo` always saves the picture in the folder you name. Whether it is on the card too is a setting of the camera: Canon, Nikon and Panasonic models start with `Internal RAM`, which leaves nothing on the card. Change it once with `co camera set capturetarget "Memory card"`; gPhoto remembers it.
+
 `set`, `photo`, `record start` and `record stop` act without a preview. Nothing on the card is deleted, formatted or replaced, and no file on the computer is replaced.
 
 `set` accepts only a value the camera offers. gphoto2 itself reads a number it does not know as a place in the list of choices, so its `5` can become f/5.6. `co camera set aperture 5` means f/5, or an error.
@@ -46,7 +48,7 @@ The video is saved on the camera's card. While it runs, the camera answers no ot
 
 ## The people in the pictures
 
-- Files stay on the card and in the folder you name. `co camera` uploads nothing.
+- Photos go into the folder you name, videos stay on the card. `co camera` uploads nothing.
 - When an agent opens a picture, its model sees the people in it. `files` and `copy` open nothing.
 - A video also records sound. Tell the people in front of the camera.
 

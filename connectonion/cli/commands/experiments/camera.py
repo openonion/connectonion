@@ -19,7 +19,7 @@ camera_app = group(
     "camera",
     "a camera on a USB cable (Canon, Nikon, Sony, Panasonic, Fujifilm and others): settings, photos, video, files.",
     "install gphoto2 (macOS: brew install gphoto2, Linux: apt install gphoto2), connect one camera and switch it on. "
-    "No sign-in. Pictures are kept on this computer and on the card, and co sends them nowhere; when an agent opens "
+    "No sign-in. co sends your pictures nowhere; when an agent opens "
     "one, its model sees the people in it",
     "devices",
     writes="Changes settings, takes photos and records at once, without a preview. It never deletes from the card.",
@@ -133,7 +133,7 @@ def set_(name: str = typer.Argument(..., help="One setting, such as iso, shutter
 @camera_app.command("photo", epilog="Example: co camera photo --output test.jpg")
 def photo(output: Path = typer.Option(..., "--output", "-o", help="New file here; the camera chooses its ending, and "
                                                                   "with RAW and JPEG there are two files")):
-    """Take one photo now, copy it here and leave the camera's own copy alone. Writes a new file."""
+    """Take one photo now and copy it here. Writes a new file. Many cameras hold such a photo in their memory only; for a copy on the card too, first run co camera set capturetarget "Memory card" once."""
     folder, name = output.expanduser().absolute().parent, output.stem
     if not folder.is_dir() or any(one.stem == name for one in folder.iterdir()):
         raise ExperimentError(f"{folder} is no folder, or has a file called {name}. Next: give another --output")
@@ -243,8 +243,13 @@ def stop():
         raise ExperimentError("No video started from here is running; it may have reached its --limit. If the camera still "
                               "records, press its button. Next: co camera files -n 3")
     os.kill(int(re.search(r"^pid (\d+)", _log().read_text(errors="replace"), re.M)[1]), signal.SIGUSR2)
-    while _recording():  # gphoto2 ends its wait on that signal, then the video, then itself
+    for _ in range(300):  # gphoto2 ends its wait on that signal, then the video, then itself
+        if not _recording():
+            break
         time.sleep(0.2)
+    else:
+        raise ExperimentError("gphoto2 is still at it after a minute, so the video may go on. Next: press the camera's "
+                              "button or switch it off, then co camera record stop")
     if trouble := _reason(_log().read_text(errors="replace")):
         raise ExperimentError(f"The camera did not confirm: {trouble}. Next: press its button if it still records")
     emit({"stopped": True, "next": "co camera files -n 3"})

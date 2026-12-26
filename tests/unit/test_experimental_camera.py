@@ -243,6 +243,17 @@ def test_a_video_runs_until_stop_and_blocks_the_other_commands(real_process):
     assert not camera._recording()
 
 
+def test_a_gphoto2_that_does_not_end_is_not_waited_for_forever(real_process, monkeypatch):
+    real_process()
+    co("record", "start", "--limit", "60")
+    with monkeypatch.context() as stuck:
+        stuck.setattr(camera.os, "kill", lambda *_: None)
+        stuck.setattr(camera.time, "sleep", lambda _: None)
+        with pytest.raises(ExperimentError, match="still at it"):
+            co("record", "stop")
+    assert co("record", "stop")["stopped"] is True
+
+
 def test_a_refused_video_is_an_error_although_gphoto2_waits_on(real_process):
     real_process(refuses=True)
     with pytest.raises(ExperimentError, match="PTP Store Not Available"):

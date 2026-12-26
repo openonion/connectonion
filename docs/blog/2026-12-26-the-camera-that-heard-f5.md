@@ -12,6 +12,6 @@ Then we started a video on a camera that refuses. `gphoto2` printed the refusal,
 
 The third surprise was in the driver's source. When `gphoto2` exits, it switches a Nikon's live view off, and the same driver switches it on before any video. We taught the pretend camera to film, and its log showed live view going off with the video still running. So `gphoto2` stays in the background until `co camera record stop`, or until a time limit.
 
-One last default: after copying a new photo, `gphoto2` deletes it from the camera. `co camera` always asks it to keep the photo.
+One last default: after copying a new photo, `gphoto2` deletes it from the camera. `co camera` always asks it to keep the photo. Many cameras hold such a photo in their memory only, so for a copy on the card, run `co camera set capturetarget "Memory card"` once.
 
 `co camera` is experimental. If your camera does something else, write to aaron@openonion.ai with its model and the command.
