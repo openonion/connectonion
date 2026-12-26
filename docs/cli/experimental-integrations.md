@@ -1,6 +1,6 @@
 # Experimental integrations (#2153)
 
-Small connectors, implemented against each provider's documented API or official CLI. **None has been run against a real account yet.** Their request shapes are tested offline only, and every command's `--help` starts with "Experimental:" and says so. If one does not work for you, please open a [GitHub issue](https://github.com/openonion/connectonion/issues) with the command you ran and what it printed; that is how they get fixed and promoted to full commands.
+Small connectors, implemented against each provider's documented API or official CLI. They are new, and every command's `--help` starts with "Experimental:". If one does not work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues) with the command you ran and what it printed; that is how they get fixed and promoted to full commands.
 
 Services that already have full commands are not here: `co gsheet`, `co onedrive`, `co notion`, `co asana`, `co jira`.
 
@@ -534,7 +534,7 @@ Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0
 
 ## Feedback
 
-Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.
+Write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues). Automated tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding, using stand-ins for the providers.
 
 ## When something fails
 
