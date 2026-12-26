@@ -123,8 +123,7 @@ class TestNobodyRebuildsTheSum:
     """This fix landed in two of four places on the first pass.
 
     console.py and totals_from_trace were changed; tui/chat.py and the `/cost`
-    command still added input + output, and `/cost` could not even run (it read
-    the object as a dict — see test_the_cost_command_reads_a_real_usage.py). One
+    command (since removed, #965) still added input + output. One
     fact, five places, fixed in two: the shape this release keeps finding.
 
     Two sites are allowed to write the sum and no others:

@@ -11,8 +11,6 @@ Package structure:
 - agent.py: Agent factory with tools/plugins
 - main.py: Web server entry point
 - context.py: Project context loading (CLAUDE.md, git status, etc.)
-- sessions.py: SQLite session persistence
-- commands/: CLI commands (init, cost, export, sessions, etc.)
 - tools/: Agent tools (edit, read, glob, grep, task, todos, etc.)
 - prompts/: System prompt templates
 - skills/: User-defined skills system
