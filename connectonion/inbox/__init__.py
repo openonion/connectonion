@@ -75,6 +75,9 @@ PROVIDERS = {
     # with `co github watch` through gh's own login. Read-only on GitHub, so
     # consume and the Host never post a reply there.
     "github": ("connectonion.inbox.github", "GitHub", {}),
+    # Experimental (#4270): searches the sites named with `co mentions watch`.
+    # Read-only, so consume and the Host never answer a stranger there.
+    "mentions": ("connectonion.inbox.mentions", "Mentions", {}),
     # macOS only: polls the local Messages database read-only and sends through
     # the Messages app with osascript. Experimental, tested against a fake
     # chat.db and a fake osascript, never a real Apple ID (#1919).

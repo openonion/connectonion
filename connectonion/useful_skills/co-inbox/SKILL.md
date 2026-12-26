@@ -36,6 +36,11 @@ locally instead of posting it. Each record carries an `event` object (repo,
 number, kind, action, url). `co github issues | pulls | issue` read through
 `gh` directly. See docs/cli/github.md.
 
+`co mentions …` (experimental) is a read-only inbox too: `co mentions watch
+"topic" --on hn,bluesky,reddit` follows what strangers write. It never posts.
+Every record carries the site's rule about answering; follow it. See
+docs/cli/mentions.md.
+
 `co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
 the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
 Access) and sends through the Messages app as the owner's own Apple ID. Its ids
