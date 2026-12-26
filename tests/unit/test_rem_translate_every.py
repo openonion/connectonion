@@ -74,7 +74,7 @@ def test_co_rem_translate_with_no_flag_translates_english_and_mixed_pages_and_a_
     calls = []
     monkeypatch.setattr("connectonion.rem.runner.run_task", fake_translator(calls))
     total = len(tr.Notebook(notebook).list())
-    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate", "--all"])
     assert result.exit_code == 0, result.output
     assert sorted(calls) == ["# Avery Lin", "# Fernhill pilot"]          # the Chinese page needs no model turn
     assert f"{total - 2} of {total} pages already read in 中文; translating 2…" in result.output
@@ -82,7 +82,7 @@ def test_co_rem_translate_with_no_flag_translates_english_and_mixed_pages_and_a_
     assert f"2 translated, 0 cached, 0 failed. {total} of {total} pages now read in 中文." in result.output
     assert all(tr.current(notebook, record, "zh") for record in PAGES)
     assert tr.coverage(notebook)["zh"]["translated"] == total            # co rem status agrees
-    again = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
+    again = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate", "--all"])
     assert again.exit_code == 0, again.output
     assert len(calls) == 2 and f"All {total} pages already read in 中文; nothing to translate." in again.output
 
@@ -156,10 +156,12 @@ def test_stop_lets_the_page_begun_finish_and_leaves_the_rest(notebook, tmp_path_
     assert len(calls) == 1 and stopped["translated"] == 1 and stopped["done"] == stopped["total"] - 1
 
 
-def test_the_command_is_on_the_root_help_page_not_only_under_advanced():
+def test_the_stage_is_named_on_the_root_help_page_not_only_under_advanced():
     root = CliRunner().invoke(app, ["rem", "--help"], terminal_width=200).stdout
-    assert "  translate     Translate every page not yet in your language, or one page." in root
-    page = CliRunner().invoke(app, ["rem", "translate", "--help"], terminal_width=200).stdout
+    assert "or one stage of it: --only collect, abstract, translate or tag." in root
+    night = CliRunner().invoke(app, ["rem", "catchup", "--help"], terminal_width=200).stdout
+    assert "--only translate   Translate every page not yet in your language, or one page." in night
+    page = CliRunner().invoke(app, ["rem", "catchup", "--only", "translate", "--help"], terminal_width=200).stdout
     assert "one model turn per page" in page and "quota floor" in page
     advanced = CliRunner().invoke(app, ["rem", "advanced", "--help"], terminal_width=200).stdout
     assert "  translate " not in advanced
@@ -167,7 +169,7 @@ def test_the_command_is_on_the_root_help_page_not_only_under_advanced():
 
 def test_without_a_terminal_bare_translate_asks_for_all_before_spending(notebook, monkeypatch):
     monkeypatch.setattr("connectonion.rem.runner.run_task", lambda *a: pytest.fail("model called"))
-    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate"])
     assert result.exit_code != 0
     assert "2 pages, one model turn each" in result.output and "--all" in result.output
 
@@ -186,7 +188,7 @@ def test_the_quota_ceiling_stops_the_cli_before_the_next_page(notebook, monkeypa
     monkeypatch.setattr("connectonion.rem.runner.run_task", fake_translator(calls))
     monkeypatch.setattr("connectonion.rem.quota.meter", _meter_after(calls, 1))
     total = len(tr.Notebook(notebook).list())
-    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate", "--all"])
     assert len(calls) == 1, result.output
     assert f"Stopped at {total - 1} of {total}: the Codex week is at 98%" in result.output
 
@@ -242,7 +244,7 @@ def test_a_running_job_holds_a_lock_the_night_and_a_second_cli_respect(notebook,
     monkeypatch.setattr("connectonion.rem.runner.run_task", fake_translator(calls))
     holder = _holder(notebook)
     try:
-        result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
+        result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate", "--all"])
         assert result.exit_code != 0 and "already translating every page" in result.output and not calls
         assert _night_translates(notebook, calls) == (False, False)        # the night skips that round
     finally:
@@ -263,7 +265,7 @@ def test_a_crashed_holder_or_a_reused_pid_never_blocks_the_night_or_a_new_run(no
     assert _night_translates(notebook, calls) == (True, True)
     calls.clear()
     tr.Notebook(notebook).write("people/avery-lin.md", ENGLISH.replace("Fridays", "Mondays"))
-    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "catchup", "--only", "translate", "--all"])
     assert result.exit_code == 0, result.output
     assert calls == ["## Summary"] and not state_path(notebook, "translate-all.json").exists()
 

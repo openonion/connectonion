@@ -167,7 +167,7 @@ def test_write_nodes_runs_one_turn_per_waiting_tag_and_records_the_run(book):
 
 
 def test_tag_dry_run_counts_and_investigate_tag_writes_only_that_tags_page(book, monkeypatch):
-    """#3140's final CLI (owner, 2026-11-19): `co rem tag --dry-run` counts with no model; `co rem investigate tag
+    """#3140's final CLI (owner, 2026-11-19): `co rem catchup --only tag --dry-run` counts with no model; `co rem investigate tag
     NAME` (or its alias topic) writes that tag's page only, with no tagging turn."""
     import json
     from typer.testing import CliRunner
@@ -175,7 +175,7 @@ def test_tag_dry_run_counts_and_investigate_tag_writes_only_that_tags_page(book,
     from connectonion.rem import runner, tag_stage
     monkeypatch.setattr(runner, "run_task", lambda *a, **k: (_ for _ in ()).throw(AssertionError("dry run called a model")))
     cli = CliRunner()
-    plan = json.loads(cli.invoke(app, ["rem", "--root", str(book.root), "--json", "tag", "--dry-run"]).output)["data"]
+    plan = json.loads(cli.invoke(app, ["rem", "--root", str(book.root), "--json", "catchup", "--only", "tag", "--dry-run"]).output)["data"]
     assert plan["waiting"] == 1 and plan["tags_linked_to_pages"] == 0 and plan["untagged_waiting"] == len(tag_stage.candidates(book.root))
     calls = []
 
@@ -190,7 +190,7 @@ def test_tag_dry_run_counts_and_investigate_tag_writes_only_that_tags_page(book,
     data = json.loads(cli.invoke(app, ["rem", "--root", str(book.root), "--json", "investigate", "topic", "Kiln pilot"]).output)["data"]
     assert calls == ["tag-node"] and data["page"] == "knowledge/kiln-pilot.md" and data["written"] == ["knowledge/kiln-pilot.md"]
     assert book.read("knowledge/kiln-pilot.md").startswith("# Kiln pilot")
-    text = cli.invoke(app, ["rem", "--root", str(book.root), "tag", "--dry-run"]).output
+    text = cli.invoke(app, ["rem", "--root", str(book.root), "catchup", "--only", "tag", "--dry-run"]).output
     assert "tags get a tag page" in text and "node" not in text and "graph" not in text
 
 

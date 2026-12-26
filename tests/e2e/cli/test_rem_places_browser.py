@@ -191,7 +191,7 @@ def test_opportunities_and_works_are_designed_rows(tmp_path, monkeypatch, browse
     page.close()
 
 
-@pytest.mark.parametrize("place,command", [("principles", "co rem abstract"), ("decisions", "co rem abstract"),
+@pytest.mark.parametrize("place,command", [("principles", "co rem catchup --only abstract"), ("decisions", "co rem catchup --only abstract"),
                                            ("opportunities", "co rem sync"), ("works", "co rem sync"),
                                            ("people", "co rem investigate")])
 def test_an_empty_place_names_the_command_that_fills_it(tmp_path, monkeypatch, browser, place, command):
@@ -207,7 +207,7 @@ def test_an_empty_place_names_the_command_that_fills_it(tmp_path, monkeypatch, b
     assert command in empty.locator(".place-empty-how").inner_text()
     # the slot a run button will take (#3086) is there and holds nothing yet
     slot = empty.locator(".place-empty-run")
-    assert slot.get_attribute("data-command") == command.split()[-1]
+    assert slot.get_attribute("data-command") == command.removeprefix("co rem ")
     assert slot.inner_text() == "" and not slot.is_visible() and empty.locator("button").count() == 0
     main = page.locator("#main").inner_text()
     assert "No pages yet" not in main and "Explore memory" not in main and "No contacts yet" not in main
@@ -285,7 +285,7 @@ def test_an_empty_place_speaks_chinese(tmp_path, monkeypatch, browser):
     empty = page.locator('.place-empty[data-place="principles"]')
     empty.wait_for()
     assert empty.locator(".place-empty-lead").inner_text().startswith("「原则」")
-    assert empty.locator("code.place-command").inner_text() == "co rem abstract"
+    assert empty.locator("code.place-command").inner_text() == "co rem catchup --only abstract"
     page.close()
 
 
