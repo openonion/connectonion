@@ -92,7 +92,7 @@ def _print_page_status(gmail, attribute: str, count: int) -> None:
         print(f'Page: {count} items; more available: {more}. Use --json for continuation context.')
 
 
-def _print_listing(gmail, emails: list, title: str):
+def _print_listing(gmail, emails: list, title: str, *, sent: bool = False):
     """Render emails as a numbered table (or plain ID-bearing text when piped) and freeze an account-bound listing for read/reply."""
     token = save_listing(INBOX_CACHE.parent / "gmail-listings", gmail.get_account_email(),
                          "messages", [email["id"] for email in emails])
@@ -106,19 +106,20 @@ def _print_listing(gmail, emails: list, title: str):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(gmail._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
+        console.print(gmail._format_dicts(emails, sent=sent), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co gmail read {next_id}")
         return
 
     table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
-    table.add_column("From", max_width=28, no_wrap=True)
+    table.add_column("To" if sent else "From", max_width=28, no_wrap=True)
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Received")
 
     for i, email in enumerate(emails, 1):
         unread_mark = "[bold green]●[/bold green] " if email["unread"] else ""
-        table.add_row(str(i), escape(email["from"]), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
+        person = ", ".join(email["to"]) if sent else email["from"]
+        table.add_row(str(i), escape(person), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
 
     console.print()
     console.print(table)
@@ -380,8 +381,8 @@ def run_scheduled_sender(env_file=None):
 def handle_gmail_sent(last: int = 10):
     """List recently sent Gmail emails."""
     gmail = _gmail()
-    emails = gmail.list_search("in:sent", max_results=last)
-    _print_listing(gmail, emails, "Gmail sent")
+    emails = gmail.list_search("in:sent", max_results=last, recipients=True)
+    _print_listing(gmail, emails, "Gmail sent", sent=True)
     if not emails:
         print_tip("No sent mail returned. Next: co gmail inbox")
 
