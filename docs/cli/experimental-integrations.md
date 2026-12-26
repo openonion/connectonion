@@ -416,6 +416,18 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
+### quickbooks
+
+Read-only. In Intuit's OAuth 2.0 Playground get a refresh token for your app, then set `QUICKBOOKS_CLIENT_ID`, `QUICKBOOKS_CLIENT_SECRET`, `QUICKBOOKS_REFRESH_TOKEN` and `QUICKBOOKS_REALM_ID` (the company ID). For a sandbox company also `co env set QUICKBOOKS_HOST sandbox-quickbooks.api.intuit.com`. `customers`, `customer ID`, `invoices`, `invoice ID`, `expenses`, `expense ID`, `report pnl|balance-sheet FROM TO`, `query "select * from Bill"`. Intuit can replace the refresh token when it is used; `co` keeps the newest one in its token file.
+
+### kakaotalk
+
+Sends a message to your own chat (나와의 채팅). Kakao has no API for reading chats or for writing to a friend's chat as you. Create an app at [Kakao Developers](https://developers.kakao.com/docs/latest/en/kakaotalk-message/rest-api) with the `talk_message` permission and the redirect address `http://localhost:8765/kakao`, set `KAKAO_REST_API_KEY` and `KAKAO_CLIENT_SECRET`, then run `login-url` and `connect CODE`. After that, `send --input-file note.txt --link https://example.com`. A message holds 200 characters and must have a link on a domain registered in your app.
+
+### icloud
+
+iCloud Drive on a Mac, read from the folder macOS keeps in sync, so there is no login. `list [FOLDER]`, `search NAME`, `get FILE --out FOLDER`. `downloaded: false` means the contents are still in iCloud; `get` makes macOS download them. It does not cover iCloud Mail, Calendar or Contacts.
+
 ## Your phone
 
 `co android` and `co iphone` take the same commands. Reading runs at once. `open`, `tap`, `type`, `swipe`, `back` and `home` preview until `--yes`. All but `home` then print the screen that came of them, so an agent sees what its tap did without a second command.
