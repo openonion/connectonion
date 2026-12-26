@@ -126,23 +126,27 @@ def special(tool_name: str, args: dict, tool_func=None) -> str | None:
     return special_class(tool_name, args or {}, classes)
 
 
-def stops_here(agent) -> bool:
-    """A special-class call stops here when someone other than the owner asked
-    and nobody is connected to be asked: a chat message, an inbox turn, a
-    contact's unattended run.
+def stops_here(agent, klass: str) -> bool:
+    """A special-class call stops here when someone other than the owner asked,
+    connected or not: nobody approves for the owner in their own session (#2506).
 
     A local caller (the agent's own terminal, its schedules) is the owner, and
-    so is an admin. With a client connected, the approval flow asks that
-    person as it did before; asking the owner instead is #2408's next step.
+    so is an admin, which is what the owner's own browsers are. A whitelisted
+    person who is connected may still be asked about the owner's accounts
+    (as_owner), because the owner gave them that much (#3559).
     """
     requester = (agent.current_session or {}).get("requester")
-    return bool(requester) and requester.get("level") != "admin" and agent.io is None
+    if not requester or requester.get("level") == "admin":
+        return False
+    return not (klass == "as_owner" and requester.get("level") == "whitelist" and agent.io is not None)
 
 
-def needs_owner(klass: str, tool_name: str) -> str:
+def needs_owner(klass: str, tool_name: str, address: str | None = None) -> str:
     return (f"{tool_name} {_CLASS_WORDS[klass]} ({klass}), so only the agent's owner may run it, "
-            f"at the agent's own terminal. Do not try another command for the same thing: "
-            f"tell whoever asked that it needs the owner (#2408).")
+            f"at the agent's own terminal or from a browser it knows as theirs. Do not try another command "
+            f"for the same thing: tell whoever asked that it needs the owner (#2408). If they are the owner, "
+            f"this browser is not known as theirs yet. On the agent's computer: "
+            f"co trust admin add {address or '<this browser address>'} (with --global for co ai).")
 
 
 def read(co_dir: Path, who: str | None = None, klass: str | None = None, last: int = 50) -> list[dict]:

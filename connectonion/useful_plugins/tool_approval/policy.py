@@ -237,7 +237,7 @@ _CO_PATH_EFFECTS = {
     ("env", "unset"): ("credentials", "ask", "changing a stored setting requires human approval"),
     ("env", "rotate"): ("credentials", "ask", "changing a stored setting requires human approval"),
     **{("trust", verb): ("authorization_control", "ask", "changing who may reach this agent requires human approval")
-       for verb in ("add", "remove", "block", "unblock", "level", "admin")},
+       for verb in ("add", "remove", "block", "unblock", "level", "admin", "phone")},
     ("claude", "run"): ("code_execution", "ask", "the command runs another agent this policy cannot read"),
     ("schedule", "run"): ("code_execution", "ask", "the command runs a scheduled job this policy cannot read"),
 }
@@ -1525,6 +1525,8 @@ def _special_command(command: str, root: Path | None) -> str | None:
             return named
         if path[:1] == ("keys",):
             return "credentials"
+        if path[:1] == ("rem",) and "--pair" in words:
+            return "authority"   # whoever opens that link is known as the owner
     if first == "git":
         rest = [w for w in words[1:] if not w.startswith("-")]
         if rest and _git_discards_work(rest[0].lower(), words[words.index(rest[0]) + 1:]):
