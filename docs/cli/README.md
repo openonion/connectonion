@@ -58,6 +58,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
+- **Phone numbers:** `co twilio` ([messages and calls of your own Twilio account](twilio.md), and send a text)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
