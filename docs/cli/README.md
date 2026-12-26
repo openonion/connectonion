@@ -45,7 +45,7 @@ The CLI automatically:
 
 ### Experimental integrations
 
-Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
+Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
@@ -455,8 +455,8 @@ co github issues openonion/connectonion         # quick read, gh's --json passed
 ```
 
 Never writes to GitHub: no send, reply, edit, delete or react, and `consume`
-keeps your command's output on this machine. Not yet tested against a real
-account; report problems at https://github.com/openonion/connectonion/issues.
+keeps your command's output on this machine. Experimental; for
+problems, write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues.
 See [github.md](github.md).
 
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
