@@ -213,7 +213,8 @@ def test_another_program_on_the_port_is_not_taken_for_obs(studio):
         thread.join()
 
 
-@pytest.mark.parametrize("address,told", [("ws://studio.example.com:4455", "wss://"), ("http://127.0.0.1:4455", "ws://")])
+@pytest.mark.parametrize("address,told", [("ws://studio.example.com:4455", "wss://"), ("http://127.0.0.1:4455", "ws://"),
+                                          ("ws://127.0.0.1:<port>", "ws://192"), ("ws://127.0.0.1:99999", "ws://192")])
 def test_the_address_is_a_websocket_and_plain_only_at_home(studio, address, told):
     studio.settings["OBS_WEBSOCKET_URL"] = address
     assert told in failure("status")

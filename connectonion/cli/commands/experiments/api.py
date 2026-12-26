@@ -289,8 +289,12 @@ def own_server(name: str, plain: str = "http") -> str:
     value = key(name).rstrip("/")
     parsed = urlparse(value)
     host = parsed.hostname or ""
-    if parsed.scheme not in (plain, f"{plain}s") or not host or parsed.username or parsed.password or parsed.query \
-            or parsed.fragment:
+    try:
+        port_fits = parsed.port != 0  # reading it raises for a word, or for more than 65535
+    except ValueError:
+        port_fits = False
+    if not port_fits or parsed.scheme not in (plain, f"{plain}s") or not host or parsed.username or parsed.password \
+            or parsed.query or parsed.fragment:
         raise ExperimentError(f"{name} must be an address such as {plain}://192.168.1.20:<port>, without a login or query. "
                               f"Next: co env set {name} <address>")
     try:
