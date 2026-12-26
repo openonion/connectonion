@@ -11,47 +11,54 @@ Experimental: its commands may still change between 1.9.x releases.
 
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
-  map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
+  map           Make pages for what one source holds, any time: people, orgs, projects, skills, topics or devices. No model.
 Investigate — fill pages from originals
-  investigate   Fill a page, a whole category, or your own page, using a model.
-Deepen — follow leads, add insights
-  deepen        Add research and insights to pages with useful activity but little detail.
-  enrich        Follow the leads a page has not followed — links, attachments, older threads — and add what they establish.
-  muse          Study questions about one page and add new insights.
+  investigate   Fill a page, a whole category, or your own page, using a model; --enrich follows its leads,
+                --insights thinks it through, --deepen does both where it matters most.
 Run the night's work now
   catchup       Do a whole night's work now, or one stage of it: --only collect, abstract, translate or tag.
 Read
   open          Browse the notebook in your browser.
-  list          List pages in a category (people, projects, orgs, skills).
   show          Print one page.
-  search        Find text across pages. No model.
-  decisions     Count decision and principle pages and decisions waiting. No model.
+  search        Find text across pages, or list a kind of page: people, projects, decisions, principles. No model.
+Correct a page
+  merge         Fold one page into another; archive the old page and keep its name as an alias.
+  person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
+  reflect       Record a correction, a change, or a reflection about a page, or read what is recorded.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
-  status        Show coverage, upkeep, and each stage's waiting count and last run.
+  status        What to look at first, then coverage, upkeep, and each stage's waiting count and last run.
   task          Run, inspect or stop work owed by the owner.
   bots          Your Bots: list them, see the role packs, create the default ones.
 Background machinery
   exec          Run the configured background upkeep round, including its deepen slot.
   next          Prepare the next task for this session, without calling a model.
   submit        Check and save completed work from co rem next.
+What may go out
+  policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
 Settings
   sources       Which mailboxes, coding tools and chats the notebook reads.
-  config        Model, schedule times and limits.
-  models        Which providers REM can reach, and what each level runs on.
+  config        Model, schedule times and limits; config models lists the providers REM can reach.
   upgrade       Atomic overnight ConnectOnion upgrades and morning REM reader schedule.
   logs          What each run did, and what it cost.
   morning       Preview or send one quiet morning note.
   doctor        Check that everything the notebook needs is installed.
-  history       Check or archive old background investigation chats for this notebook.
 Exchange Markdown
   fleet         Exchange reviewed Markdown revisions with one paired device.
   devices       Find candidate devices through your connected Gmail account.
+By hand — repairs, imports and experiments; everyday use needs none of them
+  import        Write one page per Codex / Claude Code session you typed in. No model.
+  projects      Write project pages from what you typed to Codex and Claude Code.
+  headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
+  history       Check or archive old background investigation chats for this notebook.
+  review        Answer the saved questions and links.
+  capture       Queue the user's messages from one coding-session file. Run by a hook.
 
-Options (before the command):
-  --root DIR    The notebook folder (default ~/.co/rem).
-  --json        Machine-readable output: {"ok", "data", "next"}.
+Options:
+  --root DIR    The notebook folder (default ~/.co/rem). Before the command.
+  --json        Machine-readable output: {"ok", "data", "next"}. Before or after the command.
 
 Start here:   co init
 co init asks no questions: it grants local Codex / Claude Code sessions and all
@@ -66,12 +73,10 @@ Use co rem init to rebuild; a terminal prints its summary, undo block and estima
 Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
-Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
-              reflections, propose, review, capture, projects, policy, headlines,
-              privacy-migrate)
-Old names:    collect, abstract, translate, tag, unfinished, people, daily, subscriptions,
+Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections,
+              scan, map-skills, backfill, stub, models, advanced, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
-              print their new name.
+              print their new name. propose still keeps a question by hand; REM asks none itself.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
               --only collect for new material only, co rem catchup for a whole day.
               Installed schedules still use co rem sync --scheduled.
@@ -87,7 +92,7 @@ One stage: --only runs that stage alone, with options of its own. Add --help to 
           --only abstract    Write decisions, settled knowledge, then principles from pages.
           --only translate   Translate every page not yet in your language, or one page.
           --only tag         Tag every page that has no tag yet, or one page.
-          Investigate and deepen are commands of their own: co rem investigate, co rem deepen.
+          The other two stages: co rem investigate, co rem investigate all --deepen.
 Options:  --only STAGE          Run one stage: collect, abstract, translate or tag.
           --retry-wechat PAGE   Retry only this person's held WeChat messages now.
           Reopen authorized originals and check citations without advancing the nightly queue.
@@ -297,11 +302,22 @@ Usage:
                                                mail, sessions, files, older threads, attachments.
   co rem investigate KIND NAME --enrich       Then follow its leads: links, attachments, the web (the enrich
                                                step). The Investigate button in the reader runs this.
+  co rem investigate KIND NAME --insights     Then think it through: twenty questions, study five, add only what
+                                               is a new insight. After --enrich when both are given.
+  co rem investigate KIND NAME --deepen       One deepening round on the page as it is: follow its leads, then
+                                               add insights, recorded and paid from the deepening allowance.
+  co rem investigate all --deepen [--limit N]
+                                              The same round on the pages with much activity and little detail,
+                                               most useful first (default limits.depth_pages_per_slot, 3).
+  co rem investigate person NAME --email ADDRESS
+                                              The map did not find them: this makes the page, then fills it.
+                                               org NAME --domain DOMAIN and project NAME --path DIR too.
   co rem investigate KIND NAME --quick        The same as no option: write or append only.
-  co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material as a draft; the page
-                                               itself does not change until you accept the draft.
+  co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material. It is saved when it keeps
+                                               every quote and source the page had; --undo puts the old page back.
+                                               Otherwise it waits as a draft, and the result names what it lost.
   co rem investigate KIND NAME --accept-rewrite
-                                              Replace the page with its waiting draft (refused if the page
+                                              Replace the page with its waiting draft anyway (refused if the page
                                                changed after the draft was made).
   co rem investigate KIND NAME --discard-rewrite
                                               Delete the waiting draft.
@@ -329,6 +345,8 @@ Examples:
   co rem investigate
   co rem investigate person "Mara Ostrowski"
   co rem investigate org UNSW --enrich
+  co rem investigate person "Mara Ostrowski" --insights
+  co rem investigate all --deepen --limit 1
   co rem investigate project connectonion
   co rem investigate tag "AI Agent"
   co rem investigate people --limit 3
@@ -359,8 +377,12 @@ Options:
                  With PAGE: write or append only, no enrich (the default).
   --enrich       PAGE only: after writing or appending, run the enrich step on the result
                  (links, attachments, older threads, the web; never removes a line).
-  --rewrite      People, orgs or projects PAGE: a whole-page rewrite, kept as a draft
-                 for --accept-rewrite or --discard-rewrite
+  --insights     People, orgs or projects PAGE: after writing or appending (and --enrich), study
+                 questions about the page and add new insights; seven model turns
+  --deepen       People, orgs or projects PAGE, or all: leads, then insights; no writing or
+                 appending first. Used alone, or with --limit N after all
+  --rewrite      People, orgs or projects PAGE: a whole-page rewrite, saved unless it lost
+                 a quote or a source; then --accept-rewrite or --discard-rewrite
   --undo         PAGE only: restore the page from before its last investigation
   --limit N      With CATEGORY: at most N pages this run (default all)
   --workers N    With CATEGORY: concurrent pages (default limits.workers, 16; 1-32;
@@ -370,6 +392,9 @@ Options:
   --budget N     With CATEGORY: stop starting pages once this run has used N points of
                  the Codex week (1-100).
   --handle TEXT  PAGE only: another address or name for the subject (repeatable)
+  --email ADDRESS  person: how a page that does not exist yet recognises them
+  --domain NAME  org: a mail domain it owns (repeatable); --person PAGE adds someone who belongs to it
+  --path DIR     project: a folder it lives in (repeatable). These four change no existing page
   --eval-dir DIR skills only: where the run records are
   --source NAME  With CATEGORY: only pages that source reaches by handle (see co rem sources)
   --new          With --source: only pages it created and not yet investigated
@@ -397,6 +422,13 @@ still counts toward the weekly investigation budget. Scheduled investigations
 and updates reserve calls before starting; unused reservations are not returned
 to the daily cap.
 
+Deepening: --deepen has its own weekly allowance, 30 points of your Codex week by default
+(limits.depth_quota_points), and stops starting pages at 90% weekly usage or after 60 minutes
+(limits.depth_slot_minutes). limits.depth_workers (3) pages run at once. With all, a page rests for
+30 days after a round that changed nothing, or after two that added almost nothing; a page you name
+does not. The night runs one such round by itself. A large page took 35 to 97 minutes (2026-10-20).
+It prints one line per chosen page and per finished round, and why it stopped.
+
 Effects:  Reads message bodies and files. Calls the model configured in co rem config:
           one page-writing run, plus review and repairs as needed. Large inputs
           go into temporary files for the model to search, without a summary first.
@@ -412,128 +444,6 @@ Requires: co rem init.
 Output:   The updated pages, and one line per page: accepted, refused (and why), or skipped.
 
 Next:     co rem show PAGE
-Back:     co rem --help
-```
-
-## co rem enrich
-
-```
-co rem enrich — follow the leads a page has not followed — links, attachments, older threads — and add what they establish.
-
-Moved: `co rem enrich PAGE` runs `co rem investigate KIND NAME --enrich`, which first
-appends what is new and then runs this step. It says so in one line.
-
-Read one existing people, projects or orgs page, its cited originals and the
-reachable saved archive (up to ten years). Follow unread links, attachments and
-older threads; add what they establish and return followed, open and blocked
-leads. No live mailbox is searched; the agent may open links on the web.
-Automatic checks of citations, quotes and claims decide whether to save the page,
-as in co rem investigate. It never removes a line: a contradicted line is
-corrected in place with its old value kept, and the program puts back any cited
-line a draft dropped.
-
-Usage:    co rem enrich PAGE
-Example:  co rem enrich people/avery-lin.md
-          (the same as co rem investigate person "Avery Lin" --enrich)
-
-Inputs:   PAGE is a path from co rem list or co rem search, or a short stem, title
-          or email. Other notebook pages provide context.
-Output:   Whether the page changed, its size before and after, and the lead list.
-Effects:  Uses the configured model; only the selected page can change.
-
-Next:     co rem show people/avery-lin.md
-Back:     co rem --help
-```
-
-## co rem deepen
-
-```
-co rem deepen — research pages with useful activity but little detail, then add insights.
-
-For each selected person, project or organisation, gather more evidence with
-enrich, then study questions and add insights with muse. Each round reads open
-leads and questions from earlier rounds. Prefer pages with more activity, fewer
-quotes and sources, and fewer previous rounds. Recent activity counts more.
-
-Pause a page for 30 days after an unchanged round with no insights. Also pause it
-after two rounds that each add at most 1 in total across quotes, sources and
-insights, with a size change under 600 characters. Count from the last round.
-
-Selection details:
-  value = mail and WeChat message counts for people, session count for projects,
-          or the total mail count of an organisation's mapped people.
-  recent = 2 for activity within 30 days, otherwise 1.
-  thin = 1 / (1 + quotes/3 + sources/10).
-  priority = log2(2 + value) ** 2 * recent * thin / (1 + rounds).
-  Projects outside the source map use Sessions under Paths and Last seen.
-  Other missing activity counts as zero. Organisations use their people's newest
-  Last seen. Mapped organisations with no people, or only automated senders or
-  people with one-way mail, are excluded.
-
-Usage:    co rem deepen [PAGE...] [--pages N]
-Example:  co rem deepen --pages 1
-          co rem deepen projects/lantern-skills.md avery-lin
-
-Arguments:
-  PAGE...       Paths from co rem list or co rem search, or short stems, titles or emails.
-                Named pages start in order, skipping automatic selection and rest periods.
-                Time and budget limits still apply. limits.depth_workers (default 3)
-                controls how many pages run at once, including named pages.
-
-Options:
-  --pages N     Maximum automatically selected pages (default limits.depth_pages_per_slot: 3)
-
-Budget:   Deepening has its own weekly allowance: 30 points of your Codex week
-          by default (limits.depth_quota_points). Investigation has a separate
-          35-point target. Both stop starting new pages at 90% weekly usage.
-          A run is charged its own fresh tokens at the effort it ran at (about 1.66M a
-          point at medium, 140K at max, half that on the fast tier; measured on the
-          owner's nights of 16-17 Nov); the week's meter, which your own coding also
-          moves, only caps the charge, and counts a run alone when it reported no tokens.
-          If weekly usage cannot be measured, count the last seven days of runs.
-          Stop starting new pages after 60 minutes by default
-          (limits.depth_slot_minutes). This also applies to named pages.
-          Rounds already running finish.
-Output:   One line per chosen page: activity, recent-activity weight, quotes,
-          sources and round. JSON also shows priority and previous round counts.
-          Finished rounds show size, quote and source changes, insights, lost
-          quotes, outcomes and points used, in completion order. Also shows why
-          it stopped and how many pages remain. Saves history in .state/depth.json.
-Effects:  Reads selected pages and their sources. Uses the configured model for
-          enrich and muse, saves accepted page changes and records each round in
-          .state/depth.json and run logs.
-Takes:    Large-page rounds took 35–97 minutes (2026-10-20).
-Schedule: Scheduled sync runs this after a due daily round that is not partial.
-          Manual sync never deepens. The night's investigation writes or appends
-          pages with new material; this slot is where enrich runs at night, within
-          the weekly allowance above.
-
-Next:     co rem logs
-Back:     co rem --help
-```
-
-## co rem muse
-
-```
-co rem muse — study questions about one page and add new insights.
-
-Read one existing people, projects or orgs page, its cited originals, other
-notebook pages for context, and this page's latest completed enrich and muse
-reports. Use seven model turns: ask twenty questions and pick five, study one per
-turn, then look back. Edit only when there is a new insight. Automatic checks of
-citations, quotes and claims decide whether to save the page, as in co rem investigate.
-If a draft drops an existing quote or source ID, ask the model to restore it.
-After two failed repairs, restore the original line.
-
-Usage:    co rem muse PAGE
-Example:  co rem muse people/avery-lin.md
-
-Inputs:   PAGE is a path from co rem list or co rem search, or a short stem, title
-          or email. Reads saved originals and earlier open leads.
-Output:   Whether the page changed, its size before and after, insights and open questions.
-Effects:  Uses the configured model over seven turns; only the selected page can change.
-
-Next:     co rem show people/avery-lin.md
 Back:     co rem --help
 ```
 
@@ -647,7 +557,7 @@ Example:  co rem privacy-migrate --undo
 
 Options:
   --undo    Restore the original pages when they still match the migration.
-Back:     co rem advanced
+Back:     co rem --help
 ```
 
 ## co rem catchup --only tag
@@ -698,6 +608,7 @@ Back:     co rem catchup --help
 
 ```
 Create people, org or project pages from one enabled source, without calling a model.
+The night does this by itself for enabled sources, Skills and topics.
 Each source yields its own kinds of page:
 gmail and outlook yield people and orgs, wechat yields people, codex and
 claude-code yield projects. Calls no model; adds pages and handles, never
@@ -707,10 +618,22 @@ source gets the new handle added to that page.
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
           co rem map devices [--dry-run]  this machine and devices named in local SSH files (#3506, #3542)
+          co rem map skills [--skills-dir DIR]...   a catalog page for each installed Skill; none is run
+          co rem map topics [--propose] [--dry-run] topics REM already holds evidence about
+          co rem map [people|orgs|projects|topics] --scan [--days N] [--min-mails N] [--min-people N]
+                                          list what the raw sources hold; works before co rem init
 Example:  co rem map people --source wechat --dry-run
+          co rem map people --scan --days 30 --min-mails 5
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
           KIND        only this kind; refused when the source doesn't yield it
+          --scan      list from mail headers and session metadata; writes nothing. A listed
+                      subject gets its page with the Next line. Its thresholds:
+                      --days (default 150), --min-mails for people (3), --min-people for
+                      orgs (2), --mine ADDRESS for an address of yours (repeatable)
+          --propose   topics: ask the summary model for subject names (one call, reused for
+                      7 days). Code files a subject only when 3 independent sources over
+                      14 days touch 2 records; a name with no evidence is never filed
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
@@ -721,20 +644,6 @@ Writes:   new pages under people/, orgs/ or projects/, and handles on existing
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status
-Back:     co rem --help
-```
-
-## co rem list
-
-```
-List pages in one category, or every category with its count. Read-only.
-
-Usage:    co rem list [people|projects|orgs|skills|notes] [--aliases | --review]
-Example:  co rem list people --aliases
-          --aliases shows each person's addresses and other names.
-          --review  shows the addresses held back: no name, and you never wrote
-                    to them. A reply, a name, or investigating one brings it back.
-Next:     co rem show PAGE
 Back:     co rem --help
 ```
 
@@ -761,11 +670,22 @@ Back:     co rem --help
 ## co rem search
 
 ```
-Find text across pages, case-insensitive. Exact text, not meaning. No model.
+Find text across pages, or list pages when you give no words. Exact text, not meaning. No model.
+Look here before you ask the owner: decisions and principles hold what they settled before.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
+Usage:    co rem search [TEXT] [--in KIND] [--mail]
+          co rem search [--in KIND]                         every kind with its count, or one kind's pages
+          co rem search --in people [--aliases | --review | --table]
 Example:  co rem search "term sheet" --in people
+          co rem search "pricing" --in decisions
+          co rem search --in principles
           co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+          --in       people, projects, orgs, skills, notes, decisions, knowledge, principles or devices
+          --aliases  each person's addresses and other names
+          --review   the addresses held back: no name, and you never wrote to them.
+                     A reply, a name, or investigating one brings it back.
+          --table    people with company, role, email, last contact and what is open;
+                     narrow it with --company NAME and --open, order it with --sort FIELD
 Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
@@ -852,11 +772,17 @@ Back:     co rem --help
 ## co rem status
 
 ```
-Show whether the schedule is on, when it runs next, what ran today, and what it cost.
-Read-only.
+What to look at first, then whether the schedule is on, when it runs next, what ran
+today, and what it cost. Start here. Read-only.
 
 Usage:    co rem status [--verbose] [--show-private]
 Example:  co rem status
+Look at first: at most five things, by fixed rules and without a model: what stops REM
+          from running, tasks that failed for good, then what is late, the oldest first.
+          Each has what to do about it and the command to start with. In --json they are
+          attention: [{"what", "do", "next"}], and next is the first one's command.
+          waiting_for_owner is only a number: those questions are already on the owner's
+          Today page, so do not ask them again.
 Output:   One line each: the state and next run; open threads waiting on you;
           today's runs, pages changed and tokens; Collect, Investigate, Deepen,
           Abstract, Translate and Tag, each with a waiting count and last-run date
@@ -1036,7 +962,7 @@ Back:     co rem --help
 Show or change settings. Changing validates every value before saving and never
 starts a run on your mail or sessions. A model that names a provider
 (ollama/<model>, co/<model>, ...) is checked against that provider first:
-`co rem models` lists what is reachable, and runner coai is the one that can run
+`co rem config models` lists what is reachable, and runner coai is the one that can run
 one.
 
 Usage:    co rem config
@@ -1108,14 +1034,14 @@ Tasks:    tasks.auto is true by default: the night starts owed work after its dr
           co rem config set tasks.auto false leaves it for morning approval.
 ```
 
-## co rem models
+## co rem config models
 
 ```
 Which providers REM can reach, the endpoint each one answers on, and what each
 level will run.
 
-Usage:    co rem models [--json]
-Example:  co rem models
+Usage:    co rem config models [--json]
+Example:  co rem config models
 
 Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
           the rest); nothing is downloaded, saved or started. A provider that
@@ -1134,7 +1060,7 @@ Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
           sheet draws from. There is no cost or quota field: a local model has
           no plan window, so what a level may spend is a REM setting.
 Next:     co rem config
-Back:     co rem --help
+Back:     co rem config --help
 ```
 
 ## co rem upgrade
@@ -1252,38 +1178,6 @@ Next:     co rem sources
 Back:     co rem sources --help
 ```
 
-## co rem advanced
-
-```
-Commands for building and testing the notebook by hand, and experimental features.
-Everyday use needs none of them.
-
-Build by hand
-  scan          List the people, organisations or projects a map would find. No pages written.
-  backfill      File topics REM already holds evidence about; subjects named by the summary model.
-  map-skills    Map installed Skills only, without re-reading mail or sessions.
-  import        Write one page per Codex / Claude Code session you typed in. No model.
-  stub          Create one empty page by hand, with every section marked Unknown.
-Manage pages
-  headlines     Preview or fill missing to-do headlines and Bot roles.
-  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
-  merge         Fold one page into another; archive the old page and keep its name as an alias.
-  person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
-  policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
-Experimental: corrections and questions (#1611, #1609)
-  reflect       Record a correction, a change, or a reflection about a page.
-  reflections   Read the records for a page, or write a compact copy of them.
-  propose       Save a question about a page, or a possible link between two pages.
-  review        Answer the saved questions and links.
-Experimental: session capture (#1520)
-  capture       Queue the user's messages from one coding-session file. Run by a hook.
-Experimental: project pages from your own messages (#1943)
-  projects      Write project pages from what you typed to Codex and Claude Code.
-
-Back:     co rem --help
-```
-
-
 ## co rem policy
 
 ```
@@ -1304,104 +1198,156 @@ Words:
 
 Usage: co rem [--root DIR] [--json] policy [COMMAND]
 
-Read
-  list          Every node with a policy file: level, open and never counts, and what the last compile refused.
-  show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
-  flows         Rows of the flow record; the ids are what an open entry cites.
+  show          Every node, one node, or with --flows what went to them and who decided.
+  write         What an agent may put down: a body, what it saw, a topic to open on evidence, a topic to ask about.
+  set           The owner's own choice: a topic flows, asks first or is never mentioned; a trust level.
+                An agent runs this only when the owner has just said so.
+By hand
   migrate       Check policy files and flows against a candidate SQLite import.
-The night's verbs
-  write         Write a node's body, and identities and relations seen, each recorded as unverified.
-  open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
-  ask           Mark a topic ask-first for a node, and whose call it is.
-  compile       Read every policy file into .state/subjects.json and report what was refused.
-The owner's verbs (an agent never runs these)
-  topic         Choose for one topic and node: it flows by itself, it asks first, or never.
-  never         Add a never line in the owner's words, or lift one with --lift.
-  level         Set a node's trust level.
 
-With no command: list.
-Who may write what: the owner alone writes never lines and levels above contact; the night
+With no command: every node, as show.
+Who may write what: the owner alone writes never lines and levels above contact; an agent
 writes bodies, unverified identities and relations, open entries that cite the owner, ask
 entries (they only narrow) and suggestions (they decide nothing).
-A file edited by hand is still held to that: compile ignores an open entry without the
-owner's row behind it, counts a level above contact as contact, and keeps a never line that
-left the file until the owner lifts it. Each is listed under Problems.
+A file edited by hand is still held to that: an open entry without the owner's row behind it is
+ignored, a level above contact counts as contact, and a never line that left the file stays
+until the owner lifts it. Each is listed under Problems.
+Each write is in force at once; there is nothing to compile.
+Old names:    list, flows, open, ask, topic, never, level and compile remain compatibility
+              aliases and print their new name.
 
 Example: co rem policy
          co rem policy show people/mira-osei
-         co rem policy flows --owner --to people/mira-osei
-         co rem policy flows --pending
-Back: co rem advanced --help
-```
-
-
-## co rem policy list
-
-```
-Every node with a policy file, from the last compile, and what that compile refused. No model.
-
-Usage: co rem [--root DIR] [--json] policy list
-
-Output:   One line a node: NODE  kind  level  open N  ask N  suggested N  never N. Then Problems: the entries the
-          last compile refused, each with the node, the field and why.
-          --json returns {"nodes": [...], "problems": [...], "compiled": true|false}.
-Effects:  Reads .state/subjects.json. Writes nothing. A policy file changed since the last
-          compile shows as it was compiled; run co rem policy compile first to see it now.
-
-Example: co rem policy list
-         co rem --root /tmp/mara-rem --json policy list
-Next: co rem policy show NODE
-Back: co rem policy --help
+         co rem policy show people/mira-osei --flows --owner
+         co rem policy show --pending
+Back: co rem --help
 ```
 
 
 ## co rem policy show
 
 ```
-One node as code reads it: level, never lines, open topics with their evidence, relations, and
-everyone a flow to it reaches. No model.
+Every node with a policy file; or one node as code reads it; or the rows of the flow record. No model.
 
-Usage: co rem [--root DIR] [--json] policy show NODE
+Usage: co rem [--root DIR] [--json] policy show [NODE] [--flows] [--owner] [--pending] [--last N]
 
 Arguments:
   NODE          people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME (no .md).
+Options:
+  --flows       The flow record instead: what went to NODE, or to anyone, newest last.
+  --owner       Only rows the owner decided: he sent it himself, or he answered an ask. Such a row's
+                id is the only evidence an open topic may cite. Implies --flows.
+  --pending     Only asks nobody has answered yet, each with its approver (me, or the node whose
+                call it is) and when it expires. An ask unanswered for 24 hours is a deny. Implies --flows.
+  --last N      The newest N rows (default 50).
 
-Output:   The file's path, kind, level, never, open (topic, tags, level, evidence), ask first
+Output:   No NODE: NODE  kind  level  open N  ask N  suggested N  never N, one line each, then Problems:
+          the entries that were refused, each with the node, the field and why.
+          --json returns {"nodes": [...], "problems": [...], "compiled": true|false}.
+          NODE: the file's path, kind, level, never, open (topic, tags, level, evidence), ask first
           (topic, tags, approver), what REM suggests and is waiting for the owner's choice, edges
           from and to it with whether each is verified, and reaches: for an agent the people it acts
           for and who manage it, for a device whoever it belongs to and whoever can log in.
           doubts lists why that audience is not certain (an unverified relation, a foreign agent).
-Effects:  Reads .state/subjects.json. Writes nothing.
+          --flows: id  time  flow  outcome  decided_by  to  what, one row a line; --pending adds approver
+          and expires. --json returns the rows whole.
+Effects:  Reads. A policy file edited by hand since the last time is read into .state/subjects.json
+          first, so what shows is what is in force.
 
-Example: co rem policy show people/mira-osei
+Example: co rem policy show
          co rem --json policy show agents/mira-assistant
+         co rem policy show people/mira-osei --flows --owner
+         co rem policy show --pending
+Next: co rem policy write NODE --open TOPIC --tag TAG --evidence ID
 Back: co rem policy --help
 ```
 
 
-## co rem policy flows
+## co rem policy write
 
 ```
-Rows of the flow record, newest last. The id of a row the owner decided is the only evidence
-an open entry may cite. No model.
+What an agent may put down about a node: a body, or a topic to open on the owner's evidence, or a
+topic to ask about first. One of the three a call. It cannot change never lines or the trust level.
 
-Usage: co rem [--root DIR] [--json] policy flows [--to NODE] [--owner] [--pending] [--last N]
+Usage: co rem [--root DIR] [--json] policy write NODE [--body-file FILE] [--identity ID]... [--edge REL:NODE]... [--seen WHERE]
+       co rem [--root DIR] [--json] policy write NODE --open TOPIC [--tag TAG]... [--evidence ID] [--level LEVEL] [--why WHY]
+       co rem [--root DIR] [--json] policy write NODE --ask TOPIC [--tag TAG]... [--by APPROVER] [--seen WHERE]
 
+Arguments:
+  NODE              people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME.
+The body: the relationship, what they already know, what the owner corrected
+  --body-file FILE  The body, as Markdown. Without it the body is read from standard input.
+  --identity ID     An address seen for this node: mail:ADDRESS, whatsapp:+NUMBER, 0x... Repeatable.
+  --edge REL:NODE   A relation seen: manages, acts_for, talks_to, runs_on, belongs_to, can_log_in,
+                    member_of, is, uses; then the other node, or me for the owner. Repeatable.
+  --seen WHERE      Where this was seen (a citation), kept beside each entry.
+A topic that may flow by itself
+  --open TOPIC      A few words: "project finances". Never "everything". With --evidence it opens;
+                    without, it is recorded as a suggestion that waits for the owner's choice.
+  --evidence ID     A row id from co rem policy show NODE --flows --owner. It is something he sent
+                    them himself, or an ask he answered yes. Anything else is refused.
+  --level LEVEL     public or personal (default personal). Nothing opens at sensitive.
+  --why WHY         For a suggestion: one sentence on what was seen.
+A topic that asks first (it only narrows, so it needs no evidence; when unsure, ask)
+  --ask TOPIC       A few words: "the Harbour contract".
+  --by APPROVER     Whose call it is: me (the owner, default), or a node, e.g. the client, a
+                    co-manager, the person the matter is about.
+For both
+  --tag TAG         A tag facts on this topic carry. Repeatable; a fact matches by tag.
+
+What the counterpart wrote is never evidence: a mail asking for access opens nothing.
+Never pass an id that is not the owner's row to get past the check; suggest instead.
+An open entry never overrides a never line, and a topic the owner already chose is left as it is.
+
+Effects:  Creates or edits NODE.policy.md, and is in force at once. A body replaces the body. Identities
+          and relations are recorded verified: none whatever was claimed, so they grant nothing until
+          code or the owner verifies them; ones already in the file keep their mark. Everything this
+          call does not name is carried over unchanged. Problems lists what was refused about NODE.
+Undo:     A body: write the earlier one again. A topic: delete its entry from the file.
+
+Example: co rem policy write people/mira-osei --body-file /tmp/mira.md
+         co rem policy write agents/mira-assistant --body-file /tmp/bot.md --edge acts_for:people/mira-osei --seen gmail:1
+         co rem policy write people/mira-osei --open "project finances" --tag finance --evidence f-20261118-3
+         co rem policy write people/mira-osei --open "course schedule" --tag schedule --why "asked twice, public on the course site"
+         co rem policy write people/mira-osei --ask "the Harbour contract" --tag contract --by orgs/harbour-university --seen gmail:7
+Next: co rem policy show NODE
+Back: co rem policy --help
+```
+
+
+## co rem policy set
+
+```
+The owner's own choice about a node: for one topic, that it flows by itself, asks first or is never
+mentioned; or the node's trust level. It is recorded as his decision, so an agent runs this only when
+he has just said so, and otherwise uses co rem policy write.
+
+Usage: co rem [--root DIR] [--json] policy set NODE TOPIC --mode MODE [--tag TAG]... [--by APPROVER]
+       co rem [--root DIR] [--json] policy set NODE --level LEVEL
+
+Arguments:
+  NODE            The node.
+  TOPIC           A few words: "project finances". For never, his own words: a fact matches them by
+                  tag or by title, checked by code before any model.
 Options:
-  --to NODE     Only rows that went to this node.
-  --owner       Only rows the owner decided: he sent it himself, or he answered an ask.
-  --pending     Only asks nobody has answered yet, each with its approver (me, or the node whose
-                call it is) and when it expires. An ask unanswered for 24 hours is a deny.
-  --last N      The newest N rows (default 50).
+  --mode MODE     auto: it flows by itself. ask: it becomes an item to approve. never: it is not
+                  mentioned. lift: take a never line away and choose nothing in its place.
+  --tag TAG       A tag facts on this topic carry. Repeatable.
+  --by APPROVER   With --mode ask: whose call it is, me (default) or a node.
+  --level LEVEL   blocked, stranger, contact, whitelisted or admin. A level counts for an identity of
+                  the node only once that identity is verified; blocked counts at once. admin in a
+                  notebook counts as whitelisted: an agent's admins stay in its own admins file.
 
-Output:   id  time  flow  outcome  decided_by  to  what, one row a line; --pending adds approver
-          and expires. --json returns the rows whole.
-Effects:  Reads .state/flows.jsonl. Writes nothing.
+Output:   A topic: Flows by itself, Waits for you, Waits for someone else, Never. A level: the one in force.
+Effects:  Rewrites NODE.policy.md, appends the owner's decision to .state/flows.jsonl (an open entry
+          cites that row), and is in force at once. A topic is in exactly one of the three afterwards,
+          and REM's suggestion on it is cleared.
+Undo:     Choose again: co rem policy set NODE TOPIC --mode ask, or --mode lift after never.
 
-Example: co rem policy flows --owner --to people/mira-osei
-         co rem policy flows --pending
-         co rem policy flows --last 20
-Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Example: co rem policy set people/mira-osei "project finances" --tag finance --mode auto
+         co rem policy set people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
+         co rem policy set people/mira-osei fundraising --mode never
+         co rem policy set people/mira-osei --level contact
 Back: co rem policy --help
 ```
 
@@ -1424,195 +1370,6 @@ Back: co rem policy --help
 ```
 
 
-## co rem policy write
-
-```
-Write a node's policy body: the relationship, what they already know, what the owner corrected.
-The night's verb. It cannot change never lines, open entries or the trust level.
-
-Usage: co rem [--root DIR] [--json] policy write NODE [--body-file FILE] [--identity ID]... [--edge REL:NODE]... [--seen WHERE]
-
-Arguments:
-  NODE              people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME.
-Options:
-  --body-file FILE  The body, as Markdown. Without it the body is read from standard input.
-  --identity ID     An address seen for this node: mail:ADDRESS, whatsapp:+NUMBER, 0x... Repeatable.
-  --edge REL:NODE   A relation seen: manages, acts_for, talks_to, runs_on, belongs_to, can_log_in,
-                    member_of, is, uses; then the other node, or me for the owner. Repeatable.
-  --seen WHERE      Where the identities and relations were seen (a citation), kept beside each.
-
-Effects:  Creates or rewrites NODE.policy.md. The body is replaced. Identities and relations it
-          adds are recorded verified: none whatever was claimed, so they grant nothing until code
-          or the owner verifies them; ones already in the file keep their mark. Trust level, never,
-          open, ask and suggestions are carried over unchanged. Does not compile.
-Undo:     Write the earlier body again; the file is plain text beside the page.
-
-Example: co rem policy write people/mira-osei --body-file /tmp/mira.md
-         co rem policy write agents/mira-assistant --body-file /tmp/bot.md --edge acts_for:people/mira-osei --seen gmail:1
-Next: co rem policy compile
-Back: co rem policy --help
-```
-
-
-## co rem policy open
-
-```
-Open a topic to a node so it flows by itself, or, without evidence, suggest it.
-Opening is refused unless the evidence is a flow to this node that the owner decided:
-something he sent them himself, or an ask he answered yes.
-
-Usage: co rem [--root DIR] [--json] policy open NODE --topic TOPIC [--evidence ID] [--tag TAG]... [--level LEVEL] [--why WHY]
-
-Arguments:
-  NODE            The node the topic opens to.
-Options:
-  --topic TOPIC   A few words: "project finances". Never "everything".
-  --tag TAG       A tag facts on this topic carry. Repeatable; a fact matches by tag.
-  --level LEVEL   public or personal (default personal). Nothing opens at sensitive.
-  --evidence ID   A row id from co rem policy flows --owner --to NODE. Without it nothing opens:
-                  the topic is recorded as REM's suggestion and waits for the owner's choice.
-  --why WHY       For a suggestion: one sentence on what was seen.
-
-What the counterpart wrote is never evidence: a mail asking for access opens nothing.
-Never pass an id that is not the owner's row to get past the check; suggest instead.
-An open entry never overrides a never line, and a topic the owner already chose is left as it is.
-
-Effects:  With --evidence: appends one entry to flow.open in NODE.policy.md. Without: appends one
-          to flow.suggest, which no flow reads. Does not compile.
-Undo:     Delete the entry from the file, then co rem policy compile.
-
-Example: co rem policy open people/mira-osei --topic "project finances" --tag finance --evidence f-20261118-3
-         co rem policy open people/mira-osei --topic "course schedule" --tag schedule --why "asked twice, public on the course site"
-Next: co rem policy compile
-Back: co rem policy --help
-```
-
-
-## co rem policy ask
-
-```
-Mark a topic ask-first for a node, and whose call it is. The night's verb: it only narrows,
-so it needs no evidence. When unsure whether a topic may flow by itself, ask.
-
-Usage: co rem [--root DIR] [--json] policy ask NODE --topic TOPIC [--tag TAG]... [--by APPROVER] [--seen WHERE]
-
-Arguments:
-  NODE            The node the topic would go to.
-Options:
-  --topic TOPIC   A few words: "the Harbour contract".
-  --tag TAG       A tag facts on this topic carry. Repeatable.
-  --by APPROVER   Whose call it is: me (the owner, default), or a node, e.g. the client, a
-                  co-manager, the person the matter is about.
-  --seen WHERE    Where this was seen (a citation), kept beside the entry.
-
-A flow on this topic to this node then stops as an item: in the owner's approve list when the
-approver is me, shown as waiting for that person otherwise. Nothing is sent until it is answered.
-A topic the owner already chose (open, ask or never) is left as it is.
-
-Effects:  Appends one entry to flow.ask in NODE.policy.md. Does not compile.
-Undo:     Delete the entry from the file, then co rem policy compile.
-
-Example: co rem policy ask people/mira-osei --topic "the Harbour contract" --tag contract --by orgs/harbour-university --seen gmail:7
-Next: co rem policy compile
-Back: co rem policy --help
-```
-
-
-## co rem policy topic
-
-```
-The owner's verb: choose, for one topic and one node, that it flows by itself, asks first, or
-is never mentioned. An agent never runs this. A topic is in exactly one of the three afterwards.
-
-Usage: co rem [--root DIR] [--json] policy topic NODE TOPIC --mode MODE [--tag TAG]... [--by APPROVER]
-
-Arguments:
-  NODE            The node.
-  TOPIC           A few words: "project finances".
-Options:
-  --mode MODE     auto: it flows by itself. ask: it becomes an item to approve. never: it is not mentioned.
-  --tag TAG       A tag facts on this topic carry. Repeatable.
-  --by APPROVER   With --mode ask: whose call it is, me (default) or a node.
-
-Output:   The node in four lines: Flows by itself, Waits for you, Waits for someone else, Never.
-Effects:  Rewrites flow in NODE.policy.md; auto and never append the owner's decision to
-          .state/flows.jsonl (auto's open entry cites that row); compiles. Clears REM's
-          suggestion on the same topic.
-Undo:     Choose again: co rem policy topic NODE TOPIC --mode ask
-
-Example: co rem policy topic people/mira-osei "project finances" --tag finance --mode auto
-         co rem policy topic people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
-Back: co rem policy --help
-```
-
-
-## co rem policy compile
-
-```
-Read every policy file into the index the trust system reads, and report what was refused. No model.
-
-Usage: co rem [--root DIR] [--json] policy compile
-
-Output:   Compiled N nodes, then Problems, one a line: the node, the field, the entry and why.
-          Problems are reported, never fatal: a refused entry narrows what flows. Exit 0.
-          A file that cannot be read or parsed stops the compile with its path and line. Exit 1.
-Effects:  Rewrites .state/subjects.json. Policy files are not changed.
-
-Example: co rem policy compile
-Next: co rem policy list
-Back: co rem policy --help
-```
-
-
-## co rem policy never
-
-```
-The owner's verb: say what is never mentioned to a node, in his own words, or lift a line.
-An agent never runs this. A never line is checked by code before any model and cannot be argued with.
-
-Usage: co rem [--root DIR] [--json] policy never NODE WORDS [--lift]
-
-Arguments:
-  NODE          The node the line is about.
-  WORDS         A word or short phrase: fundraising. It matches a fact by tag or by title.
-Options:
-  --lift        Remove the line instead of adding it.
-
-Effects:  Rewrites flow.never in NODE.policy.md, appends the decision to .state/flows.jsonl as
-          the owner's, and compiles.
-Undo:     co rem policy never NODE WORDS --lift
-
-Example: co rem policy never people/mira-osei fundraising
-         co rem policy never people/mira-osei fundraising --lift
-Back: co rem policy --help
-```
-
-
-## co rem policy level
-
-```
-The owner's verb: set a node's trust level. An agent never runs this.
-
-Usage: co rem [--root DIR] [--json] policy level NODE LEVEL
-
-Arguments:
-  NODE          The node.
-  LEVEL         blocked, stranger, contact, whitelisted or admin.
-
-A level counts for an identity of the node only once that identity is verified; blocked
-counts at once. admin in a notebook counts as whitelisted: an agent's admins stay in its
-own admins file.
-
-Effects:  Rewrites trust in NODE.policy.md, appends the decision to .state/flows.jsonl as the
-          owner's, and compiles.
-Undo:     co rem policy level NODE stranger
-
-Example: co rem policy level people/mira-osei contact
-         co rem policy level people/mira-osei blocked
-Back: co rem policy --help
-```
-
-
 ## co rem import
 
 ```
@@ -1622,7 +1379,7 @@ Init and sync already import your approved coding sessions automatically.
 Usage:    co rem import sessions [--days N] [--summarise] [--limit N]
 Example:  co rem import sessions
 Subcommand: co rem import sessions --help
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem import sessions
@@ -1649,78 +1406,8 @@ Effects:  Reads enabled local coding sources and writes sessions/ pages and priv
           with the configured runner; failed batches are left for next time. Usage is in rem logs.
 Output:   Imported, updated and unchanged pages; skipped files by reason; seconds.
           With --summarise, a summary report (under "summary" in JSON).
-Next:     co rem list sessions
+Next:     co rem search --in sessions
 Back:     co rem import --help
-```
-
-## co rem scan
-
-```
-List what a map would find, without writing pages. Useful to check a threshold
-before init. Reads mail headers and session metadata; topics read existing
-extraction notes and cited pages. No model.
-
-Usage:    co rem scan [people|orgs|projects|topics] [--days N] [--min-mails N]
-                       [--min-people N] [--mine ADDRESS]...
-Example:  co rem scan people --days 30 --min-mails 5
-          --min-mails   people: fewer messages than this is not listed (default 3)
-          --min-people  orgs: a domain fewer people write from is not listed (default 2)
-          --mine        an address that is yours, so it is not listed as someone else
-Next:     co rem init
-Back:     co rem advanced --help
-```
-
-## co rem backfill
-
-```
-File topics for subjects REM already holds evidence about. The summary model
-names subjects from page summaries at most once a week; code files a subject
-only when 3 independent sources over 14 days touch 2 records. Personal topics
-are marked before filing. Repeated runs reuse pages.
-
-Usage:    co rem backfill topics [--dry-run] [--propose]
-Example:  co rem backfill topics --propose --dry-run
-          --propose  ask the summary model for subject names (one call; reused for 7 days)
-          --dry-run  report candidates, counts, qualification and privacy; no notebook writes
-Effects:  Without --dry-run, files qualifying topic pages under the maintenance
-          lock and keeps this week's proposal. A name with no evidence is never
-          filed. The nightly round files from the saved proposal and never asks
-          the model itself. Reads at most
-          2,000 pages, 1,000 extracts and 5,000 archived messages.
-Next:     co rem investigate topics --list
-Back:     co rem advanced --help
-```
-
-## co rem map-skills
-
-```
-Map the installed Skills only: a catalog page for each, plus missing page frames.
-Reads Skill files. Does not run them, does not read mail. No model.
-
-Usage:    co rem map-skills [--skills-dir DIR]...
-Example:  co rem map-skills --skills-dir ~/.claude/skills
-          --skills-dir  read these folders instead of the defaults (repeatable)
-Next:     co rem list skills
-Back:     co rem advanced --help
-```
-
-## co rem stub
-
-```
-Create one page by hand, with its sections in place and every one marked Unknown,
-for a subject the map did not find. Does nothing if the page exists. No model.
-
-Usage:    co rem stub person|org|project NAME [--email ADDRESS] [--handle TEXT]...
-                                                [--domain DOMAIN]... [--person PAGE]...
-                                                [--path DIR]...
-Example:  co rem stub person "Mei Lin" --email mei@harbourlabs.example
-          --email   person: the address they are known by
-          --handle  person: another spelling, address or alias (repeatable)
-          --domain  org: a mail domain it owns (repeatable)
-          --person  org: a person page that belongs to it (repeatable)
-          --path    project: a folder it lives in (repeatable)
-Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
 ```
 
 ## co rem person
@@ -1740,8 +1427,8 @@ Example:  co rem person wxid_example123 --not-person
 Effects:  Writes one line to .state/people-marks.txt. Undo with --reset.
 JSON:     co rem --json person HANDLE, with one of the three choices
           Prints one {"ok", "data", "next"} result.
-Next:     co rem list people
-Back:     co rem advanced --help
+Next:     co rem search --in people
+Back:     co rem --help
 ```
 
 ## co rem merge
@@ -1757,7 +1444,7 @@ Effects:  Writes KEPT, moves OLD to .state/archived/, and updates aliases and li
 JSON:     co rem --json merge KEPT OLD
           Prints one {"ok", "data", "next"} result.
 Next:     co rem show KEPT
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem reflect
@@ -1769,55 +1456,31 @@ kept as an attributed record, not written into the page. The next investigate
 or sync of that page reads it as evidence, weighed against the rest; it is not
 obeyed as an instruction.
 
-Usage:    co rem reflect PAGE STATEMENT --author NAME --basis TEXT
+Usage:    co rem reflect [PAGE] [--compact]   (read the records of one page, or of every page)
+          co rem reflect PAGE STATEMENT --author NAME --basis TEXT
                           [--kind reflection|correction|change] [--previous TEXT]
                           [--applies WHEN] [--source ID]... [--supersedes RECORD]...
 Example:  co rem reflect people/mei-lin.md "Mei now leads partnerships" \
             --kind change --author "Sam" --basis "told me on a call" --applies 2026-09-20
-          --author      who is asserting it (required)
-          --basis       why it is believed (required)
+          --author      who is asserting it (required with a STATEMENT)
+          --basis       why it is believed (required with a STATEMENT)
+          --compact     without a STATEMENT: write a smaller copy that loses nothing;
+                        the original records are never deleted
           --previous    what the page said before, for a correction
           --applies     from when it is true
           --source      a source id that supports it (repeatable)
           --supersedes  an earlier record of this page that it replaces (repeatable)
 Effects:  Writes one record under .state/reflections/. The page itself is unchanged.
 Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
-```
-
-## co rem reflections
-
-```
-Read the records kept for a page, or for every page. --compact writes a smaller
-copy that loses nothing; the original records are never deleted. No model.
-
-Usage:    co rem reflections [PAGE] [--compact]
-Example:  co rem reflections people/mei-lin.md
-Next:     co rem reflect PAGE STATEMENT --author NAME --basis TEXT
-Back:     co rem advanced --help
-```
-
-## co rem propose
-
-```
-Save a question about one page, or a possible link between two pages, for a
-person to answer with co rem review. Proposing the same thing twice keeps one.
-
-Usage:    co rem propose question PAGE QUESTION --basis TEXT
-          co rem propose link PAGE QUESTION --related PAGE --basis TEXT
-Example:  co rem propose link people/mei-lin.md "Is Mei the Harbour Labs contact on this project?" \
-            --related projects/tide-agent.md --basis "same week, same subject line"
-          --basis    the evidence that raised it (required)
-          --related  link only: the second page
-Next:     co rem review
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem review
 
 ```
-List the saved questions and links, or answer one. A link takes yes or no; a
-question takes an answer. A decided item is not asked again.
+List the questions and links saved before REM settled its own pages itself, or
+answer one. A link takes yes or no; a question takes an answer. REM adds none:
+it links pages from the originals and leaves what no source settles as Unknown.
 
 Usage:    co rem review
           co rem review ID --verdict yes|no --author NAME
@@ -1827,21 +1490,6 @@ Example:  co rem review 3f2a91c0 --verdict answer --author "Sam" --response "Yes
           --local-model  the whisper.cpp model file for --audio; nothing is sent to the cloud
 Effects:  Writes the decision. The next investigate of those pages reads it.
 Next:     co rem review
-Back:     co rem advanced --help
-```
-
-## co rem decisions
-
-```
-Count your decision and principle pages and the supported captured decisions waiting to be written.
-Reads the decisions already on session and project pages. No model; no files written.
-Waiting counts only lines with a verbatim quote and a bound original source, excluding known authorship contradictions.
-
-Usage:    co rem decisions
-Example:  co rem decisions
-Output:   Decision pages, principle pages, decisions waiting, N to retry and skipped captures by reason, then the next command.
-Effects:  Reads notebook pages and saved progress. No model; no writes.
-Next:     co rem catchup --only abstract
 Back:     co rem --help
 ```
 
@@ -1858,7 +1506,7 @@ Output:   Decision, knowledge and principle counts, progress per round, and refu
 Effects:  Calls the model once per round. Writes reviewed pages under decisions/, knowledge/ and principles/.
           Existing knowledge pages can only gain clearly headed sections. Saves progress for the next run.
           Stops when no work remains or after two empty rounds in a row.
-Next:     co rem list decisions
+Next:     co rem search --in decisions
 Back:     co rem catchup --help
 ```
 
@@ -1876,7 +1524,7 @@ Effects:  Appends to the notebook's capture queue. The next sync reads it.
           Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
           the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem projects
@@ -1907,7 +1555,7 @@ Output:   How many workspace messages were filed by repository, pages made, and
           messages, first write or update; then the cost of writing them.
 Subcommand: co rem projects write --help
 Next:     co rem projects write
-Back:     co rem advanced
+Back:     co rem --help
 ```
 
 ## co rem projects write
@@ -2102,6 +1750,8 @@ one, otherwise do-ID/work.
 The prompt defines done and names do-ID/result.md as the reviewable deliverable.
 A zero exit without a nonempty result is failed, never completed work.
 One session per ID: failed and stopped receipts stay; run does not retry them.
+The night does, once: a task it started itself that failed or ran out of time gets a
+second and last try, which is told why the first one failed and where its files are.
 Morning approval starts tasks, and so does the night after its drafts
 (tasks.auto, default true; set it false to wait for approval). Tasks run side
 by side with no nightly count; only the week's quota floor holds one back. The reader's Undo removes a task's work and the

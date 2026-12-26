@@ -212,7 +212,7 @@ def _mail_from(channel: str, to: str, mail: dict, idempotency_key: str) -> dict:
     if channel == "agent":
         return {**_send_mail(to, mail["subject"], mail["html"], idempotency_key), "via": "agent mailbox"}
     tool = _own_tool(channel)
-    said = tool.send(to, mail["subject"], mail["text"], html=mail["html"])
+    said = tool.send(to, mail["subject"], mail["text"], html=mail["html"], **({"cc": mail["cc"]} if mail.get("cc") else {}))
     found = re.search(r"Message ID: (\S+)", said)
     return {"success": True, "via": channel, "from": own_mailboxes().get(channel, ""),
             "message_id": found.group(1) if found else ""}
@@ -237,12 +237,16 @@ def fetch(last: int = 200) -> list[dict]:
 def mail_person(to: str, subject: str, body: str, idempotency_key: str) -> dict:
     """Mail a person directly (never their agent's inbox): the sender's own address, when a question waits on them.
 
-    From their own mailbox when co has one (to itself, so it lands in their inbox, not spam), else the agent's."""
+    From their own mailbox when co has one (to itself, so it lands in their inbox, not spam), else the agent's.
+    The agent's too when their own refuses: a sign-in that ran out must not keep a question from them."""
     own = own_mailbox()
-    if not own:
-        return _send_mail(to, subject, body, idempotency_key)
-    text = html.unescape(re.sub(r"<[^>]+>", "", body))
-    return _mail_from(own[0], to, {"subject": subject, "text": text, "html": body}, idempotency_key)
+    if own:
+        text = html.unescape(re.sub(r"<[^>]+>", "", body))
+        try:
+            return _mail_from(own[0], to, {"subject": subject, "text": text, "html": body}, idempotency_key)
+        except Exception as error:   # Google's and Microsoft's clients each raise their own kinds
+            print(f"[handoff] {own[0]} would not send, using the agent's mailbox: {error}", flush=True)
+    return _send_mail(to, subject, body, idempotency_key)
 
 
 def _send_mail(to: str, subject: str, body: str, idempotency_key: str) -> dict:

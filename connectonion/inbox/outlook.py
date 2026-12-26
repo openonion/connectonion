@@ -1,11 +1,11 @@
 """
 Purpose: Outlook as an inbox — `co outlook listen` follows Microsoft Graph's delta query per folder and writes each new email to ~/.co/inbox/outlook
 LLM-Note:
-  Dependencies: imports from [json, os, time, datetime, inbox/__init__.py (ListenerStopped), inbox/store.py, useful_tools/outlook_folders.py (Mailbox, segment), provider_credentials.py] | imported by [inbox/__init__.py via provider()] | tested by [tests/unit/test_inbox_outlook.py]
+  Dependencies: imports from [json, os, time, datetime, inbox/__init__.py (ListenerStopped), inbox/store.py, useful_tools/outlook_folders.py (Mailbox, segment), provider_credentials.py, microsoft_accounts.py (is_stored)] | imported by [inbox/__init__.py via provider()] | tested by [tests/unit/test_inbox_outlook.py]
   Data flow: run(inbox) → for each folder: GET <root>/mailFolders/<id>/messages/delta (first round filtered to receivedDateTime ge the start) → every @odata.nextLink → to_message() → inbox.deliver() → save the @odata.deltaLink → sleep CO_OUTLOOK_EVERY → GET the saved deltaLink
-  State/Effects: reads the selected Microsoft record (the same one `co outlook inbox` uses) and CO_OUTLOOK_MAILBOX, CO_OUTLOOK_FOLDERS, CO_OUTLOOK_FROM, CO_OUTLOOK_EVERY, CO_OUTLOOK_SINCE | writes outlook-delta.json in the inbox directory, one delta link per mailbox and folder, only after a whole round was delivered | only GET requests: it never marks, moves or deletes mail, so a read-only grant is enough
+  State/Effects: reads the selected Microsoft record (the same one `co outlook inbox` uses) and CO_OUTLOOK_MAILBOX, CO_OUTLOOK_FOLDERS, CO_OUTLOOK_FROM, CO_OUTLOOK_EVERY, CO_OUTLOOK_SINCE | writes outlook-delta.json in the inbox directory, one entry per account, mailbox and folder: the time to start from, written before the first round, and the delta link, only after a whole round was delivered | only GET requests: it never marks, moves or deletes mail, so a read-only grant is enough
   Integration: message ids are Graph immutable ids (Prefer IdType="ImmutableId"), so an id stays the same when a rule or a person moves the mail, and `co outlook reply <id>` marks the listened message done | a shared mailbox (quotes@…) is read through Mailbox, the same /users/<address> root as `co outlook inbox --mailbox` | Junk Email is read only when CO_OUTLOOK_FROM names who to accept: without that filter it would queue every spam message for an agent to answer
-  Errors: check() names what is missing with the next command | transport errors, 429 and 5xx are logged and retried with backoff up to 5 minutes | Graph's 410 (a delta link it has forgotten) restarts that folder from the last mail delivered | a revoked grant or an unknown folder ends the listener with ListenerStopped, because only a person can fix either | a Junk folder the grant cannot read is logged once and skipped
+  Errors: check() names what is missing with the next command | transport errors, 429 and 5xx are logged and retried with backoff up to 5 minutes | Graph's 410 (a delta link it has forgotten) or a 400 on a saved link restarts that folder from the last mail delivered | a revoked grant or an unknown folder ends the listener with ListenerStopped, because only a person can fix either | a Junk folder the grant cannot read is logged once and skipped
 """
 
 import json
@@ -68,11 +68,15 @@ def _since(value: Optional[str]) -> str:
 
 def _transient(exc: Exception) -> bool:
     """Worth retrying: the network, Graph throttling or Graph's own outage.
-    A 400 or another refusal will say the same thing every minute forever."""
+    A 400 or another refusal will say the same thing every minute forever.
+
+    `network_error` and `invalid_response` come from renewing the token: the
+    network is down, or something answered that is not the sign-in service."""
     code = getattr(exc, "code", None)
     if code is not None:
         status = getattr(exc, "status", None)
-        return code == "provider_unavailable" and (status is None or status == 429 or status >= 500)
+        return code in ("provider_unavailable", "network_error", "invalid_response") \
+            and (status is None or status == 429 or status >= 500)
     # httpx's transport errors are not OSError; anything else (an ImportError,
     # a KeyError) is a bug that a retry would only hide.
     return isinstance(exc, OSError) or type(exc).__module__.split(".")[0] in ("httpx", "httpcore")
@@ -185,6 +189,13 @@ class Outlook:
                 delay = min(delay * 2, MAX_BACKOFF)
         inbox.log(f"listening to {self.acting_as()}")
         state = self._load(inbox)
+        keys = {folder_id: self._key(box, folder_id, state) for _, folder_id in folders}
+        for key in keys.values():
+            # Until mail moves it, a folder's place is when it was first listened
+            # to: a restart before the first round must not begin at a later now.
+            place = state.setdefault(key, {})
+            place["last"] = place.get("last") or start
+        self._save(inbox, state)
         skipped = set()
         delay = 1.0
         connected = False
@@ -194,9 +205,9 @@ class Outlook:
             for path, folder_id in folders:
                 if folder_id in skipped:
                     continue
-                key = f"{box.root}|{folder_id}"
+                key = keys[folder_id]
                 try:
-                    self._round(inbox, box, key, folder_id, state, start, raw)
+                    self._round(inbox, box, key, folder_id, state, raw)
                 except ListenerStopped:
                     raise
                 except Exception as exc:
@@ -206,11 +217,12 @@ class Outlook:
                         inbox.log("Junk Email is not readable with this grant; skipping it")
                         skipped.add(folder_id)
                         continue
-                    if status == 410:
-                        # Graph forgot this sync state. Start again from the
-                        # last mail delivered; dedup drops anything repeated.
-                        inbox.log(f"{path}: delta link expired; restarting from {state.get(key, {}).get('last') or start}")
-                        state[key] = {"last": state.get(key, {}).get("last")}
+                    if status == 410 or (status == 400 and "link" in state[key]):
+                        # Graph forgot this sync state, or refuses the saved
+                        # link. Start again from the last mail delivered; dedup
+                        # drops anything repeated.
+                        inbox.log(f"{path}: delta link no longer accepted; restarting from {state[key]['last']}")
+                        state[key] = {"last": state[key]["last"]}
                         self._save(inbox, state)
                         continue
                     self._stop_if_refused(inbox, exc)
@@ -239,17 +251,17 @@ class Outlook:
             if rounds is None or done < rounds:
                 sleep(every)
 
-    def _round(self, inbox: Inbox, box, key: str, folder_id: str, state: dict, start: str, raw: bool) -> None:
+    def _round(self, inbox: Inbox, box, key: str, folder_id: str, state: dict, raw: bool) -> None:
         client = self.client()
-        saved = state.get(key, {})
+        saved = state[key]
         link = saved.get("link")
         params = None
         if link:
             path = self._graph_path(client, link)
         else:
             path = f"{box.root}/mailFolders/{_segment(folder_id)}/messages/delta"
-            params = {"$select": SELECT, "$filter": f"receivedDateTime ge {saved.get('last') or start}"}
-        last = saved.get("last")
+            params = {"$select": SELECT, "$filter": f"receivedDateTime ge {saved['last']}"}
+        last = saved["last"]
         seen = set()
         while True:
             if path in seen:
@@ -264,7 +276,7 @@ class Outlook:
                     continue
                 if inbox.deliver(message, raw=raw):
                     inbox.log(f"received {message.id} from={message.sender}")
-                last = max(last or message.at, message.at)
+                last = max(last, message.at)
             if result.get("@odata.nextLink"):
                 path = self._graph_path(client, result["@odata.nextLink"])
                 continue
@@ -331,6 +343,22 @@ class Outlook:
         raise ListenerStopped(reason)
 
     # ---- state ------------------------------------------------------------
+
+    def _key(self, box, folder_id: str, state: dict) -> str:
+        """Where this account's place in the folder is kept in `state`."""
+        from ..microsoft_accounts import is_stored
+        shared = f"{box.root}|{folder_id}"
+        record = self.client()._credentials
+        email = (record.get("EMAIL") or "").casefold()
+        if not email:
+            return shared
+        key = f"{email}|{shared}"
+        if shared in state and key not in state:
+            # Written when all accounts shared one place. The default account
+            # takes it over; an account beside it takes only the time, because
+            # a delta link opens the mailbox it was made for.
+            state[key] = {"last": state[shared].get("last")} if is_stored(record.path) else state.pop(shared)
+        return key
 
     @staticmethod
     def _state_file(inbox: Inbox):

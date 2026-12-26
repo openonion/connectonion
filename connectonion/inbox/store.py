@@ -931,9 +931,16 @@ class Inbox:
         env_file = explicit_env_file()
         if env_file is not None:
             argv += ["--env-file", str(env_file)]
+        # And `co outlook --account`, which only this process has read.
+        account = []
+        if self.provider == "outlook":
+            from ..microsoft_accounts import is_stored
+            from ..provider_credentials import resolve_provider_credentials
+            path = resolve_provider_credentials("microsoft").path
+            account = ["--account", path.stem] if is_stored(path) else []
         # With the flags the operator last started it with: a replacement that
         # came back without --raw stopped the raw archive silently (#1882).
-        argv += [self.provider, "listen", *self.listener_flags()]
+        argv += [self.provider, *account, "listen", *self.listener_flags()]
         # UTF-8 into the log: on Windows the child's stdout would otherwise be
         # the ANSI code page, and the 👀/✍️ lines read back as "�o?�,?".
         env = dict(os.environ, CO_INBOX_HOME=str(self.root.parent), PYTHONIOENCODING="utf-8")
