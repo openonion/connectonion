@@ -27,7 +27,7 @@ footage_app = group(
     "the exiftool program (brew install exiftool, apt install libimage-exiftool-perl, or exiftool.org). No sign-in, "
     "and nothing leaves this computer. It never writes, moves or deletes on the card",
     "scan /Volumes/CARD",
-    writes="Only copy writes, to the folder you name, and only with --yes.",
+    writes="Writes only with copy --yes, and only to the folder you name.",
 )
 
 VIDEOS = {".mp4", ".mov", ".insv", ".360", ".m4v", ".avi", ".mts"}
@@ -254,7 +254,7 @@ def scan(
     exact: bool = EXACT,
     utc_offset: Optional[str] = OFFSET,
 ):
-    """Show what is on a card: videos and photos for each day, their length and size, and where they were taken. Reads only."""
+    """Show what is on a card: videos and photos for each day, their length and size, and where they were taken. Read-only."""
     media, beside, others = _look(folder)
     read = _read(media, beside, utc_offset)
     days = []
@@ -283,7 +283,7 @@ def show(
     exact: bool = EXACT,
     utc_offset: Optional[str] = OFFSET,
 ):
-    """Show one video or photo: time and which clock it is from, length, place, greatest height above take-off, and camera settings. Reads only."""
+    """Show one video or photo: time and which clock it is from, length, place, greatest height above take-off, and camera settings. Read-only."""
     file = file.expanduser().absolute()
     if not file.is_file():
         raise ExperimentError(f"{file}: no such file. Next: co footage scan {file.parent}")
@@ -381,7 +381,7 @@ def copy(
     utc_offset: Optional[str] = OFFSET,
     yes: bool = typer.Option(False, "--yes", help="Copy. Without it, only the plan is printed"),
 ):
-    """Copy a card's videos, photos and their side files (.SRT, .LRF, .THM) into a folder for each day, and compare every copy with the card by checksum. Prints the plan until --yes.
+    """Copy a card's videos, photos and their side files (.SRT, .LRF, .THM) into a folder for each day, and compare every copy with the card by checksum. Creates files only with --yes; without it, prints the plan.
 
     Nothing is ever replaced, and the card is only read. After an interruption the same command goes on where it stopped.
     """
