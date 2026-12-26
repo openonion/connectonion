@@ -638,7 +638,7 @@ The five stages of a REM day are:
 |---|---|---|---|---|
 | Collect | `co rem catchup --only collect` | Read one batch of new mail and coding sessions into the notebook; no later stages. | Yes / yes / yes | Source reads are model-free; extraction uses the daily call cap. |
 | Investigate | `co rem investigate` | Fill pages from originals: people, organisations, projects, session summaries, same-person checks and reply drafts. | Yes / yes / yes | Investigation's weekly points and usage floor; background daily call cap. |
-| Deepen | `co rem deepen` (one page: `enrich`, `muse`) | Follow unfollowed leads, then think a page through. | Yes, after the round / yes, once a round: after its first portion of investigation, or after the round when it had none / no: single tasks use the session's own model and cannot run an hour-long slot; the `codex_exec` launcher runs the slot when a turn ends | Separate weekly deepen points, usage floors, page count, workers and slot time. |
+| Deepen | `co rem investigate all --deepen` (one page: `--enrich`, `--insights`, or `--deepen` for a whole round) | Follow unfollowed leads, then think a page through. | Yes, after the round / yes, once a round: after its first portion of investigation, or after the round when it had none / no: single tasks use the session's own model and cannot run an hour-long slot; the `codex_exec` launcher runs the slot when a turn ends | Separate weekly deepen points, usage floors, page count, workers and slot time. |
 | Abstract | `co rem catchup --only abstract` | Decisions, settled knowledge and experience, then principles, out of notebook pages. | No separate abstract round in legacy sync / yes / yes | Background daily call cap and `limits.abstract_rounds_per_night`; manual write ignores the nightly cap. |
 | Translate | `co rem catchup --only translate` | Put changed pages into the owner's language; last in the intended day because earlier stages change pages. | Yes / yes / yes; a `daily-translation` round only translates | Separate daily translation cap; model-provider allowance. |
 
@@ -924,9 +924,9 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem investigate` | What is left to investigate, by category, most useful first. No model. |
 | `co rem investigate people --limit 3` | Investigate the next three people, the last 14 days' correspondents first (`--recent-days`): a person investigated before reads only the mail since then ([details](rem-people-pages.md)). `--list` prints the order and the cost and runs nothing. `projects`, `orgs`, `skills` take unfinished pages, most mail or sessions first. |
 | `co rem investigate me` | Fill your own page from what you sent and your coding sessions of the last 30 days. |
-| `co rem enrich people/alice.md` | Follow the leads a page has not followed — links, attachments, older threads — and add what they establish. One model turn with the `rem-enrich` Skill, the page's cited originals and a reading ledger of every source the saved archive holds about the subject (no live mailbox query). Prints the lead list: followed, open, blocked. [Details](#deepen-one-page-enrich-and-muse). |
-| `co rem muse people/alice.md` | Think one page through: ask many questions, study the five best, write only on insight. One thread of seven resumed turns with the `rem-muse` Skill. [Details](#deepen-one-page-enrich-and-muse). |
-| `co rem deepen --pages 2` | Deepen the highest-value thin pages, one enrich then muse round each, within a separate weekly budget. [Details](#deepen-over-time-co-rem-deepen). |
+| `co rem investigate person "Alice Ng" --enrich` | Add what is new, then follow the leads a page has not followed — links, attachments, older threads — and add what they establish. One model turn with the `rem-enrich` Skill, the page's cited originals and a reading ledger of every source the saved archive holds about the subject (no live mailbox query). Prints the lead list: followed, open, blocked. [Details](#deepen-one-page-enrich-and-muse). |
+| `co rem investigate person "Alice Ng" --insights` | Add what is new, then think the page through: ask many questions, study the five best, write only on insight. One thread of seven resumed turns with the `rem-muse` Skill. [Details](#deepen-one-page-enrich-and-muse). |
+| `co rem investigate all --deepen --limit 2` | Deepen the highest-value thin pages, one enrich then muse round each, within a separate weekly budget. [Details](#deepen-over-time-co-rem-investigate-all---deepen). |
 | `co rem decisions` | Count decision and principle pages, captured lines waiting, written lines, merges, refusals, missing answers and skips. No model; no writes. |
 | `co rem catchup --only abstract [--rounds N]` | Write decisions, then knowledge learned across notebook pages, then principles for recurring reasons. Continues until nothing unattempted is left, two empty rounds occur in a row, or N rounds finish. |
 | `co rem catchup [--nights N]` | Run exec, including its single deepen slot, which runs after the night's first portion of investigation (2 turns) and that portion's Abstract round, so a night that is cut short has still abstracted, deepened and translated. `--nights` repeats the whole round back to back. Calls the configured model. A night with deepen can take an hour or more. Each night gets fresh limits; weekly budgets and the Codex usage floor still apply. Prints each night's counts, including pages deepened and why none, then totals and `co rem open`. Investigates up to `limits.investigations_per_night` pages (12) and `limits.skill_pages_per_night` skill pages (3) a night, with Abstract, Deepen and Translate taking their turns between portions of investigation; the night's line says how many pages wait for later nights. Session summaries (up to `limits.summaries_per_round`, 40) and translation (every waiting page, up to `limits.translations_per_round`, 400) are finished in the night, not rationed; the line counts both and says how many translations wait when the bound was reached. A spent weekly investigation budget holds only investigation: the night still reads the batch, summarises sessions, abstracts, translates and deepens, and its line says investigation is waiting and when the week resets. At the Codex usage floor before any night ran it still collects new mail and sessions and saves the calendar and day plan, with no model call, and says which stages wait. A page whose candidate review keeps refusing is retried with the refusal, then parked: the night goes on, and its line and the totals say how many pages were parked, each cause with its count (three at most) and where the candidates are kept. A task an earlier stopped run left pending is resumed the same way, and so is a task that cannot be settled (its worker submitted it itself, its inputs changed, its turn timed out): it is parked with the error in words and the night goes on. An error that stops the round (the runner cannot run, the lock is held elsewhere) ends that night and starts no further one, after the night's line and the totals with the reason. One run at a time holds a notebook: catchup, `co rem exec` and the scheduled background turn take the same lock (`.state/exec-turn.lock`) for their whole run, and the kernel releases it when the process ends, a deadline's exit 75 included. Started while another holds it, catchup prints `Another REM run holds this notebook (the scheduled background turn, co rem exec or co rem catchup), so this run started nothing. Run it again when that one has finished; co rem status shows the turn in progress. No night was counted.` and exits 1; `co rem exec` prints the same sentence and exits 0; a scheduled fire writes it to the scheduler log, exits 0 and tries again at the next fire. Exit 0 when it finished or a limit stopped it, including a night that parked pages; 1 on a busy or failed round, or when another run holds the notebook. Leaves schedule times unchanged. |
@@ -987,7 +987,7 @@ active HTML and SVG files are never rendered on the Host origin.
 Run `co rem catchup` to do the night's work, including its one deepen slot. Use
 `co rem catchup --nights 5` to run both five times back to back. `--nights` is
 optional, defaults to 1 and must be at least 1. Each night uses `co rem exec`'s
-existing round, which owns the same automatic slot as `co rem deepen`: one enrich
+existing round, which owns the same automatic slot as `co rem investigate all --deepen`: one enrich
 and muse round per selected page, using the default page count and
 `limits.depth_workers`. It calls the configured model and reads sources up to
 now. As it goes it prints a line when each task starts and when it ends, with
@@ -1521,9 +1521,13 @@ an accepted changed page advances only through the inputs supplied to it.
 A model turn that times out is retried once in the same thread when available, and usage from the failed attempt is counted.
 
 ```bash
-co rem enrich projects/aurora.md   # discovery: follow what the page has not followed
-co rem muse projects/aurora.md     # thinking: ask, choose, study, write only on insight
+co rem investigate project aurora --enrich     # discovery: follow what the page has not followed
+co rem investigate project aurora --insights   # thinking: ask, choose, study, write only on insight
 ```
+
+Both first add what is new since the page was last investigated. Given together, enrich runs first.
+The old commands still work and print the new spelling: `co rem enrich PAGE` is the first line, and
+`co rem muse PAGE` runs the second step alone, without adding what is new.
 
 - **enrich** reads the page, its cited originals and a reading ledger: every
   source the saved mail archive and coding sessions hold about the subject,
@@ -1577,24 +1581,24 @@ run in `co rem logs` (with usage, counted in the separate deepening budget),
 and change no other page. They work on people, projects and orgs
 pages.
 
-### Deepen over time: co rem deepen
+### Deepen over time: co rem investigate all --deepen
 
 ```bash
-co rem deepen             # one slot: three pages by default
-co rem deepen --pages 1
-co rem deepen projects/lantern-skills.md avery-lin
+co rem investigate all --deepen             # one slot: three pages by default
+co rem investigate all --deepen --limit 1
+co rem investigate project "Lantern Skills" --deepen
 ```
 
-Optional `PAGE...` selectors resolve like enrich/muse and deepen only those
-pages once, starting in the given order and checking the budget before each page; `--pages`
-limits automatic selection only.
-`limits.depth_workers` (default 3) controls how many pages deepen at once, including explicit `PAGE...` selections.
+With one page, only that page is deepened, once, after the budget check. `--limit`
+limits automatic selection only. The old `co rem deepen [PAGE...] [--pages N]` still works, prints the new
+spelling, and takes several pages at once, starting in the given order.
+`limits.depth_workers` (default 3) controls how many pages deepen at once, including pages you name.
 
 One round on one page is **enrich, then muse**; large-page rounds measured on
 2026-10-20 took 35–97 minutes, mostly waiting on model turns. Round N reads
 round N-1's open leads and open questions through the latest completed run
 reports. Muse still runs when enrich fails or is refused, using what is there.
-Automatic selection skips a page for 24 hours when its latest enrich or muse outcome reports a timeout, a provider at capacity, a turn that did not complete or a runner that could not start; explicit `PAGE...` selections still run.
+Automatic selection skips a page for 24 hours when its latest enrich or muse outcome reports a timeout, a provider at capacity, a turn that did not complete or a runner that could not start; pages you name still run.
 
 Candidates include every notebook page under `people/`, `projects/` and `orgs/`, excluding
 the owner and mapped automated accounts; map rows supply activity, while unmapped
@@ -1625,7 +1629,7 @@ The shared `limits.quota_floor_percent` (90) also stops new pages. Both bounds
 are checked before each page. Usage counts enrich and muse run logs within
 the reported quota window, or the last seven days when the meter is unknown.
 `limits.depth_slot_minutes` (default 60) stops new pages once elapsed slot time
-reaches it, including explicit `PAGE...` selections; started rounds finish.
+reaches it, including pages you name; started rounds finish.
 Each picked page gets a line with its value, recent multiplier, quotes, sources
 and next round number. `--json` includes these selection metrics and priority
 under `picked` (`rounds` is the number of previous rounds); results under `rounds`
