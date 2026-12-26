@@ -138,6 +138,12 @@ def test_other_cities_of_the_name_are_listed_with_their_coordinates(sky):
     assert "Also called" not in weather("Shanghai")
 
 
+@pytest.mark.parametrize("place", ["-33.87,151.21", "-33.87, 151.21", "-22.9,-43.2"])
+def test_a_place_south_of_the_equator_is_not_read_as_an_option(sky, place):
+    assert weather(place).startswith(place)
+    assert runner.invoke(app, ["weather", place, "--dayz", "3"]).exit_code == 2  # a mistyped option is still one
+
+
 def test_an_unknown_place_or_provider_names_the_choices_and_asks_nobody(sky):
     said = failure("Melborne")
     assert "Did you mean" in said and "Melbourne" in said and "co weather 31.2,121.4" in said

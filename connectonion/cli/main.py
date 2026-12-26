@@ -3485,7 +3485,7 @@ class _Degrees(str, Enum):
     F = "F"
 
 
-@app.command("weather", rich_help_panel=EXPERIMENTS_PANEL,
+@app.command("weather", cls=NegativeIds, rich_help_panel=EXPERIMENTS_PANEL,
              short_help="Experimental: the weather now and for the next days, for any place.",
              epilog="Example: co weather Sydney  |  co weather Shanghai --days 7  |  co weather 31.2,121.4 --hourly --json")
 def weather(
