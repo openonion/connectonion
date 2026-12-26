@@ -325,7 +325,7 @@ def didi_cancel(
     accept_fee: bool = typer.Option(False, "--accept-fee", help="Cancel even if Didi charges for it"),
     yes: bool = typer.Option(False, help="Cancel the ride; otherwise preview"),
 ):
-    """Cancels one ride only with --yes. If Didi wants a fee, it stops and says how much; --accept-fee then pays it."""
+    """Changes one ride to cancelled only with --yes. If Didi wants a fee, it stops and says how much; --accept-fee then pays it."""
     if not mutation(yes, "Cancel Didi ride", {"reason": reason, "accept_fee": accept_fee}, {"order": order},
                     note="With --yes a ride that is free to cancel is cancelled at once. If a fee applies, nothing is "
                          "cancelled until --accept-fee is there too."):
