@@ -159,7 +159,10 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
         )
     if raw:
         return response.text
-    return response.json() if response.content else {"status": response.status_code}
+    if response.content:
+        return response.json()
+    created = response.headers.get("x-restli-id")  # LinkedIn answers 201 with no body, only this
+    return {"status": response.status_code, **({"id": created} if created else {})}
 
 
 def _token_cache():
