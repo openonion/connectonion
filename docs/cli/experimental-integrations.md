@@ -261,6 +261,32 @@ Baidu's own coordinates are BD-09. Every request here asks for GCJ-02 instead, s
 
 [Places](https://lbs.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2Fuse), [transit](https://lbs.baidu.com/docs/webapi?title=directionlite%2Fguide%2Fwebservice-lwrouteplanapi%2Ftransit), [weather](https://lbs.baidu.com/docs/webapi?title=weatherinquiry%2Fweather%2Fbase). Report problems to aaron@openonion.ai.
 
+### didi
+
+滴滴出行, for mainland China: price a ride, call the car, follow the driver, cancel (#4238). It talks to Didi's own MCP server, so there is nothing of Didi's to install.
+
+Setup: open [mcp.didichuxing.com/claw](https://mcp.didichuxing.com/claw), scan the code with the Didi app to get a key, then run `co env set DIDI_MCP_KEY <key> --secret`. The key can call cars on your account, so keep it private. `co` never prints it, or the server address that carries it.
+
+```bash
+co didi price 北京南站 首都机场T3航站楼 --city 北京     # every kind of car with its price; prints estimate_id
+co didi order <estimate-id> --car 快车                # preview: pickup, destination, car, price
+co didi order <estimate-id> --car 快车 --yes          # a real driver sets off
+co didi status <order-id>                             # state, driver, plate, minutes away, where the car is
+co didi cancel <order-id> --yes                       # stops and says so if Didi charges a fee
+co didi link <estimate-id>                            # or: open the same trip in the Didi app and call it there
+```
+
+- **Paying:** Didi [takes orders only from an account with password-free payment (免密支付)](https://github.com/didi/didi-ride-skill/blob/main/references/error_handling.md) switched on for its MCP service, which Didi reviews first. After that a ride is charged to the account with no further step. Without it `price` works, `order --yes` says what is missing, and `link` hands the trip to a person in the Didi app.
+- **Which place:** `from` and `to` show what each name was taken to mean, and `other_places` lists the runners-up. To choose one, write it as `name@latitude,longitude`, such as `望京SOHO@39.9959,116.4811`. Locations from [`co amap place`](#amap) fit as they are. A raw GPS position is a few hundred metres off a Chinese map.
+- **Cars:** `--car` takes the name or the number from `price`, and repeats: `--car 快车 --car 特惠快车` takes whichever comes first.
+- **Estimates:** the price is an estimate, and it expires. Then `order` says to price the trip again. The last 20 are kept in `~/.co/didi-estimates.json`, readable only by you, so `order` can show the trip it is about to call.
+- **Cancelling:** after a driver accepts, Didi may charge a fee. `cancel --yes` asks Didi first: a free ride is cancelled at once, and one with a fee is left alone until you add `--accept-fee`.
+- **Didi's rule on ordering:** its [tool docs](https://mcp.didichuxing.com/api) want the user to have seen the car and the price and clearly said yes before each order, and forbid ordering automatically. The preview says so too.
+- **No answer:** if Didi does not answer an order, a car may still be coming. `co didi status` without a number reads the unfinished orders. Look there before ordering again. Each estimate is sent as an order once: a repeat is refused, and a new `price` allows a new order.
+- **Not covered:** rides booked for later, and finished rides, which are in the Didi app.
+
+[Didi's tool docs](https://mcp.didichuxing.com/api) (Chinese).
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).
@@ -522,6 +548,32 @@ co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and
 
 `co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
 
+### blender
+
+Look into a Blender file, change it with a script, and render it, with the Blender on this computer and without opening its window. No login, and nothing is uploaded.
+
+Setup: Blender 4.0 or later from [blender.org](https://www.blender.org/download/). `co` finds it on `PATH`, in Applications on a Mac and in Program Files on Windows. If yours is somewhere else: `co env set BLENDER_PATH <path>`.
+
+```bash
+co blender inspect scene.blend                                   # objects, cameras, lights, materials, as JSON
+co blender run add_chair.py --file scene.blend --save new.blend  # change it with your script
+co blender render new.blend --output chair.png                   # see what the script made
+co blender render new.blend --percent 25 --samples 16 -o quick.png   # a fast look first
+co blender run make_table.py --save table.blend                  # start without a file
+```
+
+- **`inspect`:** gives each object's place, turn and `bounds`, the box it fills with its modifiers applied, in world units with Z up. It also lists pictures and linked files that are missing. Up to 100 objects and 100 materials unless you pass `--limit`.
+- **`run`:** the script uses `bpy`, Blender's own Python module, and has full access to this computer. The answer lists the objects it added and removed and what it printed. When the script fails, `co` names the line and saves nothing. Without `--file` it starts from Blender's default scene: a cube, a light and a camera.
+- **Scripts inside a file:** a `.blend` file can carry scripts and driver expressions, and `co` never runs them. Some rigs need theirs, so such a file can look different here; `inspect` shows `scripts_not_run`, and `render` says so.
+- **Files:** a file that is already there is replaced only with `--yes`. `render` leaves the `.blend` as it is, and does not write the extra pictures that a File Output node in the file asks for.
+- **Other formats:** import them in a script, for example `bpy.ops.wm.stl_import(filepath="part.stl")`, and save a `.blend`.
+- **Engine:** `render` uses the file's own. EEVEE and Workbench need a graphics driver. On a server without one, use `--engine cycles`. In Blender 5 a file's compositing nodes can need the driver too; turn them off in a copy with a script that sets `bpy.context.scene.render.use_compositing = False`.
+- **Unsaved work:** if the file is open in Blender, `co` sees the version that was last saved.
+
+`co ai` sees the picture that `render` makes, as it does with `co browser take_screenshot`.
+
+To work together with a person in an open Blender window, use Blender Lab's own [MCP server](https://projects.blender.org/lab/blender_mcp).
+
 ## Servers in your home
 
 ### hass
@@ -545,6 +597,67 @@ After a call, `changed` is false when Home Assistant accepted it but reported no
 `HASS_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the token is not sent in the clear.
 
 [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
+
+## Cars
+
+### tesla
+
+Checks a Tesla and runs a few commands on it, through your own Tesla developer app. Nothing passes through ConnectOnion.
+
+```bash
+co tesla status                       # battery, range, charging, climate, lock, open doors
+co tesla climate on --temp 21 --yes   # warm it up; climate off undoes it
+co tesla charge limit 80 --yes        # also charge start and charge stop
+co tesla lock --yes
+co tesla wake --yes                   # a sleeping car takes no commands
+```
+
+**Reading never wakes the car.** `data` is `live` when the car is awake and `saved` when it sleeps: then it is what the car last reported, and `seconds_old` says when. A field the car did not send is `null`.
+
+**Commands** preview until `--yes`, run once, and then read the car back. `confirmed` is true only when the car itself shows the change. There is no command that unlocks, opens or starts the car, or that gives another key access to it.
+
+**Set it up once.** You need a web domain you can put a file on.
+
+1. Make a key pair. Keep the private one on this computer:
+
+   ```bash
+   openssl ecparam -name prime256v1 -genkey -noout -out tesla-private-key.pem
+   openssl ec -in tesla-private-key.pem -pubout -out com.tesla.3p.public-key.pem
+   ```
+
+2. Put the public one at `https://<your domain>/.well-known/appspecific/com.tesla.3p.public-key.pem`.
+3. Create an app at [developer.tesla.com](https://developer.tesla.com) with your domain as an allowed origin, `https://<your domain>/` as the redirect URI, and the vehicle information, vehicle commands and vehicle charging permissions. Then save its settings:
+
+   ```bash
+   co env set TESLA_CLIENT_ID <id>
+   co env set TESLA_CLIENT_SECRET <secret> --secret
+   co env set TESLA_DOMAIN example.com
+   co env set TESLA_KEY_FILE ~/tesla-private-key.pem
+   co env set TESLA_REGION na     # North America, Asia, Australia; or eu, or cn
+   ```
+
+4. Register the domain and sign in. `connect` prints a link; approve, then give it the address you land on, in quotes:
+
+   ```bash
+   co tesla register --yes
+   co tesla connect
+   co tesla connect 'https://example.com/?code=...'
+   ```
+
+5. For commands, open `https://tesla.com/_ak/<your domain>` on the phone with the Tesla app and approve the key. Then install Tesla's own [tesla-control](https://github.com/teslamotors/vehicle-command), which signs each command. It needs Go, on macOS or Linux:
+
+   ```bash
+   git clone https://github.com/teslamotors/vehicle-command
+   cd vehicle-command && go install ./cmd/tesla-control
+   ```
+
+With several cars on the account, set `TESLA_VIN` or pass `--vin`.
+
+**Cost.** Tesla bills your app, not ConnectOnion: $1 buys 1,000 commands, 500 reads or 50 wake-ups, and each account gets $10 a month free. A command here is followed by one to three reads.
+
+**Limits.** Model S and X from before 2021 do not take signed commands; `status` still reads them. China is a separate service: a tesla.cn account and an app at developer.tesla.cn. The car's location is not asked for. The range is converted from the miles Tesla sends.
+
+[Fleet API](https://developer.tesla.com/docs/fleet-api), [vehicle endpoints](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-endpoints), [keys](https://developer.tesla.com/docs/fleet-api/virtual-keys/developer-guide).
 
 ## Robots
 
