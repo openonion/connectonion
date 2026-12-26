@@ -413,8 +413,10 @@ def _read_older_mail(root: Path, state: dict, kind: str, client, own: set) -> No
 
 
 def correspondents_since(root: Path, clients: dict, *, since: datetime, now: datetime | None = None,
-                         lock_held=False) -> dict:
-    """Admit qualifying correspondents and record activity from one listing per mailbox."""
+                         lock_held=False, stopped=()) -> dict:
+    """Admit qualifying correspondents and record activity from one listing per mailbox.
+
+    `stopped` names the mailboxes this turn no longer asks."""
     from .mail import _list_all
     now = now or datetime.now(timezone.utc)
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
@@ -425,12 +427,18 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
         folder.chmod(0o700)
         cursor = read_json(folder / "refresh.json", {})
         seen = cursor.setdefault("seen", {})
+        # `since` is the last round's start, so a mailbox never listed yet keeps the first one it was due from,
+        # saved before anything can fail: the next round's would pass over the mail this one did not list (#3912).
+        first = cursor.setdefault("first_since", {})
+        for kind in {*clients, *stopped} - cursor.keys():
+            first.setdefault(kind, since.isoformat())
+        write_json(folder / "refresh.json", cursor)
         listings, found = {}, set()
         # One mailbox at a time, each saved before the next is listed (#3524): the listing used to save
         # every mailbox's cursor only at the end, so a round start the deadline interrupted listed the
         # same, ever longer, window again; from 11-24 to 11-29 no round could start and nothing was read.
         for kind, client in clients.items():
-            start = timestamp(cursor[kind]) - OVERLAP if cursor.get(kind) else since
+            start = timestamp(cursor[kind]) - OVERLAP if cursor.get(kind) else timestamp(first[kind])
             rows = _list_all(client, start, now) if start < now else []
             listings[kind] = rows
             # Init already counted mail before its start; subsequent checks retain
@@ -440,6 +448,7 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
                      and (baseline is None or timestamp(row["date"]) >= baseline)]
             seen[kind] = [row["id"] for row in rows if timestamp(row["date"]) >= now - OVERLAP]
             cursor[kind] = now.isoformat()
+            first.pop(kind, None)
             _new_pages(root, state, {kind: fresh}, own)
             found |= _note_activity(root, state, rows, own)
             write_json(folder / "refresh.json", cursor)

@@ -2,10 +2,11 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import pytest
 
-from connectonion.rem import daily, native_round, people_pages, same_person, service
+from connectonion.rem import daily, fetch_stalls, native_round, people_pages, same_person, service
 from connectonion.rem.config import prepare, read_config, set_config
 from connectonion.rem.files import Notebook, maintenance_lock, read_json, state_path, write_json
 from connectonion.rem.mail import collect_mail
@@ -91,6 +92,26 @@ def test_admission_counts_across_rounds_without_counting_overlap_twice(notebook)
     assert row["received"] == row["mails"] == 3 and row["record"] in found["records"]
     people_pages.correspondents_since(notebook, {"gmail": client}, since=moment, now=moment + timedelta(minutes=6))
     assert len(read_json(state_path(notebook, "map.json"), {})["people"]) == 1
+
+
+@pytest.mark.parametrize("failed_while", ["listing", "reading"])
+def test_a_mailboxs_first_window_waits_for_the_round_that_can_list_it(notebook, monkeypatch, failed_while):
+    """#3912: the next round's `since` is this round's start, which is after the mail nobody could list."""
+    this_round = service.now() - timedelta(hours=3)
+    client = Mail([message(f"m{hours}", OWNER, "Nora Vale <nora@work.example>", this_round - timedelta(hours=hours))
+                   for hours in (1, 2)])
+    monkeypatch.setattr(daily, "_clients", lambda sources: {"gmail": client})
+    monkeypatch.setenv("CO_REM_TURN_ID", "first-turn")
+    if failed_while == "reading":  # the round's own mail read stopped the mailbox before anyone was listed
+        fetch_stalls.mailbox_down(notebook, "gmail", "timeout", "reading new mail")
+    with monkeypatch.context() as broken:
+        broken.setattr(client, "list_between", Mock(side_effect=TimeoutError("The read operation timed out")))
+        native_round._admit_correspondents(notebook, {}, this_round - timedelta(days=1), [])
+    assert read_json(state_path(notebook, "map.json"), {})["people"] == []
+    monkeypatch.setenv("CO_REM_TURN_ID", "next-turn")
+    native_round._admit_correspondents(notebook, {}, this_round, [])
+    [row] = read_json(state_path(notebook, "map.json"), {})["people"]
+    assert row["addresses"] == ["nora@work.example"] and row["sent"] == row["mails"] == 2
 
 
 def test_mail_from_a_merged_alias_updates_the_kept_page(notebook):

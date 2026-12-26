@@ -93,7 +93,9 @@ previous run (metadata only: dates, senders, recipients) and matches the
 addresses to people pages, instead of searching the server once per person.
 The newest date per person goes to `.state/people/activity.json`, the cursor
 to `.state/people/refresh.json`; both are owner-only (`0700` directory, `0600`
-files) and hold no subject or body.
+files) and hold no subject or body. A mailbox that has never been listed keeps
+the time it was first due from, so if that first listing fails the next round
+starts there and not at the failed round (#3912).
 
 ## Where the network is used
 
