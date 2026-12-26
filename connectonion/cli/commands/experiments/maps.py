@@ -1,23 +1,23 @@
-"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322).
+"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322), free bikes (#4392).
 
 Places and routes use Google's Places API (New) and Routes API with the user's own
 API key. Both bill per request on the key's Google Cloud project. Buses and trains
-come from the providers in transit.py.
+come from the providers in transit.py, shared bikes from bikes.py.
 """
 
 from typing import Optional
 
 import typer
 
-from . import transit
+from . import bikes as shared, transit
 from .api import ExperimentError, emit, group, key, request
 
 maps_app = group(
     "maps",
-    "Maps: look up a place, the travel time between two places, live buses, and when to leave.",
+    "Maps: look up a place, the travel time between two places, live buses, when to leave, and shared bikes.",
     "for place and route, save GOOGLE_MAPS_API_KEY with co env set --secret (Places API (New) and Routes API enabled; "
     "requests bill to that key's project). For stops and departures choose a --provider: kmb needs no key; nsw needs "
-    "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs)",
+    "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs). Bikes need no key",
     'place "Marina Bay Sands"',
 )
 
@@ -123,3 +123,36 @@ def departures(
 ):
     """Say when the next buses or trains leave a stop, soonest first. Each time is marked live (tracked) or scheduled (timetable only). Read-only."""
     emit(transit.plain(transit.board(_transit_provider(provider, ("kmb", "nsw")), stop, line, limit)))
+
+
+@maps_app.command("bike-systems", epilog='Example: co maps bike-systems Oslo  |  co maps bike-systems --country AU')
+def bike_systems(
+    words: Optional[str] = typer.Argument(None, help="Words in the system's name or place, such as Paris"),
+    country: Optional[str] = typer.Option(None, help="Two-letter country code, such as US"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=500, help="How many systems"),
+):
+    """List the shared bike and scooter systems that publish open data (GBFS), with the ID that co maps bikes takes. Read-only."""
+    if country and len(country) != 2:
+        raise ExperimentError(f"--country {country} is not a two-letter code. Next: co maps bike-systems --country NO")
+    found = shared.systems(words, country)
+    emit({"systems": found[:limit], "more": max(0, len(found) - limit), "source": "MobilityData's list of GBFS systems"})
+
+
+@maps_app.command("bikes", epilog='Example: co maps bikes --system oslobysykkel --lat 59.911 --lon 10.752  |  '
+                                  'co maps bikes "Union Square, San Francisco" --system lyft_bay --min 2')
+def bikes(
+    place: Optional[str] = typer.Argument(None, help="A place name, looked up with co maps place; or give --lat and --lon"),
+    system: str = typer.Option(..., "--system", help="The system's ID from co maps bike-systems"),
+    lat: Optional[float] = typer.Option(None, min=-90, max=90, help="Latitude, such as 59.911"),
+    lon: Optional[float] = typer.Option(None, min=-180, max=180, help="Longitude, such as 10.752"),
+    within: int = typer.Option(1000, min=50, max=50000, help="How far to look, in metres in a straight line"),
+    least: int = typer.Option(0, "--min", min=0, max=50, help="Only stations with this many bikes free"),
+    limit: int = typer.Option(5, "--limit", "-n", min=1, max=100, help="How many stations, and how many single bikes"),
+):
+    """Say how many shared bikes and docks are free near a place now, closest first. A bike can be gone when you arrive; renting is done in the operator's app. Read-only."""
+    from .planes import _where
+
+    if (place is None) == (lat is None and lon is None) or (lat is None) != (lon is None):
+        raise ExperimentError("Give a place name, or both --lat and --lon. Next: co maps bikes --help")
+    lat, lon, name = _where(place, lat, lon)
+    emit({**({"place": name} if name else {}), **shared.near(system, lat, lon, within, least, limit)})
