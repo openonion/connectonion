@@ -174,7 +174,7 @@ Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/o
 
 ### maps
 
-Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643).
+Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643). Both can ask Apple Maps instead: [co maps with Apple Maps](apple-maps.md).
 
 #### Live buses and when to leave
 
