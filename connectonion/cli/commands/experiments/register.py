@@ -13,6 +13,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
+from .klaviyo import klaviyo_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -57,6 +58,7 @@ APPS = {
     "todoist": todoist_app,
     "trello": trello_app,
     "hubspot": hubspot_app,
+    "klaviyo": klaviyo_app,
     "stripe": stripe_app,
     "confluence": confluence_app,
     "zendesk": zendesk_app,
