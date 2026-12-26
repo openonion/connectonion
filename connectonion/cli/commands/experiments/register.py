@@ -24,11 +24,13 @@ from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
 from .printer import print_app
+from .rentahuman import rentahuman_app
 from .ros import ros_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .uupt import uupt_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
@@ -92,6 +94,8 @@ APPS = {
     "muse": muse_app,
     "cue": cue_app,
     "dots": dots_app,
+    "rentahuman": rentahuman_app,
+    "uupt": uupt_app,
     "zapier": zapier_app,
 }
 
