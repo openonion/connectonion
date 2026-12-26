@@ -63,7 +63,7 @@ def saved(path):
 
 def run(capsys):
     with pytest.raises(typer.Exit):
-        auth_commands.handle_microsoft_transcripts()
+        auth_commands.handle_microsoft_add("transcripts")
     return capsys.readouterr().out.replace("\n", " ")
 
 
@@ -71,7 +71,7 @@ def test_it_asks_microsoft_for_the_transcripts_profile_and_saves_the_union(signe
     asked = []
     monkeypatch.setattr(auth_commands, "_authorize_microsoft", lambda key, profile: asked.append(profile) or granted())
     calls = refreshes(monkeypatch)
-    auth_commands.handle_microsoft_transcripts()
+    auth_commands.handle_microsoft_add("transcripts")
     values = saved(signed_in)
     assert asked == ["transcripts"]
     # The new refresh token was exchanged first, and the token saved is the refreshed one, not the narrow one.
@@ -130,7 +130,7 @@ def test_already_approved_asks_nothing(signed_in, monkeypatch, capsys):
         "access_token": "a", "refresh_token": "r", "expires_at": LATER,
         "scopes": f"Mail.ReadWrite,{SCOPE}", "microsoft_email": "me@contoso.com"})
     monkeypatch.setattr(auth_commands, "_authorize_microsoft", lambda key, profile: pytest.fail("no consent asked"))
-    auth_commands.handle_microsoft_transcripts()
+    auth_commands.handle_microsoft_add("transcripts")
     assert "already approved" in capsys.readouterr().out
 
 

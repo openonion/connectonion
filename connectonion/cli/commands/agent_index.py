@@ -65,8 +65,8 @@ def generate(app) -> str:
             text = f"{label}: {text}"
         lines.append(f"co {name} — {text}")
     if experiments:
-        lines.append(f"co {', '.join(experiments)} — Experimental integrations, not yet tested against real "
-                     "accounts; read co <name> --help first")
+        lines.append(f"co {', '.join(experiments)} — Experimental integrations; "
+                     "read co <name> --help first")
     return RULES + "\n\n" + "\n".join(lines)
 
 

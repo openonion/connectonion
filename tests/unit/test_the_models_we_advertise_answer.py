@@ -42,7 +42,8 @@ class TestNothingRetiredIsAdvertised:
 class TestTheListIsUsable:
 
     def test_it_is_not_empty(self):
-        assert len(MANAGED_MODELS) >= 3
+        # One free model since the backend narrowed free access (2026-12-21).
+        assert len(MANAGED_MODELS) >= 1
 
     def test_every_entry_is_a_managed_name(self):
         assert all(m.startswith("co/") for m in MANAGED_MODELS)

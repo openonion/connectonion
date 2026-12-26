@@ -42,6 +42,7 @@ What `co auth google` does:
 - Opens browser for OAuth authorization
 - Saves credentials locally, in `~/.co/keys.env` (or the file `--env-file` selects)
 - Accepts `--scopes youtube.readonly` (or a comma-separated subset) for restricted consent
+- `--tasks` or `--meet` adds that one permission to the login you have, for `co gtasks` or `co meet`
 - Running again will switch to a different Google account
 - See [Google Integration](../integrations/google.md) for details
 
