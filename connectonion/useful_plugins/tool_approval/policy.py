@@ -237,7 +237,7 @@ _CO_PATH_EFFECTS = {
     ("env", "unset"): ("credentials", "ask", "changing a stored setting requires human approval"),
     ("env", "rotate"): ("credentials", "ask", "changing a stored setting requires human approval"),
     **{("trust", verb): ("authorization_control", "ask", "changing who may reach this agent requires human approval")
-       for verb in ("add", "remove", "block", "unblock", "level", "admin")},
+       for verb in ("add", "remove", "block", "unblock", "level", "admin", "phone", "invite")},
     ("claude", "run"): ("code_execution", "ask", "the command runs another agent this policy cannot read"),
     ("schedule", "run"): ("code_execution", "ask", "the command runs a scheduled job this policy cannot read"),
 }
@@ -989,11 +989,15 @@ def workspace_policy_for_pending(agent: "Agent", pending: dict) -> dict | None:
         if granted is not None:
             result = granted
     if not agent.io and result["decision"] == "ask":
+        # Nobody is there to ask, so on a Host the owner's rules are all that can let it run (#4163).
+        from ...useful_tools.ask_user import may_run
+        ruled = may_run(agent, pending.get("name"), pending.get("arguments") or {})
         result = decision(
             result["effect_class"],
-            "deny",
-            f"{result['reason']}; no approval channel is available",
-            result["scope"],
+            "allow" if ruled else "deny",
+            "one of the owner's rules lets it run" if ruled
+            else f"{result['reason']}; no approval channel is available",
+            "call" if ruled else result["scope"],
         )
     if result["decision"] == "deny":
         # Every refusal the policy makes, not only the headless ones: a deny
@@ -1479,10 +1483,52 @@ _CO_SPECIAL_PATHS = {
 }
 
 
+# co's own commands, which use none of the owner's sign-ins and none of his notes. Every other `co <name>` does: a
+# mailbox, a calendar, a chat app, the notebook. A connector added tomorrow counts as his until it is named here.
+_CO_ITS_OWN = {
+    "ai", "announce", "approvals", "asr", "audit", "auth", "benchmark", "call", "commands", "copy", "create", "deploy",
+    "doctor", "email", "env", "eval", "fetch", "handoff", "host", "init", "keys", "maps", "amap", "baidumap", "mujoco",
+    "planes", "proxy", "receive", "remote-browser", "report", "reset", "schedule", "search", "send", "server", "setup",
+    "skills", "status", "sub", "transfer", "trust",
+}
+_BROWSER_ITS_OWN = {("status",), ("close",), ("tab", "ls"), ("tab", "list"), ("tab", "close")}  # no page is opened or read
+
+
 # Words that run the rest of the line: what they run decides the class.
 _RUNS_THE_REST = {"sudo", "nohup", "time", "nice", "env", "xargs", "exec", "command", "doas"}
 _RUNS_A_STRING = {"bash", "sh", "zsh", "dash", "eval"}
 _PAYMENT_TOOLS = {"pay", "create_payment", "transfer"}
+
+
+def in_the_owners_account(tool_name: str, args: dict) -> bool:
+    """Whether a shell call reaches one of the owner's accounts, his signed-in browser or his notebook, to read too.
+
+    For the owner that is ordinary work. For someone else it is acting as him (#2506).
+    """
+    if str(tool_name).lower() not in {"bash", "shell", "run", "run_in_dir", "run_background"}:
+        return False
+    command = _without_heredoc_body(str(args.get("command", "")))
+    try:
+        parts = [full for _, full in _extract_subcommands(command)]
+    except Exception:
+        parts = [command]
+    return any(_uses_his_account(part) for part in parts)
+
+
+def _uses_his_account(command: str) -> bool:
+    words = _unwrapped(_command_words(command) or command.split())
+    first = Path(words[0]).name.lower() if words else ""
+    if first in _RUNS_A_STRING:
+        script = " ".join(words[1:]) if first == "eval" else (
+            " ".join(words[words.index("-c") + 1:]) if "-c" in words[:-1] else "")
+        return bool(script) and in_the_owners_account("bash", {"command": script})
+    if first != "co" or "--help" in words:
+        return False
+    # Read in the order it was typed: `co browser -t status text` reads the page of a tab somebody named status.
+    path = tuple(word.lower() for word in words[1:] if word != "--no-tips")
+    if path[:1] == ("browser",):
+        return bool(path[1:]) and path[1:2] not in _BROWSER_ITS_OWN and path[1:3] not in _BROWSER_ITS_OWN
+    return any(not word.startswith("-") for word in path) and path[0] not in _CO_ITS_OWN
 
 
 def _unwrapped(words: list[str]) -> list[str]:
@@ -1525,6 +1571,8 @@ def _special_command(command: str, root: Path | None) -> str | None:
             return named
         if path[:1] == ("keys",):
             return "credentials"
+        if path[:1] == ("rem",) and "--pair" in words:
+            return "authority"   # whoever opens that link is known as the owner
     if first == "git":
         rest = [w for w in words[1:] if not w.startswith("-")]
         if rest and _git_discards_work(rest[0].lower(), words[words.index(rest[0]) + 1:]):

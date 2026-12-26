@@ -15,7 +15,7 @@ from connectonion import Agent, approvals
 from connectonion.core.tool_executor import execute_single_tool
 from connectonion.network.host.server import _make_ws_exec
 from connectonion.network.trust import TrustAgent
-from connectonion.network.trust.tools import block, promote_to_contact
+from connectonion.network.trust.tools import block, promote_to_contact, promote_to_whitelist
 from connectonion.useful_plugins.tool_approval import tool_approval
 from connectonion.useful_plugins.tool_approval.approval import is_tool_permitted
 from tests.utils.mock_helpers import MockLLM
@@ -79,7 +79,7 @@ def test_a_declined_call_is_recorded_as_declined(project):
 
 def _exec(project, tool, caller):
     trust = TrustAgent("careful", co_dir=project)
-    promote_to_contact(CONTACT, project)
+    promote_to_whitelist(CONTACT, project)
     permissions = {"greet": {"allowed": True, "source": "config", "reason": "test"}}
     handle = _make_ws_exec(lambda: Agent("t", tools=[greet], llm=MockLLM()), permissions, trust, project)
     return handle(tool, {"name": "bob"}, caller)

@@ -250,7 +250,7 @@ class TrustAgent:
         from .ws_admin import doors_that_open
 
         offered = doors_that_open(self._config.get('onboard', {}),
-                                  self.get_self_address())
+                                  self.get_self_address(), self._co_dir)
         if offered:
             self.logger.info(f"[ONBOARD] Stranger {client_id[:10]}... needs to onboard "
                              f"(methods: {offered['methods']})")
@@ -323,7 +323,7 @@ justify admitting them, it is not enough."""
 
     def verify_invite(self, client_id: str, invite_code: str) -> bool:
         """
-        Verify invite code. Promotes to contact if valid.
+        Verify invite code. Promotes to contact if valid, or to the level a one-time invite names (invites.py).
 
         Args:
             client_id: Client to verify
@@ -341,7 +341,17 @@ justify admitting them, it is not enough."""
             self.promote_to_contact(client_id)
             _record_join(client_id, self._co_dir, "invite code")
             return True
-        return False
+        from . import invites
+        invited = invites.redeem(self._co_dir, invite_code)
+        if invited is None:
+            return False
+        if invited["level"] == "whitelist":
+            self.promote_to_whitelist(client_id)
+        else:
+            self.promote_to_contact(client_id)
+        _record_join(client_id, self._co_dir,
+                     f"one-time {invited['level']} invite" + (f" for {invited['name']}" if invited["name"] else ""))
+        return True
 
     def verify_payment(self, client_id: str, amount: float) -> bool:
         """
@@ -554,25 +564,25 @@ justify admitting them, it is not enough."""
 
     # === Answering a question ===
 
-    def answer(self, question: str, options: list, who: str = None):
+    def answer(self, question: str, options: list, who: str = None, call: tuple = None, level: str = None):
         """Yes, no (one of `options`), or ask the owner: a judge.Verdict with the rule it rests on.
 
         Fast rules first, then the owner's policies read by the provider he chose (judge.py). It asks nobody and
         changes nothing. `who` is whoever wants this, when it is not the owner's own agent. The Host's own address
         is that agent: it counts as an admin on the lists, but it must not approve itself, so the policies decide.
+        `call` is (tool, arguments) when the question is whether a tool call may run. `level` is what the Host let
+        `who` in as, when it already did: an agent open to everyone lets in people who are on no list.
         """
         from . import judge
         own = self.get_self_address()
         if who and own and who.strip().lower() == own.strip().lower():
             who = None
         notebook = self.notebook or self._co_dir / 'rem'
-        level = None
         if who:
-            level = self.get_level(who)
-            if level != 'blocked' and self.is_admin(who):
-                level = 'admin'
+            listed = self.get_level(who)
+            level = 'blocked' if listed == 'blocked' else 'admin' if self.is_admin(who) else level or listed
         return judge.judge(question, list(options), trust=self.trust, prompt=self._prompt, co_dir=self._co_dir,
-                           notebook=notebook if notebook.is_dir() else None, who=who, level=level)
+                           notebook=notebook if notebook.is_dir() else None, who=who, level=level, call=call)
 
     def is_stranger(self, client_id: str) -> bool:
         """Check if client is a stranger."""
