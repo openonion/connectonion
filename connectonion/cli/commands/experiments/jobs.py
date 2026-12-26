@@ -5,7 +5,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 import httpx
 import typer
@@ -28,6 +28,7 @@ SERVICES = {
 }
 HOSTS = {"boards.greenhouse.io": "greenhouse", "job-boards.greenhouse.io": "greenhouse",
          "jobs.lever.co": "lever", "jobs.eu.lever.co": "lever-eu"}
+PAY_FIELD = {"greenhouse": "pay_input_ranges", "lever": "salaryRange", "lever-eu": "salaryRange"}
 CHOICES_SHOWN = 15
 
 JOB = typer.Argument(..., help="The job's id from co jobs ls, or its address on Greenhouse or Lever")
@@ -56,9 +57,9 @@ def _save(followed: dict) -> None:
 
 def _parse(text: str) -> tuple:
     """(service, company, job or None) from a board's or a job's address, or from an id such as lever/spotify/223f."""
-    url = urlparse(text if "://" in text else "https://" + text)
-    parts = [unquote(part) for part in url.path.split("/") if part]
-    service = HOSTS.get(url.netloc) or (url.netloc if url.netloc in SERVICES else None)
+    host, _, path = re.sub(r"[?#].*", "", text.split("://", 1)[-1]).partition("/")
+    parts = [unquote(part) for part in path.split("/") if part]
+    service = HOSTS.get(host.lower()) or (host if host in SERVICES else None)
     if service == "greenhouse" and parts[1:2] == ["jobs"]:
         parts.pop(1)
     if not service or not parts:
@@ -84,10 +85,11 @@ def _get(service: str, company: str, number: str = None):
 def _job(service: str, company: str, raw: dict) -> dict:
     if service == "greenhouse":
         # updated_at is no use here: it can change for a whole board in the same second.
-        title, location, posted = raw["title"], raw["location"]["name"], raw.get("first_published")
+        title, location, posted = raw["title"], (raw.get("location") or {}).get("name") or "", raw.get("first_published")
         when = datetime.fromisoformat(posted) if posted else None
     else:
-        places = raw["categories"].get("allLocations") or [raw["categories"].get("location")]
+        where = raw.get("categories") or {}
+        places = where.get("allLocations") or [where.get("location")]
         title, location, posted = raw["text"], "; ".join(filter(None, places)), raw.get("createdAt")
         when = datetime.fromtimestamp(posted / 1000, timezone.utc) if posted else None
     return {
@@ -209,7 +211,7 @@ def show(job: str = JOB):
         lists = "\n".join(f"{part['text']}\n{_plain(part['content'])}" for part in raw.get("lists") or [])
         text = "\n".join(filter(None, [raw.get("descriptionPlain"), lists, raw.get("additionalPlain")]))
     emit({**row, "apply": raw.get("applyUrl") or row["url"], "deadline": raw.get("application_deadline"),
-          "pay": raw.get("pay_input_ranges") or raw.get("salaryRange"), "text": text})
+          "pay": raw.get(PAY_FIELD[row["id"].split("/")[0]]) or None, "text": text})
 
 
 def _question(asked: dict) -> str:

@@ -36,7 +36,7 @@ FULL = {**opening(1, "Sail Maker "), "content": "&lt;p&gt;We &lt;b&gt;fold&lt;/b
         "compliance": [{"questions": [question("VeteranStatus", False, ("input_text", []))]}]}
 KITES = [{"id": "ab-1", "text": "Kite Pilot", "categories": {"location": "Perth", "allLocations": ["Perth", "Sydney"]},
           "workplaceType": "onsite", "createdAt": 1782864000000, "hostedUrl": KITE + "/ab-1", "applyUrl": KITE + "/ab-1/apply",
-          "descriptionPlain": "Fly.", "lists": [{"text": "You", "content": "<li>like wind</li>"}], "additionalPlain": ""}]
+          "descriptionPlain": "Fly.", "salaryRange": {"min": 5, "max": 6, "currency": "AUD", "interval": "per-hour-wage"}, "lists": [{"text": "You", "content": "<li>like wind</li>"}], "additionalPlain": ""}]
 
 
 @pytest.fixture
@@ -91,6 +91,15 @@ def test_a_job_without_a_publishing_date_is_listed_last(boards):
     assert jobs("ls")["jobs"][-1]["posted"] is None
 
 
+def test_a_job_without_a_place_does_not_break_the_list(boards):
+    boards.answers["/v1/boards/paperboat/jobs"]["jobs"][0]["location"] = {"name": None}
+    boards.answers["/v0/postings/kite"] = [{**KITES[0], "categories": {}}]
+    jobs("add", SHOP)
+    jobs("add", "https://Jobs.Lever.co/kite?team=air")
+    assert [job["location"] for job in jobs("ls")["jobs"]] == ["", "Remote, Australia", ""]
+    assert titles(jobs("ls", "--location", "remote")) == ["Machine Learning Engineer"]
+
+
 def test_every_word_must_be_in_the_title_and_the_place_must_fit(boards):
     jobs("add", SHOP)
     assert titles(jobs("ls", "--match", "engineer machine", "--location", "australia")) == ["Machine Learning Engineer"]
@@ -134,7 +143,7 @@ def test_one_company_that_cannot_be_read_does_not_hide_the_others(boards):
 
 
 @pytest.mark.parametrize("address", ["https://careers.paperboat.example/jobs", "paperboat", "https://jobs.lever.co/",
-                                     "https://jobs.lever.co.example.com/kite"])
+                                     "https://jobs.lever.co.example.com/kite", "https://[jobs.lever.co/kite"])
 def test_an_address_that_is_no_board_is_refused_before_anything_is_read(boards, address):
     assert "jobs.lever.co" in refused("add", address)
     assert not boards.asked
@@ -150,6 +159,7 @@ def test_show_gives_readable_text_pay_and_the_page_to_apply_on(boards):
     assert shown["text"] == "We fold boats\n- Neat" and shown["pay"][0]["currency_type"] == "AUD"
     shown = jobs("show", "lever/kite/ab-1")
     assert shown["text"] == "Fly.\nYou\n- like wind" and shown["apply"] == KITE + "/ab-1/apply"
+    assert shown["pay"] == {"min": 5, "max": 6, "currency": "AUD", "interval": "per-hour-wage"}
 
 
 def test_a_closed_job_and_a_company_in_place_of_a_job_are_explained(boards):
