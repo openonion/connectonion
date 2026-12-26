@@ -5,6 +5,7 @@ who hits a problem reaches a person who can fix it.
 """
 
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .boards import arduino_app, esp32_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -83,6 +84,8 @@ APPS = {
     "ros": ros_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
+    "arduino": arduino_app,
+    "esp32": esp32_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
     "muse": muse_app,
