@@ -117,8 +117,21 @@ def test_with_no_provider_the_owner_is_asked(co_dir, notebook):
     assert said.outcome == 'ask' and 'trust_model' in said.basis
 
 
-def test_the_hosts_model_is_used_when_trust_model_is_left_out(co_dir):
+def test_the_hosts_model_alone_starts_no_judge(co_dir, notebook, monkeypatch):
+    """`model:` is who answers him. A judge before each question is a choice of its own, and code still holds without it."""
     (co_dir / 'host.yaml').write_text('model: claude-code/sonnet\n', encoding='utf-8')
+    ran = []
+    monkeypatch.setattr(judge, '_ask_model', lambda *call: ran.append(call))
+    trust = TrustAgent('careful', co_dir=co_dir, notebook=notebook)
+
+    said = trust.answer('May I send Mira the demo schedule?', YES_NO)
+    assert said.outcome == 'ask' and 'trust_model' in said.basis
+    assert trust.answer('May I tell Mira Osei her grades?', YES_NO).outcome == 'refused'
+    assert ran == []
+
+
+def test_trust_model_is_the_one_that_judges(co_dir):
+    (co_dir / 'host.yaml').write_text('model: codex\ntrust_model: claude-code/sonnet\n', encoding='utf-8')
     assert judge.provider(co_dir) == 'claude-code/sonnet'
 
 
