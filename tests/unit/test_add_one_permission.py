@@ -43,7 +43,14 @@ def google(monkeypatch):
     monkeypatch.setattr(auth_commands, "_microsoft_callback_server",
                         lambda **kw: (Mock(), "http://127.0.0.1:1234/callback", expected, result))
     response = Mock(status_code=200)
-    response.json.return_value = {"auth_url": "https://accounts.google.com/o/oauth2/v2/auth?state=s"}
+    def auth_url():
+        from urllib.parse import urlencode
+        scopes = get.call_args.kwargs["params"]["scopes"].split(",") + ["userinfo.email", "userinfo.profile"]
+        query = urlencode({"state": "s", "include_granted_scopes": "false",
+                           "scope": " ".join(google_auth.PREFIX + scope for scope in scopes)})
+        return {"auth_url": "https://accounts.google.com/o/oauth2/v2/auth?" + query}
+
+    response.json.side_effect = auth_url
     get = Mock(return_value=response)
     monkeypatch.setattr(google_auth.requests, "get", get)
 
@@ -102,7 +109,9 @@ def test_google_already_approved_asks_nothing(google):
 
 def test_the_normal_google_sign_in_asks_for_neither(google):
     runner.invoke(app, ["auth", "google"])
-    assert "scopes" not in google[0].call_args.kwargs["params"]
+    requested = google[0].call_args.kwargs["params"]["scopes"].split(",")
+    assert requested == list(google_auth.DEFAULT_SCOPES)
+    assert not {"tasks", "meetings.space.readonly"}.intersection(requested)
 
 
 def test_microsoft_excel_adds_file_write_access_alone(monkeypatch):

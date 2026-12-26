@@ -53,27 +53,40 @@ def test_explicit_onion_selects_exact_prepared_artifact(tmp_path):
     assert client.calls == ["150.0.0.0"]
 
 
-def test_default_engine_cannot_reach_the_paid_path_even_when_it_would_succeed(tmp_path):
-    """The default must not spend money on a machine that merely could.
-
-    A ready paid client is offered and must go untouched: `auto` is what every
-    ordinary `co browser ...` sends, and it resolves to system Chrome without
-    a token, an Onionwright import, or a preflight call.
-    """
-    def forbidden(*args):
-        pytest.fail("the default engine touched the paid path")
-
+def test_the_default_opens_the_wtf_browser_when_it_is_ready(tmp_path):
+    client = Client(prepared())
     result = engine.resolve(
         engine.AUTO,
-        token_loader=forbidden,
-        client_factory=forbidden,
+        token_loader=lambda: "token",
+        client_factory=lambda token, home: client,
+        home=tmp_path,
+    )
+    assert result.resolved == engine.ONION
+    assert not result.fallback
+    assert result.public_status()["price"] == engine.price_line()
+
+
+@pytest.mark.parametrize("reason", ["insufficient_balance", "artifact_unavailable", "api_unavailable"])
+def test_the_default_falls_back_to_chrome_and_keeps_the_reason(reason, tmp_path):
+    client = Client(prepared(ready=False, reason=reason, action="top up"))
+    result = engine.resolve(
+        engine.AUTO,
+        token_loader=lambda: "token",
+        client_factory=lambda token, home: client,
         home=tmp_path,
     )
     assert result.resolved == engine.SYSTEM
-    assert result.reason == engine.Reason.SYSTEM_DEFAULT
-    assert result.client is None
-    assert result.interval_usd is None
-    assert not result.fallback
+    assert result.fallback
+    assert (result.reason, result.next_action) == (reason, "top up")
+    assert result.public_status()["price"] is None
+
+
+def test_the_default_without_an_account_is_chrome():
+    result = engine.resolve(
+        engine.AUTO, token_loader=lambda: (_ for _ in ()).throw(RuntimeError("no token")),
+    )
+    assert result.resolved == engine.SYSTEM
+    assert result.reason == engine.Reason.LICENSE_UNAVAILABLE
 
 
 @pytest.mark.parametrize("reason", [
