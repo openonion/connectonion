@@ -1348,14 +1348,17 @@ class Gmail(GmailMailbox):
                          'unread': 'UNREAD' in message.get('labelIds', [])})
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def list_between(self, start: str, end: str, max_results: int = 200) -> list:
-        """Messages received in [start, end), oldest first, with ISO dates.
+    def list_between(self, start: str, end: str, max_results: int = 200, *,
+                     inbox: bool = False, unread: bool = False) -> list:
+        """Messages received in [start, end), oldest first, with ISO dates: the
+        whole mailbox, sent and archived mail too, unless `inbox` or `unread` narrows it.
 
         Gmail's search takes epoch seconds for after:/before:, returns newest
         first, and reports the Date header in RFC 2822; co rem importer wants
         the opposite of all three, so it is normalised here.
         """
-        return self._list_between(start, end, max_results, defer_full=False)
+        where = (" in:inbox" if inbox else "") + (" is:unread" if unread else "")
+        return self._list_between(start, end, max_results, defer_full=False, where=where)
 
     def list_between_for_rem(self, start: str, end: str, max_results: int = 200) -> list:
         """List REM metadata with bounded direct reads and split full windows early.
@@ -1396,14 +1399,14 @@ class Gmail(GmailMailbox):
             rows = list(pool.map(fetch, stubs))
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool) -> list:
+    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool, where: str = "") -> list:
         from datetime import datetime
         first = int(datetime.fromisoformat(start).timestamp())
         last = int(datetime.fromisoformat(end).timestamp())
         # co rem files the user's own mail under the person it went to, so the
         # listing carries To/Cc, fetched with From in one call per message.
         page = self._get_service().users().messages().list(
-            userId='me', q=f"after:{first} before:{last}", maxResults=max_results).execute(num_retries=3)
+            userId='me', q=f"after:{first} before:{last}{where}", maxResults=max_results).execute(num_retries=3)
         self._last_message_page = page
         # REM bisects every full window to avoid losing mail at the provider's
         # cap. Fetching 200 headers here only to throw them away and fetch them

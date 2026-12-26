@@ -133,9 +133,9 @@ def handle_gmail_inbox(last: int | None = None, unread: bool = False,
     `last=None` is 10 without a window and the whole window with one (#4048).
     """
     gmail = _gmail()
-    if since:
+    if since or until:
         try:
-            emails = numbered_window(gmail, since, until, last)
+            emails = numbered_window(gmail, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
             console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None

@@ -1857,6 +1857,24 @@ class TestReplyGoesWhereTheSenderAsked:
         assert message["To"] == "client@example.com"
 
 
+def test_list_between_covers_the_whole_mailbox_unless_asked_for_the_inbox():
+    """co rem reads sent and archived mail through it; co gmail inbox --since must not."""
+    from connectonion.useful_tools.gmail import Gmail
+    gmail = Gmail.__new__(Gmail)
+    service = MagicMock()
+    service.users().messages().list().execute.return_value = {}
+    gmail._get_service = lambda: service
+    window = ("2026-09-01T00:00:00+00:00", "2026-09-20T00:00:00+00:00")
+
+    asked = []
+    for where in ({}, {"inbox": True}, {"inbox": True, "unread": True}):
+        gmail.list_between(*window, **where)
+        asked.append(service.users().messages().list.call_args.kwargs["q"])
+
+    whole = "after:1788220800 before:1789862400"
+    assert asked == [whole, f"{whole} in:inbox", f"{whole} in:inbox is:unread"]
+
+
 def test_list_between_fetches_each_message_once_with_its_recipients_and_retries():
     """co rem's map lists every message in the window with its recipients. It
     fetched each message twice (From, then To/Cc): 2,600 calls on a 90-day map,

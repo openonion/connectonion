@@ -274,3 +274,30 @@ def test_a_numbered_listing_with_a_count_is_capped_not_refused():
     rows = numbered_window(DenseMailbox(), "2026-01-01", "2026-12-22", 20)
 
     assert len(rows) == 20
+
+
+def test_until_alone_is_the_newest_before_it(capsys):
+    # `--until 2026-12-01` was ignored: the listing showed today's mail.
+    until = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    box = DenseMailbox()
+
+    rows = window_listing(box, None, until.isoformat(), last=CHUNK + 50)
+
+    expected = box.expected(until - timedelta(days=7), until)
+    assert [row["id"] for row in rows] == [row["id"] for row in expected[-(CHUNK + 50):]]
+    assert capsys.readouterr().err == ""
+
+
+def test_until_alone_does_not_walk_an_empty_mailbox_week_by_week():
+    box = FakeMailbox(per_call=0)
+
+    assert window_listing(box, None, "2026-12-01", last=10) == [] and len(box.calls) == 1
+
+
+def test_what_the_caller_filters_on_reaches_a_provider_without_the_newest_flag():
+    class Filtered(FakeMailbox):
+        def list_between(self, start, end, max_results, *, unread):
+            assert unread is True
+            return super().list_between(start, end, max_results)
+
+    assert len(window_listing(Filtered(), "2d", None, unread=True)) == 2
