@@ -1,4 +1,4 @@
-"""The owner's Today order, shared by the snapshot and the night's draft budget."""
+"""The owner's Today order, shared by the snapshot and the night's draft budget. """
 
 import copy
 import hashlib
