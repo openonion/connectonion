@@ -115,6 +115,16 @@ class ActiveSessionRegistry:
 
         return len(to_remove)
 
+    def waiting(self, session_id: str) -> bool:
+        """Whether its turn is stopped at a question that its owner has not answered."""
+        session = self.get(session_id)
+        return bool(session and session.status == 'running' and _asks_the_owner(session.io))
+
+    def live(self) -> list[ActiveSession]:
+        """Every session in memory: running, or done and still open."""
+        with self._lock:
+            return list(self._sessions.values())
+
     def list_active(self) -> list[str]:
         """List session IDs of running sessions."""
         with self._lock:
