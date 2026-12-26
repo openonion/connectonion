@@ -25,6 +25,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from .files import human
+
 FORMAT = "co-handoff/3"  # /2 carried decided/rejected/references and a clipped excerpt
 BEGIN = "----- BEGIN CO HANDOFF BUNDLE -----"
 END = "----- END CO HANDOFF BUNDLE -----"
@@ -166,7 +168,7 @@ def _turn(exchange: dict) -> dict:
 def assemble(*, handoff_id: str, sender: str, to: str, what: str, source: dict, code: list[dict],
              top: Top, exchanges: list[dict], titles: dict[str, str] = None,
              sender_name: str = "", keep: list[str] = (), lang: str = "", keep_names: list[str] = (),
-             names: list[str] = ()) -> dict:
+             names: list[str] = (), files: list[dict] = ()) -> dict:
     """`names` are people's names found besides co rem's (the private-sentence pass, #2500)."""
     said = [_turn(e) for e in exchanges]
     whole = json.dumps([top.model_dump(), said], ensure_ascii=False)
@@ -184,10 +186,16 @@ def assemble(*, handoff_id: str, sender: str, to: str, what: str, source: dict, 
         "asked": what,
         **_masked(top.model_dump(), emails, names),
         "code": code,
+        **({"files": files} if files else {}),   # {name, size, sha256}: accept checks the bytes against it
         "conversation": _masked(said, emails, names),
         "masked": {"emails": len(emails), "phones": len(phones), "names": len(names)},
         "ai_quoted": True,   # 1.9.2b21: "ai" is the AI's own text, not a summary of it
     }
+    if files:
+        # In the report itself, which the web page, the brief and every co's accept already show: a recipient
+        # whose co predates files, or who only reads the page, still learns that there are some.
+        named = ", ".join(f"{f['name']} ({human(f['size'])})" for f in files)
+        bundle["discussed"] = [*bundle["discussed"], WORDS[language(bundle)]["comes"].format(files=named)]
     # Each #N the handoff mentions, named from what the session itself read; numbers alone mean nothing.
     mentioned = dict.fromkeys(re.findall(r"#(\d{1,6})\b", json.dumps(bundle, ensure_ascii=False)))
     bundle["mentioned"] = {n: (titles or {})[n] for n in mentioned if n in (titles or {})}
@@ -215,6 +223,15 @@ CREDENTIAL_PATTERNS = {
     "JWT": r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     "secret assignment": r"(?i)\b[A-Z0-9_]*(?:api[_-]?key|secret|token|password|passwd)[A-Z0-9_]*\\*['\"]?\s*[:=]\s*\\*['\"]?[A-Za-z0-9_\-/+=.]{16,}",
 }
+
+
+# How git writes a binary file in a patch: base85, where "sk-" and sixteen letters turn up by chance in
+# about three 50 MB files out of ten. No pattern can read a file through it; all a match does is refuse.
+GIT_BINARY = re.compile(r"^GIT binary patch\n(?:(?:literal|delta) \d+\n(?:[A-Za-z]\S+\n)*\n)+", re.M)
+
+
+def without_binary(patch: str) -> str:
+    return GIT_BINARY.sub("GIT binary patch\n", patch)
 
 
 def find_credentials(bundle: dict, known_secrets: list[str] = ()) -> list[str]:
@@ -409,7 +426,9 @@ WORDS = {   # the mail in the language the sender wrote in, in their own voice (
            "view": "See the context I'm passing you",
            "how": "Or carry on straight away: open a new conversation in Codex or Claude Code and paste the line "
                   "below. My session continues there{code}. Nothing runs until you paste it.",
-           "code": ", with the code",
+           "code": ", with the code", "files": ", with the files", "both": ", with the code and files",
+           "comes": "Files that come with this: {files}. co handoff accept saves them and says where; if it does not, "
+                    "update co and accept again.",
            "select": "Triple-click the line to select it, then copy it (Cmd+C on a Mac, Ctrl+C elsewhere).",
            "sign": "Thanks,\n{name}",
            "footer": "Sent with ConnectOnion (open source).", "guide": "What's this?",
@@ -420,7 +439,8 @@ WORDS = {   # the mail in the language the sender wrote in, in their own voice (
            "view": "看看我交给你的上下文",
            "how": "如果想直接接着做：在 Codex 或 Claude Code 里新开一个对话，粘贴下面这一行，我的会话{code}会在那里接着进行。"
                   "粘贴之前，什么都不会运行。",
-           "code": "和代码",
+           "code": "和代码", "files": "和文件", "both": "、代码和文件",
+           "comes": "一起交给你的文件：{files}。co handoff accept 会保存它们并说明位置；如果没有说，请更新 co 后再 accept 一次。",
            "select": "在这一行上连点三下即可选中，然后复制（Mac 按 Cmd+C，其他电脑按 Ctrl+C）。",
            "sign": "谢谢！\n{name}",
            "footer": "通过 ConnectOnion（开源）发送。", "guide": "这是什么？",
@@ -475,7 +495,8 @@ def notice(bundle: dict, prompt: str, viewer: str = "", carry_bundle: bool = Fal
     subject = words["subject"].format(title=_one_line(bundle["title"], 60))
     sign = words["sign"].format(name=name) if name != SOMEONE[language(bundle)] else words["sign"].split("\n")[0]
     travels = any("sha256" in (code.get("patch") or {}) for code in bundle.get("code") or [])
-    how = words["how"].format(name=name, code=words["code"] if travels else "")
+    comes = ("both" if travels else "files") if bundle.get("files") else "code" if travels else ""
+    how = words["how"].format(name=name, code=words[comes] if comes else "")
     view = words["view"].format(name=name)
     text = (f"{said}\n\n" + (f"{view}: {viewer}\n\n" if viewer else "") + f"{how}\n\n"
             f"{words['select']}\n\n{prompt.strip()}\n\n{sign}\n\n"
@@ -581,7 +602,10 @@ def code_text(bundle: dict) -> str:
     lines = []
     for code in places:
         travels = "sha256" in (code.get("patch") or {})
+        too_large = "too_large" in (code.get("patch") or {})
         pushed = ("only read in this session, nothing changed there" if code.get("read_only") else
+                  "too large to travel, so it did not come: ask the sender to push it or send the file you need" if too_large and not code["pushed"] else
+                  "pushed; what was not committed was too large to travel: ask the sender to push it or send the file you need" if too_large else
                   "pushed" if code["pushed"] and not travels else
                   "pushed; what was not committed goes with this handoff" if code["pushed"] else
                   "not pushed; it goes with this handoff and accept rebuilds it" if travels else
