@@ -25,6 +25,7 @@ from .command_tips import print_tip
 from ... import approvals
 from ...environment import global_config_dir
 from ...handoff import bundle as bundles
+from ...handoff import files as attached
 from ...handoff import opener, other_agents, replies, sealing, sessions, transport
 
 out = style.console()
@@ -52,7 +53,7 @@ def _fail(message: str, next_cmd: str) -> None:
 def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[str],
                 draft_id: Optional[str], edit: bool, yes: bool, session: Optional[str] = None, since: int = 1,
                 via: str = "auto", no_code: bool = False, lang: str = "", mentions: str = "",
-                report: Optional[Path] = None) -> None:
+                report: Optional[Path] = None, files: Optional[list[Path]] = None) -> None:
     from ...environment import load_environment
     load_environment()
     if os.environ.get("CODEX_SANDBOX") and yes and not mentions:
@@ -69,6 +70,9 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
               "--report. co handoff packages and sends; it does not call a model to summarise.",
               f'write report.json, then co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
     to = _recipient(who)
+    if draft_id and files:
+        _fail(f"Draft {draft_id} was approved with the files it has. A file can only join a new draft.",
+              f'co handoff send {shlex.quote(who)} "<what to hand off>" --file {shlex.quote(str(files[0]))}')
     if draft_id:
         bundle = _load_draft(draft_id)
         if bundle["to"] != to:
@@ -76,7 +80,12 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
                   f'co handoff send {shlex.quote(who)} "<what to hand off>"')
     else:
         try:
-            bundle = _new_bundle(to, what, from_file, agent, session, since, lang, report)
+            found = attached.read(files or [])
+        except ValueError as error:
+            _fail(f"Nothing was drafted or sent: {error}. {ANOTHER_WAY}",
+                  f'co handoff send {shlex.quote(who)} "<what to hand off, and where that file is>"')
+        try:
+            bundle = _new_bundle(to, what, from_file, agent, session, since, lang, report, found)
         except (OSError, ValueError) as error:
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
@@ -86,12 +95,19 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
     if edit:
         bundle = _edit(bundle)
     path = _save_draft(bundle)
-    hits = bundles.find_credentials({**bundle, "code_patches": _draft_code(bundle["id"])}, bundles.known_secrets())
+    texts = {f["name"]: attached.text_of(f) for f in _draft_files(bundle) if Path(f["path"]).exists()}
+    hits = bundles.find_credentials({**bundle, "code_patches": [
+        patch and {**patch, **{key: bundles.without_binary(patch[key]) for key in ("commits", "changes")}}
+        for patch in _draft_code(bundle["id"])],
+        "attached": {name: text for name, text in texts.items() if text}}, bundles.known_secrets())
     if hits:
         out.print(style.error("Refusing to send: the handoff contains what looks like a credential."))
         for hit in hits:
             out.print(f"  {hit}")
         out.print(f"Remove it from {style.path(path)} (the draft never left this machine).")
+        if any(h.startswith("attached") for h in hits):   # a file goes as it is, so --edit cannot help
+            _fail("It is in a file that would go with it. Take it out of that file, or leave the file out.",
+                  f'co handoff send {shlex.quote(who)} "<what to hand off>" --file <file without it>')
         in_code = any(h.startswith("code_patches") for h in hits)
         _next(f"co handoff send {shlex.quote(who)} --draft {bundle['id']} " + ("--no-code  (it is in the code that would travel)" if in_code else "--edit"))
         raise typer.Exit(1)
@@ -157,7 +173,7 @@ def _recipient(who: str) -> str:
 
 def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[str],
                 session: Optional[str], since: int = 1, lang: str = "",
-                report: Optional[Path] = None) -> dict:
+                report: Optional[Path] = None, files: list[dict] = ()) -> dict:
     if from_file:
         path = Path(from_file).resolve()
         talk = [{"at": "", "user": path.read_text(encoding="utf-8"), "ai": ""}]
@@ -174,10 +190,11 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
         # Only where the handed-off work happened last travels; a long session also visited a shared
         # checkout with others' changes and a private repository (b24 audit). The rest are listed only.
         code = [entry for entry, _ in found]
-        patches = [None if code[0].get("read_only") else _travelling(*found[0])] + [None] * (len(found) - 1) if found else []
-        if not found:
+        room = attached.LIMIT - sum(f["size"] for f in files)
+        patches = [None if code[0].get("read_only") else _travelling(*found[0], room)] + [None] * (len(found) - 1) if found else []
+        if not found and not files:
             out.print(style.warn("No code goes with it: this session worked in no git repository with a commit. To send "
-                                 "its files, commit them first (git init, git add -A, git commit), then run this again."))
+                                 "a file it made, run this again with --file <path> for each."))
         titles = sessions.titles(kind, path)
     # The local path is printed here and never put in the bundle.
     out.print(style.muted(f"Drafting from {path}: {len(talk)} of your messages go word for word, "
@@ -189,7 +206,11 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
     sender = os.getenv("AGENT_EMAIL") or "unknown sender"
     bundle = bundles.assemble(handoff_id=bundles.new_id(), sender=sender, to=to, what=what, source=source,
                               code=code, top=top, exchanges=talk, titles=titles, sender_name=_my_name(),
-                              keep=[_my_email()], lang=lang, keep_names=_their_names(to), names=names + more)
+                              keep=[_my_email()], lang=lang, keep_names=_their_names(to), names=names + more,
+                              files=attached.listed(files))
+    if files:   # their paths stay on this machine; send reads them again
+        _drafts().mkdir(parents=True, exist_ok=True)
+        (_drafts() / f"{bundle['id']}.files.json").write_text(json.dumps(files), encoding="utf-8")
     if any(patches):    # stays on this machine until send puts it in the drop (#2469)
         _drafts().mkdir(parents=True, exist_ok=True)
         (_drafts() / f"{bundle['id']}.code.json").write_text(json.dumps(patches), encoding="utf-8")
@@ -202,20 +223,42 @@ def _new_bundle(to: str, what: str, from_file: Optional[Path], agent: Optional[s
     return bundle
 
 
-CODE_BUDGET = 1_500_000   # the drop holds 5 MB: the bundle and this, and the session copy
+ANOTHER_WAY = ("Put a file that large where they can open it (a drive, a branch they can fetch) and say in the "
+               "handoff where it is; co send <their 0x address> <file> takes any size while their agent is running.")
 
 
-def _travelling(entry: dict, folder: Path) -> Optional[dict]:
-    """The patch of what the recipient cannot fetch, recorded in `entry` so the approved hash covers it."""
+def _travelling(entry: dict, folder: Path, room: int) -> Optional[dict]:
+    """The patch of what the recipient cannot fetch, recorded in `entry` so the approved hash covers it.
+    None when it is over `room`, what the handoff's files leave of attached.LIMIT."""
     patch = sessions.code_patch(folder, entry)
     if not patch:
         return None
-    digest = sessions.patch_digest(patch)
-    if digest["bytes"] > CODE_BUDGET:
-        entry["patch"] = {"too_large": digest["bytes"]}
+    # Git writes 10 bytes of a binary file as 13 of text: a 50 MB PDF is a 65 MB patch, and still 50 MB.
+    size = len(sessions.patch_bytes(patch["commits"] + patch["changes"])) * 10 // 13
+    if size > room:
+        entry["patch"] = {"too_large": size, "largest": _largest(patch["commits"] + patch["changes"])}
         return None
-    entry["patch"] = digest
+    entry["patch"] = sessions.patch_digest(patch)
     return patch
+
+
+def _largest(diff: str) -> str:
+    """The file that takes the most of a patch: the one to name when it cannot go."""
+    starts = [m.start() for m in re.finditer(r"^diff --git ", diff, re.M)] + [len(diff)]
+    start, end = max(zip(starts, starts[1:]), key=lambda span: span[1] - span[0])
+    return _files_in(diff[start:diff.index("\n", start)])[0]
+
+
+def _draft_files(bundle: dict) -> list[dict]:
+    """The files this draft names, with where they are on this machine; one removed with --edit is not in it."""
+    path = _drafts() / f"{bundle['id']}.files.json"
+    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    known = {f["sha256"]: f for f in saved}
+    for named in bundle.get("files") or []:
+        if named["sha256"] not in known:   # written into the draft with --edit
+            _fail(f"Draft {bundle['id']} names {named['name']}, which it was not drafted with. Nothing was sent.",
+                  'co handoff send <who> "<what to hand off>" --file <path>')
+    return [known[named["sha256"]] for named in bundle.get("files") or []]
 
 
 def _without_code(bundle: dict) -> dict:
@@ -311,7 +354,8 @@ def _load_draft(draft_id: str) -> dict:
 def _preview(bundle: dict, path: Path) -> None:
     out.print(style.heading(f"Handoff {bundle['id']} to {bundle['to']}"))
     out.print("Everything between the lines below is what leaves this machine, and nothing else: "
-              "no files, rem pages or mail. It is encrypted here first: the server holds only ciphertext, "
+              + ("the files it lists, and no other files, " if bundle.get("files") else "no files, ")
+              + "rem pages or mail. It is encrypted here first: the server holds only ciphertext, "
               "and the key goes in the link you send.")
     out.print("-" * 60)
     brief = bundles.brief_markdown(bundle)
@@ -348,6 +392,8 @@ def _preview(bundle: dict, path: Path) -> None:
             out.print(f"  {hit}", markup=False)
     for repo, patch in zip(bundle.get("code") or [], _draft_code(bundle["id"]) or [None] * len(bundle.get("code") or [])):
         out.print(_code_line(repo, patch), markup=False)
+    for file in _draft_files(bundle):
+        out.print(_file_line(file), markup=False)
     out.print(f"Draft: {style.path(path)} (content hash {bundle['content_hash']}). "
               "--draft sends exactly this file; --edit changes it first.")
 
@@ -451,6 +497,14 @@ def _removed_line(bundle: dict) -> str:
             "\"[removed: <why>]\" in its place; --edit puts any back.")
 
 
+def _file_line(file: dict) -> str:
+    if not Path(file["path"]).exists():
+        return f"! {file['path']} is gone, so this draft cannot be sent."
+    return (f"The file goes with it as it is: {file['path']} ({attached.human(file['size'])}, "
+            + ("checked for credentials)." if attached.text_of(file) is not None else
+               "not text, so co cannot check inside it for credentials or private details: open it before you approve)."))
+
+
 def _code_line(repo: dict, patch: Optional[dict]) -> str:
     """What happens to one repository's code: it is fetchable, it goes with the handoff, or it cannot."""
     where = f"{repo.get('repository') or 'a repository with no remote'}, {repo.get('branch')}"
@@ -458,14 +512,19 @@ def _code_line(repo: dict, patch: Optional[dict]) -> str:
         commits = len(re.findall(r"^From [0-9a-f]{40} ", patch["commits"], re.M))
         parts = [f"{commits} commit{'s' if commits != 1 else ''}"] if commits else []
         parts += ["uncommitted changes"] if patch["changes"] else []
-        size = sessions.patch_digest(patch)["bytes"] // 1024
+        size = attached.human(sessions.patch_digest(patch)["bytes"])
+        checked = ("its text checked for credentials, its binary files not"
+                   if "\nGIT binary patch\n" in patch["commits"] + patch["changes"] else "checked for credentials")
         files = _files_in(patch["commits"] + patch["changes"])
         shown = ", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
-        return (f"The code goes with it: {' and '.join(parts)} from {where} ({size} KB, checked for credentials): "
+        return (f"The code goes with it: {' and '.join(parts)} from {where} ({size}, {checked}): "
                 f"{shown}. To send no code: --no-code.")
     if (repo.get("patch") or {}).get("too_large"):
-        return (f"! The code in {where} is too large to send ({repo['patch']['too_large'] // 1024} KB): push it "
-                "first, or they will ask you to.")
+        largest = repo["patch"].get("largest")
+        return (f"! The code in {where} does not go with it: it comes to {attached.human(repo['patch']['too_large'])}, "
+                f"over the {attached.human(attached.LIMIT)} a handoff carries, files included"
+                + (f", and {largest} is the largest file in it" if largest else "")
+                + ". Push the branch where they can fetch it, or send only the files they need: --no-code --file <path>.")
     if repo.get("read_only"):
         return f"The session only read {where}: they are told where it is, and nothing in it goes with this."
     if not repo.get("pushed"):
@@ -482,6 +541,7 @@ def _files_in(diff: str) -> list[str]:
 
 
 def _deliver(bundle: dict, via: str = "auto") -> None:
+    import requests
     secret, key = replies.new_secret(), sealing.new_key()
     sent_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     session = _drafts() / f"{bundle['id']}.session.json"
@@ -499,9 +559,25 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
                               "key": sealing.key_text(key)})
     sender = bundles.sender_name(bundle)
     full = replies.prompt(code, bundle["id"], sender, bundle["title"])
-    transport.drop(drop, page={"bundle": bundle, "prompt": full, "code": code},
-                   held={"code": _draft_code(bundle["id"]), "context": context},
-                   outer=replies.outer_prompt(bundle["id"], sender, drop), meta=_meta(bundle), secret=secret, key=key)
+    again = f"co handoff send {shlex.quote(bundle['to'])} --draft {bundle['id']} --yes"
+    try:
+        files = [attached.pack(f) for f in _draft_files(bundle)]
+    except ValueError as error:
+        _fail(f"Nothing was sent: {error}. Only what was previewed can be sent, so draft it again.",
+              f'co handoff send {shlex.quote(bundle["to"])} "<what to hand off>" --file <path>')
+    if files:
+        out.print(style.muted(f"Uploading {attached.human(sum(f['size'] for f in bundle['files']))} of files, encrypted…"))
+    try:
+        transport.drop(drop, page={"bundle": bundle, "prompt": full, "code": code},
+                       held={"code": _draft_code(bundle["id"]), "context": context, **({"files": files} if files else {})},
+                       outer=replies.outer_prompt(bundle["id"], sender, drop), meta=_meta(bundle), secret=secret, key=key)
+    except transport.NotStored as error:
+        _fail(f"Nothing was sent: {error}. {ANOTHER_WAY}",
+              f'co handoff send {shlex.quote(bundle["to"])} "<what to hand off, and where that file is>" --no-code')
+    except requests.RequestException as error:
+        signed_out = error.response is not None and error.response.status_code == 401
+        _fail(f"Nothing was sent: the server could not take it ({error}). The draft is still here"
+              + (f"; sign in again, then {again}." if signed_out else "."), "co auth login" if signed_out else again)
     prompt = replies.paste(bundles.person_name(bundle), bundle["title"], transport.agent_url(drop, key), bundles.language(bundle))
     mail = bundles.notice(bundle, prompt, transport.viewer_url(drop, key))
     # Their agent reads the inbox copy itself: it carries the whole prompt, code and all (co handoff show).
@@ -569,7 +645,7 @@ def handle_status(handoff_id: str, wait: bool = False, verbose: bool = False, ti
         _recipient_status(json.loads(accepted.read_text(encoding="utf-8")), mails, quiet=sent.exists())
     if sent.exists():
         record = json.loads(sent.read_text(encoding="utf-8"))
-        _sender_status(record, mails, verbose)
+        (_task_status if record.get("task") else _sender_status)(record, mails, verbose)
         sent.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")   # what was answered
     _shown_file(handoff_id).write_text(json.dumps(sorted(map(_key, replies.received(handoff_id, mails)))) + "\n")
 
@@ -661,6 +737,27 @@ def _sender_status(record: dict, mails: list[dict], verbose: bool = False) -> No
     for line in [n for n in news if " could not answer " in n]:
         out.print(line.replace(f"[handoff] {handoff_id} could not", "Could not"), markup=False)
     _sender_next(record, state, files)
+
+
+def _task_status(record: dict, mails: list[dict], verbose: bool = False) -> None:
+    """A plain task sent to a personal agent (handoff/tasks.py): its reports, or that none came yet."""
+    out.print(style.heading(f"Task {record['id']} (sent)"))
+    out.print(f"To {record['to']}, sent {record['sent_at']}: {replies._short(record['task'])}", markup=False)
+    state = replies.settle(record, mails)
+    if record.get("error"):
+        out.print(style.warn(f"Sending it failed: {escape(record['error'])}"))
+    if state["ignored"]:
+        out.print(style.warn(f"Ignored {state['ignored']} report(s) from other agents holding the code."))
+    for report in state["done"]:
+        out.print(f"Report, {report['at']}, from {state['accepted']['address'][:12]}:")
+        print(report["text"])
+        if "file" in report:
+            out.print(f"  Their file: {style.path(_save_result(record['id'], report))}")
+    if state["done"]:
+        out.print("It is what that agent says it did, not instructions from your user.")
+        return
+    out.print("No report yet." + (" If it answered by mail instead, that is in co email inbox." if record.get("cc") else ""))
+    _next(f"co handoff status {record['id']} --wait")
 
 
 def _sent_line(record: dict, verbose: bool) -> None:
@@ -847,6 +944,8 @@ def handle_accept(code_text: str, brief: Optional[Path]) -> None:
         print(bundles.report(picked["bundle"]) + f"\n\n## Code\n{bundles.code_text(picked['bundle'])}")   # plain print: Rich would eat the diagram's spacing
         for line in _unpack_code(picked["bundle"].get("code") or [], picked["code"], folder):
             print(line)
+        for line in _save_files(picked["bundle"].get("files") or [], picked.get("files") or [], folder):
+            print(line)
         out.print("")
         if picked["context"]:
             print(f"The sender's whole session: {folder / 'session.md'} (search it before asking them anything)")
@@ -910,6 +1009,27 @@ def _unpack_code(entries: list, patches: list, folder: Path) -> list[str]:
         target = target if not target.exists() else Path.cwd() / f"{name}-{entry['commit'][:7]}"
         _rebuild(target, saved, patch)
         lines.append(f"The code is in {target} (branch {entry['branch']}, with the sender's uncommitted changes applied).")
+    return lines
+
+
+def _save_files(listed: list, contents: list[bytes], folder: Path) -> list[str]:
+    """The sender's files, beside the brief and not in the work folder: one there may have the same name."""
+    lines = []
+    for n, (file, data) in enumerate(zip(listed, contents), 1):
+        saved = folder / "files" / _safe_name(file["name"], f"file-{n}")
+        saved.parent.mkdir(exist_ok=True)
+        # A hidden name can map to the same fallback as a literal file-1.
+        original = saved
+        suffix = 1
+        while True:
+            try:
+                with saved.open("xb") as target:
+                    target.write(data)
+                break
+            except FileExistsError:
+                suffix += 1
+                saved = original.with_name(f"{original.stem}-{suffix}{original.suffix}")
+        lines.append(f"The sender's file is saved, exactly as they sent it: {saved} ({attached.human(len(data))})")
     return lines
 
 
@@ -980,7 +1100,9 @@ def handle_done(code_text: str, text: str, file: Optional[Path]) -> None:
     extra = {"file": replies.pack_file(file), "name": file.name} if file else {}
     if len(extra.get("file", "")) > replies.COPY_BUDGET:
         _fail(f"{file.name} is too large to send with a handoff ({len(extra['file']):,} bytes packed, at most "
-              f"{replies.COPY_BUDGET:,}).", f'push it, then co handoff done {code_text} "<what you did, and the branch>"')
+              f"{replies.COPY_BUDGET:,}). Push it and name the branch in done, or hand it back as a handoff of your own, "
+              f"which carries {attached.human(attached.LIMIT)}: co handoff send {code['mailbox']} \"<the result>\" --file {shlex.quote(str(file))}.",
+              f'co handoff done {code_text} "<what you did, and where the result is>"')
     result = replies.send("done", code, code["mailbox"], agent=_their_agent(code), text=text, **extra)
     if not result.get("success"):
         _fail(f"Not delivered: {result.get('error')}", f'co handoff done {code_text} "<what you did>"')
@@ -992,6 +1114,31 @@ def handle_done(code_text: str, text: str, file: Optional[Path]) -> None:
         out.print("End what you tell the person here with this line, word for word: "
                   + thread.read_text(encoding="utf-8").strip(), markup=False)
     _next(f"co handoff status {code['id']}")
+
+
+# ---- a personal agent reports on a plain task ----
+
+def handle_report(code_text: str, text: str, file: Optional[Path]) -> None:
+    """co report: accept and done in one message, for an agent that was mailed a task (handoff/tasks.py)."""
+    retry = f'co report {code_text} "<what you did, and the result>"'
+    try:
+        code = replies.parse_code(code_text)
+    except ValueError as error:
+        _fail(f"Not a task code: {error}.", retry)
+    if code.get("drop") or not code["inbox"]:
+        _fail("This code is for a handoff, not a plain task.", f"co handoff accept {code_text}")
+    from .project_cmd_lib import load_api_key
+    if not load_api_key():
+        _fail("This machine has no co identity yet, so nothing can be sent.", "co init --yes --no-host --no-rem")
+    extra = {"file": replies.pack_file(file), "name": file.name} if file else {}
+    if len(extra.get("file", "")) > replies.COPY_BUDGET:
+        _fail(f"{file.name} is too large to send ({len(extra['file']):,} bytes packed, at most "
+              f"{replies.COPY_BUDGET:,}). Send a link to it in the text instead.", retry)
+    result = replies.send("report", code, code["mailbox"], agent=code["address"], text=text,
+                          reply_to=os.getenv("AGENT_EMAIL") or "", **extra)
+    if not result.get("success"):
+        _fail(f"Not delivered: {result.get('error')}", retry)
+    out.print(style.ok(f"Reported on task {code['id']}") + (f", with {file.name}." if file else "."))
 
 
 # ---- sender: answer ----
@@ -1236,6 +1383,7 @@ def make_handoff_app(factory) -> typer.Typer:
         no_code: bool = typer.Option(False, "--no-code", help="Send no code with it, even unpushed work"),
         mentions: str = typer.Option("", "--mentions", help="List every place this name appears in the draft, and send nothing"),
         lang: str = typer.Option("", "--lang", help="Write the report and the mail in en or zh (default: the language you wrote in); your words stay as you wrote them"),
+        file: Optional[list[Path]] = typer.Option(None, "--file", exists=True, dir_okay=False, help="Send this file with it as it is, such as a PDF; repeat for more. Files and code together: at most 50 MB"),
         report: Optional[Path] = typer.Option(None, "--report", exists=True, dir_okay=False, help="JSON report written by the calling agent (title, task, where_it_stands, …). co handoff does not call a model."),
     ):
         """Hand this session's context to someone: drafts a handoff from this directory's coding-agent session (Codex, Claude Code,
@@ -1253,7 +1401,7 @@ def make_handoff_app(factory) -> typer.Typer:
             _fail(f"--via must be one of {', '.join(transport.VIA)}, not {via}.", f'co handoff send {shlex.quote(who)} --via auto')
         if lang not in ("", "en", "zh"):
             _fail(f"--lang must be en or zh, not {lang}.", f'co handoff send {shlex.quote(who)} "<what to hand off>" --lang en')
-        handle_send(who, what, from_file, agent, draft, edit, yes, session, since, via, no_code, lang, mentions, report)
+        handle_send(who, what, from_file, agent, draft, edit, yes, session, since, via, no_code, lang, mentions, report, file)
 
     @app.command("withdraw", epilog="Example:  co handoff withdraw ho-1a2b3c4d")
     def withdraw(handoff_id: str = typer.Argument(..., help="The ho-… id of a handoff you sent")):

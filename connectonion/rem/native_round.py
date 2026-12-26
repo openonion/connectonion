@@ -511,7 +511,8 @@ def shares_in_words(shares, whose="tonight's"):
 
 def _task(handler, task, cursor, *, stage, record="", number=0, operation=""):
     phases = {"sessions": "sessions-summary", "same-person": "same-person", "translate": "daily-translation",
-              "draft": "reply-draft", "tag": "tag", "tag-node": "tag", "policy": "policy"}
+              "draft": "reply-draft", "tag": "tag", "tag-node": "tag", "policy": "policy",
+              "answers": "answers"}
     return {"handler": handler, "task": task, "stage": stage, "record": record, "round": number,
             "operation": operation or handler,
             "phase": "sync" if operation == "batch" else phases.get(handler, cursor["phase"])}
@@ -662,7 +663,8 @@ def prepare_task(root, cursor, config, directory):
             return task
         return {"stop": "overnight light-only window (01:00-02:40): no bounded light tasks waiting; long work resumes next night"}
     task = (_closing_translation(root, cursor, config, directory) or _closing_tags(root, cursor, config, directory)
-            or prepare_tag_node(root, cursor, config, directory) or prepare_policy(root, cursor, config, directory))
+            or prepare_tag_node(root, cursor, config, directory) or prepare_policy(root, cursor, config, directory)
+            or prepare_answers(root, cursor, config, directory))
     if task:
         return task
     from .night import listing
@@ -772,12 +774,13 @@ def _between_portions(root, cursor, config, directory):
     `portions` counts the breaks begun; whoever runs whole rounds starts the round's
     one deepen slot once the first has been served (`schedule.early_depth`)."""
     if "between" not in cursor:
-        cursor["between"] = ["sessions", "abstract", "tag", "tag-node", "policy"]
+        cursor["between"] = ["sessions", "abstract", "tag", "tag-node", "policy", "answers"]
         cursor["portions"] = cursor.get("portions", 0) + 1
     while cursor["between"]:
         name = cursor["between"][0]
         step = {"sessions": _summary_turn, "abstract": prepare_abstract,
-                "tag": _tag_turn, "tag-node": prepare_tag_node, "policy": prepare_policy}[name]
+                "tag": _tag_turn, "tag-node": prepare_tag_node, "policy": prepare_policy,
+                "answers": prepare_answers}[name]
         task = step(root, cursor, config, directory)
         # Tag takes its share in this break and stays first until the share is spent (`_tag_turn`).
         if not (task and name == "tag"):
@@ -954,6 +957,16 @@ def prepare_policy(root, cursor, config, directory):
     attempted += records
     task = policy_stage.prepare(root, records, directory=directory, native=True)
     return _task("policy", task, cursor, stage="policy")
+
+
+def prepare_answers(root, cursor, config, directory):
+    """One turn a round over what the owner answered his agents (#4163), or None: he answered nothing new."""
+    from . import answers
+    rows = [] if cursor.get("answers_offered") else answers.waiting(root)
+    if not rows:
+        return None
+    cursor["answers_offered"] = True
+    return _task("answers", answers.prepare(root, rows, directory=directory), cursor, stage="answers")
 
 
 def prepare_tag_node(root, cursor, config, directory):
@@ -1314,6 +1327,9 @@ def check_task(root, task, output):
     if handler == "policy":
         from . import policy_stage
         return policy_stage.promote(root, policy_stage.check(root, prepared, output))
+    if handler == "answers":
+        from . import answers
+        return answers.promote(root, answers.check(root, prepared, output))
     if handler == "tag-node":
         from . import tag_nodes
         return {"changed": tag_nodes.commit(root, prepared, tag_nodes.check(root, prepared, output))}
@@ -1613,6 +1629,8 @@ def advance(root, cursor, task, result):
         cursor["tag_nodes"] = cursor.get("tag_nodes", 0) + len(result.get("changed", []))
     elif operation == "policy":
         cursor["policies"] = cursor.get("policies", 0) + len(result.get("policies", []))
+    elif operation == "answers":
+        cursor["rules"] = cursor.get("rules", 0) + len(result.get("rules", []))
     elif operation == "translate":
         _advance_translation(cursor, task, result)
     cursor["pending"] = None
