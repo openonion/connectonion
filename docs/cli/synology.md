@@ -175,6 +175,15 @@ co syno download /home/docs/report.pdf --to ./Downloads/
 
 ## Transfers and ordinary directories
 
+A profile made with a QuickConnect ID goes through Synology's relay, which works
+from anywhere and is slow. `upload` and `download` first look for the NAS on your
+own network and use it directly when it answers. The result says `"route": "lan"`
+or `"route": "relay"`; for the relay, stderr says why. The saved profile does not
+change. Only the names Synology gives this NAS are tried
+(`192-168-1-2.YOUR_ID.direct.quickconnect.to`), with their certificate verified,
+so the login is never sent to another device. Other commands keep the relay.
+Profiles with your own URL are used as they are.
+
 No overwrite is the default. Choose `--overwrite` or `--skip-existing` explicitly;
 they cannot be combined. Type conflicts always fail. Existing directory targets
 require an explicit merge choice. Recursive uploads/downloads preserve the
