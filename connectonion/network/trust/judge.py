@@ -30,7 +30,7 @@ from pathlib import Path
 
 import yaml
 
-from . import memory, nodes
+from . import examples, memory, nodes
 from .factory import TRUST_LEVELS
 from .fast_rules import parse_policy
 
@@ -64,7 +64,7 @@ _SAID = {
 
 SYSTEM = """You are the Trust Agent. You answer a question another agent would otherwise put to its owner.
 You decide only from what the owner decided, below. You do nothing else, and you run no tools.
-A <policy> is a rule of his. A <decided> is a principle of his or a decision he made before: it shows how he decides.
+A <policy> is a rule of his, or examples of how his rules are meant. A <decided> is a principle of his or a decision he made before: it shows how he decides.
 
 Answer with one JSON object and nothing around it:
 {"answer": "<one of the options, copied exactly, or ask>", "rule": "<the words of the policy, principle or decision that settle it, copied exactly>", "reason": "<one short sentence>"}
@@ -153,7 +153,8 @@ def _entry(entry: dict, said: str) -> str:
     return f"- {entry.get('topic', '')}: {said}"
 
 
-def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, question=None, choices=None) -> list[tuple[str, str]]:
+def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, question=None, choices=None,
+             leave_out: str = None) -> list[tuple[str, str]]:
     """(name, text) of every policy of the owner's that bears on this question.
 
     The three levels that ship say who may connect and nothing about a question, so only a policy he wrote counts.
@@ -172,6 +173,9 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, quest
         body = for_question(notebook, body, question, choices)
         if body.strip():
             found.append(('policy.md', body.strip()))
+        given = examples.shown(notebook, leave_out)
+        if given:
+            found.append(('examples in policy.md', given))
     compiled = nodes.index(notebook)
     for node_id in sorted(_named(compiled, text)[1]):
         held = compiled['nodes'][node_id]
@@ -260,11 +264,12 @@ def _read_answer(said: str, options: list[str], found: list[tuple[str, str]]) ->
 
 
 def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir: Path, notebook: Path | None,
-          who: str = None, level: str = None, call: tuple[str, dict] = None, model=None) -> Verdict:
+          who: str = None, level: str = None, call: tuple[str, dict] = None, leave_out: str = None,
+          model=None) -> Verdict:
     """Yes, no (or one of `options`), or `ask`, with the rule it rests on.
 
     who, level: whoever wants this, when it is not the owner's own agent. call: (tool, arguments), when the question
-    is whether a tool call may run. model(name, text) -> str replaces the provider in tests.
+    is whether a tool call may run. leave_out: the example under test, which the model must not see. model(name, text) -> str replaces the provider in tests.
     """
     if who and level in ('blocked', 'stranger'):
         return Verdict('refused', basis=f'{who} is {"blocked" if level == "blocked" else "not on any trust list"}')
@@ -283,7 +288,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
     if len(options) < 2:   # free text, or "I scanned it": something the owner says or does, not a choice
         return Verdict(ASK, basis='there is nothing to choose between, so only the owner can answer')
     try:
-        found = policies(trust, prompt, notebook, text, question=question, choices=options)
+        found = policies(trust, prompt, notebook, text, question=question, choices=options, leave_out=leave_out)
         room = POLICY_CHARS - sum(len(body) for _, body in found)
         if room < 0:
             return Verdict(ASK, basis='too many policies bear on it to judge them in one go')
