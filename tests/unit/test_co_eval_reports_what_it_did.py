@@ -193,3 +193,28 @@ class TestTheShellSeesIt:
 
         assert "No agent specified" not in result.stdout
         assert "run record" in result.stdout, result.stdout[-300:]
+
+
+@pytest.mark.parametrize("text", ["clip [final]", "a [/x] b"])
+def test_brackets_in_an_eval_stay(tmp_path, monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    import yaml
+    from unittest.mock import MagicMock
+    from connectonion.cli.commands import eval_commands
+
+    agent = MagicMock(current_session={"trace": []})
+    agent.input.return_value = text
+    monkeypatch.setattr(eval_commands, "get_agent_from_file", lambda *args: agent)
+    monkeypatch.setattr(eval_commands, "_judge_with_llm",
+                        lambda *args: eval_commands.JudgeResult(passed=True, analysis=text))
+    evals = tmp_path / ".co" / "evals"
+    evals.mkdir(parents=True)
+    (tmp_path / "agent.py").touch()
+    (evals / "one.yaml").write_text(yaml.safe_dump({"agent": "agent.py", "turns": [
+        {"input": text, "expected": text}, {"input": text}]}), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    eval_commands.handle_eval()
+
+    # Both inputs, the judge's words, the unjudged output, then the table: one expected, two outputs.
+    assert capsys.readouterr().out.count(text) == 7

@@ -194,3 +194,13 @@ def test_every_trust_edit_names_the_file_it_wrote(tmp_path, monkeypatch, explici
     result = CliRunner().invoke(app, ["trust", *command, CALLER, *args])
     assert result.exit_code == 0, result.output
     assert f"Updated: {selected / f'{written}.txt'}" in result.output
+
+
+@pytest.mark.parametrize("text", ["spam [bot]", "a [/x] b"])
+def test_brackets_in_a_reason_or_a_mistyped_address_stay(tmp_path, monkeypatch, text):
+    """Rich reads [bot] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    (tmp_path / ".co").mkdir()
+    monkeypatch.chdir(tmp_path)
+    for args in (["block", CALLER, "--reason", text], ["unblock", text]):
+        result = CliRunner().invoke(app, ["trust", *args], terminal_width=200)
+        assert text in result.output, result.exception
