@@ -204,6 +204,10 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+### amber
+
+The live power price of an Amber Electric customer in Australia, its forecast, and the cheapest hours before a deadline: `co amber now`, `co amber cheapest --hours 3 --before 07:00`. Set `AMBER_API_TOKEN`. See [co amber](amber.md).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
