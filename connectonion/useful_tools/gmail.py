@@ -116,7 +116,7 @@ class Gmail(GmailMailbox):
         self._credential_record = value
 
     def __init__(self, emails_csv: str = "data/emails.csv", contacts_csv: str = "data/contacts.csv",
-                 allow_external_attachments: bool = False):
+                 allow_external_attachments: bool = False, *, send_only: bool = False):
         """Initialize Gmail tool.
 
         Args:
@@ -125,18 +125,18 @@ class Gmail(GmailMailbox):
             allow_external_attachments: Let trusted operator code attach files
                 outside the project. Agent-facing instances should keep the
                 secure default.
+            send_only: Require send access instead of inbox access for direct sends.
 
-        Validates that gmail.readonly scope is authorized.
         Raises ValueError if scope is missing.
         """
-        from .google_scopes import granted_scopes
         self._credentials = resolve_provider_credentials("google")
         scopes = self._credentials.scopes
         if not scopes:
             self._credentials.require_configured()
-        if scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+        required = "gmail.send" if send_only else "gmail.readonly"
+        if scopes and not scopes.intersection({required, "gmail.modify", "https://mail.google.com/"}):
             raise ValueError(
-                "Missing 'gmail.readonly' scope.\n"
+                f"Missing '{required}' scope.\n"
                 f"Current scopes: {scopes}\n"
                 "Please authorize Gmail access:\n"
                 "  co auth google"
@@ -965,15 +965,25 @@ class Gmail(GmailMailbox):
             message.attach(MIMEText(html, "html"))
         else:
             message = MIMEText(body)
-        message['To'] = to
+        message['To'] = self._address_header(to)
         message['Subject'] = subject
 
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
 
         return base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+
+    @staticmethod
+    def _address_header(recipients: str) -> str:
+        """Encode the names only: MIMEText would encode a non-ASCII header whole, addresses included."""
+        from email.utils import formataddr, getaddresses
+
+        if recipients.isascii():
+            return recipients
+        people = [formataddr((name, address)) for name, address in getaddresses([recipients]) if address]
+        return ', '.join(people) or recipients
 
     def send_raw(self, raw_message: str) -> str:
         """Send a message built by compose_raw; return its Gmail message ID."""
@@ -1013,12 +1023,12 @@ class Gmail(GmailMailbox):
                 message = self._multipart_with(body, self._open_attachments(attachments, stack))
         else:
             message = MIMEText(body)
-        message['To'] = recipient
+        message['To'] = self._address_header(recipient)
         message['Subject'] = subject
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
         for name, value in threading.items():
             message[name] = value
         if draft:

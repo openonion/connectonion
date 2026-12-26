@@ -114,6 +114,13 @@ def test_the_planes_are_still_told_when_the_route_lookup_fails(sky, answer, said
     assert f"route lookup failed ({said})" in answer["note"]
 
 
+def test_the_planes_are_still_told_when_the_route_lookup_answers_nothing(sky):
+    sky.answers["routeset"] = httpx.Response(201)  # what adsb.lol sent on 2026-12-26, with its route service down
+    answer = planes("overhead", *HERE)
+    assert answer["planes"][0]["flight"] == "THY24" and answer["planes"][0]["likely_route"] is None
+    assert "every route is unknown" in answer["note"]
+
+
 def test_a_place_name_goes_through_google_maps_or_says_how_to_do_without(sky):
     said = failure("overhead", "Hong Kong Airport")
     assert "GOOGLE_MAPS_API_KEY is missing" in said and "--lat and --lon" in said

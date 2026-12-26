@@ -1,4 +1,9 @@
-"""Resolve the 1.8 browser engine once, before a browser session can charge.
+"""Resolve the browser engine once, before a browser session can charge.
+
+`co browser` with no engine named sends `auto`: the WTF Browser, or system
+Chrome when the WTF Browser cannot start. `wtf` never falls back and `system`
+never charges. Code that opens a browser itself (BrowserAutomation) gets system
+Chrome unless it asks, because nothing there can tell a person the price.
 
 Onionwright installs and verifies the app before launch. Status is read-only.
 """
@@ -9,6 +14,7 @@ import os
 import plistlib
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any, Callable
@@ -30,6 +36,11 @@ ENGINE_SETTING = "CO_BROWSER_ENGINE"
 # Onionwright selects a compatible release from the signed catalogue on each
 # new WTF launch. Older clients do not have latest_revision().
 MIN_ONIONWRIGHT_VERSION = "0.0.19" if sys.platform == "darwin" else "0.0.18"
+# What an interval costs, for the sentences a person reads. The server decides
+# what is charged (oo-api license_api/browser_payg.py holds the same numbers).
+LIST_PRICE = "$0.025"
+LAUNCH_PRICE = "$0.005"
+LAUNCH_PRICE_ENDS = datetime(2027, 6, 1, tzinfo=timezone.utc)
 APPLICATIONS = Path("/Applications")
 APP_NAME = "WTF Browser.app"
 BUNDLE_ID = "ai.openonion.browser"
@@ -41,7 +52,6 @@ class Reason:
     # is which invocations were a standing choice rather than a request.
     WTF_CONFIGURED = "wtf_configured"
     WTF_READY = "wtf_ready"
-    SYSTEM_DEFAULT = "system_default"
     ONION_READY = "onion_ready"
     INVALID_MODE = "invalid_engine_mode"
     ONIONWRIGHT_MISSING = "onionwright_missing"
@@ -83,10 +93,25 @@ def effective_mode(requested: str | None) -> str:
 
     A flag wins in both directions, so `--engine system` is always a way to
     not spend money and needs no file edited.
+
+    Two standing choices keep free Chrome. A saved `auto` was written when
+    `co browser config` described it as "never a paid session unless one is
+    asked for". And in CI nobody reads the price, while the one-time browser
+    download would be repeated by every job.
     """
     if requested is not None:
         return normalize_mode(requested)
-    return configured_mode() or AUTO
+    configured = configured_mode()
+    if configured is not None:
+        return SYSTEM if configured == AUTO else configured
+    return SYSTEM if os.environ.get("CI") else AUTO
+
+
+def price_line(now: datetime | None = None) -> str:
+    """What the WTF Browser costs today, in one phrase."""
+    if (now or datetime.now(timezone.utc)) < LAUNCH_PRICE_ENDS:
+        return f"{LAUNCH_PRICE} per 15 minutes until June 2027, then {LIST_PRICE}"
+    return f"{LIST_PRICE} per 15 minutes"
 
 
 class BrowserEngineError(RuntimeError):
@@ -110,17 +135,8 @@ class Resolution:
 
     @property
     def fallback(self) -> bool:
-        """Whether a paid engine was attempted and could not be used.
-
-        The plain default is not a fallback: since paying became opt-in,
-        `auto` resolves to system Chrome without attempting anything, and
-        calling that a fallback would report a failure that never happened.
-        """
-        return (
-            self.requested == AUTO
-            and self.resolved == SYSTEM
-            and self.reason != Reason.SYSTEM_DEFAULT
-        )
+        """Whether the WTF Browser was tried and system Chrome runs instead."""
+        return self.requested == AUTO and self.resolved == SYSTEM
 
     @property
     def artifact_id(self) -> str | None:
@@ -171,6 +187,7 @@ class Resolution:
             "onionwright_version": self.onionwright_version,
             "artifact_id": self.artifact_id,
             "interval_usd": self.interval_usd,
+            "price": price_line() if self.resolved == ONION else None,
             "executable": self.executable,
         }
 
@@ -205,10 +222,8 @@ def _system(requested: str, reason: str, next_action: str) -> Resolution:
 def _unavailable(requested: str, reason: str, next_action: str) -> Resolution:
     """Report a paid engine that could not be prepared.
 
-    Only an explicit `onion` request reaches this now, and an explicit request
-    never becomes system silently. The `auto` branch is kept because the
-    fallback shape is what makes an added mode safe by default rather than
-    billable by accident.
+    Someone who asked for it by name is told no; the default opens system
+    Chrome and carries the reason, which `co browser` prints.
     """
     if requested == ONION:
         raise BrowserEngineError(reason, next_action)
@@ -236,13 +251,13 @@ def resolve(
 ) -> Resolution:
     """Resolve one immutable engine choice without starting a paid session.
 
-    `system` and `auto` return before importing Onionwright, loading a token,
-    calling the server, or touching the paid cache: the default engine is the
-    installed system Chrome, and money is never spent unless the caller asks
-    for it by name. `onion` runs Onionwright's complete non-billing `prepare`:
-    exact signed manifest, compatibility, download, checksum, extraction, and
-    executable readiness, and fails with a typed error rather than falling back.
-    Only the later `launch()` call is allowed to create and charge a session.
+    `system` returns before importing Onionwright, loading a token, calling the
+    server, or touching the paid cache. `onion` and `auto` run Onionwright's
+    complete non-billing `prepare`: exact signed manifest, balance,
+    compatibility, download, checksum, extraction, and executable readiness.
+    When any of it fails `onion` raises a typed error and `auto` resolves to
+    system Chrome with the reason. Only the later `launch()` call is allowed to
+    create and charge a session.
     """
     if requested not in MODES:
         raise BrowserEngineError(
@@ -255,22 +270,6 @@ def resolve(
             Reason.SYSTEM_REQUESTED,
             "Start Patchright with the installed system Chrome.",
         )
-    if requested == AUTO:
-        # Paying is opt-in. `auto` used to resolve to the paid engine whenever
-        # preparation succeeded, which meant an ordinary `co browser go_to`
-        # could open a billable session on a machine that merely had
-        # Onionwright installed (#1327 named the problem and left the default
-        # to be settled). It is settled here: nothing charges unless the caller
-        # names `onion`. `auto` stays a valid mode because the CLI, the client
-        # and the daemon all use it as the wire value for "not chosen", so a
-        # warm paid daemon still serves later verbs that name no engine.
-        return _system(
-            AUTO,
-            Reason.SYSTEM_DEFAULT,
-            "Start Patchright with the installed system Chrome; "
-            "use --engine onion to start a paid WTF Browser session.",
-        )
-
     paid_home = home or Path.home() / ".onionwright"
     try:
         token = token_loader()
@@ -314,7 +313,8 @@ def resolve(
         if browser_revision is None:
             browser_revision = client.latest_revision()
         if not browser_revision:
-            raise BrowserEngineError(
+            return _unavailable(
+                requested,
                 "artifact_unavailable",
                 "No compatible WTF Browser is available for this host and driver.",
             )
@@ -345,6 +345,16 @@ def resolve(
         browser_revision=browser_revision,
         client=client,
         prepared=prepared,
+    )
+
+
+def after_failed_start(resolution: Resolution, exc: BaseException) -> Resolution:
+    """System Chrome for a default launch whose WTF Browser would not start."""
+    first = (str(exc).strip().splitlines() or [""])[0]
+    return _system(
+        resolution.requested,
+        getattr(exc, "code", None) or type(exc).__name__,
+        first or "The WTF Browser did not start.",
     )
 
 
