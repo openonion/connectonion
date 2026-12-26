@@ -43,7 +43,7 @@ SSH_TIMEOUT_SECONDS = 10
 def _load() -> Dict[str, dict]:
     if not SERVERS_FILE.exists():
         return {}
-    data = yaml.safe_load(SERVERS_FILE.read_text()) or {}
+    data = yaml.safe_load(SERVERS_FILE.read_text(encoding="utf-8")) or {}
     return data.get("servers", {})
 
 
@@ -62,7 +62,7 @@ def _write_atomically(path: Path, text: str) -> None:
     new one, never half of either.
     """
     tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -172,7 +172,8 @@ def _ssh(target: str, command: str) -> subprocess.CompletedProcess:
     ]
     limit = SSH_TIMEOUT_SECONDS + 20
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=limit)
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=limit)
     except subprocess.TimeoutExpired:
         # ConnectTimeout covers a refused connection; this covers one that is
         # accepted and then never answers. Same shape as any other failed probe,

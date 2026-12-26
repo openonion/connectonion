@@ -262,7 +262,8 @@ def code_at(folder: Path, branch: str = "", before: str = "") -> dict | None:
     time the session last worked there, not whatever the folder has checked out today."""
     if not shutil.which("git") or not Path(folder).is_dir():
         return None
-    git = lambda *args: subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    git = lambda *args: subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace")
     at = lambda ref: git("rev-list", "-1", *([f"--before={before}"] if before else []), ref)
     if branch and branch != "HEAD":
         head = at(branch)
@@ -342,7 +343,8 @@ def _root(folder: Path) -> Path | None:
         folder = folder.parent
     if not shutil.which("git"):
         return None
-    out = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
 
 

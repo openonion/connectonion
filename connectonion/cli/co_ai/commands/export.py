@@ -81,7 +81,7 @@ def cmd_export(args: str = "") -> str:
 
     editor = os.environ.get("EDITOR", "vim")
 
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.md', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.md', delete=False, encoding='utf-8') as f:
         f.write(markdown)
         f.flush()
         temp_path = f.name

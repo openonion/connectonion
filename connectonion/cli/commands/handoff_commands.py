@@ -281,7 +281,8 @@ def _git_config(key: str) -> str:
     """What git has saved for the person, or "" when it has nothing or is not installed (#4128)."""
     if not shutil.which("git"):
         return ""
-    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace").stdout.strip()
 
 
 def _as_name(name: str) -> str:

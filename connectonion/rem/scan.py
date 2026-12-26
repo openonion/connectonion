@@ -393,7 +393,7 @@ def _read_promptly(file: Path) -> str:
 
     def read() -> None:
         try:
-            found.append(file.read_text(errors="replace"))
+            found.append(file.read_text(encoding="utf-8", errors="replace"))
         except OSError:  # refused or gone: the same answer as not in time
             return
 

@@ -347,7 +347,7 @@ def estimate(root: Path, slug: str) -> int:
     """Input tokens one node turn reads, about four characters a token, with no model."""
     with tempfile.TemporaryDirectory() as temporary:
         task = prepare(root, slug, directory=Path(temporary))
-        read = sum(len((Path(temporary) / name).read_text()) for name in ("members.md", "sources.md", "node-before.md"))
+        read = sum(len((Path(temporary) / name).read_text(encoding="utf-8")) for name in ("members.md", "sources.md", "node-before.md"))
     # A Codex turn reads about 70,000 tokens of its own before the task's files (measured 2026-11-19: three
     # tag pages on Luna read 79–81k each).
     return TURN_BASE + (read + len(task["prompt"]) + 6000) // 4
