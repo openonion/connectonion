@@ -3450,8 +3450,7 @@ def make_rem_app(factory):
             return value, ["config"]
         _handle(ctx, operation, ["config"])
 
-    @rem.command("models", cls=V("co rem models"))
-    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+    def survey_models(ctx, as_json):
         from ...rem.config import read_config
         from ...rem.models import survey
         from .rem_models import card
@@ -3469,6 +3468,10 @@ def make_rem_app(factory):
             config = read_config(root)
             return survey(config, routes=routing(root), reading=quota.read(config)), ["config"]
         _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
+
+    @config_app.command("models", cls=V("co rem config models"))
+    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+        survey_models(ctx, as_json)
 
     @rem.command("logs", cls=V("co rem logs"))
     def inspect_logs(ctx: typer.Context, run_id: str = typer.Argument(""),
@@ -3628,10 +3631,6 @@ def make_rem_app(factory):
 
     # --------------------------------------------------------------- Advanced
 
-    @rem.command("advanced", cls=V("co rem advanced"))
-    def advanced(ctx: typer.Context):
-        show("co rem advanced")
-
     def reflection_records(ctx, subject, compact):
         from ...rem.reflections import compress, records
         _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
@@ -3728,6 +3727,15 @@ def make_rem_app(factory):
             pages = Notebook(root).unfinished("" if category == "all" else category)
             return pages, ["investigate", pages[0]["path"]] if pages else ["list"]
         _handle(ctx, operation, ["status"])
+
+    @rem.command("models", help="Old name for `co rem config models`; retained as a compatibility alias.")
+    def old_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+        _moved(ctx, "models", ["models"])
+        survey_models(ctx, as_json)
+
+    @rem.command("advanced", help="Old name for `co rem --help`, which lists every command; retained as a compatibility alias.")
+    def advanced(ctx: typer.Context):
+        show("co rem")
 
     @rem.command("scan", help="Old name for `co rem map people --scan`; retained as a compatibility alias.")
     def old_scan(ctx: typer.Context, what: str = typer.Argument("people"),
@@ -3843,8 +3851,10 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map investigate headlines privacy-migrate catchup open show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
-             "advanced merge person reflect propose review capture "
-             "collect abstract translate tag deepen enrich muse list decisions reflections scan map-skills backfill stub unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+    order = ("init map investigate catchup open show search merge person reflect start stop status exec next submit "
+             "sources config upgrade logs morning doctor headlines privacy-migrate history propose review capture sync "
+             "collect abstract translate tag deepen enrich muse list decisions reflections scan map-skills "
+             "backfill stub models advanced unfinished people daily subscriptions subscribe unsubscribe route "
+             "usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem

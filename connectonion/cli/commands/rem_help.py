@@ -23,7 +23,8 @@ NIGHT_STAGES = ("collect", "abstract", "translate", "tag")
 
 
 # Old first words whose arguments stay as they were.
-RENAMED = {"reflections": ["reflect"], "map-skills": ["map", "skills"], "backfill": ["map"], "stub": ["investigate"]}
+RENAMED = {"reflections": ["reflect"], "map-skills": ["map", "skills"], "backfill": ["map"], "stub": ["investigate"],
+           "models": ["config", "models"]}
 
 
 def spelled(arguments: list) -> list:
@@ -72,15 +73,12 @@ def page(name: str) -> str:
 def summary(name: str) -> str:
     """The one line `co commands` lists for this page, taken from the pages.
 
-    A command listed on the root or advanced page is summarised by that line,
-    so the listing and the page cannot disagree; any other page by its first
-    sentence.
+    A command listed on the root page is summarised by that line, so the
+    listing and the page cannot disagree; any other page by its first sentence.
     """
-    word = name.split()[-1]
-    for listing in ("co rem", "co rem advanced"):
-        found = re.search(rf"^  {re.escape(word)}\s{{2,}}(.+)$", pages()[listing], re.M)
-        if found and len(name.split()) == 3:
-            return found.group(1).strip()
+    found = re.search(rf"^  {re.escape(name.split()[-1])}\s{{2,}}(.+)$", pages()["co rem"], re.M)
+    if found and len(name.split()) == 3:
+        return found.group(1).strip()
     text = pages()[name].split(" — ", 1)[-1] if name == "co rem" else pages()[name]
     first = " ".join(text.split("\n\n")[0].split())
     match = re.match(r"(.+?\.)(?:\s|$)", first)

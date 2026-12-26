@@ -21,6 +21,10 @@ Read
   open          Browse the notebook in your browser.
   show          Print one page.
   search        Find text across pages, or list a kind of page: people, projects, decisions, principles. No model.
+Correct a page
+  merge         Fold one page into another; archive the old page and keep its name as an alias.
+  person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
+  reflect       Record a correction, a change, or a reflection about a page, or read what is recorded.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
@@ -31,18 +35,27 @@ Background machinery
   exec          Run the configured background upkeep round, including its deepen slot.
   next          Prepare the next task for this session, without calling a model.
   submit        Check and save completed work from co rem next.
+What may go out
+  policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
 Settings
   sources       Which mailboxes, coding tools and chats the notebook reads.
-  config        Model, schedule times and limits.
-  models        Which providers REM can reach, and what each level runs on.
+  config        Model, schedule times and limits; config models lists the providers REM can reach.
   upgrade       Atomic overnight ConnectOnion upgrades and morning REM reader schedule.
   logs          What each run did, and what it cost.
   morning       Preview or send one quiet morning note.
   doctor        Check that everything the notebook needs is installed.
-  history       Check or archive old background investigation chats for this notebook.
 Exchange Markdown
   fleet         Exchange reviewed Markdown revisions with one paired device.
   devices       Find candidate devices through your connected Gmail account.
+By hand — repairs, imports and experiments; everyday use needs none of them
+  import        Write one page per Codex / Claude Code session you typed in. No model.
+  projects      Write project pages from what you typed to Codex and Claude Code.
+  headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
+  history       Check or archive old background investigation chats for this notebook.
+  propose       Save a question about a page, or a possible link between two pages.
+  review        Answer the saved questions and links.
+  capture       Queue the user's messages from one coding-session file. Run by a hook.
 
 Options (before the command):
   --root DIR    The notebook folder (default ~/.co/rem).
@@ -61,11 +74,8 @@ Use co rem init to rebuild; a terminal prints its summary, undo block and estima
 Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
-Advanced:     co rem advanced --help   (import, merge, person, reflect,
-              propose, review, capture, projects, policy, headlines,
-              privacy-migrate)
 Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections,
-              scan, map-skills, backfill, stub, unfinished, people, daily, subscriptions,
+              scan, map-skills, backfill, stub, models, advanced, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
               print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
@@ -547,7 +557,7 @@ Example:  co rem privacy-migrate --undo
 
 Options:
   --undo    Restore the original pages when they still match the migration.
-Back:     co rem advanced
+Back:     co rem --help
 ```
 
 ## co rem catchup --only tag
@@ -946,7 +956,7 @@ Back:     co rem --help
 Show or change settings. Changing validates every value before saving and never
 starts a run on your mail or sessions. A model that names a provider
 (ollama/<model>, co/<model>, ...) is checked against that provider first:
-`co rem models` lists what is reachable, and runner coai is the one that can run
+`co rem config models` lists what is reachable, and runner coai is the one that can run
 one.
 
 Usage:    co rem config
@@ -1018,14 +1028,14 @@ Tasks:    tasks.auto is true by default: the night starts owed work after its dr
           co rem config set tasks.auto false leaves it for morning approval.
 ```
 
-## co rem models
+## co rem config models
 
 ```
 Which providers REM can reach, the endpoint each one answers on, and what each
 level will run.
 
-Usage:    co rem models [--json]
-Example:  co rem models
+Usage:    co rem config models [--json]
+Example:  co rem config models
 
 Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
           the rest); nothing is downloaded, saved or started. A provider that
@@ -1044,7 +1054,7 @@ Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
           sheet draws from. There is no cost or quota field: a local model has
           no plan window, so what a level may spend is a REM setting.
 Next:     co rem config
-Back:     co rem --help
+Back:     co rem config --help
 ```
 
 ## co rem upgrade
@@ -1162,33 +1172,6 @@ Next:     co rem sources
 Back:     co rem sources --help
 ```
 
-## co rem advanced
-
-```
-Commands for building and testing the notebook by hand, and experimental features.
-Everyday use needs none of them.
-
-Build by hand
-  import        Write one page per Codex / Claude Code session you typed in. No model.
-Manage pages
-  headlines     Preview or fill missing to-do headlines and Bot roles.
-  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
-  merge         Fold one page into another; archive the old page and keep its name as an alias.
-  person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
-  policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
-Experimental: corrections and questions (#1611, #1609)
-  reflect       Record a correction, a change, or a reflection about a page, or read what is recorded.
-  propose       Save a question about a page, or a possible link between two pages.
-  review        Answer the saved questions and links.
-Experimental: session capture (#1520)
-  capture       Queue the user's messages from one coding-session file. Run by a hook.
-Experimental: project pages from your own messages (#1943)
-  projects      Write project pages from what you typed to Codex and Claude Code.
-
-Back:     co rem --help
-```
-
-
 ## co rem policy
 
 ```
@@ -1236,7 +1219,7 @@ Example: co rem policy
          co rem policy show people/mira-osei
          co rem policy flows --owner --to people/mira-osei
          co rem policy flows --pending
-Back: co rem advanced --help
+Back: co rem --help
 ```
 
 
@@ -1527,7 +1510,7 @@ Init and sync already import your approved coding sessions automatically.
 Usage:    co rem import sessions [--days N] [--summarise] [--limit N]
 Example:  co rem import sessions
 Subcommand: co rem import sessions --help
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem import sessions
@@ -1576,7 +1559,7 @@ Effects:  Writes one line to .state/people-marks.txt. Undo with --reset.
 JSON:     co rem --json person HANDLE, with one of the three choices
           Prints one {"ok", "data", "next"} result.
 Next:     co rem search --in people
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem merge
@@ -1592,7 +1575,7 @@ Effects:  Writes KEPT, moves OLD to .state/archived/, and updates aliases and li
 JSON:     co rem --json merge KEPT OLD
           Prints one {"ok", "data", "next"} result.
 Next:     co rem show KEPT
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem reflect
@@ -1620,7 +1603,7 @@ Example:  co rem reflect people/mei-lin.md "Mei now leads partnerships" \
           --supersedes  an earlier record of this page that it replaces (repeatable)
 Effects:  Writes one record under .state/reflections/. The page itself is unchanged.
 Next:     co rem investigate KIND NAME
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem propose
@@ -1636,7 +1619,7 @@ Example:  co rem propose link people/mei-lin.md "Is Mei the Harbour Labs contact
           --basis    the evidence that raised it (required)
           --related  link only: the second page
 Next:     co rem review
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem review
@@ -1653,7 +1636,7 @@ Example:  co rem review 3f2a91c0 --verdict answer --author "Sam" --response "Yes
           --local-model  the whisper.cpp model file for --audio; nothing is sent to the cloud
 Effects:  Writes the decision. The next investigate of those pages reads it.
 Next:     co rem review
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem catchup --only abstract
@@ -1687,7 +1670,7 @@ Effects:  Appends to the notebook's capture queue. The next sync reads it.
           Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
           the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
-Back:     co rem advanced --help
+Back:     co rem --help
 ```
 
 ## co rem projects
@@ -1718,7 +1701,7 @@ Output:   How many workspace messages were filed by repository, pages made, and
           messages, first write or update; then the cost of writing them.
 Subcommand: co rem projects write --help
 Next:     co rem projects write
-Back:     co rem advanced
+Back:     co rem --help
 ```
 
 ## co rem projects write
