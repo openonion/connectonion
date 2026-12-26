@@ -187,16 +187,16 @@ def test_http_failure_continues_to_other_source_and_status_reports_it(mixed_sour
     assert gathered == [item]
     assert result["outcome"] == "completed"
     assert result["failed_source"] == "gmail"
-    assert result["source_failures"] == [{"source": "gmail", "error": "Gmail read failed: HttpError"}]
+    assert result["source_failures"] == [{"source": "gmail", "error": "Gmail read failed: HTTP 503 Service Unavailable"}]
     assert "gmail" in result["warning"]
-    assert result["error"] == "Gmail read failed: HttpError"
+    assert result["error"] == "Gmail read failed: HTTP 503 Service Unavailable"
     after = read_json(state_path(root, "progress.json"), {})
     assert after["gmail"] == before["gmail"]
     assert after["codex"] == {"offset": 20}
     assert list(service._rotated(sources, after["rem_last_source"])) == ["gmail", "codex"]
     assert service.run_logs(root)[0]["source_failures"] == result["source_failures"]
     state = service.status(root)["mailboxes"]["gmail"]
-    assert "last read failed 2026-10-15" in state and "HttpError" in state
+    assert "last read failed 2026-10-15" in state and "HTTP 503 Service Unavailable" in state
     rendered = Text.from_markup("\n".join(_mailboxes(root))).plain
     assert "✗ Gmail" in rendered and "last read failed" in rendered
     assert "✓ Gmail" not in rendered
@@ -212,7 +212,7 @@ def test_failed_source_advances_rotation_even_when_all_reads_fail(mixed_sources,
     after = read_json(state_path(root, "progress.json"), {})
     assert after["gmail"] == before["gmail"]
     assert after["rem_last_source"] == "gmail"
-    assert result["error"] == "Gmail read failed: HttpError"
+    assert result["error"] == "Gmail read failed: HTTP 503 Service Unavailable"
 
 
 def test_multiple_failures_keep_each_reason_and_read_the_next_source(mixed_sources, monkeypatch):
@@ -226,8 +226,8 @@ def test_multiple_failures_keep_each_reason_and_read_the_next_source(mixed_sourc
     assert [row["source"] for row in result["source_failures"]] == ["gmail", "outlook"]
     assert all(name in result["warning"] for name in ("gmail", "outlook"))
     rendered = Text.from_markup(sync_summary(result)).plain
-    assert "Gmail read failed: HttpError" in rendered
-    assert "Outlook read failed: HttpError" in rendered
+    assert "Gmail read failed: HTTP 503 Service Unavailable" in rendered
+    assert "Outlook read failed: HTTP 503 Service Unavailable" in rendered
 
 
 def test_successful_empty_read_completes_with_warning_and_clears_old_failure(mixed_sources, monkeypatch):
@@ -291,7 +291,7 @@ def test_collection_diagnostics_never_copy_mail_or_credentials(mixed_sources, mo
     saved = json.dumps(service.run_logs(root)) + json.dumps(service.status(root))
     for private in ("person@example.com", "secret-token", "private body"):
         assert private not in saved
-    assert type(error).__name__ in result["error"]
+    assert ("HTTP 503" if isinstance(error, HttpError) else type(error).__name__) in result["error"]
 
 
 def test_backfill_stops_after_healthy_sources_are_empty(mixed_sources, monkeypatch):
@@ -498,3 +498,30 @@ def test_recognized_legacy_code_is_not_a_safe_message_prefix(mixed_sources, stru
     for value in (service.status(root), service.run_logs(root), snapshot(root, local=True)):
         assert "fixture-token" not in json.dumps(value)
         assert "co auth google" in json.dumps(value)
+
+
+def _graph(status):
+    return ProviderCredentialError("provider_unavailable", f"Microsoft Graph API error (HTTP {status}). secret-token",
+                                   "co outlook inbox", status=status)
+
+
+@pytest.mark.parametrize("status,reason,word", [(429, "Too Many Requests", "throttled"),
+                                                (500, "Internal Server Error", "server"),
+                                                (504, "Gateway Timeout", "timeout")])
+def test_a_mail_server_error_keeps_its_status_and_does_not_blame_the_sign_in(notebook, status, reason, word):
+    from connectonion.rem.fetch_stalls import failure_in_words
+    root, _ = notebook
+    failure = service._collection_failure("outlook", _graph(status))
+    assert failure == {"source": "outlook", "error": f"Outlook read failed: HTTP {status} {reason}"}
+    service._record_source_read(root, "outlook", failure["error"], failure=failure)
+    assert read_json(state_path(root, "source_reads.json"), {})["outlook"]["error"] == failure["error"]
+    assert service._mailbox_read_failure(root, "outlook")[0] == f"last read failed 2026-10-15: HTTP {status} {reason}"
+    assert failure_in_words(failure["error"]) == word
+
+
+def test_the_sign_in_service_failing_still_says_so():
+    error = ProviderCredentialError("provider_unavailable",
+                                    "Authorization service could not refresh credentials (HTTP 503).", "co status")
+    failure = service._collection_failure("outlook", error)
+    assert failure["code"] == "provider_unavailable"
+    assert "Authorization service could not refresh credentials" in failure["error"]
