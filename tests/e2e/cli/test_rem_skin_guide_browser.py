@@ -20,6 +20,7 @@ def test_settings_opens_the_guide_and_browser_back_returns_to_the_record(browser
     if width == 390:
         page.locator(".nav-toggle").click()
     page.locator(".settings-open").click()
+    page.locator(".settings-advanced > summary").click()
     guide = page.get_by_role("link", name="Porcelain design guide")
     assert guide.get_attribute("href") == "#view=skin-guide"
     guide.press("Enter")

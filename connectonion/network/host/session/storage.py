@@ -48,11 +48,18 @@ def session_owner(record) -> str | None:
     someone else's session id handed you their conversation (#696).
 
     None for a session stored before this was read -- nobody inherits those.
+
+    A session that many people speak in, or nobody does, names its owner
+    outright: a chat channel's conversation belongs to the chat
+    (`inbox:<provider>:<chat>`) while each turn's requester is whoever sent
+    that message, and a scheduled run belongs to the Host's schedule and has
+    no requester at all. Those were unowned, with an id anyone could compute,
+    so naming the id handed over the chat (#3562).
     """
     if not record or not record.session:
         return None
     requester = record.session.get("requester") or {}
-    return requester.get("address")
+    return record.session.get("owner") or requester.get("address")
 
 
 def _exclusive(path: Path, wait: bool = True, attempts: int = 3000,
@@ -131,6 +138,39 @@ class SessionStorage:
         self.path.parent.mkdir(exist_ok=True)
         self._lock_state = threading.local()
         self._ensure_sync_epoch()
+        # A Bot's one session lives in its own file in the REM notebook (connectonion#3726 D9), not in this log: set
+        # by the Host that serves REM. None means every session is in the log.
+        self.bot_root: Path | None = None
+
+    def _bot(self, session_id) -> str | None:
+        """The Bot slug when this id is a Bot's session kept in the notebook, else None."""
+        if self.bot_root is None or not isinstance(session_id, str) or not session_id.startswith("bot-"):
+            return None
+        from ....rem.bots import bot_file
+        slug = session_id[4:]
+        return slug if bot_file(self.bot_root, slug).is_file() else None
+
+    def _bot_record(self, slug: str) -> Session:
+        from ....rem.bots import read_bot
+        bot = read_bot(self.bot_root, slug)
+        host = {key: value for key, value in (bot.get("host") or {}).items() if key in Session.model_fields}
+        return Session(**{"status": "done", "prompt": "", **host, "session_id": "bot-" + slug,
+                          "session": {**bot.get("session", {}), "session_id": "bot-" + slug},
+                          "metadata": {**host.get("metadata", {}), "bot": True, "title": bot.get("name", slug)}})
+
+    def _bot_write(self, slug: str, session: Session) -> None:
+        from ....rem.bots import update_bot
+        dump = session.model_dump(mode="json")
+        host = {key: value for key, value in dump.items() if key not in ("session_id", "session")}
+        update_bot(self.bot_root, slug, lambda bot: {**bot, "session": dump.get("session") or {}, "host": host})
+
+    def legacy_get(self, session_id: str) -> "Session | None":
+        """The record this log held before a Bot moved into its file (a17/a18), for migration only."""
+        root, self.bot_root = self.bot_root, None
+        try:
+            return self._latest_record(session_id)
+        finally:
+            self.bot_root = root
 
     @property
     def _lock_path(self) -> Path:
@@ -217,9 +257,23 @@ class SessionStorage:
             },
         )
         self._append_locked(committed)
+        if session.session_id.startswith("bot-") and self.bot_preview(current) != self.bot_preview(committed):
+            self.path.with_suffix(".bot-previews").touch()
         return committed
 
+    @staticmethod
+    def bot_preview(record):
+        if record is None:
+            return "", False
+        messages = (record.session or {}).get("messages", [])
+        last = next((m["content"] for m in reversed(messages) if m.get("role") in ("user", "assistant")
+                     and isinstance(m.get("content"), str)), "")
+        return last, record.status == "running"
+
     def _append_locked(self, session: Session) -> None:
+        if slug := self._bot(session.session_id):
+            self._bot_write(slug, session)
+            return
         with self.path.open("a+b") as file:
             file.seek(0, os.SEEK_END)
             if file.tell():
@@ -231,6 +285,8 @@ class SessionStorage:
 
     def _latest_record(self, session_id: str) -> Session | None:
         """Newest valid record shape for an id, including expired history."""
+        if slug := self._bot(session_id):
+            return self._bot_record(slug)
         if not self.path.exists():
             return None
         for raw in self._lines_from_the_end():
@@ -325,6 +381,8 @@ class SessionStorage:
                 yield tail
 
     def get(self, session_id: str) -> Session | None:
+        if slug := self._bot(session_id):
+            return self._bot_record(slug)     # a Bot's one session never expires
         if not self.path.exists():
             return None
         now = time.time()
@@ -352,6 +410,22 @@ class SessionStorage:
             return self._records(), self.sync_epoch()
         finally:
             self._release_lock()
+
+    def sync_stamp(self) -> tuple:
+        """Changes whenever sync_snapshot() could answer differently; costs two stat() calls.
+
+        Take it before the snapshot it stands for: a write in between then shows
+        up as a changed stamp on the next look rather than being missed.
+        """
+        stamp = []
+        for path in (self.path, self._sync_epoch_path):
+            try:
+                found = path.stat()
+            except FileNotFoundError:
+                stamp.append(None)
+            else:
+                stamp.append((found.st_ino, found.st_size, found.st_mtime_ns))
+        return tuple(stamp)
 
     # A turn that is still owed something by this process. Both are equally dead
     # once the process is gone: `running` had work in flight, `waiting_approval`
@@ -391,8 +465,14 @@ class SessionStorage:
     def _compact_locked(self) -> None:
         now = time.time()
         size_when_read = self.path.stat().st_size
+        with open(self.path, encoding="utf-8") as f:
+            lines = sum(1 for line in f if line.strip())
         keep = [s for s in self._latest_by_id().values()
                 if s.status == "running" or not s.expires or s.expires > now]
+        if len(keep) == lines:
+            # Nothing to drop. Rewriting anyway rotated the sync epoch, so an
+            # idle Host ended every open page's watch once a minute (#2852).
+            return
 
         tmp = self.path.with_suffix(f"{self.path.suffix}.compact.{os.getpid()}")
         with open(tmp, "w", encoding="utf-8") as f:
@@ -494,7 +574,7 @@ class SessionStorage:
             prompt=str(session.get('user_prompt') or (earlier.prompt if earlier else '') or ''),
             session=session,
             created=(earlier.created if earlier and earlier.created else time.time()),
-            expires=time.time() + 86400,
+            expires=None if earlier and earlier.metadata.get("bot") else time.time() + 86400,
             metadata=(dict(earlier.metadata) if earlier else {}),
         )
         self.save(record)

@@ -116,7 +116,7 @@ def extract_and_authenticate(data: dict, trust, *, blacklist=None, whitelist=Non
         - "open": default=allow (development)
         - "careful": default=ask (staging)
         - "strict": allow=[whitelisted], default=deny (production)
-        - Custom policy/Agent: LLM evaluation
+        - Custom policy or TrustAgent subclass: LLM evaluation
 
     Returns: (prompt, agent_address, sig_valid, error)
     """

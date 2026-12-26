@@ -9,8 +9,8 @@ from __future__ import annotations
 import base64
 import json
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -43,8 +43,11 @@ class ASRInterrupted(ASRError):
 def selected_provider(provider: str | None = None) -> str:
     """Explicit choice overrides ASR_PROVIDER; otherwise use Codex."""
     value = provider if provider is not None else os.environ.get('ASR_PROVIDER', 'codex')
-    if value not in ('codex', 'connectonion'):
-        raise ASRError('Unknown ASR_PROVIDER. Next: co env set ASR_PROVIDER codex')
+    from .asr_models import MODELS
+    if value == 'local':
+        return 'paraformer'
+    if value not in ('codex', 'connectonion', *MODELS):
+        raise ASRError('Unknown ASR_PROVIDER. Next: co asr models')
     return value
 
 
@@ -60,8 +63,8 @@ def request_provider(provider: str | None = None, resume: str | None = None) -> 
 
 def asr(audio: str | Path, *, provider: str | None = None,
         language: str | None = None, resume: str | None = None,
-        progress: Callable[[int, int], None] | None = None) -> dict:
-    """Upload a selected audio file to one provider and return provider/text.
+        progress: Callable[[int, int], None] | None = None, correct: str | None = None) -> dict:
+    """Transcribe a selected audio file with one local or cloud provider.
 
     Codex is the default cloud provider, not local recognition. File-backed
     Codex ChatGPT login is required. There is no automatic retry or fallback.
@@ -69,12 +72,31 @@ def asr(audio: str | Path, *, provider: str | None = None,
     Long recordings use private per-part checkpoints and can resume with the
     returned job ID. The caller decides whether results enter memory.
     """
+    if correct not in (None, 'off', 'codex'):
+        raise ASRError('Unknown corrector. Next: co asr --help')
     chosen = request_provider(provider, resume)
+    result = _transcribe(audio, chosen, language, resume, progress)
+    if correct == 'codex' and result['text'].strip():
+        from .asr_correct import correct_text
+        result['raw_text'] = result['text']
+        try:
+            result['text'] = correct_text(result['text'])
+            result['corrector'] = 'codex'
+        except ASRError as exc:
+            result['correction_error'] = str(exc)
+    return result
+
+
+def _transcribe(audio, chosen, language, resume, progress):
+    from .asr_models import MODELS
+    local = chosen in MODELS
+    if local:
+        from .asr_local import recognize
     path = Path(audio).expanduser().resolve()
     _validate_audio(path)
     if language is not None and not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', language):
         raise ASRError('Invalid language hint. Next: co asr --help')
-    from .asr_media import probe_duration, WINDOW_SECONDS
+    from .asr_media import WINDOW_SECONDS, probe_duration
     duration = probe_duration(path)
     if resume or duration > WINDOW_SECONDS or path.stat().st_size > MAX_AUDIO_BYTES or path.suffix.lower() not in MIME_TYPES:
         from .asr_jobs import load, run
@@ -84,10 +106,17 @@ def asr(audio: str | Path, *, provider: str | None = None,
                 raise ASRError('Resume must keep the recorded language. Next: co asr --help')
             language, model = saved['language'], saved['model']
         else:
-            model = _cloud_model() if chosen == 'connectonion' else None
-        operation = (lambda clip: _codex(clip, language)) if chosen == 'codex' else (
-            lambda clip: _connectonion(clip, language, model))
+            model = _cloud_model() if chosen == 'connectonion' else (MODELS[chosen].archive if local else None)
+        def operation(clip):
+            if local:
+                return recognize(clip, chosen)
+            if chosen == 'codex':
+                return _codex(clip, language)
+            return _connectonion(clip, language, model)
+
         return run(path, duration, chosen, language, model, operation, resume=resume, progress=progress)
+    if local:
+        return {'provider': chosen, 'text': recognize(path, chosen, duration)}
     text = _codex(path, language) if chosen == 'codex' else _connectonion(path, language)
     return {'provider': chosen, 'text': text}
 

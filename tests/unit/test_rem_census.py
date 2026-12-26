@@ -35,6 +35,19 @@ def test_one_census_counts_written_pages_and_leaves_services_out(tmp_path):
     assert found["projects/atlas.md"]["last"] == "2026-08-02"
 
 
+def test_the_day_rem_worked_on_a_page_is_not_a_contact_date(tmp_path):
+    """#2629: a person nobody was seen writing to read "Last contact" on the night REM tidied the page."""
+    from connectonion.rem.census import pages
+    notebook = _notebook(tmp_path)
+    notebook.write("people/gret.md", notebook.read("people/gret.md").replace("not investigated yet", "investigated 2026-09-27"))
+    notebook.write("orgs/fern.md", "# Fern\n\nA lab. [1]\n\nInvestigation: mapped 2026-09-01 · investigated 2026-09-27\n")
+    notebook.write("knowledge/tides.md", "# Tides\n\nTwice a day. [1]\n\nInvestigation: written 2026-09-27\n")
+    found = pages(tmp_path)
+    assert found["people/gret.md"]["last"] == "" and found["orgs/fern.md"]["last"] == ""
+    assert found["people/corin.md"]["last"] == "2026-09-20"
+    assert found["knowledge/tides.md"]["last"] == "2026-09-27"  # not a contact column: still dated for its list
+
+
 def test_the_reader_and_status_share_the_census(tmp_path):
     from connectonion.cli.commands.rem_status import notebook
     from connectonion.rem.reader import snapshot
@@ -160,7 +173,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
         "people/me.md": "# Ellis Yew\n",
         "people/mara.md": "# Mara\n\n## Open threads\n"
         "- The user owes Mara: reply since 2026-10-15.\n"
-        "- The user asked Mara: answer since 2026-08-17.\n"  # exactly 60 days stays active
+        "- The user asked Mara: answer since 2026-08-17.\n"  # older than 30 days folds into backlog
         "- Mara owes the user: deck since 2026-08-16.\n"
         "- Yu owes Corin: funds since 2026-10-15.\n"
         "- The user owes Mara: contract since 2026-08-01, due 2026-10-17.\n"
@@ -178,7 +191,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
     found = {record: {"category": record.split('/')[0], "held": record == "people/held.md",
                       "service": False, "duplicate": False} for record in records}
     assert open_threads(tmp_path, found, as_of=date(2026, 10, 16)) == {
-        "mine": 3, "theirs": 2, "other": 1, "quiet": 2, "open": 6}
+        "mine": 3, "theirs": 1, "other": 1, "quiet": 2, "open": 5}
 
 
 
@@ -340,3 +353,52 @@ def test_a_human_assistant_or_a_name_like_a_company_word_stays_a_person(title, r
     from connectonion.rem.census import non_person
     text = f"# {title}\n\n## Facts\n- Email: someone@kiln.example\n{role}\n"
     assert not non_person(title, text, ["someone@kiln.example"], None, set())
+
+
+def test_public_and_owner_share_waiting_total_without_private_words(tmp_path):
+    from connectonion.rem import census, reader
+    prepare(tmp_path)
+    Notebook(tmp_path).write("people/fern.md", "# Fern\n\n## Open threads\n"
+                             "- You owe Fern a review.\n- You owe Fern the secret budget [personal].\n")
+    owner = reader.snapshot(tmp_path, local=True)
+    shared = reader.snapshot(tmp_path, public_only=True)
+    assert owner['thread_counts']['mine'] == shared['thread_counts']['mine'] == census.open_threads(tmp_path)['mine'] == 2
+    assert shared['public_thread_counts']['mine'] == 1
+    assert 'secret budget' not in str(shared['today_queue'])
+
+
+def test_old_obligation_folds_and_automated_candidate_is_excluded(tmp_path):
+    from datetime import date
+    from connectonion.rem import today
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    # Overdue with a chase this month stays up front; overdue and quiet for 30 days folds like any old row
+    # (the owner's notebook led Home with an April due date nobody had touched since).
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10; Fern chased 2026-12-09.\n'
+               '- You owe Fern notes since 2026-11-09.\n- You owe Fern the poster due 2026-11-05.\n')
+    book.write('people/notices.md', '# Notices\n- Correspondent classification: automated candidate; not verified as a person.\n'
+               '\n## Open threads\n- You owe Notices an access review.\n')
+    rows = today.queue(tmp_path, as_of=date(2026, 12, 11))
+    assert [(r['bucket'], bool(r['section'])) for r in rows] == [('mine', True), ('backlog', False), ('backlog', False)]
+
+
+def test_relayed_notices_and_labelled_vendor_pitch_leave_personal_request(tmp_path):
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+        '- Fern asked you for Drive access to the cover. The Drive lines are automated notices.\n'
+        '- Fern asked you for Drive access to the preview.\n'
+        '- Fern asked you to book a sales demo [marketing].\n'
+        '- Fern asked you to compare packages; the current 20% offer is valid through Friday.\n'
+        '- Fern asked you to send the report.\n')
+    assert [row['text'] for row in queue(tmp_path)] == ['Fern asked you to send the report.']
+
+
+def test_recent_activity_keeps_past_event_visible(tmp_path):
+    from datetime import date
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+                             '- Fern asked you to attend the meeting on November 1, 2026; last moved 2026-12-09.\n')
+    row = queue(tmp_path, as_of=date(2026, 12, 11))[0]
+    assert row['bucket'] == 'mine' and row['section'] == 'morning'

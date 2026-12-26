@@ -29,6 +29,16 @@ Scoring calls use the agent's own model (`agent.llm`): an agent on
 `ollama/qwen3` or a direct provider key is scored by that model, and the cost of
 scoring is included in `agent.total_cost`.
 
+Scoring asks for `temperature=0`, so the same turn is scored the same way from
+run to run. OpenAI reasoning models such as `o4-mini` and the gpt-5 family
+accept only their default temperature; for those the request goes without it
+and the model's default applies (see [Models](../concepts/models.md)).
+
+Scoring never fails the turn. If the model refuses or cannot be reached, the
+plugin prints `/expected unavailable (...)` or `/evaluation unavailable (...)`
+and `agent.input()` still returns the agent's result. When the expectation is
+unavailable, the turn is scored without one.
+
 ## How It Works
 
 The plugin hooks into two lifecycle events:

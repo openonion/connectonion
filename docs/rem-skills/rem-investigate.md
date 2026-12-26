@@ -35,13 +35,28 @@ reader filtering.
 Labelled inference with cited reasoning is welcome; quoted words remain exact.
 A claim audit finding returns to the existing repair turn (or pending native
 writer) before final refusal. Supported existing page content stays in place;
-15k characters remains the aim, with superseded/duplicated content removed.
-The instruction budget grew to 22.5k so these rules can be added without
-compressing or removing the existing rules and examples.
+the 15k character aim applies to first writes. For existing pages the skill asks
+for new cited bullets under their section headings. A cited Superseded entry
+names the old line and explains its retirement. This lets review distinguish a
+correction from a paraphrase that would duplicate or erase an earlier finding.
 
-Earlier offline-run notes below describe historical behavior; they are
-superseded by this policy and the runtime skills. No live investigation or
-rendered notebook review was performed for this change; the owner runs the pilot.
+The earlier offline-run notes below describe previous versions of the skill.
+
+## Weekly additions on Home (2026-12-12)
+
+An independent AI review found a high-priority privacy issue. A weekly row
+used the raw page title and summary, which could disclose a private finding
+during screen sharing. Rows now use the reader’s masked page name and show the
+number of added lines. The reader can open the page for details.
+
+The recheck used the generated local reader with 24 invented runs. One run
+added two lines to Harbour and one to a private page. English and Chinese DOM
+checks at simulated widths of 375 and 1440 pixels found exactly those two rows.
+Under **Cover sensitive**, the private row read “Personal item 1” or “个人事项 1”. The raw title and summary were absent from the collapsed and expanded
+fold. **Show all** revealed the title, and switching back masked it again.
+The Harbour link opened its page. **Public only** closed Home, and a week with
+zero additions hid the fold. Pixel layout and typography remain unverified
+because Chromium and Firefox exited during sandboxed startup.
 
 ## Group replies after a recipient is dropped
 
@@ -472,7 +487,7 @@ site footer); Handles (company team page, public GitHub).
 ```
 CO_WHO=rem-investigate co browser status
 CO_WHO=rem-investigate co browser tab ls
-CO_WHO=rem-investigate co browser tab open rem-subject --for "co rem subject lookup" --needs 10m
+CO_WHO=rem-investigate co browser tab open rem-subject --who rem-investigate --for "co rem subject lookup" --needs 10m
 CO_WHO=rem-investigate co browser -t rem-subject go_to "https://<domain>"
 CO_WHO=rem-investigate co browser -t rem-subject get_text
 CO_WHO=rem-investigate co browser tab close rem-subject
@@ -480,7 +495,7 @@ CO_WHO=rem-investigate co browser tab close rem-subject
 
 Tab taken → use an unused name. Same `CO_WHO`/`-t` throughout; check each
 result, not the exit code; close only your tab. Run it as a shell
-command, never a computer-use/`cua_repl` plugin; `co browser "<instruction>"` is not needed. One
+command, never a computer-use/`cua_repl` plugin; `co browser -t <tab> "<instruction>"` is not needed. One
 site, one read, one fact; stop by ten loads. **Never open LinkedIn.** Never web-fill
 `Who they are` or `Our relationship`. Cite: `- Phone: +61 2 9385 1000 [W1]`,
 `[W1] unsw.edu.au/contact — observed <date>`. Misses → `Uncertainties`. No guesses.
@@ -552,8 +567,8 @@ checkout. New captures and manual repairs do not prove model semantic reliabilit
 ## Mail bodies remain available after investigation
 
 Live provider reads retain the full rendering privately before quote cleaning.
-New snapshots live in `.state/mail/observed/<provider>/`; thin metadata is
-indexed separately from the initial source inventory. They do not extend the
+New snapshots are rows in `notebook.db`, marked apart from the first window's.
+They do not extend the
 initial mailbox window, change its saved-body count or enter initial domain
 material. An existing initial snapshot is reused. The first retained rendering
 and its headers are also the version supplied to investigation, so a later
@@ -562,7 +577,7 @@ provider rendering cannot silently replace the cited body.
 Opening archived mail checks its exact provider and native message identity.
 The short citation hash identifies a message, not a validated claim or body
 revision. Mail excerpts begin after the provider's Email Body delimiter and
-remain bounded to 4,096 characters; the uncleaned rendering stays on disk.
+remain bounded to 4,096 characters; the uncleaned rendering stays in the notebook.
 From/To/Cc are available through a private disclosure. Sent time, retrieval
 time and later recovery-retention time have separate meanings. A recovered
 body with no recorded original retrieval time leaves it unknown; its Archived

@@ -386,6 +386,49 @@ stop their launch process group and discard late session state and UI events.
 This bounds future provider work; filesystem or external effects completed
 before the interrupt are not rolled back.
 
+### Run a whole task on Antigravity
+
+`--harness antigravity` hands a one-shot prompt or a `/skill` to Google's
+Antigravity CLI (`agy`), on your own Antigravity plan. No ConnectOnion model
+call is made.
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy login                     # Google sign-in; agy login --no-browser prints a URL instead
+co ai --harness antigravity -m gemini-4-hydrogen --effort high "/my-skill do the thing"
+```
+
+agy's model names carry an effort: `gemini-4-hydrogen-low`, `-medium`, `-high`
+and `-xhigh` are one model at four efforts. `-m gemini-4-hydrogen-high` alone
+works too; when `--effort` is also given, `--effort` wins.
+
+The turn runs in the current directory with `agy --mode auto`, so it can run
+shell commands without asking: nobody is there to answer in print mode.
+`--permission-mode` takes the same words as for Claude Code: `plan` (agy's
+`plan`, read and propose only), `acceptEdits` (agy's `accept-edits`, edits but
+no commands) or `bypassPermissions` (agy's `auto`). `--timeout` ends the turn
+and reports `timeout`, even when agy's own print timeout does not (agy gets 10
+more seconds to answer before it is stopped); Ctrl+C or the Work Room's Stop
+ends it too. `agy models` lists the model names;
+`--resume <session_id>` continues the same conversation. Set `$AGY_CMD` to use
+another `agy` binary.
+
+`--effort low|medium|high|xhigh|max` is agy's own `--effort` for this turn;
+which levels a model takes is the model's (most take low to high). Without it
+agy uses the effort saved in its settings.
+
+Each step shows while agy works. In the Work Room, and in a REM task handed to
+Antigravity, every tool step agy takes (a command, a file change, a search)
+appears as it starts and as it ends, as for Codex and Claude Code. agy reports
+them in its `--output-format stream-json`, which ConnectOnion reads line by line
+whenever someone is watching; the answer is the stream's closing `result`
+line, the same object a plain `--output-format json` turn prints.
+
+Antigravity is also a token provider, as Claude Code is: `model: antigravity`
+in a Host's `host.yaml` answers every message through agy
+([Host configuration](../network/host-config.md#model)), and
+`co rem config set runner antigravity` runs REM on it ([REM](rem.md#choose-a-harness)).
+
 **Skills**
 - Load and run user-defined skills from `~/.claude/skills/`
 

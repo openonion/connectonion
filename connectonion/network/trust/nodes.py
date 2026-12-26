@@ -1,7 +1,7 @@
 """
 Purpose: Read every counterpart's policy file in a notebook and compile them into one index the trust system reads
 LLM-Note:
-  Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_flow.py]
+  Dependencies: imports from [fast_rules.parse_policy, access, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_flow.py]
   Data flow: <kind>/<slug>.policy.md (frontmatter + body) → Node → compile() → .state/subjects.json {nodes, identities, edges, problems}
   State/Effects: compile() writes .state/subjects.json atomically; add_open/set_never/set_level rewrite one policy file and, for owner decisions, append a record row
   Integration: exposes load, compile, index, resolve, write_body, add_ask, add_suggest, add_open, set_never, set_level, KINDS, LEVELS, EDGES | DD-082, DD-083, #3542
@@ -50,14 +50,14 @@ from pathlib import Path
 
 import yaml
 
-from . import record
+from . import access, record
 from .fast_rules import parse_policy
 
 KINDS = {'people': 'person', 'orgs': 'organisation', 'agents': 'agent', 'devices': 'device', 'services': 'service',
          'projects': 'project'}
 # A project is a subject, not a counterpart: nothing is sent to it and it is in nobody's audience. Its policy
-# says one thing: whether what is already public about it (an open-source project's code, docs, published
-# design and discussion) may be told to people without a per-person choice.
+# says two things: whether what is already public about it (an open-source project's code, docs, published
+# design and discussion) may be told to people without a per-person choice, and who may read it (access.py).
 PUBLIC_MODES = ('auto', 'ask', 'never')
 LEVELS = ('public', 'personal', 'sensitive')
 TRUST = ('blocked', 'stranger', 'contact', 'whitelisted', 'admin')
@@ -187,7 +187,8 @@ def compile(root: Path) -> dict:
     """Read every policy file, apply the three owner-only rules, write and return .state/subjects.json."""
     root = Path(root)
     before = index(root).get('nodes', {})
-    rules = _owner_rows(root)
+    said = record.rows(root)
+    rules = [row for row in said if row.get('decided_by') == 'owner']
     owned = {row['id']: row for row in rules}
     problems, nodes, identities, edges = [], {}, {}, []
     for node in load(root):
@@ -195,7 +196,8 @@ def compile(root: Path) -> dict:
         nodes[node.id] = {
             'kind': node.kind, 'level': _backed_level(node, rules, problems),
             'never': _standing_never(node, before, rules, problems),
-            'open': _backed_open(node, owned, problems), 'ask': node.ask, 'suggest': node.suggest,
+            'open': (access.backed(said, node.id, node.open, problems) if node.kind == 'project'
+                     else _backed_open(node, owned, problems)), 'ask': node.ask, 'suggest': node.suggest,
             'autonomy': node.autonomy, **node.extra,
         }
         for identity in node.identities:

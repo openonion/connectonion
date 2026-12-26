@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import daily, extract, fetch_stalls, investigate, project_pages, runner, service, sessions, translate
+from . import daily, extract, fetch_stalls, investigate, item_results, project_pages, runner, service, sessions, translate
 from .config import read_config
 from .files import Notebook, RemError, read_json, state_path, write_json
 
@@ -107,13 +107,23 @@ def prepare(root, config, *, scheduled, carry=None):
     preparation_stage("sessions")
     imported = sessions.import_sessions(root, consented_only=True, lock_held=True)
     _upkeep(root, "tidy", lambda: tidy(root, lock_held=True) and None)
+    from .tags import migrate_privacy
+    migrate_privacy(root)
     sources = service.subscriptions(root)
     _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
     _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)
     _upkeep(root, "languages", lambda: refresh(root) and None)
+    # The default Bots, once, on the first night a notebook has none (#3707, owner 2026-12-01: we create them).
+    from .bots import first_pass
+    _upkeep(root, "bots", lambda: first_pass(root) and None)
     from .topic_map import backfill_topics
     # co rem next never calls a model: the native round reuses this week's proposal only.
     topics = _upkeep(root, "topics", lambda: backfill_topics(Notebook(root), lock_held=True))
+    if carry:
+        # A resumed task can finish its batch just before this new night
+        # replaces the cursor. Save it before selecting the next source.
+        if not carry["batch"]["done"] and _finish_batch(root, carry):
+            write_json(state_path(root, "round.json"), carry)
     progress = read_json(state_path(root, "progress.json"), {})
     set_aside = []
     preparation_stage("reading sources")
@@ -510,31 +520,68 @@ def _task(handler, task, cursor, *, stage, record="", number=0, operation=""):
 def prepare_batch(root, cursor, config, directory):
     """The round's next source-batch task, or None once the batch is done and its progress saved."""
     batch = cursor["batch"]
-    if batch["done"]:
+    if batch["done"] or _finish_batch(root, cursor):
         return None
     if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
         raise RemError("Source progress changed between tasks; run co rem next --discard")
     if batch["record"]["extracted"] and batch["digested"] is None:
-        task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True)
+        task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True,
+                               account=bool(batch.get("arrived")))
         return _task("extract", task, cursor, stage="extract", operation="batch")
     leads = batch["leads"] or [None]
-    if cursor["batch_index"] < len(leads) and batch["items"]:
-        record = leads[cursor["batch_index"]]
-        items = batch["items"]
-        if record:
-            page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
-                    "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
-            items = [page, *(i for i in items if not i.get("feedback_revision")
-                            or record in i["feedback_pending_targets"])]
-        task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
-        return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
-    batch["done"] = True
+    record = leads[cursor["batch_index"]]
+    items = batch["items"]
+    if record:
+        page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
+                "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
+        if batch["kind"] == "wechat":
+            from .leads import wechat_page_material
+            items = wechat_page_material(record, page["text"], items, batch.get("wechat_originals"))
+        items = [page, *(i for i in items if not i.get("feedback_revision")
+                        or record in i["feedback_pending_targets"])]
+    if batch.get("wechat_originals") and any(i.get("role") == "extract" for i in items):
+        from .chat import wechat_evidence
+        items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
+    if batch.get("arrived") and items and (cursor["batch_index"] == len(leads) - 1 or batch["kind"] == "wechat"):
+        # The batch's last turn is asked about what no page has used (item_results.py).
+        left = item_results.open_sources(root, batch["arrived"], batch["digested"] or "", batch.get("answers", []),
+                                         _batch_pages(cursor), items)
+        items = [{**items[0], "unanswered": left}, *items[1:]]
+    task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
+    return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
+
+
+def _finish_batch(root, cursor):
+    """Checkpoint a fully served batch, including a digest with nothing to write."""
+    batch = cursor["batch"]
+    if batch["record"]["extracted"] and batch["digested"] is None:
+        return False
+    if batch["items"] and cursor["batch_index"] < len(batch["leads"] or [None]):
+        return False
     if not batch.get("abandoned"):
-        if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
+        path = state_path(root, "progress.json")
+        current = read_json(path, {})
+        if current == batch["progress_before"]:
+            if batch.get("arrived"):
+                batch["record"]["item_results"] = item_results.settle(
+                    root, batch["kind"], batch["arrived"], notes=batch["digested"] or "",
+                    said=batch.get("answers", []), pages=_batch_pages(cursor))
+                cursor["run"]["batch"] = batch["record"]
+                write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
+            write_json(path, batch["updated"])
+        elif current != batch["updated"]:
             raise RemError("Source progress changed between tasks; run co rem next --discard")
-        write_json(state_path(root, "progress.json"), batch["updated"])
+    batch["done"] = True
+    for key in ("wechat_originals", "arrived", "answers", "changed"):
+        batch.pop(key, None)
     extract.forget_digest(root)
-    return None
+    return True
+
+
+def _batch_pages(cursor):
+    """Every page this batch pointed at or wrote."""
+    batch = cursor["batch"]
+    return [*(batch["leads"] or []), *(batch.get("current") or []), *batch.get("changed", [])]
 
 
 def _progress_not_saved(root, cursor, batch):
@@ -623,7 +670,7 @@ def prepare_task(root, cursor, config, directory):
     parked = [row for row in (fetch_stalls.last_night(root) or {}).get('parked', []) if not row.get('gone')]
     reasons = [row['reason'] for row in listing(root)
                if row['kind'] == 'could_not_prepare' and 'no longer exists' in row['reason']]
-    if cursor.get('served_turn') != fetch_stalls._turn() and (parked or reasons):
+    if cursor.get('served_turn') != fetch_stalls._turn(root) and (parked or reasons):
         pages = [f"{row['record']}: {row.get('error') or fetch_stalls.PHRASES[row['reason']]}" for row in parked]
         cursor['blocked_reason'] = 'All remaining candidates are parked: ' + '; '.join(pages + reasons)
     finish(root, cursor)
@@ -699,7 +746,7 @@ def _reset_attempts(root, cursor):
     from .catchup import key
     day = key(root, service.notebook_today(root))
     if cursor.get("task_day") != day:
-        cursor.update(task_day=day, draft_attempts=[], translation_attempts=[], night_fetches={})
+        cursor.update(task_day=day, draft_attempts=[], translation_attempts=[], translation_retries=[], night_fetches={})
         # A round that crosses midnight reads Today again: yesterday's rows are not today's.
         cursor.pop("shown_today", None)
 
@@ -808,7 +855,8 @@ def prepare_translation(root, cursor, config, directory):
                    if [language, record] not in attempted][:room]
         if records:
             task = translate.prepare_batch(root, records, language, directory=directory)
-            return _task("translate", task, cursor, stage="translate", record=records[0] if len(records) == 1 else "")
+            selected = task["records"]
+            return _task("translate", task, cursor, stage="translate", record=selected[0] if len(selected) == 1 else "")
     return None
 
 
@@ -1053,7 +1101,8 @@ def _prepare_job(root, cursor, config, directory):
     task["draft_only"] = True
     task["draft_before"] = state.get("draft", state["before"])
     task["prior_items"] = [item for part in state["parts"][:state["number"] - 1] for item in part]
-    Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
+    if not task.get("patch"):
+        Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
     task["input_paths"] = task_inputs
     if state.get("findings_path"):
         task["prompt"] += f"\nRead inquiry findings at {state['findings_path']}."
@@ -1158,8 +1207,14 @@ def _final_investigation(book, cursor, config, directory, state):
     task = runner.prepare(book, items, config, stage="investigate", directory=directory, native=True)
     task["before"] = {record: state["before"]}
     task["input_paths"] = state.get("input_paths", [])
-    Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
-    task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit. " + runner.today_note(book.root)
+    if task.get("patch"):
+        task["draft_before"] = state["draft"]
+        task["audit_draft"] = True
+        task["prompt"] = f"The drafted additions are ready. Submit the empty {task['candidate']} to audit the merged page."
+    else:
+        Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
+        task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit."
+    task["prompt"] += " " + runner.today_note(book.root)
     return {**_task("runner", task, cursor, stage="investigate", record=record,
                    number=state["number"], operation="investigation"), "pass": "final"}
 
@@ -1226,7 +1281,19 @@ def check_task(root, task, output):
         return extract.check(prepared, output)
     if handler == "sessions":
         result = sessions.check(prepared, output)
+        asked = Path(prepared["candidate"]).with_name("quotes-asked.json")
+        if (unmatched := result.pop("unmatched")) and not asked.is_file():
+            # The worker reads what code cannot (#2836). Asked once: a quote still wrong then goes, on the record.
+            write_json(asked, [row["quote"] for row in unmatched])
+            raise runner.RunFailed(
+                "These decisions are not word for word in the message they name: "
+                + "; ".join(f"“{row['quote'][:160]}”" for row in unmatched)
+                + ". Read the session again. When the owner said the same thing, copy their words character for "
+                  "character with that message's time; when they did not, remove the decision. Then submit again.")
+        if dropped := result.pop("dropped"):
+            result["quotes"] = {"corrected": [], "dropped": dropped}
         plan = sessions.prepare_summaries(root, result["summaries"], read_config(root))
+        result["added_lines"] = sessions.summary_additions(root, plan)
         result["changed"] = [entry["snapshot"]["record"] for entry in plan["entries"]]
         return _commit(root, task, plan, result)
     if handler == "inquiry":
@@ -1234,7 +1301,9 @@ def check_task(root, task, output):
         return {"value": inquiry.check(prepared, output)}
     if handler == "translate" and "pages" in prepared:
         result = translate.check_batch(prepared, output)
-        return {"translated_records": result["translated"], "refused_pages": result["refused"]}
+        partial = [p["record"] for p in prepared["pages"] if p.get("partial") and p["record"] in result["translated"]]
+        return {"translated_records": [key for key in result["translated"] if key not in partial],
+                "partial_records": partial, "refused_pages": result["refused"]}
     if handler == "translate":  # a one-page task prepared before batches (#3099)
         translate.check(prepared, output)
         return {}
@@ -1257,8 +1326,6 @@ def check_task(root, task, output):
         candidate = Path(prepared["candidate"])
         if candidate.is_file() and investigate._cut_too_much(before, candidate.read_text(encoding="utf-8")):
             raise runner.RunFailed("Editing round cut the lead or a third of the page; fix the candidate")
-        if candidate.is_file():
-            candidate.write_text(investigate.keep_editing(before, candidate.read_text(encoding="utf-8")), encoding="utf-8")
     if handler == "project":
         result = project_pages.check(prepared, output, lock_held=True, native=True)
     else:
@@ -1269,7 +1336,8 @@ def check_task(root, task, output):
         return {"changed": [], "no_change": True, "report": output["result"]}
     if prepared.get("draft_only"):
         from .evidence import additional_research
-        return {"changed": [], "draft": Path(prepared["candidate"]).read_text(encoding="utf-8"),
+        draft = Path(prepared["directory"]) / "merged.md" if prepared.get("patch") else Path(prepared["candidate"])
+        return {"changed": [], "draft": draft.read_text(encoding="utf-8"),
                 "research": additional_research(root, Path(task["directory"]), prepared["items"]), "report": output["result"]}
     record = task["record"]
     receipt = read_json(Path(task["directory"]) / "promotion.json", {})
@@ -1315,14 +1383,14 @@ def _merge_outputs(root, plan):
 
 
 def _commit(root, task, plan, result):
-    from .native import _hash
+    from .native import _saved_hash
     if task["handler"] == "draft":
         from . import drafts
         plan = {**plan, "status": drafts.prepared_status(plan), "prepared_at": service.now().isoformat()}
         outputs = {drafts.path(root, plan["id"]): [_json_text(plan)]}
     else:
         outputs = _summary_outputs(root, plan) if task["handler"] == "sessions" else _merge_outputs(root, plan)
-    files = {str(path): {"before": _hash(path),
+    files = {str(path): {"before": _saved_hash(root, path),
              "after": [hashlib.sha256(text.encode()).hexdigest() if text is not None else None for text in texts]}
              for path, texts in outputs.items()}
     write_json(Path(task["directory"]) / "commit.json",
@@ -1331,11 +1399,11 @@ def _commit(root, task, plan, result):
 
 
 def recover_commit(root, task):
-    from .native import _hash
+    from .native import _saved_hash
     receipt = read_json(Path(task["directory"]) / "commit.json", None)
     if receipt is None:
         return None
-    current = {path: _hash(Path(path)) for path in receipt["files"]}
+    current = {path: _saved_hash(root, Path(path)) for path in receipt["files"]}
     if any(current[path] not in [state["before"], *state["after"]] for path, state in receipt["files"].items()):
         raise RemError("Committed task output changed; preserve the current notebook. Run co rem next --discard")
     if all(current[path] == state["after"][-1] for path, state in receipt["files"].items()):
@@ -1353,8 +1421,10 @@ def recover_commit(root, task):
 
 def _digest(cursor, notes):
     batch = cursor["batch"]
+    if batch.get("kind") == "wechat" and not extract.kept_nothing(notes):
+        batch["wechat_originals"] = batch["items"]
     batch["digested"] = notes
-    batch["items"] = [] if notes.strip() == extract.NOTHING else [extract.extraction_item(notes, batch["items"])]
+    batch["items"] = [] if extract.kept_nothing(notes) else [extract.extraction_item(notes, batch["items"])]
 
 
 def _finish_investigation(root, cursor):
@@ -1417,6 +1487,9 @@ def _advance_batch(root, cursor, task, result):
     if task["handler"] == "extract" and not result.get("discarded"):
         _digest(cursor, result["notes"])
     else:
+        if batch.get("arrived") and not result.get("discarded"):
+            batch["changed"] = [*batch.get("changed", []), *result.get("changed", [])]
+            batch["answers"] = [*batch.get("answers", []), *item_results.answers(Path(task["directory"]))]
         cursor["batch_index"] += 1
 
 
@@ -1426,7 +1499,7 @@ def _advance_retry(root, cursor, task, result):
         retry = task["task"]["retry"]
         if retry["managed"]:
             _finish_feedback(root, retry["progress"], retry["progress_before"], retry["material"], task, result)
-        forget_refusal(root, task["record"])
+        forget_refusal(root, task["record"], retry.get("accepted_sources"))
     cursor["job_index"] += 1
 
 
@@ -1458,6 +1531,25 @@ def _remember_maintenance(root, task, result):
     if task["operation"] in ("batch", "retry") and task["record"] and not result.get("discarded") and not result.get("refused"):
         from .leads import remember_no_change
         remember_no_change(root, task["record"], task["record"] not in result.get("changed", []))
+
+
+def _advance_translation(cursor, task, result):
+    records = task["task"].get("records") or [task["record"]]
+    cursor["translations"] += records
+    # A batch is accepted when one file passes. Give the rejected ones one more turn
+    # tonight, within the same page budget, without redoing the good files (#3980).
+    language = task["task"]["language"]
+    for record in records:
+        if record in result.get("partial_records", []):
+            continue
+        pair = [language, record]
+        if (record in result.get("refused_pages", {})
+                and pair not in cursor.setdefault("translation_retries", [])):
+            cursor["translation_retries"].append(pair)
+        else:
+            cursor.setdefault("translation_attempts", []).append(pair)
+    if not result.get("discarded"):
+        cursor["translated"] += len(result.get("translated_records", records))
 
 
 def advance(root, cursor, task, result):
@@ -1522,12 +1614,10 @@ def advance(root, cursor, task, result):
     elif operation == "policy":
         cursor["policies"] = cursor.get("policies", 0) + len(result.get("policies", []))
     elif operation == "translate":
-        # A page the batch's review refused is set aside for this round like a parked one-page task;
-        # the backlog offers it again in the next round.
-        records = task["task"].get("records") or [task["record"]]
-        cursor["translations"] += records
-        cursor.setdefault("translation_attempts", []).extend([task["task"]["language"], record] for record in records)
-        if not result.get("discarded"):
-            cursor["translated"] += len(result.get("translated_records", records))
+        _advance_translation(cursor, task, result)
     cursor["pending"] = None
     write_json(state_path(root, "round.json"), cursor)
+    # The last call may exhaust tonight's budget. Save the settled cursor
+    # first so an interruption before the checkpoint can resume safely.
+    if operation == "batch" and not cursor["batch"]["done"] and _finish_batch(root, cursor):
+        write_json(state_path(root, "round.json"), cursor)

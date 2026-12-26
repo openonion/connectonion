@@ -68,7 +68,18 @@ EXPORT_FORMATS = {
 # Drive returns only id/name/mimeType/kind unless asked; and in a list request
 # the file fields have to be nested under files(...).
 FILE_FIELDS = "id, name, mimeType, modifiedTime, size, webViewLink"
-LIST_FIELDS = f"nextPageToken, files({FILE_FIELDS})"
+# Checksums and ownership ride along on every listing, so an agent can prove a
+# local file is already on Drive without reaching into private methods, and
+# can tell its own copy from one somebody shared (#3574).
+CHECK_FIELDS = "md5Checksum, sha256Checksum, ownedByMe"
+LIST_FIELDS = f"nextPageToken, files({FILE_FIELDS}, {CHECK_FIELDS})"
+# What `--type` accepts besides a full MIME type.
+TYPE_SHORTHANDS = {"video": "video/", "image": "image/", "audio": "audio/", "pdf": "application/pdf",
+                   "folder": "application/vnd.google-apps.folder",
+                   "doc": "application/vnd.google-apps.document",
+                   "sheet": "application/vnd.google-apps.spreadsheet",
+                   "slides": "application/vnd.google-apps.presentation"}
+SHARE_ROLES = ("reader", "commenter", "writer")
 
 # A binary download is one streamed GET of the file's media, resumed with
 # Range from what the .part file already holds (#3002).
@@ -183,19 +194,23 @@ class GDrive:
             # Folders, shortcuts and native docs report no size.
             "size": int(item["size"]) if item.get("size") else 0,
             "link": item.get("webViewLink", ""),
+            # Only where Drive sent them: native docs have no bytes to hash.
+            **({"md5": item["md5Checksum"]} if item.get("md5Checksum") else {}),
+            **({"sha256": item["sha256Checksum"]} if item.get("sha256Checksum") else {}),
+            **({"owned_by_me": bool(item["ownedByMe"])} if "ownedByMe" in item else {}),
         }
 
-    def _list(self, query: str, last: int) -> list:
-        """Page through files().list() until `last` files are collected."""
+    def _list(self, query: str, last) -> list:
+        """Page through files().list() until `last` files are collected; `last=None` is every file."""
         service = self._get_service()
         files = []
         page_token = None
 
-        while len(files) < last:
+        while last is None or len(files) < last:
             result = service.files().list(
                 q=query,
                 orderBy="modifiedTime desc",
-                pageSize=min(last - len(files), 100),
+                pageSize=100 if last is None else min(last - len(files), 100),
                 fields=LIST_FIELDS,
                 pageToken=page_token,
                 includeItemsFromAllDrives=True,
@@ -207,22 +222,26 @@ class GDrive:
             if not page_token:
                 break
 
-        return files[:last]
+        return files if last is None else files[:last]
 
     # === Listing ===
 
-    def list_files(self, last: int = 20) -> list:
-        """List recently modified Drive files as dicts (id, name, type, modified, size, link).
+    def list_files(self, last=20, *, kind: str | None = None, folder: str | None = None,
+                   mine: bool = False) -> list:
+        """List Drive files as dicts (id, name, type, modified, size, link, md5 where Drive has one).
 
         Args:
-            last: Number of files to retrieve (default: 20)
+            last: Number of files to retrieve (default: 20); None for every file
+            kind: video, image, audio, pdf, folder, doc, sheet, slides, or a MIME type
+            folder: Only files directly in this folder id
+            mine: Only files this account owns (a shared copy is not a backup)
 
         Returns:
             List of file dicts, most recently modified first
         """
-        if last < 1:
+        if last is not None and last < 1:
             return []
-        return self._list("trashed = false", last)
+        return self._list(_query(kind=kind, folder=folder, mine=mine), last)
 
     def search_files(self, query: str, last: int = 20) -> list:
         """Find Drive files by name.
@@ -293,7 +312,7 @@ class GDrive:
             if file_id in seen:
                 raise ValueError("Drive shortcut cycle; select the target file directly.")
             seen.add(file_id)
-            item = service.files().get(fileId=file_id, fields=f"{FILE_FIELDS}, md5Checksum, shortcutDetails, trashed",
+            item = service.files().get(fileId=file_id, fields=f"{FILE_FIELDS}, {CHECK_FIELDS}, shortcutDetails, trashed",
                                        supportsAllDrives=True).execute()
             if item.get("trashed"):
                 raise ValueError("Drive file or shortcut is in the trash; restore it before attaching.")
@@ -519,6 +538,72 @@ class GDrive:
 
         return self._file_dict(created)
 
+    def share(self, file_id: str, email: str, role: str = "reader", notify: bool = True) -> dict:
+        """Give one person access to a file or folder (#3735). Drive emails them unless `notify` is False.
+
+        Args:
+            file_id: Drive file or folder id
+            email: The person's Google account address
+            role: reader, commenter or writer
+            notify: Let Drive send its sharing email
+
+        Returns:
+            {"id", "role", "email"} of the permission Drive created
+        """
+        if role not in SHARE_ROLES:
+            raise ValueError(f"role must be one of {', '.join(SHARE_ROLES)}")
+        address = email.strip()
+        if "@" not in address or any(ch.isspace() for ch in address):
+            raise ValueError(f"{email!r} is not an email address")
+        created = self._get_service().permissions().create(
+            fileId=file_id, body={"type": "user", "role": role, "emailAddress": address},
+            sendNotificationEmail=notify, supportsAllDrives=True,
+            fields="id, role, emailAddress").execute()
+        return {"id": created.get("id", ""), "role": created.get("role", role),
+                "email": created.get("emailAddress", address)}
+
+    def access(self, file_id: str) -> list:
+        """Who can open a file or folder: one dict per permission (#3735). Read-only."""
+        result = self._get_service().permissions().list(
+            fileId=file_id, supportsAllDrives=True,
+            fields="permissions(id, type, role, emailAddress, domain, displayName)").execute()
+        return [{"type": p.get("type", ""), "role": p.get("role", ""),
+                 "who": p.get("emailAddress") or p.get("domain") or ("anyone with the link" if p.get("type") == "anyone" else ""),
+                 "name": p.get("displayName", ""), "id": p.get("id", "")}
+                for p in result.get("permissions", [])]
+
+    def verify(self, paths: list, folder: str | None = None) -> list:
+        """Whether each local file already has a byte-identical copy on Drive (#3574). Read-only.
+
+        `on_drive`: a file of the same size and md5 that this account owns.
+        `shared_copy`: the same bytes, but in a file somebody else owns, which
+        disappears when they delete it, so it is not a backup. `differs`: a
+        file of that name with other bytes. `missing`: no file of that name.
+        """
+        import hashlib
+
+        results = []
+        for raw in paths:
+            local = Path(raw).expanduser()
+            digest = hashlib.md5()
+            with local.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+            md5, size = digest.hexdigest(), local.stat().st_size
+            escaped = local.name.replace("\\", "\\\\").replace("'", "\\'")
+            query = f"name = '{escaped}' and trashed = false"
+            if folder:
+                query += f" and '{_quoted_id(folder)}' in parents"
+            same_name = self._list(query, None)
+            same = [f for f in same_name if f.get("md5") == md5 and f["size"] == size]
+            owned = [f for f in same if f.get("owned_by_me")]
+            status = ("on_drive" if owned else "shared_copy" if same
+                      else "differs" if same_name else "missing")
+            match = (owned or same or same_name or [{}])[0]
+            results.append({"path": str(local), "size": size, "md5": md5, "status": status,
+                            **({"drive_id": match["id"]} if match else {})})
+        return results
+
     def delete(self, file_id: str) -> str:
         """Move a Drive file to the trash.
 
@@ -538,6 +623,28 @@ class GDrive:
             supportsAllDrives=True,
         ).execute()
         return f"Moved to trash: {file_id}"
+
+
+def _quoted_id(file_id: str) -> str:
+    """A folder id inside a Drive query literal; ids are letters, digits, - and _."""
+    if not file_id or not all(ch.isalnum() or ch in "-_" for ch in file_id):
+        raise ValueError(f"{file_id!r} is not a Drive folder id")
+    return file_id
+
+
+def _query(*, kind: str | None = None, folder: str | None = None, mine: bool = False) -> str:
+    """The files().list() query for `co gdrive list` filters (#3574)."""
+    parts = ["trashed = false"]
+    if kind:
+        mime = TYPE_SHORTHANDS.get(kind.lower(), kind)
+        if "'" in mime or "\\" in mime:
+            raise ValueError(f"{kind!r} is not a file type")
+        parts.append(f"mimeType contains '{mime}'" if mime.endswith("/") else f"mimeType = '{mime}'")
+    if folder:
+        parts.append(f"'{_quoted_id(folder)}' in parents")
+    if mine:
+        parts.append("'me' in owners")
+    return " and ".join(parts)
 
 
 def _free_name(path: Path) -> Path:

@@ -31,12 +31,13 @@ def test_both_themes_define_every_colour_token():
     colours = set(re.findall(r"(--[\w-]+): (?:#[\da-f]{6}|rgba\([^)]*\));", light))
     # #3309: the 3D knowledge graph's four kinds, the one place hue names a kind (tag pages take the accent).
     kinds = {f"--kind-{kind}" for kind in ("people", "orgs", "projects", "notes")}
+    portraits = {f"--portrait-{role}" for role in ("ink", "paper", "correspondence", "research", "product", "code", "marketing", "creator")}
     # #3362 (art director): the full-screen writer's backdrop is black at an alpha in both themes, never ink, which
     # turns near-white at night; so it is a colour defined in light and dark like the rest.
     assert colours == {"--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
                        "--overlay", "--night", "--night-2", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright",
                        # #3524 (art director): a quiet-source warning on the always-dark night card; --amber is too dark there.
-                       "--night-amber"} | kinds
+                       "--night-amber"} | kinds | portraits
     # #3144: the accent is ink, so it inverts at night like every other colour (it was one green in both themes, D-123).
     # The shadows are drawn in colour too (a dark hairline on paper, a light one at night), so they change with it.
     shadows = {"--e1", "--e2", "--e3", "--e-fuse", "--e-green"}
@@ -56,9 +57,9 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
     assert uses and all(line.startswith((".gx-dot", "const GRAPH_3D_TONE")) for line in uses), uses
 
 
-def test_the_template_names_no_remote_host_and_loads_no_font():
+def test_the_template_limits_external_navigation_and_loads_no_remote_assets():
     page = TEMPLATE.read_text(encoding="utf-8")
-    # Explicit navigation to the original mail is allowed; remote assets are not.
+    # Bot sessions stay in the reader. Only original mail links leave it.
     assert set(re.findall(r"https?://(?!www\.)[a-z0-9.-]+\.[a-z]{2,}", page)) == {
         'https://mail.google.com', 'https://outlook.live.com'}
     assert not re.search(r'(?:src\s*=\s*["\']|fetch\(["\'])https?://', page)
@@ -237,19 +238,19 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
             a, b = sorted([luminance(colors[token]), luminance(colors[surface])])
             assert (b + .05) / (a + .05) >= minimum, (theme, token, surface)
 
-    assert colors['--green'] == ('#0d1315' if theme == 'light' else '#edf3f5')  # the ink accent (#3144), light ink on dark
+    assert colors['--green'] == ('#0b7a44' if theme == 'light' else '#22d27a')
     for surface in ['--raised', '--well']:
         a, b = sorted([luminance(colors['--red']), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, '--red', surface)
     # Red is text (overdue, danger), so it must read on the paper it sits on in both themes; in N3 a card is
     # --raised and its hover row --well (checked above), and --rule is only a hairline.
-    for surface, foreground in [('--green', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
+    for surface, foreground in [('--ink', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
         a, b = sorted([luminance(colors[foreground]), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, foreground, surface)
     # Pencil is REM's inference drawn as a dashed mark; at under 4.5:1 it never colours text.
     assert not re.search(r'(?<![\w-])color:\s*var\(--pencil\)', css)
     button = re.search(r'\.btn-act \{([^}]+)\}', css).group(1)
-    assert 'background: var(--green)' in button and 'color: var(--on-green)' in button
+    assert 'background: var(--ink)' in button and 'color: var(--on-green)' in button
     # Hover must change something: N3's primary lifts (D-123); the older views' keys still turn over.
     lift = _rule(css, '.btn-act:hover')
     assert lift and 'translateY' in lift
@@ -257,8 +258,8 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
     assert 'var(--green)' not in _rule(css, '.gx-open:hover') and 'var(--green)' not in re.search(r'\.gx-open \{([^}]+)\}', css).group(1)
     for selector in ['.sessions-view.r4 .btn-act:hover']:
         hover = _rule(css, selector)
-        assert hover and 'background: var(--on-green)' in hover and 'color: var(--green)' in hover, selector
-    a, b = sorted([luminance(colors['--green']), luminance(colors['--on-green'])])
+        assert hover and 'background: var(--on-green)' in hover and 'color: var(--ink)' in hover, selector
+    a, b = sorted([luminance(colors['--ink']), luminance(colors['--on-green'])])
     assert (b + .05) / (a + .05) >= 4.5, (theme, 'hovered primary label')
 
 

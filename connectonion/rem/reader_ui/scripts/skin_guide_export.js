@@ -11,6 +11,10 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--night": "Instrument surface", "--night-2": "Instrument inset", "--night-ink": "Instrument text",
     "--night-sub": "Instrument secondary text", "--night-rule": "Instrument divider", "--night-amber": "Instrument warning",
     "--kind-people": "People graph nodes", "--kind-orgs": "Organisation graph nodes",
+    "--portrait-ink": "Bot portrait ink", "--portrait-paper": "Bot portrait paper",
+    "--portrait-correspondence": "Correspondence portrait", "--portrait-research": "Research portrait",
+    "--portrait-product": "Product portrait", "--portrait-code": "Code portrait",
+    "--portrait-marketing": "Marketing portrait", "--portrait-creator": "Creator portrait",
     "--kind-projects": "Project graph nodes", "--kind-notes": "Note graph nodes",
     "--heat-0": "No activity", "--heat-1": "Low activity", "--heat-2": "Moderate activity",
     "--heat-3": "High activity", "--heat-4": "Peak activity",
@@ -23,6 +27,7 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--font": "Text family", "--mono": "Code and path family", "--s-display": "Display size",
     "--s-head": "Heading size", "--s-title": "Title size", "--s-lead": "Lead size",
     "--s-body": "Body size", "--s-ui": "Label size", "--s-meta": "Caption size",
+    "--heading": "Heading family", "--w-display": "Heading weight",
     "--w-regular": "Regular weight", "--w-bold": "Emphasis weight", "--track-display": "Display tracking",
     "--lh-tight": "Display leading", "--lh-head": "Heading leading", "--lh-ui": "Label leading",
     "--lh-body": "Body leading", "--lh-read": "Reading leading"
@@ -32,6 +37,7 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--u4": "Spacing step 4", "--u5": "Spacing step 5", "--u6": "Spacing step 6"
   }],
   ["layout", "Layout", {
+    "--bot-measure": "Bot card column width",
     "--measure": "Reading column measure", "--measure-read": "Prose measure", "--rail": "Supporting column width",
     "--gap": "Column gap", "--measure-wide": "Wide frame measure", "--page-gutter": "Page frame gutter",
     "--control-size": "Action target size"
@@ -49,6 +55,7 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--frost-grain": "Privacy cover texture", "--frost-grain-size": "Privacy grain size", "--frost-blur": "Privacy blur"
   }],
   ["motion", "Motion", {
+    "--t-active": "Running Bot pulse duration",
     "--t-press": "Press duration", "--t-state": "State transition duration", "--t-draw": "Draw duration",
     "--t-stagger": "Stagger interval", "--t-burn": "Fuse animation duration", "--t-ember": "Pulse duration",
     "--t-night": "Night animation duration", "--t-spin": "Spinner duration", "--ease-out": "Ease out",
@@ -118,6 +125,10 @@ function skinGuideMarkdown(spec = skinGuideSpec()) {
 }
 
 Object.assign(UI.zh, {
+  "Bot portrait ink": "助手头像墨色", "Bot portrait paper": "助手头像底色",
+  "Correspondence portrait": "往来管家头像", "Research portrait": "深度研究员头像",
+  "Product portrait": "产品大师头像", "Code portrait": "代码高手头像",
+  "Marketing portrait": "营销助手头像", "Creator portrait": "自媒体助手头像",
   "Copy skin spec for AI": "复制皮肤规范给 AI", "Select spec text": "选择规范文本",
   "Skin specification (Markdown)": "皮肤规范（Markdown）",
   "Markdown selected. Use your device’s Copy command.": "已选中 Markdown。请使用设备上的“复制”命令。"

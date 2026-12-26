@@ -449,7 +449,8 @@ def handle_skills_list():
             )
 
     if problems:
-        console.print(f"\n[red]{len(problems)} broken link(s):[/red]")
+        label = "skill warning" if len(problems) == 1 else "skill warnings"
+        console.print(f"\n[yellow]{len(problems)} {label}[/yellow]")
         for location, name, reason in problems:
             console.print(f"  [dim]{location}[/dim]  {name} — {reason}")
 
@@ -505,7 +506,12 @@ def _link_one(source: Path, target: Path, force: bool) -> str:
 
 
 def link_missing() -> list[str]:
-    """Silently link missing bundled skills, leaving every existing path alone."""
+    """Silently link missing bundled skills, leaving every working path alone.
+
+    A link whose install was deleted (a throwaway venv, an uninstall) counts as
+    missing, so the next co command repairs it instead of leaving Claude or
+    Codex with a broken skill until someone runs `co skills link` (#2390).
+    """
     skills = sorted(d for d in BUNDLED_SKILLS.iterdir() if d.is_dir() and (d / "SKILL.md").exists())
     linked = []
     for _, root in link_targets():
@@ -513,19 +519,59 @@ def link_missing() -> list[str]:
             continue
         for skill in skills:
             target = root / skill.name
-            if target.exists() or target.is_symlink():
+            if target.exists():
                 continue
             _link_one(skill, target, force=False)
             linked.append(skill.name)
     return linked
 
 
-def handle_skills_link(force: bool = False, brief: bool = False):
+def repair_broken_links() -> list[str]:
+    """Point bundled skill links whose install was deleted back at this one.
+
+    Runs on every co command, so it only touches a link that already points at
+    nothing: a throwaway venv that took the links and was then deleted (#2390).
+    A missing skill stays missing (the user may have removed it on purpose),
+    and a working link or a user's own directory is never touched.
+
+    Never raises: it runs in front of every command, and a link the system
+    will not let us rewrite (a sandbox that refuses the write although
+    access() allows it, a sticky shared folder) must not stop the command
+    the person actually ran. The link stays broken until `co skills link`.
+    """
+    repaired = []
+    try:
+        skills = list(BUNDLED_SKILLS.iterdir())
+    except OSError:
+        return repaired
+    for _, root in link_targets():
+        if not root.is_dir() or not writable(root):
+            continue
+        for skill in skills:
+            target = root / skill.name
+            try:
+                if not target.is_symlink() or target.exists():
+                    continue
+                if not (skill / "SKILL.md").exists():
+                    continue
+                _link_one(skill, target, force=False)
+            except (OSError, RuntimeError):   # RuntimeError: a symlink loop on Python < 3.13
+                continue
+            repaired.append(skill.name)
+    return repaired
+
+
+def handle_skills_link(force: bool = False, brief: bool = False, only: Optional[str] = None):
     """Link the bundled ConnectOnion skills into ~/.claude/skills and ~/.codex/skills.
 
     `brief` (co init) prints one line per coding agent instead of a row per skill.
     """
     skills = sorted(d for d in BUNDLED_SKILLS.iterdir() if d.is_dir() and (d / "SKILL.md").exists())
+    if only is not None:
+        skills = [skill for skill in skills if skill.name == only]
+        if not skills:
+            import typer
+            raise typer.BadParameter("Unknown bundled skill. Use its exact directory name.", param_hint="--only")
     if not skills:
         console.print("[dim]No bundled skills found.[/dim]")
         return
@@ -567,7 +613,5 @@ def handle_skills_link(force: bool = False, brief: bool = False):
         return
     console.print()
     console.print(table)
-    console.print(
-        "\n[dim]Skipped entries are directories you own — pass [/dim]"
-        "[bold]--force[/bold][dim] to replace them.[/dim]\n"
-    )
+    if any(skipped.values()):
+        console.print("[dim]Existing user skills were kept. Check the target before replacing a skill.[/dim]")

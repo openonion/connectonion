@@ -13,9 +13,12 @@ from connectonion.rem.files import Notebook
 from connectonion.rem.reader import TEMPLATE, render
 from test_rem_reader import _run_reader_js
 
+# The detail loader and the cache reset it shares with the page loader (#3699).
+LOADER = r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}\n// Everything worked out.*?\nfunction forgetDerived\(.*?\n\}'
+
 
 def test_inline_detail_waits_for_document_and_preserves_queue_state():
-    function = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    function = re.search(LOADER, TEMPLATE.read_text(), re.S)[0]
     result = _run_reader_js(function + r'''
       const current = {path: 'people/alice.md', text: 'Queue projection', readLanguage: 'zh',
         original: 'Untranslated queue projection', shown: 'zh'};
@@ -56,7 +59,7 @@ def test_inline_detail_waits_for_document_and_preserves_queue_state():
 
 def test_full_snapshot_does_not_parse_a_deferred_payload():
     template = TEMPLATE.read_text()
-    function = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', template, re.S)[0]
+    function = re.search(LOADER, template, re.S)[0]
     readiness = re.search(r'let detailLoad = .*?;', template)[0]
     assert _run_reader_js('const REM = {};\n' + readiness + '\n' + function + r'''
       loadDetails().then(() => console.log(JSON.stringify('ready')));
@@ -65,7 +68,7 @@ def test_full_snapshot_does_not_parse_a_deferred_payload():
 
 def test_offline_startup_finishes_details_without_navigation():
     template = TEMPLATE.read_text()
-    loader = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', template, re.S)[0]
+    loader = re.search(LOADER, template, re.S)[0]
     startup = template[template.index('Promise.all([readerStorage('):].split('</script>')[0]
     result = _run_reader_js(loader + r'''
       const REM = {records: [], drafts: [], threads: {}, source_context: {}};
@@ -93,9 +96,11 @@ def test_offline_startup_finishes_details_without_navigation():
     assert result[-1] == {'ready': True, 'logs': True}
 
 
-def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monkeypatch):
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_today_renders_a_usable_first_row_without_parsing_detail(tmp_path, monkeypatch, language):
     monkeypatch.setattr('connectonion.rem.service.mail_available', lambda kind: False)
     prepare(tmp_path)
+    monkeypatch.setattr('connectonion.rem.connections.connections', lambda *a, **kw: [])
     # Ten days late: overdue and red, not yet the stale promise Today only asks about (STALE_DAYS).
     late = (date.today() - timedelta(days=10)).isoformat()
     Notebook(tmp_path).write('people/alice.md', f'''# Alice
@@ -130,10 +135,11 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
         if (id !== 'main') throw Error('Today tried to load ' + id);
         return main;
       }};
-      uiLanguage = 'en';
+      uiLanguage = LANGUAGE;
       overview();
       console.log(JSON.stringify(main));
     '''
+    script = script.replace("uiLanguage = LANGUAGE;", f"uiLanguage = '{language}';")
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is required to execute the reader')
@@ -148,14 +154,13 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
     rendered = list(nodes(tree))
     def words(node):
         return node if isinstance(node, str) else node.get('text', '') + ''.join(words(child) for child in node.get('children', []))
-    # N3 (D-123): the count is the night card's display element; the overdue row says its days late.
-    assert any('count-line' in n.get('class', '') and words(n) == '1thing waiting on you' for n in rendered)
-    assert any('dd late' == n.get('class') for n in rendered)
-    # The index is rows now (owner, 2026-11-29): the late row is one line, and its day is red.
-    row = next(n for n in rendered if 'today-row' in n.get('class', '').split() and n.get('data-path'))
-    # It is the Waiting-for-you row (#3603): the sentence in .what, its age in .when, red when overdue.
-    assert any({'when', 'overdue'} <= set(n.get('class', '').split()) for n in nodes(row))
-    assert any(n.get('class') == 'what' and 'feedback' in n.get('html', '').lower() for n in nodes(row))
+    heading = next(n for n in rendered if n.get('class') == 'home-heading')
+    assert ('1 件要你回' if language == 'zh' else '1 needs your reply') in words(heading)
+    row = next(n for n in rendered if n.get('class') == 'waiting-row')
+    assert any(n.get('class') == 'waiting-age' and n.get('text') for n in nodes(row))
+    assert any(n.get('class') == 'waiting-subject' and 'feedback' in n['html'].lower() for n in nodes(row))
+    if language == 'zh':
+        assert not re.search(r'巡检|tokens|Codex|后台|页待翻译', words(tree), re.I)
     # Laziness is stronger than before: the detail (thread, words, draft, strip) is not built at all until a
     # row opens, so the first screen parses nothing heavy.
     assert not any('qcard' in n.get('class', '') for n in rendered)
@@ -181,6 +186,10 @@ Full relationship prose belongs in the lazy record.
 ## Sources
 - [1] gmail:fixture — feedback request
 ''')
+    # Rendering can import muse for the first time. Bind its real citation
+    # reader before patching the shell's, so the fixture cannot outlive this test.
+    from connectonion.rem import muse  # noqa: F401
+
     monkeypatch.setattr('connectonion.rem.reader_model.cited_context', lambda *a, **k: {
         'gmail:fixture': {'source': 'gmail', 'thread': 'fixture', 'excerpt': 'Please review.'}})
     monkeypatch.setattr('connectonion.rem.reader_model.cited_conversations', lambda *a, **k: {

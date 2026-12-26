@@ -1,0 +1,16 @@
+version: v1.9.9a1
+images:
+  - file: append.png
+    alt: "A terminal previews a single to-do block for the Roadmap page."
+    caption: "Check the destination and the exact text before appending a task."
+    scenario: "Preview co notion append against a simulated page without --yes."
+    viewport: "880 pixels, dark"
+    commit: 561e1dff
+    source_run: "Local Typer CLI output with the FakeNotion test fixture, December 18, 2026."
+  - file: add.png
+    alt: "A narrow terminal previews a new Tasks row with status In progress."
+    caption: "Confirm the column values before creating a row."
+    scenario: "Preview co notion add against a simulated database without --yes."
+    viewport: "390 pixels, dark"
+    commit: 561e1dff
+    source_run: "Local Typer CLI output with the FakeNotion test fixture, December 18, 2026."

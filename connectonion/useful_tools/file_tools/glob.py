@@ -63,7 +63,7 @@ def glob(pattern: str, path: Optional[str] = None) -> str:
 
     matches = []
     for p in base.glob(pattern):
-        if p.is_file() and not _should_ignore(p):
+        if p.is_file() and not _should_ignore(p, base):
             matches.append(p)
 
     if not matches:
@@ -86,9 +86,18 @@ def glob(pattern: str, path: Optional[str] = None) -> str:
     return output
 
 
-def _should_ignore(path: Path) -> bool:
-    """Check if path should be ignored."""
-    parts = path.parts
+def _should_ignore(path: Path, base: Path) -> bool:
+    """Check if path should be ignored.
+
+    Only the part below the search root is inspected: `glob("*", path="build")`
+    asked for that directory, and answering "No files found" for a directory
+    that has files is worse than the noise the ignore list avoids. `grep()`
+    already behaves this way, since it never prunes the root it was given.
+    """
+    try:
+        parts = path.relative_to(base).parts
+    except ValueError:
+        parts = path.parts
     for part in parts:
         if part in IGNORE_DIRS:
             return True

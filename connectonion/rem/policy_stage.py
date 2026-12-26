@@ -52,7 +52,7 @@ def _pages(root: Path) -> dict[str, str]:
             text = book.read(path)
             # A stub the map made, or a page with no Facts yet, says nothing a policy could be written from.
             if (written(text) and re.search(r"(?m)^## Facts[ \t]*$", text)
-                    and _privacy_kind(path, text) != "private_page"):
+                    and _privacy_kind(path, text, root) != "private_page"):
                 found[path] = text
     return found
 

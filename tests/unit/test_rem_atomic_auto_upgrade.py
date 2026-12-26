@@ -329,3 +329,26 @@ def test_an_upgrade_keeps_the_onionwright_the_previous_environment_had(tmp_path,
 
 def test_an_upgrade_adds_no_onionwright_nobody_installed(tmp_path):
     assert "--with" not in auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8a2", carry=auto_upgrade._carried(tmp_path))
+
+
+def test_an_upgrade_names_again_the_extras_the_previous_environment_had(tmp_path):
+    """#3576: `uv tool install --force` rebuilds from the spec alone, so keyring (the `synology` extra) was
+    gone after a scheduled upgrade and every saved NAS profile stopped working."""
+    site = tmp_path / "connectonion" / "lib" / "python3.12" / "site-packages"
+    (site / "keyring-25.6.0.dist-info").mkdir(parents=True)
+    (site / "neonize-0.10.0.dist-info").mkdir()
+    extras = auto_upgrade._carried_extras(tmp_path)
+    assert extras == ["synology", "whatsapp"]
+    args = auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8", carry=[], extras=extras)
+    assert args[-1] == "connectonion[synology,whatsapp]==1.9.8"
+
+
+def test_an_upgrade_finds_extras_in_a_windows_environment(tmp_path):
+    site = tmp_path / "connectonion" / "Lib" / "site-packages"
+    (site / "openpyxl-3.1.5.dist-info").mkdir(parents=True)
+    assert auto_upgrade._carried_extras(tmp_path) == ["rem"]
+
+
+def test_an_upgrade_adds_no_extra_nobody_installed(tmp_path):
+    assert auto_upgrade._carried_extras(tmp_path) == []
+    assert auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8", extras=[])[-1] == "connectonion==1.9.8"

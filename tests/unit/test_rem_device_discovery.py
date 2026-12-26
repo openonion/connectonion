@@ -153,3 +153,78 @@ def test_flood_keeps_existing_questions_and_defers_the_rest(tmp_path):
     assert sum(row["status"] == "open" for row in later["devices"]) == 10
     assert next(row for row in later["devices"] if row["task"] == first)["status"] == "ignored"
     assert not list(tmp_path.rglob("flows.jsonl"))
+
+
+def test_verify_requires_two_fresh_signed_cards_for_this_account():
+    import pytest
+    from connectonion.rem.device_verify import check_cards
+    from connectonion.rem.files import RemError
+
+    mailbox, a, b = Mailbox(), keys(), keys()
+    now = datetime.now(timezone.utc)
+    mailbox.drafts["a"] = device_discovery.encode_card(a, "A", ACCOUNT, now)
+    for account, seen in (("google:999", now), (ACCOUNT, now - timedelta(hours=36))):
+        mailbox.drafts["b"] = device_discovery.encode_card(b, "B", account, seen)
+        with pytest.raises(RemError, match="fresh"):
+            check_cards(mailbox, a["address"], b["address"])
+    mailbox.drafts["b"] = device_discovery.encode_card(b, "B", ACCOUNT, now)
+    assert check_cards(mailbox, a["address"], b["address"]) == ACCOUNT
+    with pytest.raises(RemError, match="different device"):
+        check_cards(mailbox, a["address"], a["address"])
+
+
+def test_live_device_check_round_trip_and_account_mismatch():
+    from concurrent.futures import ThreadPoolExecutor
+    import socket
+    import pytest
+    from connectonion.rem.device_verify import exchange, respond
+    from connectonion.rem.files import RemError
+
+    a, b = keys(), keys()
+
+    def serve(sock, account):
+        with sock, sock.makefile("r") as reader, sock.makefile("w") as writer:
+            respond(b, a["address"], account, reader, writer)
+
+    for account in (ACCOUNT, None, "google:999"):
+        client, server = socket.socketpair()
+        client.settimeout(5)
+        server.settimeout(5)
+        with ThreadPoolExecutor(1) as pool, client, client.makefile("r") as reader, client.makefile("w") as writer:
+            host = pool.submit(serve, server, account)
+            if account != "google:999":
+                exchange(a, b["address"], account, reader, writer)
+                host.result()
+            else:
+                with pytest.raises(RemError, match="Missing"):
+                    exchange(a, b["address"], ACCOUNT, reader, writer)
+                with pytest.raises(RemError, match="accounts differ"):
+                    host.result()
+
+
+def test_unexpected_peer_refused_before_reply():
+    import io
+    import json
+    import pytest
+    from connectonion.network import sealed
+    from connectonion.rem.device_verify import respond
+    from connectonion.rem.files import RemError
+
+    a, b, other = keys(), keys(), keys()
+    hello, _ = sealed.client_hello(other, b["address"])
+    output = io.StringIO()
+    with pytest.raises(RemError, match="Unexpected"):
+        respond(b, a["address"], ACCOUNT, io.StringIO(json.dumps(hello)), output)
+    assert not output.getvalue()
+
+def test_staggered_nightly_scans_keep_both_cards_fresh(tmp_path):
+    from connectonion.rem.device_verify import check_cards
+
+    gmail, a, b = Mailbox(), keys(), keys()
+    device_discovery.scan(tmp_path / "b", gmail, b, "B", at=NOW)
+    for day in range(1, 4):
+        at = NOW + timedelta(days=day, minutes=5 - day)
+        device_discovery.scan(tmp_path / "a", gmail, a, "A", at=at)
+        assert check_cards(gmail, a["address"], b["address"], now=at) == ACCOUNT
+        device_discovery.scan(tmp_path / "b", gmail, b, "B", at=at + timedelta(minutes=5))
+    assert len(gmail.drafts) == 2

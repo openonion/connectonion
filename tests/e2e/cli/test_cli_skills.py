@@ -14,7 +14,7 @@ def test_skills_link_routes_force():
         result = runner.invoke(app, ["skills", "link", "--force"])
 
     assert result.exit_code == 0
-    handler.assert_called_once_with(force=True)
+    handler.assert_called_once_with(force=True, only=None)
 
 
 def test_skills_link_defaults_to_no_force():
@@ -22,7 +22,7 @@ def test_skills_link_defaults_to_no_force():
         result = runner.invoke(app, ["skills", "link"])
 
     assert result.exit_code == 0
-    handler.assert_called_once_with(force=False)
+    handler.assert_called_once_with(force=False, only=None)
 
 
 def test_skills_help_lists_link():

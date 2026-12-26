@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
+from ..forecast import DEFAULT as DEFAULT_WEATHER, PROVIDERS
 from .files import WRITE_WAIT_SECONDS, CATEGORIES, RemError, atomic_write, maintenance_lock, read_json, safe_path, state_path, write_json
 
 
@@ -34,7 +35,7 @@ def local_timezone() -> str:
 
 
 # Every stage runs through co ai. "default" lets the selected harness choose its model.
-RUNNERS = ("codex", "coai", "claude-code")
+RUNNERS = ("codex", "coai", "claude-code", "antigravity")
 
 
 def schedule_runner() -> str:
@@ -124,7 +125,7 @@ def default_config() -> dict:
     # detected from his own mail and sessions (D-103), not "translate nothing".
     # tasks.auto: owed work starts after the night's drafts, with full access and Undo
     # (owner, D-100, 2026-11-09). An owner's own `config set tasks.auto false` wins.
-    return {"version": 1, "notify": {"channel": "none", "target": ""}, "weather": {"place": ""}, "tasks": {"auto": True}, "runner": "codex", "model": LEVEL_MODELS["level3"], "models": dict(LEVEL_MODELS),
+    return {"version": 1, "notify": {"channel": "none", "target": ""}, "weather": {"place": "", "provider": DEFAULT_WEATHER}, "tasks": {"auto": True}, "runner": "codex", "model": LEVEL_MODELS["level3"], "models": dict(LEVEL_MODELS),
             # speed: the standard service tier. Unattended nights have no one waiting, and
             # `fast` selects Codex's priority tier, which costs more of the week (#3099).
             "speed": "standard", "effort": LEVEL_EFFORTS["level3"], "efforts": dict(LEVEL_EFFORTS),
@@ -286,8 +287,10 @@ def validate(config: dict) -> dict:
             or not isinstance(notify["target"], str)):
         raise RemError("notify.channel must be none, outlook, telegram, lark, whatsapp or email; notify.target must be text")
     weather = config["weather"]
-    if not isinstance(weather, dict) or set(weather) != {"place"} or not isinstance(weather["place"], str):
+    if not isinstance(weather, dict) or set(weather) != {"place", "provider"} or not isinstance(weather["place"], str):
         raise RemError("weather.place must be a city name, off, or empty for the notebook timezone's city")
+    if weather["provider"] not in PROVIDERS:
+        raise RemError(f"weather.provider must be one of {', '.join(PROVIDERS)}")
     models = config["models"]
     if (not isinstance(models, dict) or set(models) != set(LEVEL_MODELS)
             or any(not isinstance(name, str) or not name.strip() for name in models.values())):
@@ -448,7 +451,8 @@ def read_config(root: Path, *, validated: bool = True) -> dict:
     config.setdefault("notify", {"channel": "none", "target": ""})
     config.setdefault("tasks", {"auto": True})
     # Added with the Agenda forecast: '' is the notebook timezone's city, 'off' asks nobody (weather.py).
-    config.setdefault("weather", {"place": ""})
+    if isinstance(config.setdefault("weather", {"place": ""}), dict):
+        config["weather"].setdefault("provider", DEFAULT_WEATHER)
     config.setdefault("language", "en")
     config.setdefault("languages", [])
     config.setdefault("speed", default_config()["speed"])
@@ -526,14 +530,16 @@ def saved(config: dict) -> dict:
 
 
 def first_runner(config: dict) -> dict:
-    """Codex when it can run; otherwise Claude Code, if that can."""
+    """Codex when it can run; otherwise Claude Code, then Antigravity, if that can."""
     from .runner import ready
     config['schedule']['runner'] = schedule_runner()
     if not ready(config)[0]:
         return config
-    fallback = {**config, "runner": "claude-code", "model": "claude-sonnet-5-5",
-                "models": dict.fromkeys(LEVEL_MODELS, "claude-sonnet-5-5")}
-    return fallback if not ready(fallback)[0] else config
+    for runner, model in (("claude-code", "claude-sonnet-5-5"), ("antigravity", "default")):
+        fallback = {**config, "runner": runner, "model": model, "models": dict.fromkeys(LEVEL_MODELS, model)}
+        if not ready(fallback)[0]:
+            return fallback
+    return config
 
 
 def set_config(root: Path, pairs: list[str], *, check: bool = True) -> dict:
@@ -573,11 +579,11 @@ def _set_config(root: Path, pairs: list[str], *, check: bool = True) -> dict:
             if not isinstance(target, dict):
                 raise RemError("Invalid nested configuration; preserve config.yaml for diagnosis")
         elif len(parts) != 1 or key not in ("runner", "speed", "effort", "language", "languages"):
-            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, limits.<name> and route.<stage> (see `co rem config`)")
+            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, weather.provider, limits.<name> and route.<stage> (see `co rem config`)")
         if parts[0] == "limits" and parts[-1] in RETIRED:
             raise RemError(f"{key} {RETIRED_NOTE}")
         if parts[-1] not in target:
-            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, limits.<name> and route.<stage> (see `co rem config`)")
+            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, weather.provider, limits.<name> and route.<stage> (see `co rem config`)")
         if key == "tasks.auto":
             if raw not in ("true", "false"):
                 raise RemError("tasks.auto must be true or false")

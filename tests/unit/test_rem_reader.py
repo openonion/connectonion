@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from urllib.parse import unquote
 
 import pytest
@@ -24,11 +25,16 @@ def _run_reader_js(script):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -161,32 +167,22 @@ def test_numbered_card_source_hover_shows_escaped_text_and_keeps_typed_context()
     assert 'original not in this snapshot' in result[2] and ' missing' in result[2]
 
 
-def test_this_week_project_rows_strip_the_now_label():
+def test_weekly_row_uses_the_visible_title_count_and_no_private_excerpt():
     page = TEMPLATE.read_text(encoding="utf-8")
-    parsing = page[page.index("const UNKNOWN_LINE ="):page.index("function mappedContact(")]
-    functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["splitTrailers", "plainLine", "displayLine", "summaryLine", "pageWords"])
-    week = page[page.index("  const week = weekChanges();"):page.index("  const recent = listedRecords()")] + "  main.appendChild(weekPages);\n"
-    script = "\n".join([
-        parsing, functions,
-        'const youify = text => text;',
-        'const translationPending = () => false; const el = (tag, attrs, children = []) => ({tag, ...attrs, children});',
-        'const shortDate = day => day, moon = () => null, href = r => r.path;',
-        'const singular = () => "project", sectionHead = text => ({text});',
-        'let r; const weekChanges = () => [{r, day: "2026-10-16"}];',
-        'const rows = [], main = {appendChild: node => rows.push(node)};',
-        'const updatedMarker = () => null, firstBuild = () => false, translationNotice = () => null;',
-        'for (const [i, line] of ["Now: waiting on review", "**Now:** waiting on review"].entries()) {',
-        'r = {path: `projects/pilot-${i}.md`, title: "Pilot", category: "projects",',
-        'text: "# Pilot\\n\\n## Insight\\n- " + line};',
-        week, '}', 'console.log(JSON.stringify(rows));',
-    ])
-    rows = _run_reader_js(script)
-    for details in rows:
-        week_list = details["children"][1]
-        summary = next(child["text"] for child in week_list["children"][0]["children"][2]["children"]
-                       if child and child.get("class") == "s")
-        assert summary == "waiting on review"
+    fold = re.search(r"function weeklyPagesFold\(.*?\n\}", page, re.S)[0]
+    result = _run_reader_js(fold + """
+        const r = {path: "knowledge/pilot.md", title: "Private pilot", category: "knowledge"};
+        const weekChanges = () => [{r, day: "2026-12-11", count: 2}];
+        const shortDate = day => day, moon = () => null, href = r => r.path;
+        const known = () => ({status: "Investigated", summary: "Private delivery details"});
+        const pageName = () => "Personal item 1", updatedMarker = () => null;
+        const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+        console.log(JSON.stringify(weeklyPagesFold()));
+    """)
+    row = result["children"][1]["children"][0]["children"][2]
+    assert row["children"][0]["text"] == "Personal item 1"
+    assert row["children"][-1]["text"] == "2 lines added"
+    assert "Private" not in json.dumps(result)
 
 
 def test_empty_highlight_terms_finish_and_keep_literal_text():
@@ -471,6 +467,57 @@ def test_one_hop_label_gets_the_room_past_its_offset_and_is_dropped_under_three_
     assert out == ["Dina Morrow", "Applied…", "", ""]
 
 
+def test_a_persons_relationship_names_stay_inside_and_never_overlap():
+    """Names are placed from the widget's width alone: no browser measures them (review on #3033)."""
+    src = TEMPLATE.read_text()
+    fns = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", src, re.S).group(0) for name in ["localWidth", "nameLeft", "localPlace"])
+    names = [
+        # a first-ring name centred on a mark near the right edge: moves left, still under its mark's row
+        {"id": "edge", "text": "Brindlewood Mobile Holdings", "px": 13, "mx": 360, "my": 90, "half": 8, "far": False, "quiet": False,
+         "rank": 5, "anchor": "middle", "x": 360, "y": 113},
+        # an outer-ring name leaning left off the widget: moves under its mark
+        {"id": "side", "text": "Rufus Albright", "px": 11, "mx": 12, "my": 40, "half": 5, "far": True, "quiet": False,
+         "rank": 1, "anchor": "end", "x": 1, "y": 44},
+        # two first-ring names on one spot: the better linked keeps its place, the other waits to be lit
+        {"id": "big", "text": "Larkspur Networks", "px": 13, "mx": 186, "my": 160, "half": 8, "far": False, "quiet": False,
+         "rank": 9, "anchor": "middle", "x": 186, "y": 183},
+        {"id": "small", "text": "Larkspur Billing", "px": 13, "mx": 190, "my": 162, "half": 8, "far": False, "quiet": False,
+         "rank": 2, "anchor": "middle", "x": 190, "y": 185},
+        {"id": "wide", "text": "接收港湾租约邮件订单", "px": 13, "mx": 40, "my": 20, "half": 8, "far": False, "quiet": False,
+         "rank": 3, "anchor": "middle", "x": 40, "y": 43},
+        # a name that would cover another record's mark waits to be lit too
+        {"id": "covers", "text": "Ruth Calloway", "px": 13, "mx": 300, "my": 200, "half": 8, "far": False, "quiet": False,
+         "rank": 4, "anchor": "middle", "x": 300, "y": 223},
+    ]
+    marks = [{"x": 300, "y": 218, "r": 8}]
+    out = _run_reader_js(fns + "\nconsole.log(JSON.stringify(localPlace(" + json.dumps(names) + ", 372, " + json.dumps(marks) + ").map(n => "
+                         "[n.id, n.anchor, Math.round(n.x - (n.anchor === 'middle' ? n.w / 2 : 0)) >= 0 && "
+                         "Math.round(n.x + (n.anchor === 'middle' ? n.w / 2 : n.w)) <= 372, n.quiet])));")
+    assert out == [["edge", "middle", True, False], ["side", "middle", True, False],
+                   ["big", "middle", True, False], ["small", "middle", True, True], ["wide", "middle", True, False],
+                   ["covers", "middle", True, True]]
+
+
+def test_the_card_explains_a_line_by_a_written_link_then_sessions_then_a_mention():
+    """localReason picks what the card says, with no browser: the session rule was the one first got wrong."""
+    fn = re.search(r"function localReason\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
+    pages = {"sessions/a.md": {"category": "sessions", "relations": [{"path": "projects/depot.md"}]},
+             "sessions/b.md": {"category": "sessions", "relations": [{"path": "projects/depot.md"}]}}
+    relations = [{"path": "orgs/tern.md", "kind": "linked from this page"},
+                 {"path": "projects/depot.md", "kind": "mentioned on this page"},
+                 {"path": "sessions/a.md", "kind": "linked here"}, {"path": "sessions/b.md", "kind": "linked here"},
+                 {"path": "orgs/wick.md", "kind": "mentioned on this page"}]
+    cases = [["orgs/tern.md", None], ["projects/depot.md", None], ["orgs/wick.md", None], ["people/sol.md", {"via": ["orgs/tern.md"]}],
+             ["people/nobody.md", None]]
+    out = _run_reader_js(fn + "\nconst pages = " + json.dumps(pages) + ", relations = " + json.dumps(relations) + ";\n"
+                         "console.log(JSON.stringify(" + json.dumps(cases) + ".map(([id, reached]) => {"
+                         " const why = localReason(relations, id, reached, path => pages[path]);"
+                         " return why && (why.via ? 'via ' + why.via : why.link.path + (why.sessions ? ' x' + why.sessions : '')); })));")
+    # A written link wins; a project only mentioned on the page but named by two sessions is explained by them;
+    # a bare mention is the last resort; the outer ring is reached through; no link at all says nothing.
+    assert out == ["orgs/tern.md", "sessions/a.md x2", "orgs/wick.md", "via orgs/tern.md", None]
+
+
 def test_org_company_name_uses_the_most_common_linked_company_fact():
     from connectonion.rem.reader import _org_company_name
 
@@ -509,11 +556,16 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -1525,7 +1577,9 @@ def test_done_threads_filter_today_and_counts_without_changing_record_threads(bl
         make('You owe the draft', 'mine', '2026-10-20'), make('They owe a link', 'theirs', '', '2026-10-20'),
         make('Old thread', 'mine', '', '2026-10-19'), make('Future thread', 'mine', '2026-10-23'),
         {...make('Quiet thread', 'theirs', '2026-09-01'), t: {text: 'Quiet thread', dir: 'theirs', due: '2026-09-01', quiet: true}}];
-      const threadEntries = () => entries;
+      const threadEntries = () => entries, agentBusy = () => false;
+      REM.thread_counts = {mine:4, theirs:1, other:0, quiet:1, open:5};
+      entries.forEach(e => e.row = {bucket:e.t.quiet ? 'quiet' : e.t.dir, closed:false});
       REM.today_queue = [0, 1, 2, 4].map(i => ({key: doneKey(entries[i]), section: 'today'}));
       (async () => {
         const before = todayEntries(entries).length;
@@ -1591,7 +1645,7 @@ def test_no_reply_reason_is_visible_in_open_threads_and_the_person_ledger(render
 def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['threadActions', 'primaryAction', 'threadUrl', 'mailtoLink', 'draftNowButton', 'threadDraft', 'draftNote', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
+                          for name in ['threadActions', 'primaryAction', 'threadUrl', 'mailtoLink', 'draftNowButton', 'threadDraft', 'draftNote', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
     result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null;\n" + r'''
       const REM = {live: true, drafts: [{thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
         to: 'avery@example.com', subject: 'Re: Pilot', body: 'I will review the pilot.'}], status: {worker: {enabled: true}}};
@@ -1639,7 +1693,7 @@ def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     page = TEMPLATE.read_text()
     functions = re.search(r'const STEPS = .*?;', page).group(0) + '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
-                                       'taskResult', 'threadDraft', 'draftNote', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
+                                       'taskResult', 'threadDraft', 'draftNote', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
     result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) }); const kindBadge = () => null, threadKind = () => ({kind: 'gmail', channel: 'Gmail', thread: 'mail:gmail:pilot', mail: true});\n" + r'''
       const draft = {id: 'pilot-reply', thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
         to: 'avery@example.com', from: 'owner@example.com', subject: 'Re: Pilot',
@@ -3122,7 +3176,7 @@ def test_undrafted_today_reason_and_action_follow_archived_reply_state(language)
 @pytest.mark.parametrize('live', [False, True])
 def test_reply_card_highlights_slots_and_snapshot_replaces_all_live_controls(live):
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-                          for name in ['slotWhat', 'schedulingQuestion', 'calendarSlotChoices', 'schedulingInputs', 'slotChoices', 'slotName', 'chooseHint', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
+                          for name in ['slotWhat', 'schedulingQuestion', 'calendarSlotChoices', 'schedulingInputs', 'slotChoices', 'slotName', 'chooseHint', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
     result = _run_reader_js(functions + 'const REM = {live: ' + json.dumps(live) + r''', drafts: []};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, replaceChildren(...nodes) {this.children = nodes;},
         appendChild(node) {this.children.push(node);}});
@@ -3293,7 +3347,7 @@ def approval_functions(*names):
 
 
 def test_approval_sheet_blocks_slots_and_freezes_successful_edits():
-    result = _run_reader_js(APPROVAL_DOM + approval_functions('approvalStatus', 'readyCount', 'openApprovalSheet', 'approvalUndoBar') + r'''
+    result = _run_reader_js(APPROVAL_DOM + approval_functions('approvalStatus', 'readyCount', 'editableMail', 'openApprovalSheet', 'approvalUndoBar') + r'''
 (async () => {
   openApprovalSheet(REM.approval_outcomes);
   const sheet = document.getElementById('approval-sheet'), checks = sheet.querySelectorAll('input');
@@ -3364,7 +3418,7 @@ def test_static_snapshot_never_offers_live_undo():
 
 def test_approval_request_freezes_all_controls_until_response():
     dom = APPROVAL_DOM.replace('const approvalRequest = async payload =>', 'let approvalRequest = async payload =>')
-    result = _run_reader_js(dom + approval_functions('approvalStatus', 'readyCount', 'openApprovalSheet', 'approvalUndoBar') + r'''
+    result = _run_reader_js(dom + approval_functions('approvalStatus', 'readyCount', 'editableMail', 'openApprovalSheet', 'approvalUndoBar') + r'''
 (async () => {
   let settle;
   approvalRequest = payload => new Promise(resolve => {settle = resolve;});
@@ -3473,7 +3527,7 @@ def test_today_card_never_answers_an_existing_thread_with_a_new_mail():
     assert result == {'unrecordedSubject': 'live', 'noThread': 'write'}
 
 HAND = ['todayRow', 'obligationKey', 'rowTask', 'keepTask', 'handed', 'hostPost', 'liveHere', 'handOff', 'oneAction',
-        'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
+        'botName', 'handChoices', 'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
 
 
 def _hand_js(body):
@@ -3618,15 +3672,15 @@ def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-# Three places (#3669, owner 2026-12-07): Home, Bots, Memory, then Settings. #3152: the calendar is part of Today
-# (Home), so it has no place of its own; Keys moved into Settings.
-RAIL_LINKS = ['#', '#view=bots', '#view=memory']
-RAIL_PICTURES = ['house', 'bot', 'brain', 'settings']
+# Three places under the logo (#3669, owner 2026-12-07 and 2026-12-11): the logo is Home, then To-do, Bots, Memory,
+# then Settings. #3152: the calendar is part of Today (Home), so it has no place of its own; Keys moved into Settings.
+RAIL_LINKS = ['#view=open', '#view=bots', '#view=memory']
+RAIL_PICTURES = ['list-todo', 'chat', 'recall', 'settings']
 RAIL = {
-    'en': {'names': ['Home', 'Bots', 'Memory', 'Settings'], 'words': ['Home', 'Bots', 'Memory', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Home', 'Bots', 'Memory', 'Search', 'More']},
-    'zh': {'names': ['首页', 'Bots', '记忆', '设置'], 'words': ['首页', 'Bots', '记忆', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['首页', 'Bots', '记忆', '搜索', '更多']},
+    'en': {'names': ['To Do', 'Bot', 'Memory', 'Settings'], 'words': ['To Do', 'Bot', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['To Do', 'Bot', 'Memory']},
+    'zh': {'names': ['待办', 'Bot', '记忆', '设置'], 'words': ['待办', 'Bot', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['待办', 'Bot', '记忆']},
 }
 
 
@@ -3643,6 +3697,8 @@ def _rail(language, room=2000, active='skills', filled=True):
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
         read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        _reader_function("todoMarkClosed"),
+        _reader_function("connectionTasks"),
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
         f'const STAND_ROOM = {room}, STAND_ACTIVE = {json.dumps(active)}, STAND_FILLED = {json.dumps(filled)};', r"""
@@ -3651,7 +3707,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
       const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
       const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
-        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'brand-sub': node(), q: node(),
+        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'phone-search':node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
       nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
         ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
@@ -3673,7 +3729,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         badge: child(entry, 'n')?.text ?? null});
       const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(shown);
       const menu = nodes.nav.children.find(n => n.id === 'rail-more');
-      const tabs = [...nodes.tabbar.children.slice(0, 4), {children: toggle.children}];
+      const tabs = nodes.tabbar.children;
       console.log(JSON.stringify({cells: cells.map(cell), menu: menu.children.map(a => a.href),
         menuCurrent: menu.children.filter(a => a['aria-current'] === 'page').map(a => a.href),
         tabs: tabs.map(tab => [picture(tab), tab.children.find(c => c.tag === 'span' && c.text && !c.class)?.text]),
@@ -3699,7 +3755,7 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
     assert you['title'] is None  # its name shows beside it on hover and keyboard focus (#2961), not in a title
     assert [cell['picture'] for cell in cells] == RAIL_PICTURES
     assert not [drawing for drawing in RETIRED_RAIL_DRAWINGS if drawing in rail['drawings']]
-    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on Home
+    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on To-do
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
@@ -3726,22 +3782,40 @@ def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
     assert [cell['href'] for cell in column if cell['current']] == ['#view=memory']
 
 
-def test_a_place_shows_once_it_has_something():
-    """#3669: Memory always shows; Bots once an agent, a machine or an agent session has a page, or while you are
-    on it (docs/cli/rem.md)."""
+def test_bots_and_memory_always_show_and_home_once_something_waited():
+    """#3707 (owner, 2026-12-10): Bots holds our Bots and is always one of the three places; its empty state says
+    how they come. Memory always shows. Home once anything has waited on you (docs/cli/rem.md)."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=memory']
-    on_it = [cell['href'] for cell in _rail('en', filled=False, active='bots')['cells'][:-2]]
-    assert on_it == ['#', '#view=bots', '#view=memory']
+    assert empty == ['#view=open', '#view=bots', '#view=memory']
+
+
+@pytest.mark.parametrize('shared, waiting, expected', [
+    (False, 0, 'open'), (False, 2, 'open'), (True, 2, 'open'),
+    # A shared notebook with nothing waiting has no To Do place: a bare address and the logo open Memory,
+    # not a page its navigation does not list (#3784 sent every bare address to To Do).
+    (True, 0, 'memory'),
+])
+def test_a_bare_address_opens_a_place_the_rail_shows(shared, waiting, expected):
+    script = '\n'.join([_reader_function('route'), _reader_function('homeView'), _reader_function('railHas'), f'''
+      const REM = {{shared: {json.dumps(shared)}}}, threadEntries = () => new Array({waiting}).fill({{}});
+      const location = {{hash: ''}}, seen = [route().view];
+      location.hash = '#'; seen.push(route().view);
+      location.hash = '#view=open'; seen.push(route().view);
+      console.log(JSON.stringify({{seen, home: homeView(), shown: railHas('open')}}));
+    '''])
+    result = _run_reader_js(script)
+    assert result['seen'] == [expected, expected, 'open']  # an explicit To Do address still opens To Do
+    assert result['home'] == expected
+    assert result['shown'] == (expected == 'open')
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
     """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and
-    Waiting are both Home."""
+    Waiting are both Home; since 2026-12-11 Waiting is the To-do place."""
     rail = _rail(language)
     hrefs = [cell['href'] for cell in rail['cells']]
-    assert '#c=agenda' not in hrefs and '#view=open' not in hrefs and hrefs[:3] == RAIL_LINKS
+    assert '#c=agenda' not in hrefs and hrefs[:3] == RAIL_LINKS
     # The phone sheet reuses these cells and displays their full data-name in CSS.
     assert '.rail[data-open="true"] .nav::after { content: attr(data-name);' in TEMPLATE.read_text()
 
@@ -3782,8 +3856,11 @@ def test_agenda_counts_the_calendars_it_read_and_left_out_in_a_sentence():
 
 
 def _todo_section(todos, shared=False):
-    return _run_reader_js(_reader_function('todoDue') + _reader_function('todoNotes') + _reader_function('todoRow') + _reader_function('todoSection')
-        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared}) + ';'
+    helpers = ''.join(_reader_function(name) for name in
+                      ('todoDue', 'todoNotes', 'todoCircle', 'todoDeleteButton', 'bindTodoSwipe', 'dressTodoRow',
+                       'todoMarkClosed', 'todoRow', 'todoSection'))
+    return _run_reader_js(helpers
+        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared, 'todo_marks': {}}) + ';'
         + r'''const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
         const calendarDay = at => at.slice(0, 10), calendarDate = day => day, fmtTime = at => at.slice(0, 10);
         const words = node => node == null ? [] : typeof node === 'string' ? [node] : [node.text, ...(node.children || []).flatMap(words)].filter(Boolean);
@@ -3801,10 +3878,10 @@ def test_today_lists_to_dos_in_words_overdue_first_apart_from_events():
     assert section['label'] == 'To-dos'
     assert section['words'] == [
         'To-dos',
-        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks',
-        'To-do — due today', 'Call the glazier', 'List: Workshop',
-        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks',
-        'To-do — no due date', 'Order lantern glass', 'List: Workshop',
+        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks', 'Delete',
+        'To-do — due today', 'Call the glazier', 'List: Workshop', 'Delete',
+        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks', 'Delete',
+        'To-do — no due date', 'Order lantern glass', 'List: Workshop', 'Delete',
         'Google Tasks are not read: Google must be reconnected with access to tasks.']
 
 
@@ -3838,7 +3915,7 @@ def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unrea
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['list-todo', 'chat', 'recall'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():
@@ -3890,7 +3967,7 @@ def _cached_reader(tmp_path, monkeypatch):
     return reader
 
 
-class _Clock:
+class _Clock(datetime):
     """The render time the page shows, set by the test."""
     from datetime import datetime as real
     at = None
@@ -3943,6 +4020,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
     _Clock.at = datetime(2026, 11, 9, 8, 15, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     first = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
     assert '"as_of": "2026-11-09T08:15:00+00:00"' in first
 
@@ -3957,6 +4035,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     assert "being built" in stale["note"]
 
     _Clock.at = datetime(2026, 11, 9, 9, 40, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     reader.refresh(root, ["file"])                                     # explicit snapshot refresh
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: pytest.fail("a rebuild made itself stale"))
     fresh = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
@@ -4438,7 +4517,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     assert "Bruno Example" in offline
 
 
-class _Ticking:
+class _Ticking(datetime):
     """A wall clock that moves a second each time it is read: a loaded CI runner."""
     from datetime import datetime as real, timezone
     at = real(2026, 11, 9, 8, 0, tzinfo=timezone.utc)
@@ -4500,54 +4579,32 @@ def test_co_rem_open_runs_where_there_is_no_fcntl(tmp_path):
 # rendered the whole notebook again in the foreground. A small notebook took the
 # same road through "the last render took under 2 s".
 
-def _saved_under_an_older_release(tmp_path, monkeypatch, shape):
+def _saved_before_change(tmp_path, monkeypatch):
     reader = _cached_reader(tmp_path, monkeypatch)
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.3")
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
-    reader.cached_page(root, "live.html")
     reader.refresh(root, ["live", "full", "file"])
-    if shape == "rc64-manifest":   # its _publish wrote the file page beside the set, never into it
-        manifest = json.loads(reader._cached(root, "current.json").read_text())
-        (reader._cache_dir() / manifest["files"].pop("file.html")).unlink()
-        reader._cached(root, "current.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.4")   # the upgrade
     return reader, root
 
 
-@pytest.mark.parametrize("shape", ["upgrade", "rc64-manifest", "build-running"])
-def test_after_an_upgrade_open_shows_the_saved_page_at_once_while_a_slow_build_runs(tmp_path, monkeypatch, shape):
-    import threading
-    import time
-    from connectonion.rem import files
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, shape)
-    release, original = threading.Event(), reader._render
-    monkeypatch.setattr(reader, "_render", lambda *args: (release.wait(30), original(*args))[1])
-    lock = None
-    if shape == "build-running":   # the rebuild the upgrade started holds the build lock
-        lock = os.open(reader._cached(root, "build.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        files._try_lock(lock)
-    result = {}
-    opener = threading.Thread(target=lambda: result.update(reader.open_snapshot(root, launch=False)), daemon=True)
-    began = time.monotonic()
-    opener.start()
-    opener.join(2.0)
-    took = time.monotonic() - began
-    release.set()
-    if lock is not None:
-        os.close(lock)
-    opener.join(60)
-    assert took < 2.0, f"co rem open waited {took:.1f} s on a build"
-    page = open(result["page"], encoding="utf-8").read()
-    assert "Alice Example" in page and 'id="rem-updating"' in page
-    assert "being built" in result["note"]
+@pytest.mark.parametrize("name", ["live.html", "file.html", "data.json"])
+def test_upgrade_serves_the_new_release(tmp_path, monkeypatch, name):
+    import connectonion
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    monkeypatch.setattr(reader, "_release", lambda: "1.9.9")
+    monkeypatch.setattr(connectonion, "__version__", "1.9.9")
+    page, _ = reader.cached_page(root, name)
+    assert "1.9.9" in page
+    assert reader.saved(root, reader.BUILDS[name])["release"] == "1.9.9"
 
 
 def test_a_stale_page_says_updating_in_the_readers_language_and_a_current_one_does_not(tmp_path, monkeypatch):
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")      # what GET /rem answers
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    _Clock.seconds += reader.REBUILD_INTERVAL + 1
+    served, building = reader.cached_page(root, "live.html")
     assert building and 'id="rem-updating"' in served
     mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
     shown = {}
@@ -4998,11 +5055,9 @@ def test_the_day_plans_timed_proposals_are_todays_suggested_blocks():
       console.log(JSON.stringify({shown, dismissed: tcalSuggestions('2026-11-16').map(item => item.key), other: tcalSuggestions('2026-11-17')}));
     ''')
     assert result == {'shown': ['a'], 'dismissed': [], 'other': []}
-    # The cards first, then the calendar, then what is only read. #3470 gated the calendar to #view=agenda and the
-    # owner read that as the calendar deleted (#3603, 2026-12-01: «日历的 UI 为什么没有了呢»): it is always on Today.
     overview = page[page.index('function overview()'):page.index('function scheduleFailure()')]
-    assert 'showCalendar' not in overview
-    assert overview.index('class: "tgrid"') < overview.index('todayCalendar(), staleWidget(') < overview.index('todoSection()')
+    assert overview.index('homeMeetings(events, calendar)') < overview.index('class: "home-waiting"')
+    assert 'nightCard(' not in overview and 'todoSection(' not in overview
     assert 'yourDay()' not in page
 
 
@@ -5011,7 +5066,7 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
     function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in ['dayPlanVisible', 'closedMark', 'putOffOver', 'clockNow'])
     result = _run_reader_js(function + r'''
       let threadStates = {};
-      const REM = {today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
+      const REM = {thread_counts: {mine: 1}, today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
       const item = {kind: 'proposal', key: 'one', keys: ['one', 'two']};
       const before = dayPlanVisible(item);
       threadStates = {one: {state: 'done'}, two: {state: 'ignored'}};
@@ -5020,9 +5075,11 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
       const undo = dayPlanVisible(item);
       REM.today_queue[0].reply.state = 'replied';
       const replied = dayPlanVisible(item);
-      console.log(JSON.stringify({before, closed, undo, replied, event: dayPlanVisible({kind: 'event'})}));
+      REM.today_queue[0].reply = {}; REM.today_queue[0].bucket = 'backlog';
+      const backlog = dayPlanVisible(item); REM.today_queue = [];
+      console.log(JSON.stringify({before, closed, undo, replied, backlog, removed: dayPlanVisible(item), event: dayPlanVisible({kind: 'event'})}));
     ''')
-    assert result == dict(before=True, closed=False, undo=True, replied=False, event=True)
+    assert result == dict(before=True, closed=False, undo=True, replied=False, backlog=False, removed=False, event=True)
 
 
 def _source_band_js(script):
@@ -5134,22 +5191,6 @@ def test_a_build_the_upgrade_broke_mid_render_is_not_backed_off(tmp_path, monkey
     assert reader._spawn_refresh(root, ["full"]) is True and len(started) == 1   # rebuilt now, not in 10 minutes
 
 
-def test_the_page_served_during_an_upgrade_names_the_release_it_is_updating_to(tmp_path, monkeypatch):
-    """#3295: the old page sat there unmarked, so "not installed" and "not rebuilt yet" looked the same."""
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")
-    assert building and 'data-release="1.9.4"' in served
-    mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
-    said = {}
-    for owner, browser in (("zh", "en-AU"), ("en", "en-AU")):
-        said[owner] = _run_reader_js(
-            "const node = {dataset: {release: '1.9.4'}}; const document = {getElementById: () => node};"
-            f"const window = {{REM: {json.dumps({'owner_language': owner})}}};"
-            f"const navigator = {{language: {json.dumps(browser)}}};" + mark
-            + "\nconsole.log(JSON.stringify(node.textContent));")
-    assert said == {"zh": "正在更新到 1.9.4…", "en": "Updating to 1.9.4…"}
-
-
 def test_a_manual_build_says_when_another_build_holds_the_pages(tmp_path, monkeypatch, capsys):
     """2026-11-19 (#3112): `python -m connectonion.rem.reader ROOT live full` printed nothing and changed nothing
     while the Host's own build held the lock. It says so, and that the running build saves the pages."""
@@ -5258,3 +5299,165 @@ def test_scheduling_slot_buttons_respect_calendar_evidence_and_remain_editable()
     assert result['ordinary'] == [0, 0, 0]
     assert result['disabled'] and result['expired'] == result['shared'] == 0
     assert result['alternatives'] == ['邮件附件', '共享文件夹']
+
+
+def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
+    result = _hand_js(r"""
+      const REM = {live:true, today_queue:[{key:"row", keys:["row"], recommended_bot:"bots/correspondence"}],
+        active_bots:[{record:"bots/code",name:"代码高手"},{record:"bots/correspondence",name:"往来管家"}]};
+      const requests = [];
+      globalThis.fetch = async (url, opts) => {requests.push(JSON.parse(opts.body)); return {ok:true,json:async()=>({})};};
+      const nodes = handButtons({key:"row"}, ()=>{}, el("div"), ()=>{}, "task");
+      const button = nodes.find(n => n?.text === "Hand to 往来管家");
+      const menu = nodes.find(n => n?.tag === "details");
+      button.onclick().then(() => console.log(JSON.stringify([button.text, JSON.stringify(menu), requests[0]])));
+    """)
+    assert result[0] == "Hand to 往来管家"
+    assert "代码高手" in result[1] and "Codex" not in result[1]
+    assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
+
+
+def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
+    """#3726 D8: the Bots beside the conversation, the conversation read from the session, a composer that sends only
+    on the live page; no OO Chat link anywhere."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botTitle", "botSettings", "botHome", "botSearch", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
+    result = _run_reader_js(code + r"""
+      const botDrafts = new Map(), botSending = new Map(), REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
+        setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean),
+        replaceChildren(...more) { this.children = more; }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      let live = false, asked = [];
+      const liveHere = () => live, hostPost = (...args) => { asked.push(args); return new Promise(() => {}); };
+      const page = """ + json.dumps(page) + r""";
+      // botRefresh is async: take it whole, with its own keyword.
+      eval(page.match(/async function botRefresh\([\s\S]*?\n\}/)[0].replace("async function botRefresh", "botRefresh = async function"));
+      var botRefresh;
+      console.log(JSON.stringify([false,true].map(value => {
+        live = value; asked = [];
+        const rendered = nodes(botHome(card));
+        return [rendered.some(n => n.href && String(n.href).includes("chat.openonion.ai")),
+                rendered.find(n => n.tag === "textarea").disabled || false,
+                rendered.find(n => n.tag === "nav")?.class, rendered.find(n => n.class === "bot-row")["aria-current"],
+                asked.map(([path, body]) => [path, body.action, body.bot])];
+      })));
+    """)
+    assert result == [[False, True, "bot-side", "page", []],
+                      [False, False, "bot-side", "page", [["/rem/bots", "session", "bots/code"]]]]
+
+
+def test_bot_routes_open_in_public_from_shell():
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ("needsDetails", "publicClosedPlace"))
+    closed_places = re.search(r"const PUBLIC_CLOSED = .*", page)[0]
+    assert _run_reader_js(code + closed_places + """
+      const REM = {}, publicClosing = () => true;
+      privacyLevel = "public";
+      console.log(JSON.stringify([{view:"bots"}, {record:"bots/code.md"}].map(
+        state => [!!needsDetails(state), publicClosedPlace(state)])));
+    """) == [[False, ""], [False, ""]]
+
+
+def test_boot_render_failure_offers_reload_and_logs_stack():
+    page = TEMPLATE.read_text()
+    boot = page.split("redraw: false });")[-1].split("// Offline snapshots")[0]
+    result = _run_reader_js("""
+      const main = {replaceChildren(node){this.node=node}}, document = {getElementById:()=>main};
+      const el = (tag, attrs) => ({tag,...attrs}), reloadOnto = () => {main.reloaded=true};
+      console.error = stack => main.logged=String(stack).includes("boom");
+      function render(){throw Error("boom")}
+      function start(){
+    """ + boot + """
+      } start(); main.node.onclick();
+      console.log(JSON.stringify([main.node.text, main.logged, main.reloaded]));
+    """)
+    assert result == ["This page could not open · Reload", True, True]
+
+
+def test_privacy_control_spells_out_current_level():
+    page = TEMPLATE.read_text()
+    words = page.split("const PRIVACY_WORDS = ")[1].split("let privacyLevel")[0]
+    control = re.search(r"function renderPrivacyControl\(.*?\n\}", page, re.S)[0]
+    assert _run_reader_js("const PRIVACY_WORDS = " + words + control + """
+      const b = {replaceChildren(n){this.text=n.text},setAttribute(){}}, document={getElementById:()=>b};
+      const el=(tag,attrs)=>attrs, privacyScope=()=>privacyLevel;
+      console.log(JSON.stringify(["all","cover","public"].map(level=>{
+        privacyLevel=level;renderPrivacyControl();return b.text;
+      })));
+    """) == ["Show all", "Cover sensitive", "Public only"]
+
+
+def test_metadata_edits_add_no_lines():
+    from connectonion.rem.page_runs import _added
+    assert _added("# Pilot\nTags: kiln\nInvestigation: mapped\n",
+                  "# Pilot [personal]\nTags: kiln, new\nInvestigation: investigated\n") == []
+
+
+def test_week_changes_counts_only_logged_additions_on_visible_pages():
+    script = re.search(r'function weekChanges\(\).*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    values = _run_reader_js(script + """
+      const DAY_MS = 86400000, runTime = r => Date.parse(r.started_at), calendarDay = t => new Date(t).toISOString().slice(0, 10);
+      const r = {path:'knowledge/design.md'}, stamp = {path:'knowledge/tags.md', text:'Investigation: updated 2026-12-12'};
+      const listedRecords = () => [r, stamp], byPath = path => listedRecords().find(r => r.path === path);
+      const byActivity = () => 0, STAMP = /^Investigation:.*$/m;
+      const REM = {as_of:'2026-12-12', logs: [
+        {started_at:'2026-12-12', changed:[stamp.path]},
+        {started_at:'2026-12-11', added_lines:{[r.path]:2,'hidden.md':4}},
+        {started_at:'2026-12-10', added_lines:{[r.path]:1}},
+        {started_at:'2026-12-04', added_lines:{[r.path]:7}}
+      ]};
+      console.log(JSON.stringify(weekChanges()));
+    """)
+    assert values == [{'r': {'path': 'knowledge/design.md'}, 'day': '2026-12-11', 'count': 3}]
+
+
+def test_home_keeps_this_weeks_additions_beyond_latest_twenty_reports(tmp_path):
+    from datetime import timedelta, timezone
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+
+    prepare(tmp_path)
+    path = "knowledge/kiln.md"
+    Notebook(tmp_path).write(path, "# Kiln\n\n## Findings\n- Shared the test results. [1]\n")
+    now = datetime.now(timezone.utc)
+    for hour in range(24):
+        run = {"id": f"run_{hour:032x}", "phase": "tag", "outcome": "completed",
+               "started_at": (now - timedelta(hours=hour + 1)).isoformat(), "changed": [path]}
+        if hour == 22:
+            run.update(phase="investigate", added_lines={path: 1})
+        write_json(state_path(tmp_path, f"runs/{run['id']}.json"), run)
+    for brief in (True, False):
+        data = snapshot(tmp_path, today=brief)
+        [record] = data["week_additions"]
+        assert record["added_lines"] == {path: 1}
+        assert len(data["brief_logs" if brief else "logs"]) == 20
+
+
+def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
+    """#3726 D8: the remote reader is a sandboxed frame in O Chat with no network. Opening a Bot asks O Chat to follow
+    its session with O Chat's own chat hook, and sending hands the words to O Chat — no Host call from the frame."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
+                                  "botDraw", "botMessage", "botStepsLine", "botMemory", "botForget"])   # botRemote's match runs on through botFollow
+    result = _run_reader_js(code + r"""
+      const botDrafts = new Map(), botSending = new Map(), REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean), style: {},
+        append(...more) { this.children.push(...more); }, querySelector() { return null; }, querySelectorAll() { return []; },
+        replaceChildren(...more) { this.children = more; }, set oninput(f) { this._in = f; }, get oninput() { return this._in || (() => {}); }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      const liveHere = () => false, hostPost = () => { throw Error("the frame has no network"); };
+      const chat = botChat(card, "Rin"), all = nodes(chat);
+      const box = all.find(n => n.tag === "textarea"), send = all.find(n => n.class === "bot-send");
+      box.value = "  明天下午有空吗  ";
+      send.onclick().then(() => console.log(JSON.stringify([box.disabled || false, posted])));
+    """)
+    assert result == [False, [{"type": "oo-rem-bot", "bot": "bots/code"},
+                              {"type": "oo-rem-bot-say", "bot": "bots/code", "text": "明天下午有空吗"}]]

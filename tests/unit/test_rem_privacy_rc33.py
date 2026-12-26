@@ -59,13 +59,13 @@ def _fixture_notebook(root: Path) -> Path:
     return root
 
 
-def test_3435_shared_snapshot_strips_all_private_passages_before_serialization(tmp_path, monkeypatch):
+def test_3435_public_snapshot_strips_all_private_passages_before_serialization(tmp_path, monkeypatch):
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     root = _fixture_notebook(tmp_path / "rem")
 
-    # Shared snapshot (`local=False`) must contain ZERO private raw text, markers, or private topic titles.
-    shared_data = reader.snapshot(root, local=False)
-    shared_html = reader.render(root, live=False, local=False)
+    # Public snapshot must contain ZERO private raw text, markers, or private topic titles.
+    shared_data = reader.snapshot(root, public_only=True)
+    shared_html = reader.render(root, public_only=True)
     shared_json = json.dumps(shared_data, ensure_ascii=False)
     serialized = shared_json + "\n" + shared_html
 

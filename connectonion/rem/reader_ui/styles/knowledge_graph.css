@@ -271,6 +271,42 @@
   .gx-local-svg a:hover > :not(title) { opacity: .6; }
   .gx-local-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: var(--s-ui); line-height: 18px; color: var(--grey); }
   .gx-local-foot a { color: var(--grey) !important; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+  /* ---- a person's relationships: two rings, lit by pointer, focus or tap, with a card that says why ---- */
+  /* A page's own svg rules (.r4 svg strokes every icon) must not reach the marks: each part names its paint below. */
+  .gx .gx-rings-svg { display: block; width: 100%; height: auto; overflow: visible; fill: none; stroke: none; }
+  .gx-attach.gx-inline .gx-rings { width: min(100%, 280px); }
+  .gx-rings-lines line { stroke: var(--rule); stroke-width: 1; }
+  .gx-rings-lines line.topic { stroke: var(--pencil); }
+  /* Marks are N3's record icons, filled in the second ink; the outer ring is lighter and nameless until lit. */
+  .gx-rings-svg .hit { fill: transparent; }
+  .gx-rings-svg .g { fill: var(--grey); }
+  .gx-rings-svg .g.private { fill: none; stroke: var(--grey); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+  .gx-rings-svg .slash { stroke: var(--grey); stroke-width: 1.2; }
+  .gx-rings-svg .far .g { opacity: .45; }
+  .gx-rings-svg text { font: var(--w-regular) var(--s-ui) var(--font); fill: var(--grey); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+  .gx-rings-svg .far text { opacity: 0; }  /* a lit name is read, so it keeps --s-ui like the inner ring */
+  .gx-rings-svg text.quiet { opacity: 0; }
+  /* Lit: the record under the pointer and what it touches in ink, with their names; everything else steps back. */
+  .gx-rings-svg [data-id], .gx-rings-lines line { transition: opacity var(--t-press) var(--ease-out); }
+  .gx-rings-svg a:focus:not(:focus-visible) { outline: none; }  /* a tap lights the mark; the ring is for the keyboard */
+  .gx-rings-svg.lit [data-id]:not(.on) { opacity: .14; }
+  .gx-rings-svg.lit .gx-rings-lines line:not(.on) { opacity: .12; }
+  .gx-rings-svg.lit .gx-rings-lines line.on { stroke: var(--grey); stroke-width: 1.25; }
+  .gx-rings-svg.lit [data-id].on:not(.centre) .g { fill: var(--ink); opacity: 1; }
+  .gx-rings-svg.lit [data-id].on text { opacity: 1; }
+  .gx-rings-svg.lit [data-id].me:not(.centre) text { fill: var(--ink); font-weight: var(--w-bold); }
+  .gx-rings-svg a.centre circle { fill: var(--well); stroke: var(--rule); stroke-width: 1; }
+  .gx-rings-svg a.centre text { font: var(--w-bold) var(--s-meta) var(--font); fill: var(--ink); stroke: none; }
+  .gx-rings-svg a.centre .g { fill: var(--ink); }
+  /* The card is Related pages' own entry, floated on N3's top layer. */
+  .gx-rings { position: relative; }
+  .gx-rings-card { position: absolute; z-index: 3; left: 0; right: 0; padding: 12px 14px; border-radius: var(--r-inner); background: var(--raised); box-shadow: var(--e3);
+    opacity: 0; pointer-events: none; transition: opacity var(--t-press) var(--ease-out); }
+  .gx-rings-card.on { opacity: 1; pointer-events: auto; }
+  .gx-rings-card .relation-card { gap: 2px; padding: 0; border: 0; }
+  .gx-rings-card .relation-card strong { font-size: var(--s-ui); }
+  .gx-rings-card .relation-basis { -webkit-line-clamp: 3; margin-top: var(--u1); font-size: var(--s-ui); }
+  .gx-rings-card .relation-provenance { padding: var(--u1) 0 0; }
   .gx-topic-line { margin-top: 10px !important; font-size: var(--s-meta); line-height: 18px; color: var(--grey); }
   .gx-topic-line a { color: var(--ink) !important; font-weight: var(--w-bold); text-decoration: none !important; }
 

@@ -29,16 +29,15 @@ def _book(tmp_path):
 
 
 def _rail_shows_devices(root) -> bool:
-    """The reader's own rail rule (railHas) over the reader's own snapshot of this notebook: since #3669 a device
-    is one of the things that make the Bots place show."""
+    """The reader's own listing over the reader's own snapshot of this notebook: since #3707 a device is machinery,
+    reached from Settings, and its list holds a page once one exists."""
     text = TEMPLATE.read_text()
     pick = lambda pattern: re.search(pattern, text, re.S).group(0)  # noqa: E731
     script = "\n".join([
         "const REM = " + json.dumps(snapshot(root, local=True)) + ";", "let detailReady = true;",
         pick(r"const ACTIVITY = [^\n]*"), pick(r"function memoryCategories\(\)[^\n]*"),
         pick(r"function listedRecords\(\)[^\n]*"), pick(r"function inCategory\([^\n]*"),
-        pick(r"const BOT_CATEGORIES = [^\n]*"), pick(r"function railHas\(.*?\n\}"), "const threadEntries = () => [];",
-        "console.log(JSON.stringify({devices: railHas('bots', ''), people: railHas('memory', '')}));"])
+        "console.log(JSON.stringify({devices: inCategory('devices').length > 0}));"])
     return _run_reader_js(script)["devices"]
 
 

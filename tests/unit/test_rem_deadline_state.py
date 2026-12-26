@@ -39,9 +39,10 @@ def test_reader_keeps_old_deadlines_in_active_counts_and_today(tmp_path):
              'rawSection', 'queueEntries', 'todayEntries', 'answered', 'waitingOnYou', 'threadCounts']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     import json
-    result = _run_reader_js(functions + 'const queue = ' + json.dumps(rows) + ';\n' + r'''
+    from connectonion.rem.census import thread_counts
+    result = _run_reader_js(functions + 'const counts = ' + json.dumps(thread_counts(rows)) + '; const queue = ' + json.dumps(rows) + ';\n' + r'''
       const REM = {as_of:'2026-10-20'}, DAY_MS = 86400000, COMMENT = /<!--[\s\S]*?-->/g;
-      REM.today_queue = queue;
+      REM.today_queue = queue; REM.thread_counts = counts; const agentBusy = () => false;
       const doneKey = entry => entry.r.path + '\n' + entry.t.originalText;
       const calendarDay = day => day, direction = () => 'mine', staleEntry = () => false;
       const threadDraft = () => null;  // no reply drafted: counts stay the items'
@@ -54,7 +55,7 @@ def test_reader_keeps_old_deadlines_in_active_counts_and_today(tmp_path):
         '- You owe an undated reply since 2026-07-01.\n';
       const r = {path:'people/avery.md', category:'people', original, shown:'zh',  // a page shown in translation keeps its English source
         text:original.replace('You owe a draft', 'Translated draft')};
-      const items = threads(r).items, threadEntries = () => items.map(t => ({r,t}));
+      const items = threads(r).items, threadEntries = () => items.map(t => ({r,t,row:queue.find(row => row.key === doneKey({r,t}))}));
       const isDone = entry => entry.t.due === '2026-10-20';
       console.log(JSON.stringify({items, counts:threadCounts(), today:todayEntries(threadEntries()).map(e=>e.t.due)}));
     ''')

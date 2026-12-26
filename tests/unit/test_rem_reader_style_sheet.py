@@ -381,9 +381,9 @@ def test_the_sheet_has_seven_sizes_two_weights_and_three_elevations():
     light = blocks[('', ':root')]
     assert blocks[('', '.settings-skin-swatch')] == light
     sizes = {n: light[n] for n in light if n.startswith('--s-')}
-    assert sizes == {'--s-display': '44px', '--s-head': '24px', '--s-title': '20px', '--s-lead': '17px',
-                     '--s-body': '15px', '--s-ui': '13px', '--s-meta': '11px'}
-    assert {n: light[n] for n in light if n.startswith('--w-')} == {'--w-regular': '400', '--w-bold': '600'}
+    assert sizes == {'--s-display': '44px', '--s-head': '24px', '--s-title': '20px', '--s-lead': '18px',
+                     '--s-body': '16px', '--s-ui': '13px', '--s-meta': '11px'}
+    assert {n: light[n] for n in light if n.startswith('--w-')} == {'--w-regular': '400', '--w-bold': '600', '--w-display': '800'}
     assert {'--e1', '--e2', '--e3'} <= set(light) and not any('shadow' in n for n in light)
     assert {'--r-card', '--r-inner', '--r-pill', '--radius'} <= set(light)
     for name in ('--paper', '--raised', '--ink', '--grey', '--rule', '--well', '--green', '--on-green', '--red', '--pencil'):

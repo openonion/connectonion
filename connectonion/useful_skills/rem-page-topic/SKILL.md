@@ -66,7 +66,6 @@ review with its sentence; rejected matches remain excluded. Do not write those
 links before acceptance. Accepted and rejected review decisions are supplied as
 evidence. Distinct subjects with merely similar spellings are not aliases.
 
-Health, family, personal money and legal/immigration topics carry `[personal]`
-on the title line. Preserve it on every rewrite; all their content is behind the
-reader privacy curtain. Never put private topics or their facts in handoff or
+Carry a family topic’s `personal` tag and a private medical, financial or legal topic’s `sensitive` tag
+on the page’s Tags line. Preserve the owner’s privacy tags on rewrites. Never put private topics or their facts in handoff or
 exports. If health evidence concerns somebody else, refuse the topic.

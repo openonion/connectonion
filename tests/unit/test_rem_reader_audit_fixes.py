@@ -78,18 +78,30 @@ def _go(tab, fragment, level=None):
     tab.wait_for_timeout(300)
 
 
-def test_a_narrow_today_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
+def test_a_narrow_todo_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
     tab = _open(browser, reader_file, width=390, height=844)
-    # Today's line is the Waiting-for-you row since #3603, so the ask is its .what: the same promise, on the shared row.
-    tab.wait_for_selector(".today-brief .today-row .what")
-    ask = tab.evaluate("""() => { const node = document.querySelector('.today-brief .today-row .what'), style = getComputedStyle(node);
+    tab.wait_for_selector(".todo-title")
+    tab.wait_for_selector(".waiting-list .waiting-row .waiting-subject")
+    ask = tab.evaluate("""() => { const node = document.querySelector('.waiting-list .waiting-row .waiting-subject'), style = getComputedStyle(node);
       return { pad: style.paddingRight, clamp: style.webkitLineClamp, space: style.whiteSpace,
                room: node.clientWidth - parseFloat(style.paddingRight), over: document.documentElement.scrollWidth - innerWidth }; }""")
     assert ask["pad"] == "0px" and ask["room"] >= 280, ask      # it was 252px of padding in a 324px line
     assert ask["clamp"] == "2" and ask["space"] == "normal", ask
     assert ask["over"] <= 0, ask
     # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
-    assert tab.evaluate("getComputedStyle(document.querySelector('.today-brief .today-row .bau-hover-acts')).display") == "none"
+    for row in tab.locator(".waiting-list .waiting-row").all():
+        text = row.locator(".waiting-subject").bounding_box()
+        for button in row.locator(".waiting-check,.waiting-action").all():
+            assert button.bounding_box()["y"] + button.bounding_box()["height"] <= text["y"] + 1
+    assert tab.locator("#tabbar a").count() == 3
+    tab.locator("#tabbar a[href='#view=memory']").click()
+    tab.locator(".hub-link[href='#c=people']").click()
+    tab.locator('#main a[href^="#r="]').first.click()
+    tab.wait_for_selector(".person-head")
+    assert not tab.locator("#record-list").is_visible()
+    tab.set_viewport_size({"width": 1440, "height": 900})
+    tab.wait_for_selector("#record-list a[aria-current=page]")
+    assert tab.locator("#record-list").bounding_box()["x"] < tab.locator("#main").bounding_box()["x"]
 
 
 def test_a_row_the_owner_uncovered_stays_uncovered_until_he_covers_everything_again(browser, reader_file):
@@ -132,3 +144,49 @@ def test_the_lead_card_under_a_page_title_says_the_age_is_time_waited(browser, r
     # Every age that is not today, a moment to come or a deadline alone says it is time waited.
     waited = [age for age in ages if any(ch.isdigit() for ch in age.split("·")[0]) and "today" not in age.lower() and ":" not in age]
     assert waited and all(age.lower().startswith("waiting") for age in waited), ages
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_mail_review_shows_wrapped_recipients_after_edit_and_resize(browser, reader_file, width, fallback):
+    tab = _open(browser, reader_file, width=width, height=844)
+    if fallback:
+        tab.evaluate("""() => {
+          CSS.supports = () => false;
+          document.head.appendChild(Object.assign(document.createElement("style"),
+            {textContent: ".mail-address {field-sizing:fixed!important}"}));
+        }""")
+    tab.evaluate("""() => {
+      setInterfaceLanguage("en");
+      const form = mailReview({id:"sample",version:1,revision:"sample",status:"prepared",
+        from:"owner@example.org", to:"a.long.recipient.name@research.example.org",
+        cc:"first.recipient@example.org, second.recipient@example.org, third.recipient@example.org",
+        subject:"Confirm the orchard visit", body:"Can we meet on Tuesday?"});
+      document.querySelector("#main").replaceChildren(form);
+    }""")
+    cc = tab.locator('.mail-review textarea[aria-label="Cc"]')
+    cc.wait_for()
+    tab.evaluate("document.fonts.ready")
+
+    def assert_visible():
+        tab.wait_for_function("""() => [...document.querySelectorAll('.mail-review textarea')]
+          .slice(0,3).every(f => f.scrollHeight <= f.clientHeight + 1 && f.scrollWidth <= f.clientWidth + 1)""",
+                              timeout=2000)
+
+    assert_visible()
+    cc.fill(", ".join(f"invited.guest.{i}@research.example.org" for i in range(6)))
+    tab.set_viewport_size({"width": 320, "height": 420})
+    assert_visible()
+    assert not tab.locator("#tabbar").is_visible()
+    before = cc.bounding_box()["height"]
+    cc.fill("guest@example.org")
+    tab.wait_for_function("h => document.querySelector('.mail-review textarea[aria-label=Cc]').offsetHeight < h",
+                          arg=before, timeout=2000)
+    assert_visible()
+    assert cc.input_value() == "guest@example.org"
+    body = tab.locator(".mail-review textarea").last
+    body.focus()
+    assert not tab.locator("#tabbar").is_visible()
+    body.blur()
+    assert tab.locator("#tabbar").is_visible()
+    tab.close()
