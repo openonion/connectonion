@@ -239,8 +239,12 @@ through that other model first.
 trust_model: codex
 ```
 
-An agent's `ask_user` in your own session goes to the Trust Agent first. It
-answers from your rules, and asks you when none settles the question. The
+In your own session, an agent's `ask_user` and every tool call that needs
+approval, such as a command or an email, go to the Trust Agent first. It
+answers from your rules, and asks you when none settles the question. With
+nobody there to ask, a call none of your rules lets run is refused, as before.
+What you see as a question is held back until this provider has answered, 60
+seconds at most. The
 policies, principles and decisions that bear on the question, and the notebook
 pages of whoever it names, are sent to this provider. Private pages are not. Test it with
 [`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).

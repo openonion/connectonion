@@ -59,8 +59,9 @@ running finishes first. Every edit (`add`, `remove`, `block`, `unblock`,
 
 ## Test a decision: `co trust ask`
 
-On a Host, an agent's `ask_user` goes to the Trust Agent first, and to you only
-when your rules don't settle it ([design](https://github.com/openonion/connectonion/issues/4163)).
+On a Host, an agent's `ask_user`, and a tool call of its that needs approval, go
+to the Trust Agent first, and to you only when your rules don't settle it
+([design](https://github.com/openonion/connectonion/issues/4163)).
 `co trust ask` gives the same verdict for a question you type. It asks no person
 and does nothing.
 
