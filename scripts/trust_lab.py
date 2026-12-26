@@ -104,8 +104,14 @@ class StandIn(BaseHTTPRequestHandler):
 
 
 def stand_in():
-    if 'ollama/standin' in (CO / 'host.yaml').read_text():
-        threading.Thread(target=HTTPServer(('127.0.0.1', JUDGE), StandIn).serve_forever, daemon=True).start()
+    if 'ollama/standin' not in (CO / 'host.yaml').read_text():
+        return
+    try:
+        server = HTTPServer(('127.0.0.1', JUDGE), StandIn)
+    except OSError:
+        print(f'Port {JUDGE} is taken. If that is this lab, already serving, all is well. If it is Ollama, stop it first.')
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def serve(relay):
