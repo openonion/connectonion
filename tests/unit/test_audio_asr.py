@@ -72,7 +72,7 @@ def test_codex_upload_and_unicode_result(audio, monkeypatch):
     assert len(seen) == 1
 
 
-@pytest.mark.parametrize('status', [302, 401, 403, 429, 500])
+@pytest.mark.parametrize('status', [302, 400, 401, 403, 408, 429, 500, 502, 503, 504])
 def test_codex_errors_no_redirect_retry_fallback_or_leak(audio, monkeypatch, status):
     calls = []
     def handler(request):
@@ -84,6 +84,8 @@ def test_codex_errors_no_redirect_retry_fallback_or_leak(audio, monkeypatch, sta
     with pytest.raises(module().ASRError) as error:
         module().asr(audio)
     assert len(calls) == 1
+    assert isinstance(error.value, module().ASRUnavailable) == (status in (408, 429, 500, 502, 503, 504))
+    assert isinstance(error.value, module().ASRLoginRequired) == (status in (401, 403))
     assert 'sensitive-body' not in str(error.value) and 'synthetic-token' not in str(error.value)
 
 
@@ -445,3 +447,18 @@ def test_corrector_uses_stdin_and_handles_invalid_output(audio, monkeypatch):
     monkeypatch.setattr(correction.subprocess, 'run', run)
     with pytest.raises(module().ASRError, match='Returning raw text'):
         correction.correct_text('private')
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError])
+def test_temporary_network_failure_leaves_retry_to_voice_queue(audio, monkeypatch, failure):
+    calls = []
+
+    def interrupt(request):
+        calls.append(request.method)
+        raise failure("private upstream response", request=request)
+
+    transport(monkeypatch, interrupt)
+    with pytest.raises(module().ASRUnavailable) as error:
+        module().asr(audio)
+    assert calls == ["POST"]
+    assert "private" not in str(error.value)
