@@ -34,8 +34,7 @@ SWEEP = timedelta(minutes=10)
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 HOST = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 REPORT = "https://github.com/openonion/connectonion/issues"
-EXPERIMENTAL = ("Experimental: co github is not yet tested against a real account; "
-                f"report problems at {REPORT}")
+EXPERIMENTAL = f"Experimental: co github. Problems? Write to aaron@openonion.ai or open {REPORT}"
 
 
 def _home() -> Path:
