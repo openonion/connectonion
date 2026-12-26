@@ -24,6 +24,7 @@ from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
 from .printer import print_app
+from .room import room_app
 from .ros import ros_app
 from .scanner import scan_app
 from .screen import screen_app
@@ -50,6 +51,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "room": room_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
