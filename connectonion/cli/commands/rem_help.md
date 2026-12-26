@@ -853,7 +853,7 @@ Back:     co rem --help
 Show whether the schedule is on, when it runs next, what ran today, and what it cost.
 Read-only.
 
-Usage:    co rem status [--verbose] [--show-private]
+Usage:    co rem status [--verbose] [--show-private] [--json]
 Example:  co rem status
 Output:   One line each: the state and next run; open threads waiting on you;
           today's runs, pages changed and tokens; Collect, Investigate, Deepen,
@@ -869,7 +869,9 @@ Output:   One line each: the state and next run; open threads waiting on you;
           parked and failed, drafts, mail read, minutes busy, minutes idle
           22:00-07:00), also kept in .state/night-stats.jsonl; the week's
           budget; the last run that finished, and one running now.
-Options:  --verbose   Show full run details, worker status, token counts and
+Options:  --json      Same as co rem --json status. Read data.paused and data.stages.
+                      JSON can include private text and full links. Keep it private.
+          --verbose   Show full run details, worker status, token counts and
                       coverage, schedule times and internal diagnostic fields.
                       Also explain investigation points, the weekly usage unit.
           --show-private  Print [sensitive] passages and full links. By default the

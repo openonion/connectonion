@@ -1,6 +1,7 @@
 """co wiki became co rem in 1.9.0 (#1932): a 1.8.x notebook, its daily schedule
 and a wrapper's program variable come across without being lost or doubled."""
 
+import json
 import plistlib
 from pathlib import Path
 
@@ -41,6 +42,13 @@ def test_both_folders_are_refused_and_neither_is_touched():
     result = runner.invoke(app, ["rem", "status"])
     assert result.exit_code == 1
     assert str(old) in result.output and str(new) in result.output and "never merged" in result.output
+    errors = []
+    for args in (["--json", "status"], ["status", "--json"]):
+        result = runner.invoke(app, ["rem", *args])
+        assert result.exit_code == 1
+        errors.append(json.loads(result.stdout))
+    assert errors[0] == errors[1]
+    assert not errors[0]["ok"] and "never merged" in errors[0]["data"]
     assert (old / "people/alice.md").is_file() and not (new / "people/alice.md").exists()
 
 
