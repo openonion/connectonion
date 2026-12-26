@@ -1449,7 +1449,7 @@ def env_rotate(key: str = typer.Argument(..., help="An encrypted setting, e.g. L
 
 @env_app.command("unset", epilog="Example:  co env unset OPENAI_API_KEY")
 def env_unset(key: str = typer.Argument(..., help="Setting name; a GOOGLE_*/MICROSOFT_* account field removes the whole record")):
-    """Remove one setting from the selected file. Removes it from that file only; your shell is untouched."""
+    """Remove one setting. Removes it from the selected file and, without --env-file, from the encrypted store; your shell is untouched."""
     from .commands.env_commands import handle_env_unset
     handle_env_unset(key)
 

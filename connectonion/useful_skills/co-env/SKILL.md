@@ -57,8 +57,10 @@ co --env-file ./project.env env set MODEL co/gemini-3.7-flash
   redacted answer would be a wrong one. `co env show` is the browsing command and
   redacts by default.
 - **The encrypted store is consulted last** — after the process environment and
-  the file — so storing a name that is already set elsewhere changes nothing
-  about what commands see. `set --secret` says so when your shell exports it.
+  the file. `set --secret` therefore removes a plain-text line of the same name
+  from the file and says so; when your shell exports the name, it says that too.
+  `unset` removes both the line and the encrypted copy (with `--env-file`, the
+  line only). `co env` lists it with source `encrypted`.
 - **A stored secret is unlocked by this agent's own key**, derived from
   `.co/keys/agent.key`. Nothing is written to hold it, so there is nothing extra
   to back up; your recovery phrase reaches it on another machine. Deleting
