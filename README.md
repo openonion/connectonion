@@ -114,6 +114,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 
 <p><b>Business</b><br>
 <a href="docs/cli/experimental-integrations.md#shopify"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/shopify.svg" width="80" height="80" alt="Shopify" title="Shopify · co shopify"></a>
+<a href="docs/cli/experimental-integrations.md#luckin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/luckin.svg" width="80" height="80" alt="Luckin Coffee" title="Luckin Coffee · co luckin"></a>
 <a href="docs/cli/experimental-integrations.md#stripe"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/stripe.svg" width="80" height="80" alt="Stripe" title="Stripe · co stripe"></a>
 <a href="docs/cli/experimental-integrations.md#salesforce"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/salesforce.svg" width="80" height="80" alt="Salesforce" title="Salesforce · co salesforce"></a>
 <a href="docs/cli/zapier.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zapier.svg" width="80" height="80" alt="Zapier" title="Zapier · co zapier"></a>
