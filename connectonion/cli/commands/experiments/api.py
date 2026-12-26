@@ -11,6 +11,7 @@ import typer
 
 
 ISSUES = "https://github.com/openonion/connectonion/issues"
+CONTACT = "aaron@openonion.ai"
 
 
 class ExperimentError(ValueError):
@@ -66,7 +67,9 @@ def provider_reason(response, secrets) -> str:
         error = data.get("error")
         if isinstance(error, dict):
             candidates += [error.get("message"), error.get("code")]
-        candidates += [data.get("message"), data.get("error_description"), data.get("err"), data.get("detail"),
+        detail = data.get("detail")
+        candidates += [data.get("message"), data.get("error_description"), data.get("err"),
+                       detail.get("message") if isinstance(detail, dict) else detail,
                        data.get("description"), error if isinstance(error, str) else None]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
@@ -85,7 +88,7 @@ def _secrets(url, token, params, headers, auth, form) -> list:
 
     values = [token] + [value for _, value in parse_qsl(urlparse(url).query)]
     values += [str(value) for value in (params or {}).values() if value is not None]
-    values += [str(value) for value in (headers or {}).values()]
+    values += [part for value in (headers or {}).values() for part in (str(value), str(value).split(" ")[-1])]
     values += [str(value) for value in (form or {}).values()] if isinstance(form, dict) else []
     if auth is not None:
         values += [getattr(auth, "_auth_header", "")]
@@ -135,21 +138,26 @@ def oauth_token(provider: str) -> str:
 
 
 def request(url: str, *, token: str = None, method: str = "GET", body=None, params=None, headers=None, auth=None,
-            form=None, raw: bool = False):
+            form=None, files=None, raw: bool = False, timeout: float = 30, whole: bool = False):
     """One request, no automatic mutation retries or provider-body error dumps.
 
-    form sends an urlencoded body (OAuth token endpoints, Reddit); raw returns
-    the response text instead of JSON (Teams transcripts come as WebVTT).
+    form sends an urlencoded body (OAuth token endpoints, Reddit), or multipart
+    fields next to files (OctoPrint uploads, ElevenLabs samples); raw returns the
+    response text instead of JSON (Teams transcripts come as WebVTT), and whole
+    returns the response itself (ElevenLabs answers with a sound file).
     """
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
-    extra = {"data": form} if form is not None else {"json": body}
-    response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=30, **extra)
+    extra = {"data": form, "files": files} if files or form is not None else {"json": body}
+    response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=timeout, **extra)
     if not response.is_success:
         status = response.status_code
         hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
+        wait = response.headers.get("retry-after")
+        if status == 429 and wait:
+            hint = f"The provider is rate limiting this account. It says when to try again (seconds, or a date): {wait}."
         reason = provider_reason(response, _secrets(url, token, params, headers, auth, form))
         said = f" The provider said: {reason}" if reason else ""
         retry = "" if method == "GET" else " Inspect provider state before retrying a write."
@@ -157,9 +165,14 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
             f"Experimental API request failed (HTTP {status}). {hint}{said}{retry}\nNext: {_group_help()}",
             status=status,
         )
+    if whole:
+        return response
     if raw:
         return response.text
-    return response.json() if response.content else {"status": response.status_code}
+    if response.content:
+        return response.json()
+    created = response.headers.get("x-restli-id")  # LinkedIn answers 201 with no body, only this
+    return {"status": response.status_code, **({"id": created} if created else {})}
 
 
 def _token_cache():
@@ -241,7 +254,8 @@ def require_scopes(provider: str, any_of: tuple, missing: str) -> None:
 
     scopes = resolve_provider_credentials(provider).scopes
     if scopes and not scopes.intersection(any_of):
-        raise ExperimentError(f"{missing} Report it if you need this: {ISSUES}")
+        # A missing scope co can ask for names the command; one it can't, the issues page.
+        raise ExperimentError(missing if "Next:" in missing else f"{missing} Report it if you need this: {ISSUES}")
 
 
 def google(url: str, *, need: tuple = None, missing: str = "", **kwargs):
@@ -264,6 +278,28 @@ def hosted(name: str, suffix: str) -> str:
         raise ExperimentError(f"{name} must be an HTTPS {suffix} account URL.")
     if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
         raise ExperimentError(f"{name} must be a base URL without credentials, path or query.")
+    return value
+
+
+def own_server(name: str) -> str:
+    """The address of a server the user runs. Plain http only inside a home network, so a key never crosses
+    the internet unencrypted."""
+    import ipaddress
+
+    value = key(name).rstrip("/")
+    parsed = urlparse(value)
+    host = parsed.hostname or ""
+    if parsed.scheme not in ("http", "https") or not host or parsed.username or parsed.password or parsed.query \
+            or parsed.fragment:
+        raise ExperimentError(f"{name} must be an address such as http://192.168.1.20:8123, without a login or query. "
+                              f"Next: co env set {name} <address>")
+    try:
+        at_home = not ipaddress.ip_address(host).is_global
+    except ValueError:
+        at_home = "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
+    if parsed.scheme == "http" and not at_home:
+        raise ExperimentError(f"{name} is a public address, so it must start with https://. "
+                              f"Next: co env set {name} https://<address>")
     return value
 
 
@@ -290,25 +326,31 @@ def emit(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
 
-def mutation(yes: bool, operation: str, body, target: dict = None) -> bool:
-    """Print what --yes would do, naming the item it acts on, and return whether to do it."""
+def mutation(yes: bool, operation: str, body, target: dict = None, note: str = None) -> bool:
+    """Print what --yes would do, naming the item it acts on, and return whether to do it.
+
+    note tells the agent what happens in the real world and how to stop or undo it, so it can judge
+    whether to ask its user first.
+    """
     if not yes:
         preview = {"preview": operation}
         if target:
             preview["target"] = target
+        if note:
+            preview["note"] = note
         emit({**preview, "body": body, "next": "Repeat the same command with --yes to apply."})
     return yes
 
 
-def group(name: str, description: str, setup: str, example: str) -> typer.Typer:
+def group(name: str, description: str, setup: str, example: str,
+          writes: str = "Read-only unless a write is explicitly confirmed with --yes.") -> typer.Typer:
     from ...typer_groups import _OneSuggestion
 
     return typer.Typer(
         cls=_OneSuggestion,
         no_args_is_help=True,
-        help=f"Experimental: {description} Not yet tested against a real account; report problems at {ISSUES}. "
-        f"Read-only unless a write is explicitly confirmed with --yes. "
-        f"Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
+        help=f"Experimental: {description} Problems? Write to {CONTACT} or open {ISSUES}. "
+        f"{writes} Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
         short_help=f"Experimental: {description}",
         epilog=f"Example: co {name} {example}",
     )

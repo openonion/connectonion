@@ -18,26 +18,27 @@ MEET = "https://meet.googleapis.com/v2"
 meet_app = group(
     "meet",
     "Google Meet: conference records, their transcripts, and transcript text.",
-    "co auth google, but its sign-in does not ask for meetings.space.readonly yet, so this cannot work until it "
-    "does; transcription must also have been on",
+    "co auth google, then co auth google --meet once to add meetings.space.readonly; transcription must also "
+    "have been on",
     "records",
 )
 teams_meeting_app = group(
     "teams-meeting",
     "Microsoft Teams meetings: find a meeting, list its transcripts, print transcript text.",
-    "co auth microsoft on a work or school account. find works with that sign-in; recent, transcripts and text "
-    "need OnlineMeetingTranscript.Read.All, which co auth microsoft leaves out because it needs an administrator's "
-    "consent, so they cannot work yet; transcription must also have been on",
+    "co auth microsoft on a work or school account, then co auth microsoft --transcripts once (Teams transcripts "
+    "need OnlineMeetingTranscript.Read.All, which your organisation's administrator may have to approve; the normal "
+    "sign-in never asks for it). find needs only the normal sign-in. Transcription must have been on in the meeting",
     "recent",
 )
 
 
 MEET_SCOPE = {"need": ("meetings.space.readonly", "meetings.space.created"),
-              "missing": "Your Google sign-in does not include Google Meet records (meetings.space.readonly), "
-                         "and co auth google does not ask for it yet."}
+              "missing": "Your Google sign-in does not include Google Meet records (meetings.space.readonly). "
+                         "Next: co auth google --meet"}
 TRANSCRIPTS = {"need": ("OnlineMeetingTranscript.Read.All",),
-               "missing": "Reading Teams transcripts needs OnlineMeetingTranscript.Read.All, which co auth microsoft "
-                          "leaves out because it needs an administrator's consent."}
+               "missing": "Reading Teams transcripts needs OnlineMeetingTranscript.Read.All, which the normal Microsoft "
+                          "sign-in leaves out. Add it once (your organisation's administrator may have to approve "
+                          "it). Next: co auth microsoft --transcripts"}
 MEETINGS = {"need": ("OnlineMeetings.Read", "OnlineMeetings.ReadWrite"),
             "missing": "Your Microsoft sign-in does not include Teams meetings (OnlineMeetings.Read); the core "
                        "sign-in leaves it out. Next: co auth microsoft"}
@@ -109,11 +110,55 @@ def meet_text(
         print(f"{clock}  {speakers.get(entry.get('participant', ''), 'Unknown speaker')}: {entry.get('text', '')}")
 
 
-@teams_meeting_app.command("recent", epilog="Example: co teams-meeting recent")
-def teams_recent():
-    """Read transcripts of meetings you organized, across meetings, newest available first. Read-only."""
-    me = graph("me", params={"$select": "id"}, **TRANSCRIPTS)["id"]
-    emit(graph(f"me/onlineMeetings/getAllTranscripts(meetingOrganizerUserId='{segment(me)}')", **TRANSCRIPTS))
+def _teams_join_link(event: dict) -> Optional[str]:
+    link = (event.get("onlineMeeting") or {}).get("joinUrl") or ""
+    return link if link.startswith("https://teams.microsoft.com/") else None
+
+
+def _meeting_id(join_url: str) -> Optional[str]:
+    quoted = join_url.replace("'", "''")
+    found = graph("me/onlineMeetings", params={"$filter": f"JoinWebUrl eq '{quoted}'"}, **MEETINGS).get("value") or []
+    return found[0].get("id") if found else None
+
+
+@teams_meeting_app.command("recent", epilog="Example: co teams-meeting recent  |  co teams-meeting recent --days 30")
+def teams_recent(days: int = typer.Option(14, "--days", min=1, max=60, help="How many days back to look")):
+    """List your Teams meetings from the last days that have a transcript, newest first, from your calendar:
+    meetings you organized and ones you were invited to. Read-only."""
+    # Graph's getAllTranscripts takes only an app token, never a signed-in user's,
+    # so the meetings come from the calendar and each one's transcripts are listed.
+    from datetime import datetime, timedelta, timezone
+
+    from .api import ExperimentError
+
+    end = datetime.now(timezone.utc)
+    window = {"startDateTime": (end - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "endDateTime": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "$select": "subject,start,end,isOnlineMeeting,onlineMeeting", "$orderby": "start/dateTime desc",
+              "$top": 50}
+    events = graph("me/calendarView", params=window, **TRANSCRIPTS).get("value", [])
+    meetings, seen = [], set()
+    for event in events:
+        link = _teams_join_link(event)
+        if not link or link in seen:
+            continue
+        seen.add(link)
+        meeting = _meeting_id(link)
+        if not meeting:
+            continue
+        try:
+            transcripts = graph(f"me/onlineMeetings/{segment(meeting)}/transcripts", **TRANSCRIPTS).get("value", [])
+        except ExperimentError as error:
+            if error.status == 404:   # expired, or not a meeting this account can open
+                continue
+            raise
+        if transcripts:
+            meetings.append({"subject": event.get("subject"), "start": event.get("start"), "meetingId": meeting,
+                             "transcripts": [{"id": item.get("id"), "createdDateTime": item.get("createdDateTime")}
+                                             for item in transcripts]})
+    emit({"meetings": meetings, "days": days,
+          "next": "co teams-meeting text <meetingId> <transcriptId>" if meetings else
+          "No transcript in this window; transcription must have been on in the meeting."})
 
 
 @teams_meeting_app.command("find", epilog="Example: co teams-meeting find 'https://teams.microsoft.com/l/meetup-join/...'")

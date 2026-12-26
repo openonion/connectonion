@@ -12,28 +12,20 @@ Experimental: its commands may still change between 1.9.x releases.
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
   map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
-Collect — read new mail and sessions
-  collect       Read one batch of new material into the notebook.
 Investigate — fill pages from originals
   investigate   Fill a page, a whole category, or your own page, using a model.
 Deepen — follow leads, add insights
   deepen        Add research and insights to pages with useful activity but little detail.
   enrich        Follow the leads a page has not followed — links, attachments, older threads — and add what they establish.
   muse          Study questions about one page and add new insights.
-Abstract — learn from pages
-  abstract      Write decisions, settled knowledge, then principles from pages.
-  decisions     Count decision and principle pages and decisions waiting. No model.
-Translate — put pages in your language
-  translate     Translate every page not yet in your language, or one page.
-Tag — organise pages by tag
-  tag           Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
-Run a whole day now
-  catchup       Do a whole night's work now, all five stages; several nights with --nights.
+Run the night's work now
+  catchup       Do a whole night's work now, or one stage of it: --only collect, abstract, translate or tag.
 Read
   open          Browse the notebook in your browser.
   list          List pages in a category (people, projects, orgs, skills).
   show          Print one page.
   search        Find text across pages. No model.
+  decisions     Count decision and principle pages and decisions waiting. No model.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
@@ -74,13 +66,14 @@ Use co rem init to rebuild; a terminal prints its summary, undo block and estima
 Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
-Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
+Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
               reflections, propose, review, capture, projects, policy, headlines,
               privacy-migrate)
-Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
-              and usage remain compatibility aliases and print their new name.
-Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
-              for new material only, co rem catchup for a whole day.
+Old names:    collect, abstract, translate, tag, unfinished, people, daily, subscriptions,
+              subscribe, unsubscribe, route and usage remain compatibility aliases and
+              print their new name.
+Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
+              --only collect for new material only, co rem catchup for a whole day.
               Installed schedules still use co rem sync --scheduled.
 ```
 
@@ -88,12 +81,23 @@ Compatibility: sync — Collect, then investigate what is unfinished; use co rem
 
 ```
 Do the night's work, including its one deepen slot.
-Usage:    co rem catchup [--nights N] | co rem catchup --retry-wechat people/NAME.md
-Options:  --retry-wechat PAGE   Retry only this person's held WeChat messages now.
+Usage:    co rem catchup [--nights N] | co rem catchup --only STAGE | co rem catchup --retry-wechat people/NAME.md
+One stage: --only runs that stage alone, with options of its own. Add --help to see them.
+          --only collect     Read one batch of new material into the notebook.
+          --only abstract    Write decisions, settled knowledge, then principles from pages.
+          --only translate   Translate every page not yet in your language, or one page.
+          --only tag         Tag every page that has no tag yet, or one page.
+          Investigate and deepen are commands of their own: co rem investigate, co rem deepen.
+Options:  --only STAGE          Run one stage: collect, abstract, translate or tag.
+          --retry-wechat PAGE   Retry only this person's held WeChat messages now.
           Reopen authorized originals and check citations without advancing the nightly queue.
           Add only cited History entries to an existing cited page. Uses today's limits.
           Missing originals or no new citations leave the retry pending.
+WeChat:   A saved message ID records collection. Check the separate count of pages updated with WeChat citations.
+          If repairs fail on a cited direct contact, REM tries one History-only update within budget.
+          A failed review keeps the old page. The result names the held page and any available retry.
 Example:  co rem catchup  |  co rem catchup --nights 5
+          co rem catchup --only tag
 Each night is one co rem exec round: Collect, then Investigate in portions of 2 turns. Between portions come one session summary, one Abstract round, one Tag turn and Translate's share. After the queue the round finishes the cheap stages: up to limits.summaries_per_round session summaries, default 40, every page waiting for translation up to limits.translations_per_round, default 400, eight pages a turn with each page checked and kept on its own, then every page waiting for tags up to limits.tags_per_round, default 400. The night's one deepen slot runs after the first portion. A night that is cut short has still abstracted, deepened and translated.
 A night investigates up to limits.investigations_per_night pages (default 12) and limits.skill_pages_per_night skill pages (default 3), then finishes the other stages. The pages that did not fit wait for later nights; none are dropped.
 A night with deepen can take an hour or more.
@@ -124,7 +128,8 @@ limits.abstract_rounds_per_night (default 6); roughly ceil(N / 20 / rounds) nigh
 clear N lines, or longer if rounds fail or the input character limit reads fewer.
 An empty round counts as a failed slice and moves on; two empty rounds in a row
 stop this work for the night. Failed slices wait for a later retry. A restart keeps
-the round count and empty streak. Run co rem abstract to catch up now without that limit.
+the round count and empty streak. Run co rem catchup --only abstract to catch up now
+without that limit.
 
 Usage:    co rem exec [--scheduled]
 Example:  co rem exec --scheduled
@@ -249,8 +254,8 @@ co rem investigate — use a model to fill notebook pages from mail, sessions an
 
 Words:
   page             One thing REM knows: a person, organisation, project, tag, skill or decision.
-  tag (= topic)    A word that links pages. `co rem tag` puts tags on pages; `investigate tag X`
-                   reads every page carrying X and writes X's tag page.
+  tag (= topic)    A word that links pages. `co rem catchup --only tag` puts tags on pages;
+                   `investigate tag X` reads every page carrying X and writes X's tag page.
   knowledge graph  Every page and the links between them. Each tag page is a page in it;
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
@@ -591,16 +596,16 @@ Options:  --write  Generate missing headlines and Bot roles in batches of 16 on 
 Back:     co rem --help
 ```
 
-## co rem translate
+## co rem catchup --only translate
 
 ```
 Translate every page not yet in your language, Chinese, English or mixed, or one page.
 
-Usage:    co rem translate [PAGE] [--all] [--to LANGUAGE] [--category CATEGORY]
-Example:  co rem translate --all
-          co rem translate --all --category people
-          co rem translate "Alice Chen"
-          co rem translate people/alice-chen.md --to ja
+Usage:    co rem catchup --only translate [PAGE] [--all] [--to LANGUAGE] [--category CATEGORY]
+Example:  co rem catchup --only translate --all
+          co rem catchup --only translate --all --category people
+          co rem catchup --only translate "Alice Chen"
+          co rem catchup --only translate people/alice-chen.md --to ja
 Cost:     It takes one model turn per page on the notebook's runner. The first line
           says how many pages that is. Before each page the Codex week is read;
           at the quota floor kept for your own work (limits.quota_floor_percent)
@@ -629,7 +634,7 @@ Effects:  Writes .state/translations/LANGUAGE/PAGE, marked with the hash of
           source ids, privacy labels and names stay as they are; quotes keep
           their language.
 Next:     co rem open
-Back:     co rem --help
+Back:     co rem catchup --help
 ```
 
 ## co rem privacy-migrate
@@ -645,28 +650,28 @@ Options:
 Back:     co rem advanced
 ```
 
-## co rem tag
+## co rem catchup --only tag
 
 ```
 Words:
   page             One thing REM knows: a person, organisation, project, tag, skill or decision.
-  tag (= topic)    A word that links pages. `co rem tag` puts tags on pages; `investigate tag X`
-                   reads every page carrying X and writes X's tag page.
+  tag (= topic)    A word that links pages. `co rem catchup --only tag` puts tags on pages;
+                   `investigate tag X` reads every page carrying X and writes X's tag page.
   knowledge graph  Every page and the links between them. Each tag page is a page in it;
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
 
 Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
-Name the kind, then the page, to tag one: co rem tag person "Mara Ostrowski". A page
-waits when it was never tagged or its text changed since. A tag that names a
+Name the kind, then the page, to tag one: co rem catchup --only tag person "Mara Ostrowski".
+A page waits when it was never tagged or its text changed since. A tag that names a
 page (by its title, an alias or its file name) is a link to that page. A tag no
 page is named for, shared by two or more pages, gets a tag page: co rem
 investigate tag NAME writes it. Reads pages, never mail or sessions.
 
-Usage:    co rem tag [KIND NAME] [--pages N] [--dry-run]
-Example:  co rem tag
-          co rem tag person "Mara Ostrowski"
-          co rem tag --dry-run
+Usage:    co rem catchup --only tag [KIND NAME] [--pages N] [--dry-run]
+Example:  co rem catchup --only tag
+          co rem catchup --only tag person "Mara Ostrowski"
+          co rem catchup --only tag --dry-run
 Options:  KIND NAME   Tag this one page, waiting or not. KIND is person, org, project,
                       skill, decision or principle; NAME is its title or an alias.
           --pages N   Tag at most N pages that have no tag (default 200).
@@ -686,7 +691,7 @@ Effects:  Writes only each page's "- Tags:" line, with the citation of the line
           limits.tags_per_round pages.
 Next:     co rem investigate tags   (when tag pages are due)
           co rem open
-Back:     co rem --help
+Back:     co rem catchup --help
 ```
 
 ## co rem map
@@ -928,16 +933,16 @@ Next:     co rem next
 Back:     co rem --help
 ```
 
-## co rem collect
+## co rem catchup --only collect
 
 ```
 Read one batch of new material from approved sources into the notebook.
 Collection only: no investigation, deepen, abstract or translation.
 Reuses the existing batch reader and its extraction/page updates for new material.
 
-Usage:    co rem collect [--source NAME] [--with ADDRESS] [--dry-run]
-Example:  co rem collect  |  co rem collect --source gmail
-          co rem collect --dry-run
+Usage:    co rem catchup --only collect [--source NAME] [--with ADDRESS] [--dry-run]
+Example:  co rem catchup --only collect  |  co rem catchup --only collect --source gmail
+          co rem catchup --only collect --dry-run
 Options:
   --source NAME   Take the extraction batch from this approved source in co rem sources.
   --with ADDRESS  Take only matching mail into the extraction batch (address or part).
@@ -956,14 +961,14 @@ Output:   Items read, pages changed, known mail still waiting and the next comma
 Effects:  Reads source bodies, may call the configured model to extract new material
           and update its pages, and saves progress. Keeps finished work on interruption.
 Requires: co rem start (it records your approval of the sources).
-Next:     co rem collect
-Back:     co rem --help
+Next:     co rem catchup --only collect
+Back:     co rem catchup --help
 ```
 
 ## co rem sync
 
 ```
-Collect, then investigate what is unfinished; use co rem collect for new material only, co rem catchup for a whole day.
+Collect, then investigate what is unfinished; use co rem catchup --only collect for new material only, co rem catchup for a whole day.
 
 Run one update now: read what arrived since the last run and update the pages it
 concerns. Then the day's first run investigates unfinished pages, most recent
@@ -1066,6 +1071,15 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          window end so rolling 5h quotas stay clean for daytime work);
                                          compare nights with co rem status
           schedule.timezone              Australia/Sydney
+          weather.place                  the city for the calendar's weather: a name, or 31.2,121.4 for a
+                                         small place; empty is your timezone's city, off asks nobody
+          weather.provider               who the forecast comes from. Whether its terms fit your use is
+                                         your call:
+                                         met-norway (default): free for any use, commercial too, with
+                                         credit (CC BY 4.0); outside the Nordic countries it gives
+                                         millimetres of rain, not a chance of rain
+                                         open-meteo: the free service is for non-commercial use, under
+                                         10,000 calls a day; gives a chance of rain everywhere
           notify.channel                 none (default) | telegram | lark | whatsapp | email
           notify.target                  your own chat ID or personal email address
           limits.workers                 16: concurrent pages for init and investigate CATEGORY
@@ -1827,25 +1841,25 @@ Usage:    co rem decisions
 Example:  co rem decisions
 Output:   Decision pages, principle pages, decisions waiting, N to retry and skipped captures by reason, then the next command.
 Effects:  Reads notebook pages and saved progress. No model; no writes.
-Next:     co rem abstract
+Next:     co rem catchup --only abstract
 Back:     co rem --help
 ```
 
-## co rem abstract
+## co rem catchup --only abstract
 
 ```
 Turn settled notebook experience into decisions, knowledge, and principles, in that order.
 Knowledge records lessons from at least two pages; principles capture reasons shared by at least three decisions.
-Usage:    co rem abstract [--rounds N]
+Usage:    co rem catchup --only abstract [--rounds N]
 Flags:    --rounds N  Stop after at most N rounds; N must be at least 1.
           --help      Show this help and exit.
-Example:  co rem abstract --rounds 2
+Example:  co rem catchup --only abstract --rounds 2
 Output:   Decision, knowledge and principle counts, progress per round, and refused pages with reasons.
 Effects:  Calls the model once per round. Writes reviewed pages under decisions/, knowledge/ and principles/.
           Existing knowledge pages can only gain clearly headed sections. Saves progress for the next run.
           Stops when no work remains or after two empty rounds in a row.
 Next:     co rem list decisions
-Back:     co rem --help
+Back:     co rem catchup --help
 ```
 
 ## co rem capture

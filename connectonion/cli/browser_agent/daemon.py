@@ -52,7 +52,8 @@ from connectonion.network.oip.framing import (
 
 from connectonion._version import __version__ as DAEMON_CO_VERSION
 
-from . import transport
+from connectonion import _browser_preparation as preparation
+from . import transport, vault_fill
 from .artifacts import ArtifactStager, StagedArtifact
 
 
@@ -802,13 +803,24 @@ class BrowserDaemon:
         """
         request_id = request_id or uuid.uuid4().hex
         operations = self.__dict__.setdefault("_operations", {})  # tests may use __new__
-        work = asyncio.ensure_future(self._dispatch_unbounded(
-            raw, artifact_stager=artifact_stager, request_id=request_id,
-        ))
+        # Only the task doing its own paid preparation gets that time back.
+        clock = preparation.Preparation()
+        token = preparation.current.set(clock)
+        try:
+            work = asyncio.ensure_future(self._dispatch_unbounded(
+                raw, artifact_stager=artifact_stager, request_id=request_id,
+            ))
+        finally:
+            preparation.current.reset(token)
         operations[request_id] = work
         deadline = self._deadline_for(raw)
         try:
             done, _ = await asyncio.wait({work}, timeout=deadline)
+            granted = 0.0
+            while not done and (extra := clock.elapsed() - granted) > 0:
+                granted += extra
+                deadline += extra
+                done, _ = await asyncio.wait({work}, timeout=extra)
         except asyncio.CancelledError:
             await self._abandon(work)
             raise
@@ -885,7 +897,7 @@ class BrowserDaemon:
                 f"or start over: co browser close"
             )
         if (
-            verb in {"go_to", "newtab", "open_browser"}
+            verb in preparation.LAUNCH_VERBS
             and getattr(self.browser, "_engine_mode", None) == "onion"
             and self.browser.browser is None
         ):
@@ -1006,7 +1018,9 @@ class BrowserDaemon:
             return 2, (
                 'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
-        if not _is_verb(self.browser, verb):
+        if verb == vault_fill.VERB and self._remote_egress:
+            return False, vault_fill.OWN_BROWSER_ONLY
+        if verb != vault_fill.VERB and not _is_verb(self.browser, verb):
             return False, (
                 f"unknown command: {verb}\n"
                 f"Run 'co browser help' to list functions, or "
@@ -1042,6 +1056,8 @@ class BrowserDaemon:
             }
             self.last_command = {"line": line, "at": time.time()}
         try:
+            if verb == vault_fill.VERB:
+                return await vault_fill.run(self.browser, tokens[1:], meta)
             ok, payload = await self._call_verb_async(
                 verb,
                 tokens[1:],
@@ -1405,6 +1421,10 @@ class BrowserDaemon:
             if engine.get("paid_session_id")
             else ""
         )
+        preparing = (engine["requested_engine"] == "onion"
+                     and getattr(self.browser, "_preparing_engine", False))
+        if preparing:
+            engine = dict(engine, resolved_engine="preparing", reason="preparing_wtf")
         lines.append(
             "Engine: "
             f"requested={engine['requested_engine']} · "
@@ -1434,7 +1454,7 @@ class BrowserDaemon:
         # while every page was served by a Chromium under .onionwright/runtimes,
         # which is the wrong answer to the one question this line exists for.
         binary = engine.get("executable")
-        if not binary:
+        if not binary and not preparing:
             try:
                 # The fallback starts Patchright's synchronous driver. Running it
                 # on this event loop raises and falsely reports Chromium missing.
@@ -1443,12 +1463,14 @@ class BrowserDaemon:
                 )
             except Exception:
                 binary = None  # status is what you run when things are broken
-        lines.append(f"Browser binary: ✓ {binary}" if binary else
-                     "Browser binary: ✗ none installed — run: patchright install chromium")
-        # The runtime above is the copy co launches. The one a person double-clicks
-        # is a second copy in /Applications, and until #2932 nothing kept it current.
+        if preparing:
+            lines.append("Browser binary: Preparing WTF Browser. A first download can take several minutes.")
+        else:
+            lines.append(f"Browser binary: ✓ {binary}" if binary else
+                         "Browser binary: ✗ none installed — run: patchright install chromium")
         app_line = browser_engine.applications_app_line(
-            engine.get("executable"), browser_engine.APPLICATIONS
+            engine.get("executable"), browser_engine.APPLICATIONS,
+            running=alive is True and not preparing,
         )
         if app_line:
             lines.append(app_line)
