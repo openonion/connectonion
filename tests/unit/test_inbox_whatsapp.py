@@ -1498,6 +1498,7 @@ class PairingSocket(Socket):
         super().__init__()
         self.code, self.refuse = code, refuse
         self.asked, self.answered, self.qr = [], threading.Event(), None
+        self.ended = threading.Event()
         socket = self
 
         class Events:
@@ -1520,7 +1521,14 @@ class PairingSocket(Socket):
         for data in (b"qr-1", b"qr-2", b"qr-3"):   # it rotates while nobody scans
             self.qr(self, data)
         self.answered.wait(5)
-        time.sleep(0.2)   # the code thread prints after PairPhone returns
+        if self.refuse:     # the real one returns once the listener disconnects it
+            self.ended.wait(5)
+        else:
+            time.sleep(0.2)   # the code thread prints after PairPhone returns
+
+    def disconnect(self):
+        super().disconnect()
+        self.ended.set()
 
 
 def test_listen_with_a_phone_prints_a_code_to_type_instead_of_a_qr(sdk, monkeypatch, capsys):

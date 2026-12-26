@@ -877,3 +877,23 @@ class TestGmailDraftCommands:
         output = plain(capsys.readouterr().out)
         assert "must-not-appear" not in output
         assert "co auth google" in output
+
+
+@pytest.mark.parametrize("text", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_mail_text_stay(monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    gmail = mail_mock()
+    row = {**sample_emails(1)[0], "from": text, "subject": text}
+    gmail.list_inbox.return_value = [row]
+    gmail.list_search.side_effect = [[row], []]
+    gmail.get_email_body.return_value = f"From: {text}\nSubject: {text}\n--- Email Body ---\n{text}"
+
+    with patch.object(gmail_commands, "_gmail", return_value=gmail):
+        for run, times in ((handle_gmail_inbox, 2),
+                           (lambda: handle_gmail_search(text), 3),    # the title names the query
+                           (lambda: handle_gmail_search(text), 1),    # nothing found
+                           (lambda: handle_gmail_read("msg-1"), 3),
+                           (lambda: handle_gmail_send(text, "s", "m"), 1)):
+            run()
+            assert capsys.readouterr().out.count(text) == times
