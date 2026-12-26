@@ -18,7 +18,7 @@ concurrency:
 # setup before tests ran. Install dependencies directly; all checks stay enabled.
 jobs:
   # What this run has to cover (scripts/ci_test_plan.py). A push to main and a release cover
-  # everything. A pull request covers what its files can break, on one Python; one that changes only version
+  # everything, a pull request what its files can break, on one Python; one that changes only version
   # strings and release notes (.github/scripts/version_only.py) covers the checks of the repository itself.
   scope:
     runs-on: ubuntu-latest
@@ -29,7 +29,6 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       cli: ${{ steps.plan.outputs.cli }}
       native: ${{ steps.plan.outputs.native }}
-      lock: ${{ steps.plan.outputs.lock }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -49,11 +48,11 @@ jobs:
           fi
           python3 scripts/ci_test_plan.py $compare | tee -a "$GITHUB_OUTPUT"
 
-  # On a pull request, only when it changes what is installed: a vulnerability published overnight in a
-  # package it does not touch is for main to report, not for every open pull request.
+  # Full runs only, which a change to the lock always gets: a vulnerability published overnight in a package
+  # that a pull request does not touch is for main to report, not for every open pull request.
   lockfile:
     needs: scope
-    if: needs.scope.outputs.lock == 'true'
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -137,17 +136,6 @@ jobs:
             -m "not slow and not real_api and not network" \
             -o junit_family=xunit1 --junitxml=junit.xml \
             $COVERAGE_ARGS
-
-      - name: TEMPORARY print the seconds of each file
-        if: always()
-        run: |
-          python - <<'PY'
-          import collections, xml.etree.ElementTree as ET
-          seconds = collections.Counter()
-          for case in ET.parse("junit.xml").iter("testcase"):
-              seconds[case.get("file")] += float(case.get("time"))
-          for name, value in seconds.items(): print("SECONDS", name, round(value, 2))
-          PY
 
       - name: Upload this shard's coverage data
         if: matrix.python == '3.12'

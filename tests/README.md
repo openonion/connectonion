@@ -75,7 +75,8 @@ decides, and running it as `python scripts/ci_test_plan.py main HEAD` shows what
 
 | | Tests | Python | `co --help` audit | Windows and macOS | Coverage floor |
 |---|---|---|---|---|---|
-| Pull request | those that belong to the changed files; all of them for shared code | 3.11 | if `connectonion/cli/` changed | if what they exercise changed | no |
+| Pull request | those that belong to the changed files | 3.11 | if `connectonion/cli/` changed | if what they exercise changed | no |
+| Pull request that changes shared code | all | 3.11 to 3.13 | yes | yes | yes |
 | Push to `main`, release | all | 3.11 to 3.13 | yes | yes | yes |
 
 A test belongs to a file when it says the file's name, and every REM test belongs to

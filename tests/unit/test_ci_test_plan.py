@@ -28,8 +28,7 @@ def test_the_rem_page_runs_every_rem_test_though_none_names_its_style_sheet():
     "connectonion/" + "zq" * 4 + ".bin",   # a name that no test spells, this one included
 ])
 def test_shared_code_and_unknown_files_run_everything(path):
-    plan = ci.plan([path])
-    assert plan["tests"] == [] and len(plan["shards"]) > 5   # [] is every file
+    assert ci.plan([path]) == ci.plan(None)
 
 
 def test_a_pull_request_runs_mac_and_windows_only_for_what_they_exercise():
@@ -43,7 +42,7 @@ def test_a_deleted_test_and_a_page_of_docs_run_only_the_checks_of_the_repository
 
 def test_main_runs_every_file_once_on_every_python():
     plan = ci.plan(None)
-    assert plan["full"] and plan["cli"] and plan["lock"] and plan["native"] == ci.PYTHONS
+    assert plan["full"] and plan["cli"] and plan["native"] == ci.PYTHONS
     for python in ci.PYTHONS:
         shards = [shard(s["shard"], s["of"]) for s in plan["shards"] if s["python"] == python]
         assert sorted(sum(shards, [])) == test_files()

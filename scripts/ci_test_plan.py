@@ -4,8 +4,8 @@
     python scripts/ci_test_plan.py BASE HEAD      # a pull request: only what its files can break
 
 A pull request runs on one Python, with the tests that belong to the files it changes. Shared code, and any
-file no rule below knows, runs everything. main runs everything after each merge, and a release accepts only
-main's run (.github/scripts/release_test_gate.py), so a test this leaves out is late by one merge, never skipped.
+file no rule below knows, runs everything, as main does after each merge. A release accepts only main's run
+(.github/scripts/release_test_gate.py), so a test this leaves out is late by one merge, never skipped.
 """
 
 import json
@@ -18,22 +18,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_test_shard import ROOT, test_files, weights  # noqa: E402
 
-# Everything runs on these. 3.11 is the oldest Python co supports, so a pull request runs there: newer syntax fails.
+# Everything runs on these. One is enough for a pull request, and the oldest also refuses newer syntax.
 PYTHONS = ["3.11", "3.12", "3.13"]
-SHARD_WEIGHT = 300   # recorded seconds of tests one job takes, about two minutes on its four workers
+SHARD_WEIGHT = 400   # recorded seconds of tests in one job, which its four workers finish in under two minutes
 
 # Shared by everything, so everything runs: the core, the network, and what tests themselves stand on.
 SHARED = re.compile(r"connectonion/([^/]+\.py|core/.*|network/.*)|tests/(conftest\.py|.*_guard\.py|utils/.*)"
                     r"|pyproject\.toml|uv\.lock|pytest\.ini|scripts/ci_.*|\.github/workflows/tests\.yml")
 # REM is one half of the suite and knows it: every one of its tests has rem in its name.
 REM = re.compile(r"connectonion/(rem/.*|cli/commands/rem_.*|network/host/(rem_http|ws_router/rem)\.py)|tests/fixtures/rem_.*")
-# Words, pictures and other workflows. The tests that read them are in ALWAYS.
-PROSE = re.compile(r".*\.(md|png|svg|jpe?g|gif|webp|txt)|docs/.*|assets/.*|\.github/.*|tests/ci_durations\.json")
+# Words, pictures and the other workflows. The tests that read them are in ALWAYS.
+PROSE = re.compile(r"(docs|assets|\.github)/.*|[^/]+\.md")
 # What the Windows and macOS jobs exercise: a change to one of these runs them too.
 NATIVE = re.compile(r"connectonion/.*(browser|egress|transport|screen|mujoco|vault|lock|shell|background|project_cmd"
                     r"|init_commands|doctor|copy_commands).*|tests/.*(browser_daemon|transport|screen|mujoco|file_lock).*")
-
-LOCK = re.compile(r"pyproject\.toml|uv\.lock")
 CLI_CODE = re.compile(r"connectonion/cli/.*")
 
 # These read every command there is, so a change to any command can break them.
@@ -74,37 +72,37 @@ def tests_of(path: str, texts: dict[str, str]) -> set[str] | None:
         return set()
     # Any other file belongs to the tests that say its name: gdrive_commands.py to those with "gdrive".
     file = Path(path)
-    name = (file.parent.name if file.stem == "__init__" else file.stem).removesuffix("_commands").strip("_")
+    name = file.parent.name if file.stem in ("__init__", "SKILL") else file.stem
+    name = name.removesuffix("_commands").removesuffix("_help").strip("_")
     word = re.compile(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", re.IGNORECASE)
     return {test for test, text in texts.items() if word.search(test) or word.search(text)} or None
 
 
-def selected(paths: list[str]) -> list[str]:
-    """The test files a pull request that changes `paths` runs."""
+def selected(paths: list[str]) -> list[str] | None:
+    """The test files for a pull request that changes `paths`; None means everything."""
     texts = {test: (ROOT / test).read_text(encoding="utf-8") for test in test_files()}
     found = set(ALWAYS) | (CLI if _touches(CLI_CODE, paths) else set())
     for path in paths:
         tests = tests_of(path, texts)
         if tests is None:
-            return sorted(texts)
+            return None
         found |= tests
     return sorted(found)
 
 
 def plan(paths: list[str] | None) -> dict:
-    """The workflow's outputs. `paths` is None when everything runs, and [] when nothing but versions changed."""
-    full = paths is None
-    tests = test_files() if full else selected(paths)
+    """The workflow's outputs. `paths` is None on main and in a release."""
+    tests = None if paths is None else selected(paths)
+    full = tests is None
     weight = weights()
-    shards = math.ceil(sum(weight[test] for test in tests) / SHARD_WEIGHT)
+    shards = math.ceil(sum(weight[test] for test in tests or weight) / SHARD_WEIGHT)
     return {
         "full": full,
-        "tests": [] if len(tests) == len(weight) else tests,   # [] is every file, and keeps the list out of the log
+        "tests": tests or [],   # [] is every file
         "shards": [{"python": python, "shard": shard, "of": shards}
                    for python in (PYTHONS if full else PYTHONS[:1]) for shard in range(1, shards + 1)],
         "cli": full or _touches(CLI_CODE, paths),
         "native": PYTHONS if full else ["3.12"] if _touches(NATIVE, paths) else [],
-        "lock": full or _touches(LOCK, paths),
     }
 
 
