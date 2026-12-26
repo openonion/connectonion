@@ -371,6 +371,7 @@ print the untruncated form with full IDs instead:
 co gmail inbox -n 50 | grep "ID:"   # full message ids, numbered 1., 2., ...
 co gdrive list -n 100 | cut -f4     # name<TAB>type<TAB>size<TAB>id<TAB>row-number
 co outlook contact list | cut -f2   # name<TAB>email<TAB>id
+co email inbox | cut -f1,2          # id<TAB>from<TAB>to<TAB>subject<TAB>time<TAB>read|unread
 ```
 
 Never parse a truncated table column; take IDs from the piped output. The piped

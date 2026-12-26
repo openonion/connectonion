@@ -43,7 +43,8 @@ def _client():
 @microsoft_errors("co outlook calendar list")
 def _run(method: str, *args, **kwargs):
     result = getattr(_client(), method)(*args, **kwargs)
-    Console().print(result, markup=False, highlight=False)
+    # soft_wrap: Rich cuts at 80 columns in a pipe, and a cut event ID or link is no use.
+    Console().print(result, markup=False, highlight=False, soft_wrap=True)
     first = re.search(r"\bID: (\S+)", result) if method == "list_events" else None
     print_tip(f"Next: co outlook calendar read {first[1]}" if first else "Next: co outlook calendar list")
 

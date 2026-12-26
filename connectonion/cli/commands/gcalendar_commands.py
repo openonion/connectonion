@@ -39,7 +39,8 @@ def _run(method: str, *args, **kwargs):
     from ...environment import load_environment
     load_environment()
     result = getattr(_client(), method)(*args, **kwargs)
-    Console().print(result, markup=False, highlight=False)
+    # soft_wrap: Rich cuts at 80 columns in a pipe, and a cut event ID or link is no use.
+    Console().print(result, markup=False, highlight=False, soft_wrap=True)
     first = re.search(r"\bID: ([a-zA-Z0-9_-]+)", result) if method == "list_events" else None
     print_tip(f"Next: co gcalendar read {first[1]}" if first else "Next: co gcalendar list")
 

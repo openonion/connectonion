@@ -180,7 +180,7 @@ def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | 
                             .replace("Date:", "[cyan]Date:[/cyan]"),
                             title=f"✉️  Email {email_id}", border_style="cyan"))
     console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
     marked = "Unread state unchanged. "
     if mark_read:
