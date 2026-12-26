@@ -23,6 +23,9 @@ Read
   show          Print one page.
   search        Find text across pages. No model.
   decisions     Count decision and principle pages and decisions waiting. No model.
+Correct
+  edit          Change a person's or project's page. No model.
+  delete        Remove a person's or project's page, so that no later map makes it again.
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
@@ -662,6 +665,48 @@ Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
 Example:  co rem search "term sheet" --in people
           co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
 Next:     co rem show PAGE | MAIL
+Back:     co rem --help
+```
+
+## co rem edit
+
+```
+Change a person's or project's page. No model.
+
+Usage:    co rem edit PAGE | NAME | me [--body-file FILE | --undo]
+Example:  co rem edit "Greta Holloway"
+          co rem edit people/greta-holloway-324b6af6e8.md --body-file greta.md
+          co rem edit people/greta-holloway-324b6af6e8.md --undo
+Inputs:   In a terminal the page opens in your editor (VISUAL or EDITOR, else vi, or notepad on
+          Windows) and is saved when you close it. An editor with its own window has to wait:
+          EDITOR="code --wait".
+          --body-file FILE, or text on standard input, replaces the whole page. Start from a copy
+          of the page's file in the notebook folder; that file is read-only, and editing it does nothing.
+          --undo  Put back the text before the last edit or investigation, if nothing changed it since.
+Effects:  Writes the page and its file. If the page changed while your editor was open, nothing is
+          saved and your text is kept in a file the message names.
+          Organisation, skill and other pages are still plain files: edit those directly.
+JSON:     co rem --json edit PAGE
+          Prints one {"ok", "data", "next"} result.
+Next:     co rem show PAGE
+Back:     co rem --help
+```
+
+## co rem delete
+
+```
+Remove a person's or project's page. No model, and no question first: --undo puts it back.
+
+Usage:    co rem delete PAGE | NAME [--undo]
+Example:  co rem delete people/greta-holloway-324b6af6e8.md
+          co rem delete "Greta Holloway" --undo
+Effects:  Moves the page to .state/archived/. New mail, chats or sessions do not make the page again;
+          the mail and chats themselves stay saved. Links to it become plain text at the next update.
+          --undo  Put the page back as it was. Those links are not all made again.
+          Your own page cannot be deleted. To set aside a bot or service: co rem person HANDLE --not-person.
+JSON:     co rem --json delete PAGE
+          Prints one {"ok", "data", "next"} result.
+Next:     co rem list people
 Back:     co rem --help
 ```
 

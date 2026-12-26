@@ -546,6 +546,40 @@ def _resolve_page(notebook, selector, *, next_args=("list",)):
                    f'Search names and paths with `co rem {shlex.join(next_args)}`.')
 
 
+def _owner_page(root) -> str:
+    from ...rem.files import RemError, read_json, state_path
+    page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
+    if not page:
+        raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
+                       "name. Run `co rem init --name \"Your Name\"`")
+    return page
+
+
+def _in_editor(record: str, text: str, save):
+    """Open the page in the owner's editor and `save` what they leave. A version that can't be saved is kept."""
+    import os
+    import tempfile
+    from ...rem.files import RemError
+    windows = os.name == "nt"
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("notepad" if windows else "vi")
+    draft = Path(tempfile.mkdtemp(prefix="co-rem-")) / Path(record).name
+    draft.write_bytes(text.encode("utf-8"))
+    try:
+        ended = subprocess.run([*(part.strip('"') for part in shlex.split(editor, posix=not windows)), str(draft)]).returncode
+    except OSError as error:
+        raise RemError(f"Could not open the editor {editor!r} ({error.strerror}). Set EDITOR, or give the new text "
+                       "with --body-file FILE") from error
+    if ended:
+        raise RemError(f"The editor ended with an error, so {record} was not changed. What you wrote is in {draft}")
+    try:
+        saved = save(draft.read_text(encoding="utf-8"))
+    except (RemError, UnicodeError) as error:
+        raise RemError(f"{error}. What you wrote is in {draft}") from error
+    draft.unlink()
+    draft.parent.rmdir()
+    return saved
+
+
 def _interactive() -> bool:
     """Someone at a terminal, who can read what is about to be spent and press Ctrl-C."""
     import sys
@@ -2484,7 +2518,7 @@ def make_rem_app(factory):
 
     @rem.command("show", cls=V("co rem show"))
     def show_record(ctx: typer.Context, record: str = typer.Argument(...)):
-        from ...rem.files import CATEGORIES, Notebook, RemError, read_json, state_path
+        from ...rem.files import CATEGORIES, Notebook
         category = record.split("/")[0]
         recovery = ["list", category] if category in CATEGORIES else ["list"]
         def operation(root):
@@ -2493,10 +2527,7 @@ def make_rem_app(factory):
             if record == "me":
                 # The same owner `investigate me` uses; `show me` used to be
                 # read as a page called "me" and refused.
-                page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
-                if not page:
-                    raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
-                                    "name. Run `co rem init --name \"Your Name\"`")
+                page = _owner_page(root)
                 category = page.split("/")[0]
             elif not record.endswith(".md"):
                 from ...rem.mail_store import cited, written_out
@@ -2522,6 +2553,45 @@ def make_rem_app(factory):
                 return found, ["show", found[0]["source"]] if found else ["list"]
             found = Notebook(root).search(query, within or old_type)
             return found, ["show", found[0]["record"]] if found else ["list"]
+        _handle(ctx, operation, ["list"])
+
+    @rem.command("edit", cls=V("co rem edit"))
+    def edit_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE"),
+                  body_file: Optional[Path] = typer.Option(None, "--body-file"),
+                  undo: bool = typer.Option(False, "--undo")):
+        from ...rem import page_edit, page_versions
+        from ...rem.files import Notebook
+
+        def operation(root):
+            book = Notebook(root)
+            record = _owner_page(root) if page == "me" else _resolve_page(book, page)
+            if undo:
+                result = page_versions.undo(root, record)
+            elif body_file or not sys.stdin.isatty():
+                text = body_file.read_text(encoding="utf-8") if body_file else sys.stdin.read()
+                result = page_edit.edit(root, record, text)
+            else:
+                page_edit.check(book, record)
+                before = book.read(record)
+                result = _in_editor(record, before, lambda text: page_edit.edit(root, record, text, seen=before))
+            if result.get("changed"):
+                result["undo"] = _next(ctx, ["edit", record, "--undo"])
+            return result, ["show", record]
+        _handle(ctx, operation, ["list"])
+
+    @rem.command("delete", cls=V("co rem delete"))
+    def delete_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE"),
+                    undo: bool = typer.Option(False, "--undo")):
+        from ...rem import page_edit
+        from ...rem.files import Notebook
+
+        def operation(root):
+            if undo:
+                result = page_edit.undelete(root, page)
+                return result, ["show", result["record"]]
+            record = _owner_page(root) if page == "me" else _resolve_page(Notebook(root), page)
+            result = page_edit.delete(root, record)
+            return {**result, "undo": _next(ctx, ["delete", record, "--undo"])}, ["list", record.split("/")[0]]
         _handle(ctx, operation, ["list"])
 
     @rem.command("merge", cls=V("co rem merge"))
@@ -3760,7 +3830,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map investigate headlines privacy-migrate catchup open list show search decisions start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map investigate headlines privacy-migrate catchup open list show search decisions edit delete start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "collect abstract translate tag deepen enrich muse unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))

@@ -170,6 +170,12 @@ file search can read it as before. Until 1.9.9 those files were the pages:
   nothing to run.
 - REM reads only the database. Editing one of these files changes nothing, and
   the next update of that page replaces it. A file you delete is written again.
+- To change a page, run `co rem edit "Greta Holloway"`. It opens in your editor.
+  An agent copies the page's file, changes the copy and runs
+  `co rem edit PAGE --body-file COPY`. `co rem edit PAGE --undo` takes the last
+  change back.
+- To remove one, run `co rem delete "Greta Holloway"`. Later mail, chats and
+  sessions do not make it again. `co rem delete "Greta Holloway" --undo` puts it back.
 - A page moved back from `.state/archived/` becomes a page again at the
   next update, and so does a new file.
 - If `notebook.db` is lost, the next update fills it again from these files.

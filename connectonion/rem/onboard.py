@@ -110,11 +110,12 @@ def _rank(group) -> int:
 
 def _people(notebook, people_rows, write):
     from . import map as rem_map
+    from . import page_edit
     from .threads import person_marks
     by_handle, by_name = _roster(notebook)
     # The owner's 不是人 on a handle sticks: such a contact is never stubbed or merged into a page, by
     # `co rem map` or by the night's re-map (#3339). A page already made for it is set aside by the census.
-    marks = person_marks(notebook.root)
+    marks, kept_out = person_marks(notebook.root), page_edit.kept_out(notebook.root, "people")
     ambiguous = rem_map._wechat_name_collisions(people_rows)
     wechat_handles = {handle.casefold() for handle in read_json(state_path(notebook.root, ACTIVITY), {})}
     wechat_records = {record for handle, record in by_handle.items()
@@ -143,6 +144,9 @@ def _people(notebook, people_rows, write):
         record = by_name.get(name.casefold()) if name.casefold() not in ambiguous else None
         if record in wechat_records and any(r.get("source_kind") == "wechat" for r in group):
             record = None
+        if not record and kept_out.intersection(h.casefold() for h in handles):
+            out["skip"] += 1
+            continue
         rank = _rank(group)
         if record:
             # An existing page already has material from elsewhere (mail); the new handle adds to it.
@@ -214,11 +218,14 @@ def _domains(page):
 
 def _projects(notebook, project_rows, write):
     from .map import file_project, project_groups
-    out = {"create": [], "merge": [], "known": 0, "skip": 0}
+    from .page_edit import kept_out
+    out, deleted = {"create": [], "merge": [], "known": 0, "skip": 0}, kept_out(notebook.root, "projects")
     for identity, row in project_groups(project_rows, []).items():
         if not write:
             if _project_known(notebook, row):
                 out["known"] += 1
+            elif deleted.intersection(row["paths"]):
+                out["skip"] += 1
             else:
                 out["create"].append(row["name"])
             continue
@@ -226,7 +233,7 @@ def _projects(notebook, project_rows, write):
         if created:
             out["create"].append(record)
         else:
-            out["known"] += 1
+            out["known" if record else "skip"] += 1
     return out
 
 
