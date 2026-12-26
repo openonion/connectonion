@@ -198,6 +198,8 @@ answer counts, wherever it is given.
 - **A no is about that one call.** The agent leaves it out, goes on with the rest
   and tells you at the end what it didn't do. To stop the whole turn, use Stop in
   the chat.
+- **It says what the call is for,** in the agent's own words, above the command or
+  the arguments. Those are what runs.
 - **The text is what it looks like.** Letters a screen hides or turns around are
   written out, like `⟨U+202E⟩`, so a command can't pass for another one.
 - **A phone is not an admin.** It sees and answers your open questions, and

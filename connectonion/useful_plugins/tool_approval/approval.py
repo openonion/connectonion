@@ -97,6 +97,7 @@ Approval Protocol (WebSocket):
             "tool": "bash",
             "arguments": {"command": "npm install"},
             "description": "Install npm packages",
+            "summary": "Installing what the site needs",
             "batch_remaining": [{"tool": "write", "arguments": {...}}]
         }
 
@@ -664,6 +665,7 @@ def check_approval(agent: 'Agent') -> None:
         'tool': approval_key,
         'arguments': tool_args,
         'description': tool_args.get('description', ''),
+        'summary': pending.get('summary') or '',  # what the agent says this call is for
     }
     if pending.get('approval_policy'):
         approval_msg['policy'] = pending['approval_policy']

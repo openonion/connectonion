@@ -23,6 +23,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from connectonion import Agent
+from connectonion.core.tool_executor import execute_single_tool
 from connectonion.useful_plugins.tool_approval import (
     VALID_PERMISSION_MODES,
     check_approval,
@@ -662,6 +664,23 @@ class TestDescription:
         check_approval(agent)
 
         assert io.sent[0]['description'] == ''
+        assert io.sent[0]['summary'] == ''
+
+    def test_what_the_call_is_for_comes_with_the_question(self, tmp_path):
+        """The sentence the model writes with every call, through a real tool call."""
+        def send_email(to: str) -> str:
+            """Send an email."""
+            return to
+
+        agent = Agent('demo', llm=Mock(), tools=[send_email], plugins=[tool_approval], co_dir=tmp_path, log=False, quiet=True)
+        agent.io = io = FakeIO(responses=[{'approved': True}])
+        agent.current_session = {'messages': [], 'trace': [], 'turn': 1, 'iteration': 1, 'user_prompt': 'x'}
+        execute_single_tool('send_email', {'to': 'sam@example.com', 'summary': 'Sending Sam the agenda'}, 'call_1',
+                            agent.tools, agent, agent.logger)
+
+        [asked] = [event for event in io.sent if event['type'] == 'approval_needed']
+        assert asked['summary'] == 'Sending Sam the agenda'
+        assert asked['arguments'] == {'to': 'sam@example.com'}
 
 
 class TestApprovalKey:
