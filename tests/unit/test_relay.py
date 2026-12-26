@@ -506,6 +506,14 @@ class TestRelaySupervisorResilience:
 async def test_busy_relay_still_renews_registration(monkeypatch):
     ws = AsyncMock()
 
+    renewed = asyncio.Event()
+
+    def observe_send(*args, **kwargs):
+        if ws.send.await_count >= 2:
+            renewed.set()
+
+    ws.send.side_effect = observe_send
+
     async def busy_receive(websocket, timeout):
         await asyncio.sleep(min(timeout / 2, 0.005))
         return {"type": "ANNOUNCE_OK"}
@@ -516,7 +524,7 @@ async def test_busy_relay_still_renews_registration(monkeypatch):
         task = asyncio.create_task(relay.serve_loop(ws, frame, heartbeat_interval=0.04,
                                                    addr_data={"key": "fixture"}))
         try:
-            await asyncio.sleep(0.14)
+            await asyncio.wait_for(renewed.wait(), timeout=3)
             assert ws.send.await_count >= 2
         finally:
             task.cancel()
