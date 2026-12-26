@@ -3492,14 +3492,15 @@ def weather(
     place: str = typer.Argument(..., help="A city of more than 15,000 people, or coordinates such as 31.2,121.4"),
     days: int = typer.Option(2, "--days", min=1, max=7, help="How many days, today included"),
     hourly: bool = typer.Option(False, "--hourly", help="The next 24 hours instead of days"),
-    provider: Optional[str] = typer.Option(None, "--provider", help="met-norway (default; free for any use, with credit) or open-meteo "
-                                           "(free for non-commercial use). To keep a choice: co env set CO_WEATHER_PROVIDER open-meteo"),
+    provider: Optional[str] = typer.Option(None, "--provider", help="met-norway or open-meteo"),
     unit: Optional[_Degrees] = typer.Option(None, "--unit", help="Degrees; by default the ones the country uses"),
     as_json: bool = typer.Option(False, "--json", help="Print JSON, with the provider's terms"),
 ):
     """Experimental: the weather now and for the next days, for any place. No key and no account. Read-only.
 
     The city is looked up on this computer; only its coordinates, to two decimals, are sent to the provider.
+    MET Norway is the default and is free for any use, with credit. Open-Meteo is free for non-commercial use, and
+    gives a chance of rain everywhere. To keep a choice: co env set CO_WEATHER_PROVIDER open-meteo.
     Problems? Write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues.
     """
     from .commands.weather_commands import handle_weather
