@@ -135,10 +135,19 @@ def test_help_never_runs_the_command(tmp_path, monkeypatch):
 
 # enrich, muse and stub name the page they were given: tests/e2e/cli/test_rem_investigate_modes.py.
 @pytest.mark.parametrize("old,new", sorted((old, new) for old, new in OLD_NAMES.items() if old not in ("enrich", "muse", "stub")))
-def test_an_old_name_still_works_and_says_its_new_name(tmp_path, old, new):
+def test_an_old_name_still_works_and_says_its_new_name(tmp_path, old, new, monkeypatch):
+    if old == "models":
+        # This checks the alias, independently of providers installed on the test machine.
+        from connectonion import model_providers
+        monkeypatch.setattr(model_providers, "state", lambda provider, timeout:
+                            model_providers.ProviderState(provider, "offline", False, False))
+        monkeypatch.setattr("connectonion.rem.models._codex_catalogue", lambda: [])
+        monkeypatch.setattr("connectonion.rem.quota.read", lambda config: {})
     args = {"subscribe": ["codex"], "unsubscribe": ["codex"], "backfill": ["topics", "--dry-run"],
             "map-skills": ["--skills-dir", str(tmp_path / "none")]}.get(old, [])
     result = runner.invoke(app, ["rem", "--root", str(tmp_path), old, *args])
+    if old == "models":
+        assert result.exit_code == 0, result.output
     assert "works until" not in result.stderr
     assert "works until" not in help_of([old])
     assert f"is now `co rem --root {tmp_path} {new.split(' --')[0]}" in result.stderr \
