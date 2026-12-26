@@ -19,7 +19,7 @@ runner = CliRunner()
 
 ANSWER = {"access_token": "token", "expires_in": 3600, "accessJwt": "jwt", "did": "did:plc:me", "sub": "member",
           "id": "me-id", "provider_field": {"unchanged": True}}
-SETTINGS = {"MASTODON_URL": "https://mastodon.example", "BLUESKY_PDS": None}
+SETTINGS = {"CO_MAPS": None, "MASTODON_URL": "https://mastodon.example", "BLUESKY_PDS": None}
 
 
 @pytest.fixture
