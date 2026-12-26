@@ -100,10 +100,11 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         _extend_for_watches(record, agent, session_id)
         storage.save(record)
         final_session = agent.current_session
-    except Exception:
+    except Exception as error:
         # The claim is already durable. Always terminate it so a factory/model
         # exception cannot leave this session busy until Host restarts.
         record.status = "failed"
+        record.error = " ".join(f"{type(error).__name__}: {error}".split())[:300]
         record.duration_ms = int((time.monotonic() - start) * 1000)
         if watch_event is None:
             _keep_message(record.session, prompt)

@@ -108,3 +108,15 @@ def test_a_failed_watch_observation_does_not_become_the_persons_words(host):
     host.say("FIRST")
     host.fail("task finished", watch_event={"event_id": "e1", "watch_id": "w1", "kind": "task"})
     assert host.chat() == ["FIRST", "re: FIRST"]
+
+
+def test_why_a_turn_failed_is_kept_for_the_host_and_not_sent_to_the_caller(host):
+    from connectonion.network.host.http_router import session_handler, sessions_handler
+    caller = "0x" + "b" * 64
+    host.fail("FIRST", session={"requester": {"address": caller}})
+    assert host.storage.get("s1").error == "RuntimeError: provider is down"
+    assert "error" not in session_handler(host.storage, "s1", caller, is_admin=True)
+    listed = sessions_handler(host.storage, caller, is_admin=True)["sessions"]
+    assert listed and "error" not in listed[0]
+    host.say("SECOND")
+    assert host.storage.get("s1").error is None

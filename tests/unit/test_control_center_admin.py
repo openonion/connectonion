@@ -108,6 +108,16 @@ class TestHealth:
         assert "Relay" in html
         assert "failed · 10m ago" in html
 
+    def test_the_last_error_says_why_to_an_admin_only(self, host):
+        from connectonion.network.host.session import Session, SessionStorage
+        store = SessionStorage(dash._project_dir / ".co" / "session_results.jsonl")
+        store.save(Session(session_id="s1", status="failed", prompt="hello", created=time.time() - 600,
+                           session={"requester": {"address": GUEST}},
+                           error="RuntimeError: provider is down <b>"))
+
+        assert "failed · 10m ago · RuntimeError: provider is down &lt;b&gt;" in page(ADMIN, True)
+        assert "provider is down" not in page(GUEST, False)
+
     def test_the_log_tail_is_shown_to_an_admin(self, host):
         log = host._co_dir / "logs" / "agent.log"
         log.parent.mkdir()
