@@ -5,6 +5,7 @@ who hits a problem reaches a person who can fix it.
 """
 
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .appstore import appstore_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -77,6 +78,7 @@ APPS = {
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
+    "appstore": appstore_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
