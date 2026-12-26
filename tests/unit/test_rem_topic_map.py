@@ -535,3 +535,15 @@ def test_existing_only_joins_aliases_before_skipping_unpublished_candidates(tmp_
     monkeypatch.setattr(topic_map, "_candidate", observe)
     assert topic_map.scan_topics(notebook, existing_only=True) == expected
     assert visited == [["knowledge/heat.md"]]
+
+
+def test_owner_can_propose_a_previously_withdrawn_link(tmp_path):
+    from connectonion.rem.reviews import listing, propose
+    notebook = Notebook(tmp_path)
+    notebook.write('people/ellis.md', '# Ellis\n')
+    notebook.write('knowledge/a.md', '# Heat storage\n')
+    _stored_link(tmp_path, 'knowledge/a.md', 'withdrawn')
+    for _ in range(2):
+        row = propose(tmp_path, 'link', ['knowledge/a.md', 'people/ellis.md'], 'Related?', 'New mail')
+        assert row['status'] == 'pending' and row['by'] == 'hand'
+    assert [r['status'] for r in listing(tmp_path)] == ['withdrawn', 'pending']

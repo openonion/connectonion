@@ -26,7 +26,7 @@ def _match(rows: list[dict], kind: str, subjects: list[str], question: str):
     A pending link found under old wording takes the new wording, so stale path questions migrate.
     """
     for row in rows:
-        if row['kind'] != kind or set(row['subjects']) != set(subjects):
+        if row['status'] == WITHDRAWN or row['kind'] != kind or set(row['subjects']) != set(subjects):
             continue
         if kind == 'link':
             if row['status'] == 'pending' and row['question'] != question:
