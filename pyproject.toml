@@ -156,6 +156,12 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# Reading events for `co caldav`: repeats, time zones, whole days. Pure Python, about 9 MB with the time zone database.
+# Not the caldav package: it brings urllib3-future, which replaces the urllib3 that requests uses.
+caldav = [
+    "icalendar>=6.3,<8",
+    "recurring-ical-events>=3.8,<4",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -165,6 +171,9 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The caldav extra, for the same reason.
+    "icalendar>=6.3,<8",
+    "recurring-ical-events>=3.8,<4",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",

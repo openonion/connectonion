@@ -35,6 +35,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/gmail.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gmail.svg" width="80" height="80" alt="Gmail" title="Gmail · co gmail"></a>
 <a href="docs/cli/outlook.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/outlook.svg" width="80" height="80" alt="Outlook" title="Outlook · co outlook"></a>
 <a href="docs/cli/gcalendar.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gcal.svg" width="80" height="80" alt="Google Calendar" title="Google Calendar · co gcalendar"></a>
+<a href="docs/cli/caldav.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/caldav.svg" width="80" height="80" alt="CalDAV" title="CalDAV calendars · co caldav"></a>
 <a href="docs/cli/notion.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/notion.svg" width="80" height="80" alt="Notion" title="Notion · co notion"></a>
 <a href="docs/cli/gcalendar.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet.svg" width="80" height="80" alt="Google Meet" title="Google Meet · co gcalendar meet"></a>
 <a href="docs/cli/onenote.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onenote.svg" width="80" height="80" alt="OneNote" title="OneNote · co onenote"></a>
