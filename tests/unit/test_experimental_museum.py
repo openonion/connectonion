@@ -4,6 +4,7 @@ import io
 import json
 import zipfile
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -189,7 +190,7 @@ def test_what_is_already_there_is_kept(museums, tmp_path):
 def test_a_file_on_another_site_is_not_fetched(museums, tmp_path):
     museums.paintings["436524"] = {**VAN_GOGH, "primaryImage": "https://example.com/picture.jpg"}
     assert "another site" in failure("download", "436524", "-o", str(tmp_path))
-    assert not any("example.com" in url for url, _ in museums.calls)
+    assert not any(urlparse(url).hostname == "example.com" for url, _ in museums.calls)
 
 
 def test_a_download_that_breaks_off_leaves_nothing(museums, tmp_path, monkeypatch):
