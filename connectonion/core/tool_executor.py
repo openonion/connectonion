@@ -411,9 +411,9 @@ def execute_single_tool(
         klass = special(tool_name, tool_args, tool_func)
         if klass:
             trace_entry["class"] = klass
-            if stops_here(agent):
+            if stops_here(agent, klass):
                 agent.current_session.pop('pending_tool', None)
-                raise ValueError(needs_owner(klass, tool_name))
+                raise ValueError(needs_owner(klass, tool_name, agent.current_session['requester'].get('address')))
 
         # Invoke before_each_tool events. A rejection or interrupt is control
         # flow, but pending_tool is transient in every outcome.

@@ -82,6 +82,28 @@ else: a level cannot change the prompt or the environment. The Host's own
 operator turn gets no level's extras. The same file applies to a web caller and
 to a WhatsApp sender answered by the Host.
 
+## What only the owner may approve
+
+Five kinds of action are the owner's, whoever is connected: credentials, changes
+of who is trusted, money, what can't be undone, and acting as the owner in the
+owner's own accounts. Code names the kind before any plugin or mode sees the
+call.
+
+| Who asked | What happens |
+|---|---|
+| the owner: this computer, its schedules, an `admin` (your own browsers) | it runs, or you are asked, in the browser or on your phone |
+| a `whitelist` person who is connected | the owner's accounts: they may be asked. The rest is refused |
+| a `contact`, a chat sender, anyone else | refused, with who can allow it. Nobody is asked |
+
+Everything else a contact asks for in their own session is approved there, as
+before. A program they approve can do whatever it was written to do, so let in
+only people you would let use this computer.
+
+Your own browser is an admin once you have typed the one-time code that
+[`co ai`](../cli/ai.md) shows, opened a `co rem open --live --pair` link in it,
+or run `co trust admin add <its address>`. The refusal in a browser that isn't
+known names that command and the address.
+
 ## What it does not cover yet
 
 - **Earlier messages in a group thread.** With `--context`, messages from
