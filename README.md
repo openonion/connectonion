@@ -64,6 +64,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#wecom"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wecom.svg" width="80" height="80" alt="WeCom" title="WeCom · co wecom"></a></p>
 
 <p><b>Social</b><br>
+<a href="docs/cli/producthunt.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/producthunt.svg" width="80" height="80" alt="Product Hunt" title="Product Hunt · co producthunt"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/linkedin.svg" width="80" height="80" alt="LinkedIn" title="LinkedIn · co linkedin"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/reddit.svg" width="80" height="80" alt="Reddit" title="Reddit · co reddit"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bluesky.svg" width="80" height="80" alt="Bluesky" title="Bluesky · co bluesky"></a>
