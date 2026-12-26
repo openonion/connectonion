@@ -281,25 +281,25 @@ def hosted(name: str, suffix: str) -> str:
     return value
 
 
-def own_server(name: str) -> str:
-    """The address of a server the user runs. Plain http only inside a home network, so a key never crosses
-    the internet unencrypted."""
+def own_server(name: str, plain: str = "http") -> str:
+    """The address of a server the user runs, http(s) or ws(s). The plain kind only inside a home network, so a
+    key never crosses the internet unencrypted."""
     import ipaddress
 
     value = key(name).rstrip("/")
     parsed = urlparse(value)
     host = parsed.hostname or ""
-    if parsed.scheme not in ("http", "https") or not host or parsed.username or parsed.password or parsed.query \
+    if parsed.scheme not in (plain, f"{plain}s") or not host or parsed.username or parsed.password or parsed.query \
             or parsed.fragment:
-        raise ExperimentError(f"{name} must be an address such as http://192.168.1.20:8123, without a login or query. "
+        raise ExperimentError(f"{name} must be an address such as {plain}://192.168.1.20:<port>, without a login or query. "
                               f"Next: co env set {name} <address>")
     try:
         at_home = not ipaddress.ip_address(host).is_global
     except ValueError:
         at_home = "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
-    if parsed.scheme == "http" and not at_home:
-        raise ExperimentError(f"{name} is a public address, so it must start with https://. "
-                              f"Next: co env set {name} https://<address>")
+    if parsed.scheme == plain and not at_home:
+        raise ExperimentError(f"{name} is a public address, so it must start with {plain}s://. "
+                              f"Next: co env set {name} {plain}s://<address>")
     return value
 
 

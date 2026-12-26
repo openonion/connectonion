@@ -522,6 +522,33 @@ co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and
 
 `co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
 
+### obs
+
+Controls the [OBS Studio](https://obsproject.com) that is already open on your computer, through the WebSocket server built into OBS 28 and later. It adds nothing to OBS and starts no program of its own.
+
+In OBS, open Tools > WebSocket Server Settings and turn on **Enable WebSocket server**. **Show Connect Info** has the password. Save it with `co env set OBS_WEBSOCKET_PASSWORD <password> --secret`.
+
+```bash
+co obs status                 # scene, every scene, what is muted, recording, streaming
+co obs scene "Screen demo"    # switch
+co obs mute "Mic/Aux"         # and unmute
+co obs screenshot now.png     # the current scene, as viewers see it
+co obs record start
+co obs record stop            # prints the path of the finished file
+co obs stream start           # preview: nothing goes live
+co obs stream start --yes     # go live, and check that OBS is really sending
+co obs stream stop
+```
+
+- **Names:** scenes and inputs are named exactly as `status` prints them. A name OBS does not have is refused with the list of the ones it has.
+- **After each change:** the command prints the state OBS is then in. `co ai` sees the picture that `screenshot` takes.
+- **Starting and stopping:** OBS says yes before a recording or stream has really started. `record` and `stream` wait up to 20 seconds for it, and fail if it does not follow. When a stream does not start, OBS's own window often says why.
+- **Going live:** the stream goes to the service and channel set in OBS under Settings > Stream. `co` does not read the stream key.
+- **Files:** `record stop` gives the path on the computer that runs OBS, in the folder and format set in OBS. `screenshot` never replaces a file.
+- **Another port or computer:** `co env set OBS_WEBSOCKET_URL ws://192.168.1.20:4455`. `ws` works only for an address inside your home network. The password itself is never sent, but pictures and names cross that network unencrypted.
+
+[OBS remote control guide](https://obsproject.com/kb/remote-control-guide) and [the protocol](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md).
+
 ## Servers in your home
 
 ### hass
