@@ -50,9 +50,14 @@ def sun(moment: float) -> tuple:
     return degrees(atan2(_cos(tilt) * _sin(along), _cos(along))) % 360, degrees(asin(_sin(tilt) * _sin(along)))
 
 
+def sidereal(lon: float, moment: float) -> float:
+    """The right ascension that is due south or north of a longitude just now, in degrees."""
+    return (280.46061837 + 360.98564736629 * _days(moment) + lon) % 360
+
+
 def height(ra: float, dec: float, lat: float, lon: float, moment: float) -> tuple:
     """(degrees above the horizon, compass direction) from a place on Earth."""
-    turn = 280.46061837 + 360.98564736629 * _days(moment) + lon - ra
+    turn = sidereal(lon, moment) - ra
     up = _sin(lat) * _sin(dec) + _cos(lat) * _cos(dec) * _cos(turn)
     around = atan2(-_cos(dec) * _sin(turn), _cos(lat) * _sin(dec) - _sin(lat) * _cos(dec) * _cos(turn))
     return degrees(asin(up)), degrees(around) % 360
@@ -64,10 +69,11 @@ def apart(one: tuple, other: tuple) -> float:
 
 
 def _planet(name: str, lat: float, lon: float, moment: float) -> tuple:
-    """From NASA's Horizons, seen from this place: the Moon shifts by up to a degree with where you stand."""
+    """From NASA's Horizons, seen from about this place: the Moon shifts by up to a degree with where you stand. A tenth
+    of a degree is exact enough for that and does not tell NASA the address."""
     answer = request(HORIZONS, params={
         "format": "json", "COMMAND": f"'{PLANETS[name]}'", "OBJ_DATA": "'NO'", "EPHEM_TYPE": "'OBSERVER'", "CENTER": "'coord@399'",
-        "SITE_COORD": f"'{lon},{lat},0'", "TLIST": f"'{_days(moment) + 2451545.0}'", "QUANTITIES": "'2'",
+        "SITE_COORD": f"'{lon:.1f},{lat:.1f},0'", "TLIST": f"'{_days(moment) + 2451545.0}'", "QUANTITIES": "'2'",
         "ANG_FORMAT": "'DEG'", "CSV_FORMAT": "'YES'"})
     row = answer["result"].split("$$SOE")[1].split("$$EOE")[0].split(",")
     return float(row[3]), float(row[4])
@@ -82,7 +88,8 @@ def _catalogue(name: str) -> tuple:
             continue  # the second address is the same service at Harvard
         if found:
             return float(found[1]), float(found[2])
-        raise ExperimentError(f"No star or object is called {name}. Next: try its catalogue number, such as M42 or NGC 7293")
+        raise ExperimentError(f"The name service gave no position for {name}. Next: try its catalogue number, such as M42 or "
+                              "NGC 7293, or give the place itself with --ra and --dec")
     raise ExperimentError("The name service did not answer. Next: give the place itself with --ra and --dec")
 
 

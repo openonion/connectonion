@@ -21,17 +21,19 @@ co telescope park                                     # back to its resting plac
 pip install 'connectonion[telescope]'
 ```
 
-`co telescope` speaks [ASCOM Alpaca](https://ascom-standards.org/), the open standard that lets one program work with telescopes and cameras of many brands. A telescope on the same network is found by itself. The search takes a few seconds on every command, and this skips it:
+`co telescope` speaks [ASCOM Alpaca](https://ascom-standards.org/), the open standard that lets one program work with telescopes and cameras of many brands. A telescope on the same network is found by itself. The search takes a few seconds on every command, `stop` too. Give its address before you point it, and `stop` goes out at once:
 
 ```bash
 co env set ALPACA_URL http://192.168.1.20:32323
 ```
 
+Alpaca has no password and the library speaks plain http, so keep the telescope inside your own network.
+
 A telescope whose driver only runs on Windows can join through the free ASCOM Remote program. For practice without a telescope, ASCOM publishes a [simulator](https://github.com/ASCOMInitiative/ASCOM.Alpaca.Simulators/releases) with a telescope and a camera.
 
 ## Targets
 
-A name (`M42`, `"NGC 7293"`, `Vega`, `Jupiter`, `Moon`) or a place, as `--ra` and `--dec` in degrees, J2000. Names of stars and deep-sky objects are looked up at the Strasbourg astronomical data centre (CDS), the Moon and planets at NASA's Horizons. A place works without the internet.
+A name (`M42`, `"NGC 7293"`, `Vega`, `Jupiter`, `Moon`) or a place, as `--ra` and `--dec` in degrees, J2000. Names of stars and deep-sky objects are looked up at the Strasbourg astronomical data centre (CDS), the Moon and planets at NASA's Horizons, which gets the telescope's place rounded to a tenth of a degree. A place given as numbers works without the internet.
 
 Catalogues print places for the year 2000, and the sky's grid has turned by about a third of a degree since. `co` converts between the two, and asks the telescope which one it uses.
 
@@ -39,8 +41,9 @@ Catalogues print places for the year 2000, and the sky's grid has turned by abou
 
 - **A target within 20 degrees of the Sun.** Through a telescope the Sun can blind a person and destroy the camera. There is no option to go closer. In daylight the preview also warns that the telescope may sweep across the Sun on its way.
 - **A target lower than 10 degrees**, below the horizon included. The answer says when it is next up in the dark.
+- **A telescope whose clock is more than 20 minutes from this computer's.** It would point somewhere else than asked, and the distance from the Sun would mean nothing.
 
-Both depend on the clock of this computer and on the place set in the telescope, which `find` prints as `seen_from`. If that place is wrong, correct it in the telescope's own app.
+They also depend on the place set in the telescope, which `find` prints as `seen_from`. If that place is wrong, correct it in the telescope's own app. `park` moves at once and does not check for the Sun: in daylight, keep the telescope covered.
 
 `goto` previews first: the target, its height, its distance from the Sun and the telescope. It is for the agent to judge: go on with `--yes`, or ask its user first. If the telescope is stopped on the way, `goto` ends with an error that says how far away it is.
 

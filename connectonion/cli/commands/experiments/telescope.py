@@ -12,7 +12,7 @@ import requests
 import typer
 
 from .api import ExperimentError, emit, group, mutation, own_server
-from .sky import LOWEST, apart, height, precess, sky, sun, target
+from .sky import LOWEST, apart, height, precess, sidereal, sky, sun, target
 
 telescope_app = group(
     "telescope",
@@ -24,6 +24,7 @@ telescope_app = group(
 )
 WHOLE = (1, 2)  # Alpaca's numbers for pictures made of whole numbers
 SUN_LIMIT = 20  # degrees around the Sun where goto refuses to point
+CLOCK_LIMIT = 5  # degrees that the telescope's idea of the sky may be turned from ours; 20 minutes of clock
 NAME = typer.Argument(None, help="A name such as M42, 'NGC 7293', Vega, Jupiter or Moon; or give --ra and --dec")
 RA = typer.Option(None, "--ra", min=0, max=360, help="Right ascension in degrees, J2000")
 DEC = typer.Option(None, "--dec", min=-90, max=90, help="Declination in degrees, J2000")
@@ -53,7 +54,15 @@ def _devices() -> list:
     from ....environment import load_environment, setting
 
     load_environment()
-    servers = [own_server("ALPACA_URL").split("://")[1]] if setting("ALPACA_URL") else discovery.search_ipv4(numquery=1, timeout=1)
+    if setting("ALPACA_URL"):
+        scheme, server = own_server("ALPACA_URL").split("://")
+        if scheme != "http":  # the library's list of devices speaks nothing else
+            raise ExperimentError("ALPACA_URL must be an http:// address in your own network, because the Alpaca library does "
+                                  "not use https. For a telescope elsewhere, join its network with a VPN. "
+                                  "Next: co env set ALPACA_URL http://<address>:<port>")
+        servers = [server]
+    else:
+        servers = discovery.search_ipv4(numquery=1, timeout=1)
     return [{"name": one["DeviceName"], "type": one["DeviceType"], "number": one["DeviceNumber"], "server": server}
             for server in servers for one in management.configureddevices(server)]
 
@@ -110,6 +119,15 @@ def _refuse_bad_targets(label: str, now: dict) -> None:
                               f"{when}. Next: co telescope find <another target>")
 
 
+def _refuse_wrong_clock(mount, lon: float, now: float) -> None:
+    """The telescope finds a target with its own clock. One that is hours off would point somewhere else, the Sun included."""
+    off = (mount.SiderealTime * 15 - sidereal(lon, now) + 180) % 360 - 180
+    if abs(off) > CLOCK_LIMIT:
+        raise ExperimentError(f"The clocks of the telescope and of this computer are {abs(off) / 15:.1f} hours apart, so the "
+                              "telescope would point somewhere else, and the distance from the Sun cannot be trusted. "
+                              "Next: set date, time and time zone in the telescope's own app and on this computer")
+
+
 def _finish(mount, done) -> None:
     """Wait for a move. Ctrl-C stops the telescope too."""
     deadline = time.monotonic() + 600
@@ -135,6 +153,7 @@ def telescope_goto(
     label, spot = target(name, ra, dec, place, now)
     seen = sky(spot, place, now)
     _refuse_bad_targets(label, seen)
+    _refuse_wrong_clock(mount, place[1], now)
     daylight = height(*sun(now), *place, now)[0] > 0
     note = "The telescope turns by motor, so nothing and nobody may be in its way. co telescope stop stops it at once." + (
         " The Sun is up and the telescope may sweep across it on the way: keep it covered until it has arrived." if daylight else "")
@@ -168,7 +187,10 @@ def telescope_stop(device: Optional[str] = DEVICE):
 @telescope_app.command("park", epilog="Example: co telescope park")
 @_alpaca()
 def telescope_park(device: Optional[str] = DEVICE):
-    """Starts the move to the telescope's resting place at once, and waits for it. The next goto takes it out again."""
+    """Starts the move to the telescope's resting place at once, and waits for it. The next goto takes it out again.
+
+    The way there is not checked for the Sun, so in daylight keep the telescope covered.
+    """
     mount = _device("Telescope", device)
     mount.Park()
     _finish(mount, lambda: mount.AtPark)

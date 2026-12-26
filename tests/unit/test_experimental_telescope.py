@@ -32,6 +32,11 @@ class Mount:
         self.Connected, self.AtPark, self.Tracking, self.EquatorialSystem = False, True, False, 1
         self.Name, (self.SiteLatitude, self.SiteLongitude) = "Pretend Telescope", SUSSEX
         self.RightAscension, self.Declination, self.goal = 0.0, 0.0, None
+        self.hours_off = 0
+
+    @property
+    def SiderealTime(self):
+        return (sky.sidereal(self.SiteLongitude, telescope.time.time()) / 15 + self.hours_off) % 24
 
     @property
     def Slewing(self):
@@ -168,6 +173,23 @@ def test_the_sun_limit_is_twenty_degrees(night):
     assert night.mount.log == []
 
 
+@pytest.mark.parametrize("hours", [-6, 11, 0.5])
+def test_a_telescope_with_a_wrong_clock_is_not_moved(night, hours):
+    night.mount.hours_off = hours
+    assert "clocks" in failure("goto", *M42, "--yes")
+    assert night.mount.log == []
+
+
+def test_a_clock_that_is_some_minutes_off_is_fine(night):
+    night.mount.hours_off = -0.2
+    assert co("goto", *M42, "--yes")["off_by_degrees"] == 0
+
+
+def test_an_https_address_is_refused_because_the_library_would_use_plain_http(night):
+    night.settings["ALPACA_URL"] = "https://scope.example.com"
+    assert "http:// address in your own network" in failure("devices")
+
+
 def test_a_target_below_the_horizon_is_refused_with_the_time_it_is_up(night):
     night.now = MORNING
     said = failure("goto", *M42, "--yes")
@@ -253,7 +275,7 @@ def test_a_planet_comes_from_horizons_in_todays_grid(night, monkeypatch):
     row = " 2026-Dec-26 00:00:00.000, ,m,   149.29014,    13.44735,\n"
     monkeypatch.setattr(sky, "request", lambda url, params: asked.update(params) or {"result": f"x\n$$SOE\n{row}$$EOE\n"})
     assert sky.target("Jupiter", None, None, SUSSEX, EVENING) == ("Jupiter", (149.29014, 13.44735))
-    assert asked["COMMAND"] == "'599'" and asked["SITE_COORD"] == "'-0.29444,51.07861,0'"
+    assert asked["COMMAND"] == "'599'" and asked["SITE_COORD"] == "'-0.3,51.1,0'"
 
 
 def test_a_name_is_looked_up_at_the_second_address_when_the_first_fails(monkeypatch):
@@ -265,7 +287,7 @@ def test_a_name_is_looked_up_at_the_second_address_when_the_first_fails(monkeypa
     monkeypatch.setattr(sky, "request", answer)
     name, place = sky.target("HIP 123", None, None, SUSSEX, EVENING)
     assert place == pytest.approx(sky.precess(0.39988458, 72.23661528, EVENING))
-    with pytest.raises(api.ExperimentError, match="No star"):
+    with pytest.raises(api.ExperimentError, match="no position for Nowhere"):
         sky.target("Nowhere", None, None, SUSSEX, EVENING)
 
 
