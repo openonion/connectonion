@@ -1378,6 +1378,9 @@ class RemoteAgent:
                 self._add_ui_event({"type": "agent", "content": result_text})
                 return Response(text=result_text, done=True)
 
+            elif event_type == "ERROR" and event.get("reason") == "stale":
+                pass  # another device answered first; the turn goes on with that answer
+
             elif event_type == "ERROR":
                 self._status = "idle"
                 raise ConnectionError(f"Agent error: {event.get('message', event.get('error'))}")

@@ -426,6 +426,23 @@ class TestStreamInput:
         assert "Agent error" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("reason", ["stale", "request_id_required"])
+    async def test_an_answer_that_came_too_late_does_not_end_the_turn(self, reason):
+        """Another device answered first: the turn goes on. An answer the Host could not place is still an error."""
+        mock_ws = create_mock_ws([
+            json.dumps({"type": "CONNECTED", "session_id": "s1", "status": "new"}),
+            json.dumps({"type": "ERROR", "code": "STALE_ANSWER", "reason": reason, "message": "no longer waiting"}),
+            json.dumps({"type": "OUTPUT", "result": "Done", "session": {}}),
+        ])
+
+        with patch('websockets.connect', return_value=mock_ws):
+            if reason == "stale":
+                assert (await RemoteAgent("0x123")._stream_input("Test", 30.0)).text == "Done"
+            else:
+                with pytest.raises(ConnectionError):
+                    await RemoteAgent("0x123")._stream_input("Test", 30.0)
+
+    @pytest.mark.asyncio
     async def test_stream_input_processes_tool_events(self):
         """Test _stream_input processes tool_call and tool_result events."""
         agent = RemoteAgent("0x123")
