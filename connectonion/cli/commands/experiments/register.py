@@ -5,11 +5,13 @@ so and names where to report a problem, so a user who hits one knows what
 they are holding before they rely on it.
 """
 
+from .accounts import kakaotalk_app, quickbooks_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
+from .icloud import icloud_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -59,6 +61,9 @@ APPS = {
     "qq": qq_app,
     "anki": anki_app,
     "ticktick": ticktick_app,
+    "quickbooks": quickbooks_app,
+    "kakaotalk": kakaotalk_app,
+    "icloud": icloud_app,
 }
 
 

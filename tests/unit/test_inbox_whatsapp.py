@@ -1511,6 +1511,7 @@ class PairingSocket(Socket):
 
     def PairPhone(self, phone, show_push_notification):
         self.asked.append(phone)
+        self.pairing_thread = threading.current_thread()
         self.answered.set()
         if self.refuse:
             raise RuntimeError(self.refuse)
@@ -1519,8 +1520,10 @@ class PairingSocket(Socket):
     def connect(self):
         for data in (b"qr-1", b"qr-2", b"qr-3"):   # it rotates while nobody scans
             self.qr(self, data)
-        self.answered.wait(5)
-        time.sleep(0.2)   # the code thread prints after PairPhone returns
+        # PairPhone returns before the worker prints the code or records a refusal.
+        assert self.answered.wait(5), "pairing never started"
+        self.pairing_thread.join(timeout=5)
+        assert not self.pairing_thread.is_alive(), "pairing did not finish"
 
 
 def test_listen_with_a_phone_prints_a_code_to_type_instead_of_a_qr(sdk, monkeypatch, capsys):

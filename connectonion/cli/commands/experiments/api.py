@@ -191,7 +191,10 @@ def cache_name(provider: str, client_id: str) -> str:
 
 def forget_token(name: str) -> None:
     path, saved = _token_cache()
-    if saved.pop(name, None) is not None:
+    entry = saved.pop(name, None)
+    if entry is not None:
+        if entry.get("refresh_token"):   # a new access token is asked for with it
+            saved[name] = {"refresh_token": entry["refresh_token"]}
         _save_token_cache(path, saved)
 
 
@@ -227,8 +230,23 @@ def cached_token(name: str, fetch) -> str:
         raise ExperimentError(f"{name}: the token endpoint returned no access_token. Check the client ID and secret.")
     saved[name] = {"access_token": answer["access_token"],
                    "expires_at": time.time() + float(answer.get("expires_in") or 3600)}
+    if answer.get("refresh_token"):
+        saved[name]["refresh_token"] = answer["refresh_token"]
     _save_token_cache(path, saved)
     return answer["access_token"]
+
+
+def with_refresh_token(name: str, first, exchange, call, retry: bool):
+    """call(token) for a sign-in that hands out refresh tokens.
+
+    A provider may replace the refresh token whenever it is used, and the old
+    one then stops working, so the newest is kept in the token cache. first()
+    gives the one to start with; exchange(refresh_token) returns the token JSON.
+    """
+    def fetch():
+        saved = (_token_cache()[1].get(name) or {}).get("refresh_token") or first()
+        return {"refresh_token": saved, **exchange(saved)}
+    return with_cached_token(name, fetch, call, retry)
 
 
 def require_scopes(provider: str, any_of: tuple, missing: str) -> None:
