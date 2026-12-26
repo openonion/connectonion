@@ -45,6 +45,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#anki"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/anki.svg" width="80" height="80" alt="Anki" title="Anki · co anki"></a>
 <a href="docs/cli/kindle.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kindle.svg" width="80" height="80" alt="Kindle" title="Kindle · co kindle"></a>
 <a href="docs/cli/experimental-integrations.md#ticktick"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ticktick.svg" width="80" height="80" alt="TickTick" title="TickTick · co ticktick"></a>
+<a href="docs/cli/health.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/health.svg" width="80" height="80" alt="Apple Health" title="Apple Health · co health"></a>
 <a href="docs/cli/granola.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/granola.svg" width="80" height="80" alt="Granola" title="Granola · co granola"></a>
 <a href="docs/cli/experimental-integrations.md#meet"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet-transcripts.svg" width="80" height="80" alt="Meet transcripts" title="Meet transcripts · co meet"></a>
 <a href="docs/cli/experimental-integrations.md#teams-meeting"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/teams-transcripts.svg" width="80" height="80" alt="Teams transcripts" title="Teams transcripts · co teams-meeting"></a></p>
@@ -122,6 +123,8 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#hubspot"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hubspot.svg" width="80" height="80" alt="HubSpot" title="HubSpot · co hubspot"></a>
 <a href="docs/cli/gsc.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsc.svg" width="80" height="80" alt="Google Search Console" title="Google Search Console · co gsc"></a>
 <a href="docs/cli/experimental-integrations.md#xero"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/xero.svg" width="80" height="80" alt="Xero" title="Xero · co xero"></a>
+<a href="docs/cli/bank.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bank.svg" width="80" height="80" alt="Bank statements" title="Bank statements · co bank"></a>
+<a href="docs/cli/bank.md#up"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/up.svg" width="80" height="80" alt="Up" title="Up · co up"></a>
 <a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a></p>
 
