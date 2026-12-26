@@ -531,6 +531,12 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                           help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
                                                "on its own. Your organisation's administrator may have to approve it once; "
                                                "the normal sign-in never asks for it."),
+         excel: bool = typer.Option(False, "--excel",
+                                    help="Microsoft: add write access to your files (Files.ReadWrite) to your saved sign-in, on its own. "
+                                         "co excel needs it even to read."),
+         tasks: bool = typer.Option(False, "--tasks", help="Google: add Google Tasks to your saved sign-in, on its own."),
+         meet: bool = typer.Option(False, "--meet",
+                                   help="Google: add reading Google Meet records and transcripts to your saved sign-in, on its own."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -556,15 +562,21 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if add and service != "microsoft":
         print("--add is only supported for Microsoft. Next: co auth microsoft --add")
         raise typer.Exit(2)
-    if transcripts and (service != "microsoft" or core or read_only or add or app_id):
-        print("Use co auth microsoft --transcripts on its own; it adds one permission to your saved sign-in.")
+    adding = [(owner, name) for owner, name, on in (
+        ("microsoft", "transcripts", transcripts), ("microsoft", "excel", excel),
+        ("google", "tasks", tasks), ("google", "meet", meet)) if on]
+    if adding and (len(adding) > 1 or service != adding[0][0] or core or read_only or add or app_id or scopes is not None):
+        print(f"Use co auth {adding[0][0]} --{adding[0][1]} on its own; it adds one permission to your saved sign-in.")
         raise typer.Exit(2)
-    if service == "google":
+    if service == "google" and adding:
+        from .commands.google_auth import handle_google_add
+        handle_google_add(adding[0][1])
+    elif service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
-    elif service == "microsoft" and transcripts:
-        from .commands.auth_commands import handle_microsoft_transcripts
-        handle_microsoft_transcripts()
+    elif service == "microsoft" and adding:
+        from .commands.auth_commands import handle_microsoft_add
+        handle_microsoft_add(adding[0][1])
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
         handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
@@ -3019,7 +3031,7 @@ _GITHUB_REPO = "openonion/connectonion"
 github_app = _typer_app(
     help="Experimental: GitHub issues, pull requests, comments and reviews as a local inbox, plus quick reads, "
          "all through the gh CLI's own login. Read-only on GitHub: it never writes there, and Writes only "
-         "~/.co/inbox/github. Not yet tested against a real account; report problems at "
+         "~/.co/inbox/github. Problems? Write to aaron@openonion.ai or open "
          "https://github.com/openonion/connectonion/issues. Setup: gh auth login, then co github watch OWNER/REPO.",
     epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO}  |  co github receive -t 60",
 )
@@ -3264,7 +3276,7 @@ def gmail_search(
 # `co outlook contact`: the same three verbs and output shape, so an agent
 # that knows one knows the other (#813).
 gmail_contact_app = _typer_app(
-    help="Experimental: add, list, and search Google contacts. Not yet tested against a real account; report problems at "
+    help="Experimental: add, list, and search Google contacts. Problems? Write to aaron@openonion.ai or open "
          "https://github.com/openonion/connectonion/issues. list and search are Read-only; search also finds people you wrote to.",
     epilog="Example:  co gmail contact search sam",
     no_args_is_help=True,
@@ -4681,8 +4693,8 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
-# Experimental connectors (#2153): small, untested-on-a-real-account commands
-# whose help says so and names where to report a problem.
+# Experimental connectors (#2153): small commands whose help says they are
+# experimental and names who to tell about a problem.
 from .commands.experiments.register import register as register_experiments  # noqa: E402
 
 register_experiments(app)
