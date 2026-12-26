@@ -35,6 +35,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/gmail.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gmail.svg" width="80" height="80" alt="Gmail" title="Gmail · co gmail"></a>
 <a href="docs/cli/outlook.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/outlook.svg" width="80" height="80" alt="Outlook" title="Outlook · co outlook"></a>
 <a href="docs/cli/gcalendar.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gcal.svg" width="80" height="80" alt="Google Calendar" title="Google Calendar · co gcalendar"></a>
+<a href="docs/cli/caldav.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/caldav.svg" width="80" height="80" alt="CalDAV" title="CalDAV calendars · co caldav"></a>
 <a href="docs/cli/notion.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/notion.svg" width="80" height="80" alt="Notion" title="Notion · co notion"></a>
 <a href="docs/cli/gcalendar.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet.svg" width="80" height="80" alt="Google Meet" title="Google Meet · co gcalendar meet"></a>
 <a href="docs/cli/onenote.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onenote.svg" width="80" height="80" alt="OneNote" title="OneNote · co onenote"></a>
@@ -43,7 +44,11 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#gtasks"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gtasks.svg" width="80" height="80" alt="Google Tasks" title="Google Tasks · co gtasks"></a>
 <a href="docs/cli/experimental-integrations.md#todo"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/todo.svg" width="80" height="80" alt="Microsoft To Do" title="Microsoft To Do · co todo"></a>
 <a href="docs/cli/experimental-integrations.md#anki"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/anki.svg" width="80" height="80" alt="Anki" title="Anki · co anki"></a>
+<a href="docs/cli/school.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/canvas.svg" width="80" height="80" alt="Canvas" title="Canvas · co school"></a>
+<a href="docs/cli/school.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/moodle.svg" width="80" height="80" alt="Moodle" title="Moodle · co school"></a>
+<a href="docs/cli/kindle.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kindle.svg" width="80" height="80" alt="Kindle" title="Kindle · co kindle"></a>
 <a href="docs/cli/experimental-integrations.md#ticktick"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ticktick.svg" width="80" height="80" alt="TickTick" title="TickTick · co ticktick"></a>
+<a href="docs/cli/health.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/health.svg" width="80" height="80" alt="Apple Health" title="Apple Health · co health"></a>
 <a href="docs/cli/granola.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/granola.svg" width="80" height="80" alt="Granola" title="Granola · co granola"></a>
 <a href="docs/cli/experimental-integrations.md#meet"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meet-transcripts.svg" width="80" height="80" alt="Meet transcripts" title="Meet transcripts · co meet"></a>
 <a href="docs/cli/experimental-integrations.md#teams-meeting"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/teams-transcripts.svg" width="80" height="80" alt="Teams transcripts" title="Teams transcripts · co teams-meeting"></a></p>
@@ -81,6 +86,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/gsheet.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsheets.svg" width="80" height="80" alt="Google Sheets" title="Google Sheets · co gsheet"></a>
 <a href="docs/cli/experimental-integrations.md#gslides"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gslides.svg" width="80" height="80" alt="Google Slides" title="Google Slides · co gslides"></a>
 <a href="docs/cli/experimental-integrations.md#figma"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/figma.svg" width="80" height="80" alt="Figma" title="Figma · co figma"></a>
+<a href="docs/cli/godot.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/godot.svg" width="80" height="80" alt="Godot" title="Godot · co godot"></a>
 <a href="docs/cli/experimental-integrations.md#dropbox"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dropbox.svg" width="80" height="80" alt="Dropbox" title="Dropbox · co dropbox"></a>
 <a href="docs/cli/onedrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/onedrive.svg" width="80" height="80" alt="OneDrive" title="OneDrive · co onedrive"></a>
 <a href="docs/cli/experimental-integrations.md#sharepoint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sharepoint.svg" width="80" height="80" alt="SharePoint" title="SharePoint · co sharepoint"></a>
@@ -92,10 +98,18 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/synology.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/syno.svg" width="80" height="80" alt="Synology NAS" title="Synology NAS · co syno"></a>
 <a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kmb.svg" width="80" height="80" alt="Hong Kong buses" title="Hong Kong buses (KMB) · co maps departures"></a>
 <a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/tfnsw.svg" width="80" height="80" alt="NSW buses and trains" title="NSW buses and trains · co maps departures"></a>
+<a href="docs/cli/minecraft.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/minecraft.svg" width="80" height="80" alt="Minecraft" title="Minecraft · co minecraft"></a>
+<a href="docs/cli/radio.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/radio.svg" width="80" height="80" alt="Radio Browser" title="Radio Browser · co radio"></a>
+<a href="docs/cli/museum.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/smithsonian.svg" width="80" height="80" alt="Smithsonian" title="Smithsonian · co museum"></a>
+<a href="docs/cli/museum.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/met.svg" width="80" height="80" alt="The Met" title="The Met · co museum"></a>
 <a href="docs/cli/experimental-integrations.md#planes"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/planes.svg" width="80" height="80" alt="Planes overhead" title="Planes overhead (adsb.lol) · co planes"></a>
+<a href="docs/cli/books.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/books.svg" width="80" height="80" alt="Free books" title="Project Gutenberg and Open Library · co books"></a>
+<a href="docs/cli/books.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/internetarchive.svg" width="80" height="80" alt="Internet Archive" title="Internet Archive · co books"></a>
+<a href="docs/cli/almanac.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/almanac.svg" width="80" height="80" alt="Sun, moon and tides" title="Sun, moon and tides (OpenTideConstants) · co almanac"></a>
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/search.svg" width="80" height="80" alt="Web search" title="Web search · co search"></a>
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/fetch.svg" width="80" height="80" alt="Web fetch" title="Web fetch · co fetch"></a>
 <a href="docs/cli/experimental-integrations.md#screen"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/screen.svg" width="80" height="80" alt="Your screen" title="Your screen · co screen"></a>
+<a href="docs/cli/camera.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/camera.svg" width="80" height="80" alt="Camera (gPhoto)" title="Camera over USB, through gPhoto · co camera"></a>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/remote.svg" width="80" height="80" alt="Remote browser" title="Remote browser · co remote-browser"></a></p>
 
 <p><b>Issues &amp; feedback</b><br>
@@ -114,6 +128,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 
 <p><b>Business</b><br>
 <a href="docs/cli/experimental-integrations.md#shopify"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/shopify.svg" width="80" height="80" alt="Shopify" title="Shopify · co shopify"></a>
+<a href="docs/cli/wordpress.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wordpress.svg" width="80" height="80" alt="WordPress" title="WordPress · co wordpress"></a>
 <a href="docs/cli/experimental-integrations.md#stripe"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/stripe.svg" width="80" height="80" alt="Stripe" title="Stripe · co stripe"></a>
 <a href="docs/cli/experimental-integrations.md#salesforce"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/salesforce.svg" width="80" height="80" alt="Salesforce" title="Salesforce · co salesforce"></a>
 <a href="docs/cli/zapier.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zapier.svg" width="80" height="80" alt="Zapier" title="Zapier · co zapier"></a>
@@ -121,6 +136,8 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#hubspot"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hubspot.svg" width="80" height="80" alt="HubSpot" title="HubSpot · co hubspot"></a>
 <a href="docs/cli/gsc.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsc.svg" width="80" height="80" alt="Google Search Console" title="Google Search Console · co gsc"></a>
 <a href="docs/cli/experimental-integrations.md#xero"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/xero.svg" width="80" height="80" alt="Xero" title="Xero · co xero"></a>
+<a href="docs/cli/bank.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bank.svg" width="80" height="80" alt="Bank statements" title="Bank statements · co bank"></a>
+<a href="docs/cli/bank.md#up"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/up.svg" width="80" height="80" alt="Up" title="Up · co up"></a>
 <a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a></p>
 
@@ -158,10 +175,18 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#android"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/android.svg" width="80" height="80" alt="Android" title="Android · co android"></a>
 <a href="docs/cli/experimental-integrations.md#watch"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/watch.svg" width="80" height="80" alt="Apple Watch" title="Apple Watch · co watch"></a>
 <a href="docs/cli/experimental-integrations.md#cloudflare"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cloudflare.svg" width="80" height="80" alt="Cloudflare" title="Cloudflare · co cloudflare"></a>
+<a href="docs/cli/sonos.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sonos.svg" width="80" height="80" alt="Sonos" title="Sonos · co sonos"></a>
+<a href="docs/cli/cast.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cast.svg" width="80" height="80" alt="Google TV" title="Google TV · co cast"></a>
+<a href="docs/cli/postgres.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/postgres.svg" width="80" height="80" alt="Postgres" title="Postgres · co postgres"></a>
 <a href="docs/cli/experimental-integrations.md#hass"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hass.svg" width="80" height="80" alt="Home Assistant" title="Home Assistant · co hass"></a>
+<a href="docs/cli/router.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/unifi.svg" width="80" height="80" alt="UniFi router" title="UniFi router · co router"></a>
+<a href="docs/cli/router.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/asus.svg" width="80" height="80" alt="ASUS router" title="ASUS router · co router"></a>
+<a href="docs/cli/mqtt.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mqtt.svg" width="80" height="80" alt="MQTT" title="MQTT devices · co mqtt"></a>
 <a href="docs/cli/experimental-integrations.md#ros"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ros.svg" width="80" height="80" alt="ROS 2 robots" title="ROS 2 robots · co ros"></a>
 <a href="docs/cli/reachy.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/reachy.svg" width="80" height="80" alt="Reachy Mini" title="Reachy Mini · co reachy"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ssh.svg" width="80" height="80" alt="SSH" title="SSH · co server ssh"></a>
+<a href="docs/cli/arduino.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/arduino.svg" width="80" height="80" alt="Arduino" title="Arduino · co arduino"></a>
+<a href="docs/cli/arduino.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/esp32.svg" width="80" height="80" alt="ESP32" title="ESP32 · co esp32"></a>
 <a href="docs/cli/experimental-integrations.md#octoprint"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/octoprint.svg" width="80" height="80" alt="OctoPrint" title="OctoPrint · co octoprint"></a>
 <a href="docs/cli/mujoco.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mujoco.svg" width="80" height="80" alt="MuJoCo" title="MuJoCo · co mujoco"></a>
 <a href="docs/cli/server.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/server.svg" width="80" height="80" alt="Your servers" title="Your servers · co deploy --to"></a>
@@ -176,6 +201,9 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/email.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mailbox.svg" width="80" height="80" alt="Agent mailbox" title="Agent mailbox · co email"></a>
 <a href="docs/cli/env.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/secrets.svg" width="80" height="80" alt="Secrets" title="Secrets · co env"></a>
 <a href="docs/cli/README.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/credits.svg" width="80" height="80" alt="Credits" title="Credits · co transfer"></a></p>
+
+<p><b>Protocols</b><br>
+<a href="docs/cli/http.md"><code>co http</code></a> calls any API, with a saved key that never shows.</p>
 
 <p><a href="docs/cli/README.md">Every command</a> · <code>co commands</code> lists them all.</p>
 <!-- /connections -->
