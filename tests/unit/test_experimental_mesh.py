@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import sys
+import threading
 import types
 
 import pytest
@@ -79,6 +80,20 @@ def test_a_message_the_other_radio_refused_is_an_error(side):
     assert "keys" in refusal("send", "hi", "--to", "!00000022", "--yes")
 
 
+def test_messages_that_came_along_are_printed_before_an_error(side):
+    side.lines = [sent("PKI_UNKNOWN_PUBKEY"), HELLO]
+    result = co("send", "hi", "--to", "!00000022", "--yes")
+    assert isinstance(result.exception, ExperimentError) and json.loads(result.stdout) == {"messages": [HELLO["message"]]}
+    side.lines, side.code = [HELLO, "The connection to the radio was lost."], 1
+    result = co("receive")
+    assert "was lost" in str(result.exception) and json.loads(result.stdout) == {"messages": [HELLO["message"]]}
+
+
+def test_a_message_that_went_out_is_reported_even_when_the_goodbye_fails(side):
+    side.lines, side.code = [sent("NONE", True), "OSError: gone"], 1
+    assert answer("send", "hi", "--to", "!00000022", "--yes")["confirmed"] is True
+
+
 def test_a_message_that_is_too_long_says_by_how_much(side):
     assert "10 over" in refusal("send", "你" * 70, "--to", "everyone", "--yes")
     assert "0 bytes" in refusal("send", "", "--to", "everyone", "--yes")
@@ -142,7 +157,8 @@ def radio(monkeypatch):
         answers = {"from": 34, "decoded": {"routing": {"errorReason": "NONE"}}}
 
         def __init__(self, host, portNumber):
-            self.hostname = host
+            self.hostname, self.isConnected = host, threading.Event()
+            self.isConnected.set()
             done.append((host, portNumber))
 
         def sendData(self, data, to, onResponse, **_):
@@ -193,6 +209,14 @@ def test_a_radio_without_a_region_is_never_told_to_send(radio, monkeypatch, caps
     with pytest.raises(SystemExit, match="region"):
         ask(radio, monkeypatch, capsys, do="send", text="hi", to="^all", channel=0)
     assert radio.done == [("10.0.0.5", 4403), "goodbye", "close"]
+
+
+def test_a_radio_that_went_away_is_not_a_quiet_mesh(radio, monkeypatch, capsys):
+    monkeypatch.setattr(radio.side.Radio, "still_there", lambda self, check=radio.side.Radio.still_there: (
+        self.link.isConnected.clear(), check(self)))
+    for do in ("listen", "receive"):
+        with pytest.raises(SystemExit, match="lost"):
+            ask(radio, monkeypatch, capsys, do=do)
 
 
 def test_a_text_packet_becomes_a_message(radio):

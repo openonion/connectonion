@@ -83,9 +83,19 @@ def _ask(seconds: float = 0, **ask) -> dict:
         for line in _answers(process):
             answer["messages"] += [line.pop("message")] if "message" in line else []
             answer.update(line)
+    except ExperimentError:
+        if "sent" not in answer:  # a message that went out must not look as if it had not
+            _hand_over(answer["messages"])
+            raise
     finally:
         patience.cancel()
     return answer
+
+
+def _hand_over(messages: list) -> None:
+    """Print the messages that came along before an error does: the radio gives each one only once."""
+    if messages:
+        emit({"messages": messages})
 
 
 def _outcome(sent: dict, everyone: bool) -> dict:
@@ -129,7 +139,12 @@ def send(
     if mutation(yes, "send by radio", {"text": text, "bytes": size}, target={"to": to, "channel": channel},
                 note=f"{note} It cannot be taken back."):
         answer = _ask(60, do="send", text=text, to=EVERYONE if everyone else to.lower(), channel=channel)
-        emit({"to": to, "id": answer["sent"]["id"], **_outcome(answer["sent"], everyone), "messages": answer["messages"]})
+        try:
+            outcome = _outcome(answer["sent"], everyone)
+        except ExperimentError:
+            _hand_over(answer["messages"])
+            raise
+        emit({"to": to, "id": answer["sent"]["id"], **outcome, "messages": answer["messages"]})
 
 
 @mesh_app.command("receive", epilog="Example: co mesh receive --seconds 600")

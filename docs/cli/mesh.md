@@ -31,9 +31,9 @@ Set the region once in the Meshtastic app. Radio rules differ by country, so `co
 
 A radio keeps the messages that arrive while no program is connected, and hands each one out once. So `co mesh receive` finds what came in since the last command, and nothing has to run in between.
 
-Whatever command connects next gets the waiting messages. That is why `nodes` and `send` have `messages` in their answer too. Read it.
+Whatever command connects next gets the waiting messages. That is why `nodes` and `send` have `messages` in their answer too. Read it. When a command fails after it got some, it prints them before the error.
 
-The radio's memory is small. It holds a few dozen packets, and position and status reports take places as well. It is empty after the radio was switched off. In a busy mesh, use `co mesh listen`.
+The radio's memory is small. It holds a few dozen packets, and position and status reports take places as well. It is empty after the radio was switched off. In a busy mesh, use `co mesh listen`. It ends with an error when the radio is unplugged or cannot be reached any more; start it again then.
 
 A radio serves one program at a time. Close the Meshtastic app before you use `co mesh`, and stop `co mesh listen` before you send.
 

@@ -14,14 +14,12 @@ import sys
 import threading
 import time
 
-from meshtastic.mesh_interface import MeshInterface
-from pubsub import pub
-
 SETTLE = 1.0  # seconds without a new message before the waiting ones count as all there
 
 
 class Radio:
     def __init__(self, where):
+        from pubsub import pub
         self.heard, self.answers, self.last, self.over = [], [], time.monotonic(), False
         pub.subscribe(self.on_text, "meshtastic.receive.text")
         if where.startswith("ble:"):
@@ -78,14 +76,21 @@ class Radio:
         """Until a message is there and no more follow it, or the time is up."""
         until = time.monotonic() + seconds
         while time.monotonic() < until and not self.over and (not self.heard or time.monotonic() - self.last < SETTLE):
+            self.still_there()
             time.sleep(0.1)
 
     def listen(self, seconds):
         """Pass messages on as they come, until the time is up."""
         until = time.monotonic() + seconds
         while time.monotonic() < until and not self.over:
+            self.still_there()
             time.sleep(0.1)
             self.flush()
+
+    def still_there(self):
+        """Silence must not look like a quiet mesh when the radio was unplugged or switched off."""
+        if not self.link.isConnected.is_set():
+            sys.exit("The connection to the radio was lost.")
 
     def watch_stdin(self):
         """The other end closes it to ask for an end, and also by dying."""
@@ -94,7 +99,9 @@ class Radio:
         self.over = True
 
     def close(self):
-        if hasattr(self.link, "hostname"):  # by USB and Bluetooth close() says goodbye itself; over the network it does not
+        from meshtastic.mesh_interface import MeshInterface
+        self.flush()  # the radio gives each message once, so nothing may keep these from being printed
+        if hasattr(self.link, "hostname") and self.link.isConnected.is_set():  # by USB and Bluetooth close() says goodbye itself; over the network it does not
             MeshInterface.close(self.link)
             time.sleep(0.2)
         self.link.close()
