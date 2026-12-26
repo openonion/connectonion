@@ -90,7 +90,7 @@ How it judges, in this order:
 2. **Your policies, by a model.** It reads your own trust policy (a file named
    by `trust:`), `policy.md` in the REM notebook and the policy files of the
    people and places the question names. It must quote the rule it goes by, and
-   the quote is checked against the files. The model is `trust_model:` in
-   [host.yaml](../network/host-config.md#trust-agent), else `model:`.
-3. **You.** Also when there is no matching policy, no model is set, or the
+   the quote is checked against the files. This step is off until you write
+   `trust_model:` in [host.yaml](../network/host-config.md#trust-agent).
+3. **You.** Also when there is no matching policy, `trust_model:` isn't set, or the
    model fails or takes longer than 60 seconds.

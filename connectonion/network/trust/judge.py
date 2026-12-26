@@ -162,11 +162,15 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
 
 
 def provider(co_dir: Path) -> str | None:
-    """host.yaml's `trust_model:`, else its `model:`. None when the owner named neither, and then he is asked."""
+    """host.yaml's `trust_model:`. None when the owner did not write it: no model runs, and he is asked.
+
+    `model:` does not count. A judge is one more model turn before each question, and he chose that one for the
+    agent that answers him, not for this.
+    """
     path = Path(co_dir) / 'host.yaml'
     config = yaml.safe_load(path.read_text(encoding='utf-8')) if path.is_file() else None
     config = config if isinstance(config, dict) else {}
-    chosen = config.get('trust_model') or config.get('model')
+    chosen = config.get('trust_model')
     return chosen.strip() if isinstance(chosen, str) and chosen.strip() else None
 
 
@@ -251,7 +255,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
         return Verdict(ASK, basis='too many policies bear on it to judge them in one go')
     chosen = provider(co_dir)
     if chosen is None:
-        return Verdict(ASK, basis='no provider is set for the Trust Agent (trust_model: in host.yaml)')
+        return Verdict(ASK, basis='no model judges it: host.yaml has no trust_model:')
     written = '\n\n'.join(f'<policy name="{name}">\n{body}\n</policy>' for name, body in found)
     wants = f'\nWho wants it: {who} ({level})' if who else ''
     asked = f'{written}\n\nThe question: {question}{wants}\nThe options: {json.dumps(options, ensure_ascii=False)}'
