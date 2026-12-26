@@ -104,9 +104,8 @@ Everything else a contact asks for in their own session is approved there, as
 before. A program they approve can do whatever it was written to do, so let in
 only people you would let use this computer.
 
-Your own browser is an admin once you have typed the one-time code that
-[`co ai`](../cli/ai.md) shows, opened a `co rem open --live --pair` link in it,
-or run `co trust admin add <its address>`. The refusal in a browser that isn't
+Your own browser is an admin once [`co ai`](../cli/ai.md) has opened it, you
+opened a `co rem open --live --pair` link in it, or ran `co trust admin add <its address>`. The refusal in a browser that isn't
 known names that command and the address.
 
 ## A guest and the owner's accounts
