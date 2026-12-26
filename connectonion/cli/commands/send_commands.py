@@ -33,6 +33,8 @@ def _files(paths: list[str]) -> list[tuple[Path, str]]:
                       for f in sorted(path.rglob("*")) if f.is_file() and not f.is_symlink()]
         else:
             raise SystemExit(f"co send: {raw}: no such file or folder")
+    if not found:
+        raise SystemExit(f"co send: nothing sent, there are no files in {', '.join(paths)}")
     return found
 
 
