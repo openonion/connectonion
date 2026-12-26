@@ -54,6 +54,7 @@ def test_other_systems_are_not_checked(monkeypatch):
 @pytest.mark.parametrize("allowed,said", [(False, True), (True, False), (None, False)])
 def test_doctor_names_the_setting_only_when_blocked(monkeypatch, allowed, said):
     monkeypatch.setattr(doctor_commands, "local_network_allowed", lambda: allowed)
-    output = CliRunner().invoke(app, ["doctor"], env={"COLUMNS": "400"}).output
+    output = CliRunner().invoke(app, ["doctor"]).output
+    output = " ".join(output.replace("│", " ").split())  # the table wraps at the terminal's width
     assert ("Privacy & Security > Local Network" in output) is said
     assert ("Local network" in output) is (allowed is not None)
