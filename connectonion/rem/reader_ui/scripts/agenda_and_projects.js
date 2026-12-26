@@ -18,7 +18,7 @@ const AG_ZH = {
   "Late, due {date}": "已过期，期限 {date}", "{n} due": "{n} 个期限", "Now {time}": "现在 {time}", "In {name}": "来自 {name}", "Open in {name}": "在 {name} 中打开", "Join {service}": "加入 {service}", "Next": "接下来", "Full schedule ↓": "完整日程 ↓", "Nothing else today": "今天没有别的安排了", "Now · until {when}": "进行中 · 至 {when}", "This week": "这一周", "Organised by {name}": "组织者：{name}",
   "{n} items": "{n} 项", "1 item": "1 项",
   "clear": "晴", "partly cloudy": "晴间多云", "cloudy": "阴", "fog": "雾", "rain": "雨", "showers": "阵雨", "snow": "雪", "storm": "雷暴",
-  "{n}% chance of rain": "降雨概率 {n}%", "Weather for {place} from {source}, read {when}.": "{place} 的天气来自 {source}，{when}读取。",
+  "{n}% chance of rain": "降雨概率 {n}%", "{n} mm of rain or snow": "降水 {n} 毫米", "no rain or snow": "无降水", "Weather for {place} from {source}, read {when}.": "{place} 的天气来自 {source}，{when}读取。",
   "Weather for {place} could not be read on {when} ({reason}).": "{when}没能读取 {place} 的天气（{reason}）。", "The forecast is from {when}.": "显示的是 {when}读到的预报。", "nothing": "没有安排", "Close": "关闭",
   "No calendar read yet: REM reads your connected Google and Outlook calendars each night.": "还没有读过日历：REM 每晚读你已连接的 Google 和 Outlook 日历。",
   "authorization expired": "授权已过期",
@@ -570,7 +570,9 @@ const AG_WX = {
 function agWeather(day) { return (REM.weather?.days || []).find(w => w.date === day) || null; }
 function agDegrees(w, brief) { return brief ? w.high + "°" : w.high + "° / " + w.low + "°"; }
 function agWeatherSaid(w) {
-  const word = agT(w.condition), rain = w.rain == null ? "" : agT("{n}% chance of rain", { n: w.rain });
+  // A provider with no chance of rain for a place gives the amount instead (forecast/met_norway.py).
+  const word = agT(w.condition), rain = w.rain != null ? agT("{n}% chance of rain", { n: w.rain })
+    : w.rain_mm == null ? "" : w.rain_mm ? agT("{n} mm of rain or snow", { n: w.rain_mm }) : agT("no rain or snow");
   return [word[0].toUpperCase() + word.slice(1), rain, agDegrees(w)].filter(Boolean).join(agT(", "));
 }
 function agWeatherMark(day, brief = false) {
