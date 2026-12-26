@@ -12,7 +12,7 @@ A row:
 | --- | --- |
 | `id` | `f-<UTC date>-<n>`: what an `open` entry cites as its evidence |
 | `at` | ISO time, UTC |
-| `flow` | `tell`, `hand`, `store`, `process`; or a decision about the policy itself: `never`, `unnever`, `trust`, `answer` |
+| `flow` | `tell`, `hand`, `store`, `process`; `share` (someone may read a project); or a decision about the policy itself: `never`, `unnever`, `trust`, `answer` |
 | `what` | `[{title, page?, tags?, level?}]` |
 | `to` | the node ids asked for |
 | `reached` | everyone who can see it once it is there (the audience), when it was computed |
