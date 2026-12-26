@@ -3019,7 +3019,7 @@ _GITHUB_REPO = "openonion/connectonion"
 github_app = _typer_app(
     help="Experimental: GitHub issues, pull requests, comments and reviews as a local inbox, plus quick reads, "
          "all through the gh CLI's own login. Read-only on GitHub: it never writes there, and Writes only "
-         "~/.co/inbox/github. Not yet tested against a real account; report problems at "
+         "~/.co/inbox/github. Problems? Write to aaron@openonion.ai or open "
          "https://github.com/openonion/connectonion/issues. Setup: gh auth login, then co github watch OWNER/REPO.",
     epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO}  |  co github receive -t 60",
 )
@@ -3264,7 +3264,7 @@ def gmail_search(
 # `co outlook contact`: the same three verbs and output shape, so an agent
 # that knows one knows the other (#813).
 gmail_contact_app = _typer_app(
-    help="Experimental: add, list, and search Google contacts. Not yet tested against a real account; report problems at "
+    help="Experimental: add, list, and search Google contacts. Problems? Write to aaron@openonion.ai or open "
          "https://github.com/openonion/connectonion/issues. list and search are Read-only; search also finds people you wrote to.",
     epilog="Example:  co gmail contact search sam",
     no_args_is_help=True,
@@ -4681,8 +4681,8 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
-# Experimental connectors (#2153): small, untested-on-a-real-account commands
-# whose help says so and names where to report a problem.
+# Experimental connectors (#2153): small commands whose help says they are
+# experimental and names who to tell about a problem.
 from .commands.experiments.register import register as register_experiments  # noqa: E402
 
 register_experiments(app)

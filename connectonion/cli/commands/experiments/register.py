@@ -1,8 +1,7 @@
 """Register the experimental connectors in co's normal discovery tree (#2153).
 
-None of these has been run against a real account yet. Each group's help says
-so and names where to report a problem, so a user who hits one knows what
-they are holding before they rely on it.
+Each group's help says it is experimental and names who to write to, so a user
+who hits a problem reaches a person who can fix it.
 """
 
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
@@ -17,11 +16,15 @@ from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
+from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .planes import planes_app
+from .ros import ros_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
 
@@ -33,6 +36,9 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "android": android_app,
+    "iphone": iphone_app,
+    "watch": watch_app,
     "screen": screen_app,
     "hass": hass_app,
     "sharepoint": sharepoint_app,
@@ -48,6 +54,8 @@ APPS = {
     "dropbox": dropbox_app,
     "figma": figma_app,
     "shopify": shopify_app,
+    "elevenlabs": elevenlabs_app,
+    "minimax": minimax_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,
@@ -63,8 +71,10 @@ APPS = {
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
     "ga4": ga4_app,
+    "planes": planes_app,
     "line": line_app,
     "qq": qq_app,
+    "ros": ros_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
