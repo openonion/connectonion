@@ -31,15 +31,66 @@ def _norm(text: str) -> str:
     return re.sub(r'\s+', ' ', str(text)).strip()
 
 
-def given(root: Path) -> list[dict]:
+def _history(root: Path) -> list[dict]:
     """The owner's own answers, oldest first. The record is the agent's, in the folder the notebook is in."""
     found = []
+    legacy = approvals.choice_id(['Yes', 'No'])
     for row in approvals.read(Path(root).parent, last=100_000):
         answer = _norm(row.get('answer') or '')
         if row.get('path') == 'ask' and row.get('by') == 'owner' and answer and answer != '(not kept)':
-            key = hashlib.sha256(json.dumps([row['ts'], row.get('args'), answer]).encode()).hexdigest()[:12]
-            found.append({'key': key, 'at': row['ts'], 'question': _norm(row.get('args') or ''), 'answer': answer})
-    return found[-LATEST:]
+            parts = [row['ts'], row.get('args'), answer]
+            if 'choices' in row:
+                parts.append(row['choices'])
+            key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]
+            found.append({'key': key, 'at': row['ts'], 'question': _norm(row.get('args') or ''), 'answer': answer,
+                          'choices': row.get('choices', legacy)})
+    return found
+
+
+def given(root: Path) -> list[dict]:
+    return _history(root)[-LATEST:]
+
+
+def _supports(history, keys, question=None, choices=None):
+    """Use the actual, current replies. Multiple references to one reply are one vote."""
+    evidence = {row['key']: row for row in history if row['key'] in keys}
+    if not keys or evidence.keys() != keys:
+        return False
+    scopes = {(row['question'], row['choices']) for row in evidence.values()}
+    if len(scopes) != 1:
+        return False
+    asked, original_choices = scopes.pop()
+    if not asked or asked.endswith('…') or (question is not None and asked != _norm(question)):
+        return False
+    if choices is not None and original_choices != approvals.choice_id(choices):
+        return False
+    related = [row for row in history if row['question'] == asked]
+    if related[-1]['key'] not in keys:
+        return False
+    lasting = {'yes always', 'always', 'yes every time', '以后都可以', '每次都可以', '总是允许'}
+    plain = {'yes', 'ok', '可以', '好', '是'}
+    replies = [_norm(re.sub('[，,]', ' ', row['answer'].casefold().rstrip('!。！.'))) for row in related]
+    if replies[-1] in lasting:
+        return True
+    return len(keys) > 1 and all(reply in lasting | plain for reply in replies)
+
+
+def for_question(root, body, question, choices):
+    """Hide unsupported generated rules from the judge without changing the owner's file."""
+    if HEADING not in body:
+        return body
+    history = _history(root)
+    evidence = {item['rule']: set(item['answers']) for item in written(root)}
+    visible = []
+    generated = False
+    for line in body.splitlines(keepends=True):
+        if line.startswith('#'):
+            generated = line.strip() == HEADING
+        if generated and (match := RULE.fullmatch(line.rstrip())) and ' (your answer' in line:
+            if not _supports(history, evidence.get(match[1], set()), question, choices):
+                continue
+        visible.append(line)
+    return ''.join(visible)
 
 
 def waiting(root: Path) -> list[dict]:
@@ -88,6 +139,7 @@ def check(root: Path, task: dict, output: dict) -> dict:
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise RemError('The reply must be {"rules": [{"rule": "…", "answers": ["a1"]}]}; an empty list is fine')
     there, gone = {rule.casefold() for rule in standing(root)}, removed(root)
+    history = _history(root)
     kept, refused = [], []
     for row in rows:
         rule = _norm(row.get('rule') or '')
@@ -100,6 +152,7 @@ def check(root: Path, task: dict, output: dict) -> dict:
                else 'it stands already' if rule.casefold() in there
                else 'the owner took out a rule from the same answers' if any(
                    keys <= set(old['answers']) or rule.casefold() == old['rule'].casefold() for old in gone)
+               else 'the current answers do not establish a continuing choice' if not _supports(history, keys)
                else '')
         if why:
             refused.append({'rule': rule[:RULE_CHARS], 'why': why})
