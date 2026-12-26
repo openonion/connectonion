@@ -946,7 +946,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem sources add whatsapp --chat <id>` | Read one WhatsApp chat (group or person) from the files `co whatsapp listen` keeps; ids from `co whatsapp chats`. Repeat per chat; the next `co rem start` prints the diff and proceeds in a terminal. `co rem sources remove whatsapp --chat <id>` stops one chat. |
 | `co rem sources remove codex` | Disable that source. |
 | `co rem search --in people` / `show people/alice.md` / `show harbour` / `search Alice` | Inspect Markdown without model calls. |
-| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | Inspect configuration, progress, diagnostics and reported usage. Status also reports Collect, Investigate, Deepen, Abstract and Translate in order, with waiting counts and last-run dates (or never); JSON uses `stages`. When the last night used its share of investigations, the Investigate line says so and how many pages wait for later nights. While pages wait for translation, the Translate line says how many a round translates at most (`limits.translations_per_round`). |
+| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | First, at most five things to look at, each with what to do and the command to start with (`attention` in `--json`; how much waits on you is only a number, #4165). Then: Inspect configuration, progress, diagnostics and reported usage. Status also reports Collect, Investigate, Deepen, Abstract and Translate in order, with waiting counts and last-run dates (or never); JSON uses `stages`. When the last night used its share of investigations, the Investigate line says so and how many pages wait for later nights. While pages wait for translation, the Translate line says how many a round translates at most (`limits.translations_per_round`). |
 | `co rem open` | Open the live reader served by `co ai` on this computer, from the page saved at the last render, so it opens at once. Prefers stable local port `18765` (stepping up if busy) and focuses an existing local REM browser tab on macOS before opening another. When no `co ai` answers, it waits for the local HTTP Host to start. A genuine startup failure explains why a saved snapshot is shown. Only a `co ai` of the installed version serves the reader; see [Which server serves the reader](#which-server-serves-the-reader). |
 | `co rem open --morning` | Safe daily morning open: runs only in an active local graphical session with an initialized notebook, deduplicates to at most once per local calendar day, and skips opening a second tab when a reader tab is already active. |
 | `co rem upgrade [status\|run\|enable\|disable\|morning]` | Manage staged overnight upgrades and the optional morning reader schedule. REM rebuilds an incompatible derived index before publishing the reader cache and switches its owned Host on the same port when idle. Use `status` to check the nightly job and preparation failures. Upgrades apply to eligible uv tool installations. |
@@ -4710,16 +4710,18 @@ record, the classes and who may write which field.
 
 | Command | What it does |
 | --- | --- |
-| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy` or `co rem policy show` | Every node with a policy file: level, open / ask / suggested / never counts, and what was refused. |
 | `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
-| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
-| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
-| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
-| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
-| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
-| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
-| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
-| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+| `co rem policy show [NODE] --flows [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an open topic cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | What an agent may put down: the body, and identities and relations seen, each recorded as unverified. |
+| `co rem policy write NODE --open TOPIC [--tag T] [--evidence ID] [--why W]` | Open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy write NODE --ask TOPIC [--tag T] [--by NODE]` | Mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy set NODE TOPIC --mode auto\|ask\|never\|lift [--tag T] [--by NODE]` | **The owner's choice.** One per topic and node: it flows by itself, it asks first (and whose call), or never. `lift` takes a never line away. |
+| `co rem policy set NODE --level LEVEL` | **The owner's choice.** The node's trust level. |
+
+Every write is in force at once, so there is nothing to compile, and `show` reads a file edited by hand as it is
+now. The old names (`list`, `flows`, `open`, `ask`, `topic`, `never`, `level`, `compile`) still work and say the new
+one (#4165).
 
 The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
 close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since

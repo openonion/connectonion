@@ -75,7 +75,9 @@ def test_every_command_and_subcommand_has_a_page():
     for command in [*ROOT_COMMANDS, *BY_HAND, "config models", *(f"catchup --only {stage}" for stage in NIGHT_STAGES)]:
         assert f"co rem {command}" in names, command
     for group in ("task", "sources", "config", "projects", "import", "policy", "fleet", "devices"):
-        for sub in REM.commands[group].commands:
+        for sub, command in REM.commands[group].commands.items():
+            if command.help.startswith("Old name for"):  # it works and says the new one, and has no page (#4165)
+                continue
             assert f"co rem {group} {sub}" in names, (group, sub)
 
 
@@ -112,7 +114,7 @@ def _commands_in(text):
 def test_every_command_and_flag_on_a_page_exists(name):
     for line, words in _commands_in(pages()[name]):
         command, rest = resolve(words)
-        options = {"--help"} | {opt for param in command.params for opt in (*param.opts, *param.secondary_opts)}
+        options = {"--help", "--json"} | {opt for param in command.params for opt in (*param.opts, *param.secondary_opts)}
         for word in rest:
             if word.startswith("--"):
                 assert word.split("=")[0] in options, f"{name}: {word} in: {line.strip()}"
@@ -270,3 +272,26 @@ def test_map_refuses_an_option_of_another_kind_before_reading_anything(tmp_path,
     result = runner.invoke(app, ["rem", "--root", str(tmp_path / "none"), *words])
     assert result.exit_code == 2 and "does not fit here" in " ".join(result.output.split())
     assert not (tmp_path / "none").exists()
+
+
+@pytest.mark.parametrize("words", [["search", "--in", "notes"], ["status"], ["task", "status"], ["catchup", "--only", "tag", "--dry-run"],
+                                   ["investigate", "people", "--list"]])
+def test_json_works_before_and_after_any_command(tmp_path, words):
+    """#4165, #4151: an agent types the flag last, and got a usage error."""
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import Notebook
+    prepare(tmp_path)
+    Notebook(tmp_path).write("notes/a.md", "# A\n")
+    root = ["rem", "--root", str(tmp_path)]
+    first, last = runner.invoke(app, [*root, "--json", *words]), runner.invoke(app, [*root, *words, "--json"])
+    assert first.exit_code == last.exit_code, last.output
+    assert json.loads(first.stdout).keys() == json.loads(last.stdout).keys() == {"ok", "data", "next"}
+
+
+def test_json_after_a_command_leaves_values_and_literal_words_alone():
+    from connectonion.cli.commands.rem_help import json_first
+    assert json_first(REM, ["search", "x", "--in", "--json"]) == ["search", "x", "--in", "--json"]
+    assert json_first(REM, ["search", "--", "--json"]) == ["search", "--", "--json"]
+    assert json_first(REM, ["--root", "search", "status", "--json"]) == ["--json", "--root", "search", "status"]
+    assert json_first(REM, ["config", "models", "--json"]) == ["config", "models", "--json"]
+    assert json_first(REM, ["catchup", "--only", "tag", "--json"]) == ["--json", "catchup", "--only", "tag"]

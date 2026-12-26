@@ -48,7 +48,7 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
     found = pages(Path(root))
     counts = notebook(root, found)
     seen = (lambda text: text) if show_private else rem_look.glance
-    lines = [*_header(value, program()), "", *_paused(root, value, spell), *_waiting(root, found, value), *_today(root, value), "",
+    lines = [*_header(value, program()), "", *_attention(value, seen), *_paused(root, value, spell), *_waiting(root, found, value), *_today(root, value), "",
              *(highlight(part) for row in value.get('stages', []) for part in _clause_rows(row['text'])), "",
              *([highlight(seen(value['calendar']['text'])), ""] if value.get('calendar') else []),
              *([highlight(seen(value['day_plan']['text'])), ""] if value.get('day_plan') else []),
@@ -157,6 +157,16 @@ def _tonight(value):
     return [rem_look.section('Tonight', counts), rem_look.follow(highlight(rest), glyph=''),
             rem_look.follow(highlight('tasks ' + mode), glyph=''),
             *(rem_look.follow(highlight(f"{row['title']}: {row['text']} — {row['reason']}"), glyph='') for row in night['unprepared']), '']
+
+
+def _attention(value: dict, seen) -> list[str]:
+    """What to look at first, each with what to do and the command to start with (#4165). Nothing when there is nothing."""
+    found = value.get("attention") or []
+    lines = [rem_look.section("Look at first", f"{len(found)} thing{'' if len(found) == 1 else 's'}")] if found else []
+    for item in found:
+        lines += [rem_look.follow(highlight(seen(item["what"])), glyph=""), rem_look.follow(style.muted(item["do"]), glyph=""),
+                  rem_look.follow(highlight(item["next"]))]
+    return [*lines, ""] if lines else []
 
 
 def _waiting(root, found: dict, value: dict | None = None) -> list[str]:
