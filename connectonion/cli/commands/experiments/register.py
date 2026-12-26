@@ -28,6 +28,7 @@ from .ros import ros_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
+from .steam import steam_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
@@ -86,6 +87,7 @@ APPS = {
     "qq": qq_app,
     "ros": ros_app,
     "anki": anki_app,
+    "steam": steam_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
