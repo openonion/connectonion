@@ -111,8 +111,8 @@ Every leaf has parser-generated `--help`, an example, and the common options
 `--nas NAME`, `--json`, `--non-interactive`, and `--timeout SECONDS`. Common
 options work before a group or after a leaf. Repeated conflicting values are
 usage errors. The default network waiting budget is 60 seconds, with a maximum
-of 3600. `upload` and `download` are the exception: without `--timeout` they may
-run for hours and stop only when nothing has moved for 60 seconds. A `--timeout`
+of 3600. `upload`, `download`, `verify` and `info --md5` are the exception: without
+`--timeout` they may run for hours and stop only when nothing has moved for 60 seconds. A `--timeout`
 you type is always a limit for the whole command. Interactive typing time is
 separate from provider waiting.
 
@@ -128,10 +128,11 @@ separate from provider waiting.
 | `storage disks` | `--refresh` |
 | `service list` | `--running`, `--refresh` |
 | `ls [PATH]` | `--limit`, `--cursor`, `--sort name\|modified\|size`, `--order asc\|desc` |
-| `info PATH` | Complete NAS path |
+| `info PATH` | Complete NAS path; `--md5` for a file |
 | `search QUERY --in PATH` | `--glob`, `--type file\|directory\|all`, `--limit`, `--cursor` |
 | `download PATH` | `--to`, `--recursive`, `--overwrite` or `--skip-existing`, `--dry-run`, migration `--listing` |
-| `upload LOCAL REMOTE_DIR` | `--recursive`, `--overwrite` or `--skip-existing`, `--dry-run` |
+| `upload LOCAL REMOTE_DIR` | `--recursive`, `--overwrite` or `--skip-existing`, `--verify`, `--dry-run` |
+| `verify LOCAL REMOTE` | `--recursive` |
 | `mkdir PATH` | `--parents`, `--dry-run` |
 | `copy SOURCE DEST` | `--recursive`, `--overwrite`, `--dry-run` |
 | `move SOURCE DEST` | `--overwrite`, `--dry-run` |
@@ -210,6 +211,31 @@ an existing saved session and can read the credential store to load that
 session. It does not refresh authentication, prompt, save state, create caches,
 write files or submit mutations. A dry-run is not a reservation or permission
 guarantee. Password-protected share previews defer secret validation.
+
+### Check a copy before deleting the original
+
+A matching size does not prove a matching file. Three commands ask the NAS to
+read its copy and compute the MD5:
+
+```bash
+co syno info /home/archive/data.db --md5
+co syno verify ./data /home/archive/data --recursive
+co syno upload ./data /home/archive --recursive --verify
+```
+
+`verify` changes nothing. `REMOTE` is the copy itself, not the folder that holds
+it. Sizes are compared first; only files of equal size are read on both sides.
+Each file is `match`, `differs` or `missing`, and the command exits 1 unless every
+file matches. Files that exist only on the NAS, and empty folders, are not reported.
+
+`upload --verify` checks each file after it is sent. A mismatch is listed under
+`failed` with `checksum_mismatch`, and the upload stops there. Files skipped by
+`--skip-existing` are not checked; run `verify` for those. If the check itself
+fails, the file is also under `failed`, although it may have arrived intact.
+
+The NAS reads the whole file, which takes minutes for tens of gigabytes. If the
+command stops early it asks the NAS to stop reading too. MD5 finds truncated and
+corrupted copies; it is not a defence against someone forging a file.
 
 ## Copy, move and pending operations
 

@@ -589,7 +589,7 @@ tokens and granted scopes remain local. See [Google auth](../integrations/google
 #### `co syno` - Synology NAS
 
 Verified profiles, source-labeled inspections, ordinary file operations and
-explicit sharing-link controls. All twenty core leaves support `--json`,
+explicit sharing-link controls. All core leaves support `--json`,
 `--nas`, `--non-interactive` and `--timeout`.
 
 ```bash
