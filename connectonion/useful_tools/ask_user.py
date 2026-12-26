@@ -122,8 +122,10 @@ def _with_steps(question: str, steps: List[str]) -> str:
 
 def _covers(agent, trust, steps, answer: str) -> str:
     """After a yes, let each step run once, and say so. Anything else takes back what an earlier yes here still covered."""
+    if not steps or trust is None:
+        return ''
     session = (agent.current_session or {}).get('session_id')
-    if not steps or trust is None or not session:
+    if not session:
         return ''
     from ..network.trust import steps as allowed
     yes = answer == 'Yes'
