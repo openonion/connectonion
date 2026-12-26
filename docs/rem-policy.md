@@ -88,7 +88,8 @@ project (`topic: people/mira-osei`), written by [`co project share`](cli/project
 counts only when its `evidence` is the last decision about sharing that project with that reader.
 
 The notebook's own `policy.md` (at its root) holds the owner's global red lines under `never:`. They ask
-first, for everyone.
+first, for everyone. Its body holds rules for any question, which the Trust Agent reads
+([`co trust ask`](cli/trust.md#test-a-decision-co-trust-ask)).
 
 ## Who may write which field
 
@@ -101,6 +102,8 @@ first, for everyone.
 | `flow.suggest` | cleared by his choice | `co rem policy open` without `--evidence` | no flow reads it |
 | body, unverified `identities` and `edges` | may edit | `co rem policy write` | records what the night adds as `verified: none` |
 | a `verified` mark | `owner` | never | `signed`, `dkim` |
+| `policy.md`, under `## From your answers` | may edit or remove any line | adds rules drawn from his answers | keeps a removed rule out; refuses one about money, permanent deletion, passwords or trust |
+| the rest of `policy.md` | the owner, or his agent for him | never | |
 
 The file is plain text and can be edited by hand, but it is not trusted for the three things that widen
 what a counterpart gets. `compile` applies the table above and lists what it refused under **Problems**,
@@ -114,7 +117,7 @@ so a wrong file narrows what flows and says so, and never widens it.
 | --- | --- |
 | `id` | `f-<UTC date>-<n>`: what an `open` entry cites |
 | `at` | ISO time, UTC |
-| `flow` | `tell`, `hand`, `store`, `process`, `share` (someone may read a project); or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer` |
+| `flow` | `tell`, `hand`, `store`, `process`, `share` (someone may read a project); or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer`; `rule` is one the night learned |
 | `what` | `[{title, page?, tags?, level?, about?}]` |
 | `to`, `reached` | the nodes asked for, and everyone who can see it once it is there |
 | `via` | the channel or tool it leaves by |
@@ -181,6 +184,31 @@ After the night has rewritten the pages of whoever had activity that day, its `p
    refused and the compile's problems.
 
 `limits.policies_per_round` (default 24) bounds a round; a turn takes 8 counterparts on the level-2 model.
+
+## What your answers teach it
+
+An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. The agent's
+record (`co approvals`) keeps what he answered. When there is a new answer, the night's `answers` stage
+(`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
+level-2 turn:
+
+1. The model proposes rules. An answer that says it lasts ("yes, always") is enough for one; otherwise several
+   answers of the same kind have to agree. A plain yes stays a yes for that one time.
+2. Code checks each rule: it cites answers he really gave, stands nowhere yet, and is not about money, permanent
+   deletion, passwords or trust.
+3. Code adds it to `policy.md`:
+
+   ```markdown
+   ## From your answers
+   - Mira's demo schedule may be sent to her without asking. (your answer of 2026-12-24)
+   ```
+
+It counts from then on. **Policies changed** in the reader shows new rules for a day, and
+`co rem policy flows` lists each as a `rule` row. To undo one, remove its line or tell your agent to: a rule
+that was taken out is not learned again from the same answers. The questions were written by agents, so their
+words never become part of a rule.
+
+The stage reads the record beside the notebook: `~/.co/approvals.jsonl` for `co ai`.
 
 ## Commands
 

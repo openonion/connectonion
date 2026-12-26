@@ -4,8 +4,10 @@ Each group's help says it is experimental and names who to write to, so a user
 who hits a problem reaches a person who can fix it.
 """
 
+from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
+from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
@@ -38,6 +40,8 @@ APPS = {
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
     "meituan": meituan_app,
+    "amap": amap_app,
+    "baidumap": baidumap_app,
     "android": android_app,
     "iphone": iphone_app,
     "watch": watch_app,
@@ -80,6 +84,10 @@ APPS = {
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
+    "grokbot": grokbot_app,
+    "muse": muse_app,
+    "cue": cue_app,
+    "dots": dots_app,
     "zapier": zapier_app,
 }
 
