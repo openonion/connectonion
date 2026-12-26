@@ -9,6 +9,7 @@ LLM-Note:
   Errors: LocalAgentError names the tool and the fix when it is missing, signed out, slow or answers nothing
 """
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -18,9 +19,10 @@ from pydantic import BaseModel
 
 from .exceptions import LLMProviderError
 from .llm import LLM, LLMResponse
-from .usage import TokenUsage
+from .usage import DEFAULT_MODEL, TokenUsage
 
 TIMEOUT_SECONDS = 600
+ANSWERING = "CO_LLM_DO_ANSWERING"  # set for the tool while it answers
 
 
 class LocalAgentError(LLMProviderError):
@@ -63,6 +65,13 @@ class LocalAgentLLM(LLM):
         return system, asked[0]["content"]
 
     def _run(self, command: List[str], question: str, cwd: str, env: dict) -> subprocess.CompletedProcess:
+        if os.environ.get(ANSWERING):
+            raise LocalAgentError(f"This code runs inside an answer to llm_do, so it cannot ask {self.title} another question")
+        if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+            raise LocalAgentError(f"{self.title} cannot connect from inside Codex's sandbox. Next: run this same "
+                                  "command again outside the sandbox (with escalated permissions)")
+        env = {**env, ANSWERING: "1"}
+        env.pop("CLAUDECODE", None)  # older Claude Code versions refuse to start inside another one
         try:
             return subprocess.run(command, input=question, cwd=cwd, env=env, capture_output=True,
                                   text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_SECONDS)
@@ -75,7 +84,8 @@ class LocalAgentLLM(LLM):
     def _failed(self, detail: str) -> LocalAgentError:
         said = " ".join(detail.split())[-400:] or "no message"
         return LocalAgentError(f"{self.title} did not answer: {said}\n"
-                               f"If it is signed out, sign in with: {self.sign_in}")
+                               f"If it is signed out, sign in with: {self.sign_in}\n"
+                               f'To ask another model, name it: model="{DEFAULT_MODEL}"')
 
     def complete(self, messages, tools=None, **kwargs) -> LLMResponse:
         text, usage = self._ask(*self._question(messages, tools, kwargs), None)

@@ -31,6 +31,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..calling_agent import calling_agent
 from ..environment import global_config_dir
 from .bundle import brief_markdown, language, person_name, report
 
@@ -387,8 +388,9 @@ def write_claude_replay(bundle: dict, cwd: Path, closing: bool = False) -> str:
 
 
 def inside() -> str | None:
-    """The coding agent this runs inside, from the variable each sets in its shell; None for any other."""
-    return "codex" if os.environ.get("CODEX_THREAD_ID") else "claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else None
+    """The coding agent this runs inside, by handoff's name for it; None for any other."""
+    agent = calling_agent()
+    return "claude" if agent == "claude-code" else agent
 
 
 def replay_here(bundle: dict, cwd: Path, agent: str) -> str:

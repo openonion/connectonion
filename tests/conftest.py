@@ -56,6 +56,11 @@ import pytest
 for _name in ("FORCE_COLOR", "CLICOLOR_FORCE", "CLICOLOR", "COLORTERM", "NO_COLOR", "PY_COLORS"):
     os.environ.pop(_name, None)
 
+# Nor does a test know that Codex or Claude Code is running it: an llm_do with no
+# model named would start that tool, on the developer's own plan.
+for _name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
+    os.environ.pop(_name, None)
+
 
 # The real-home guard goes in before connectonion is imported, so its audit hook
 # sees writes made at import too. See tests/real_home_guard.py.

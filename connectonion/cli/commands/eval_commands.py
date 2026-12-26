@@ -300,6 +300,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
 def _judge_with_llm(expected: str, output: str, input_text: str) -> JudgeResult:
     """Use LLM to judge if output matches expected."""
     from connectonion import llm_do
+    from connectonion.core.usage import DEFAULT_MODEL
 
     prompt = f"""You are an eval judge. Determine if the agent's output satisfies the expected criteria.
 
@@ -312,7 +313,8 @@ Does the output satisfy the expected criteria? Consider:
 - Key information presence
 - Intent fulfillment
 """
-    return llm_do(prompt, output=JudgeResult)
+    # Named, so the verdict does not depend on which coding agent ran `co eval`.
+    return llm_do(prompt, output=JudgeResult, model=DEFAULT_MODEL)
 
 
 def _show_eval_status(eval_files: list) -> int:

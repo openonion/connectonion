@@ -47,6 +47,10 @@ how to keep going for free: `co/gemma`, Google's Gemma on ConnectOnion's GPU
 OpenAI, Anthropic, or older Gemini model. Provider failures do not silently
 move a request to another model.
 
+`llm_do` differs in one case: run from Codex or Claude Code without a model, it
+asks that agent on your own sign-in. See
+[Codex or Claude Code as the model](llm_do.md#codex-or-claude-code-as-the-model).
+
 ## Available Models
 
 Every model below works with your own API key. Managed keys (`co/` prefix) route

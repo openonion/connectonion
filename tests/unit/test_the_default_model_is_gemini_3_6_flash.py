@@ -16,6 +16,7 @@ from connectonion.useful_plugins.subagents import _parse_agent_content
 from connectonion.cli.co_ai.agent import create_agent
 from connectonion.cli.commands.project_cmd_lib import configure_env_for_provider
 from connectonion.core.llm import GeminiLLM
+from connectonion.llm_do import _unnamed_model
 from connectonion.core.usage import (
     DEFAULT_DIRECT_GEMINI_MODEL,
     DEFAULT_MODEL,
@@ -48,7 +49,9 @@ class TestOmittedModelSelectsGemini36Flash:
         assert _model_default(Agent.__init__) == MANAGED_DEFAULT
 
     def test_llm_do(self):
-        assert _model_default(llm_do) == MANAGED_DEFAULT
+        """No name in the signature: outside Codex and Claude Code it is the managed default."""
+        assert _model_default(llm_do) is None
+        assert _unnamed_model(options=False) == MANAGED_DEFAULT
 
     def test_co_ai(self):
         assert _model_default(create_agent) == MANAGED_DEFAULT
@@ -62,7 +65,7 @@ class TestOmittedModelSelectsGemini36Flash:
     def test_every_entry_point_agrees(self):
         assert {
             _model_default(Agent.__init__),
-            _model_default(llm_do),
+            _unnamed_model(options=False),
             _model_default(create_agent),
             _model_default(transcribe),
             f"co/{_model_default(GeminiLLM.__init__)}",
