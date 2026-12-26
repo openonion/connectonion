@@ -65,7 +65,7 @@ from ..core.usage import DEFAULT_MODEL
 console = Console(highlight=False)
 
 
-from .typer_groups import NegativeIds, _OneSuggestion
+from .typer_groups import NegativeIds, PrivateValue, _OneSuggestion
 
 
 def _typer_app(**kwargs) -> typer.Typer:
@@ -1421,8 +1421,10 @@ def env_get(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_K
     handle_env_get(key)
 
 
-@env_app.command("set", epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
-                                "co env set GITHUB_TOKEN ghp_... --secret")
+@env_app.command("set", cls=PrivateValue,
+                 context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+                 epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
+                        "co env set GITHUB_TOKEN ghp_... --secret")
 def env_set(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_KEY"),
             value: str = typer.Argument(..., help="Value; quote it if it has spaces"),
             from_console: bool = typer.Option(
