@@ -200,16 +200,36 @@ def handle_gdrive_get(file_id: str, dest: str = ".", *, listing: str | None = No
 
 
 @google_errors("co gdrive list")
-def handle_gdrive_put(path: str, name: str = None):
-    """Upload a local file to Drive."""
+def handle_gdrive_put(path: str, name: str = None, *, quiet: bool = False, folder: str | None = None,
+                      keep_both: bool = False, as_json: bool = False):
+    """Upload a local file to Drive. Progress and retries go to stderr unless quiet."""
+    from ...useful_tools.gdrive import DriveUploadError
     if not Path(path).expanduser().is_file():
         console.print(f"\n❌ [bold red]File not found:[/bold red] {path}\n")
         print_tip("Retry with: co gdrive put <path to an existing file>")
         raise typer.Exit(1)
 
     drive = _gdrive()
-    uploaded = drive.upload(path, name=name)
+    progress = None if quiet else (lambda line: print(line, file=sys.stderr, flush=True))
+    try:
+        uploaded = drive.upload(path, name=name, progress=progress, folder=folder, keep_both=keep_both)
+    except FileExistsError as error:
+        console.print(f"\nNot uploaded: {error}", markup=False, highlight=False, soft_wrap=True)
+        print_tip("Give it another name with --name, or add --keep-both for a second file of the same name")
+        raise typer.Exit(1)
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False, highlight=False, soft_wrap=True)
+        raise typer.Exit(2)
+    except DriveUploadError as error:
+        console.print(f"\nError: {error}", markup=False, highlight=False, soft_wrap=True)
+        print(f"Next: co gdrive search {shlex.quote(name or Path(path).name)}")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(uploaded, ensure_ascii=False))
+        return
     console.print(f"\n[green]✓ Uploaded[/green] [bold]{uploaded['name']}[/bold]")
+    console.print(f"  id {uploaded['id']} · {uploaded['size']} bytes · md5 {uploaded.get('md5', 'not reported')}",
+                  markup=False, highlight=False, soft_wrap=True)
     if uploaded["link"]:
         console.print(f"  {uploaded['link']}")
     print_tip("Check uploaded files: co gdrive list")

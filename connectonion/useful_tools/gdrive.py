@@ -2,11 +2,11 @@
 Purpose: Google Drive integration tool for listing, searching, downloading, and uploading files via the Drive API
 LLM-Note:
   Dependencies: imports from [hashlib, io, mimetypes, os, time, pathlib, requests, google.auth.transport.requests, googleapiclient.discovery, googleapiclient.http, google.oauth2.credentials] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth google' | tested by [tests/unit/test_gdrive.py]
-  Data flow: Agent calls GDrive methods → _get_service() validates the ambient OpenOnion account and refreshes the access token via oo-api once per instance → Drive v3 API → returns file dicts or confirmations | list_files()/search_files() page through files().list() with 'trashed = false' | download() streams a binary file's media with one Range GET into NAME.part (resumed on a rerun, size- and md5-checked, renamed when complete) and uses export_media() in memory for Google-native docs | upload() sends a MediaFileUpload
+  Data flow: Agent calls GDrive methods → _get_service() validates the ambient OpenOnion account and refreshes the access token via oo-api once per instance → Drive v3 API → returns file dicts or confirmations | list_files()/search_files() page through files().list() with 'trashed = false' | download() streams a binary file's media with one Range GET into NAME.part (resumed on a rerun, size- and md5-checked, renamed when complete) and uses export_media() in memory for Google-native docs | upload() sends the file in UPLOAD_CHUNK pieces through one resumable session, asking Drive what it holds after a drop
   State/Effects: reads GOOGLE_* env vars for OAuth tokens | makes HTTP calls to the Drive API | creates new local files on download (never overwrites: a taken name gets a -N suffix; agents stay inside the project unless allow_external_downloads) and remote files on upload | token refresh atomically saves the selected credential record
   Integration: exposes GDrive class with list_files(), search_files(), download(), upload(), delete() | private metadata/byte helpers let the Gmail CLI stage a Drive file without writing it locally | used as agent tool via Agent(tools=[GDrive()])
   Performance: network I/O per API call | listings page at 100/request | downloads stream in chunks
-  Errors: raises DriveDownloadError when a download stays stalled or arrives wrong, ValueError if OAuth not configured, if the Drive scope is missing, on unknown file ids, and on Google-native types with no export format | HttpError from the Drive API propagates
+  Errors: raises DriveDownloadError when a download stays stalled or arrives wrong, DriveUploadError when an upload stays stuck, ValueError if OAuth not configured, if the Drive scope is missing, on unknown file ids, and on Google-native types with no export format | HttpError from the Drive API propagates
 
 Google Drive tool for managing files.
 
@@ -41,12 +41,15 @@ import mimetypes
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
+import httplib2
 import requests
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
+from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
 
 from ..backend import backend_url
 from ..project import project_root
@@ -84,16 +87,25 @@ SHARE_ROLES = ("reader", "commenter", "writer")
 # A binary download is one streamed GET of the file's media, resumed with
 # Range from what the .part file already holds (#3002).
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 # Bytes are read and written this many at a time. A read waits for a whole
 # chunk, so what a stall or a dropped connection loses is at most one chunk.
 READ_CHUNK = 256 * 1024
 STALL_SECONDS = 60       # no byte from Drive for this long counts as a stall
 STALL_RETRIES = 5        # reconnects, from the bytes already on disk, before giving up
 PROGRESS_SECONDS = 5     # how often a progress line is reported
+# Bytes sent per request of an upload; Drive wants a multiple of 256 KB. A
+# dropped connection costs at most one chunk (#4075).
+UPLOAD_CHUNK = 8 * 1024 * 1024
+RETRY_WAIT_SECONDS = 30  # longest pause before an upload tries again
 
 
 class DriveDownloadError(Exception):
     """A download that stalled or arrived wrong; the message says what is on disk and what to do."""
+
+
+class DriveUploadError(Exception):
+    """An upload that stayed stuck; the message says how much Drive has and what to do."""
 
 
 class GDrive:
@@ -509,34 +521,88 @@ class GDrive:
                 part.append(chunk)
                 meter.update(part.size)
 
-    def upload(self, path: str, name: str = None) -> dict:
+    def upload(self, path: str, name: str = None, progress=None, folder: str = None,
+               keep_both: bool = False) -> dict:
         """Upload a local file to Drive.
 
         Args:
             path: Local file path
             name: Name to give it in Drive (default: the file's own name)
+            progress: optional callable given one status line at a time
+                (bytes, rate, ETA, retries) while a large file is sent
+            folder: id of the Drive folder to put it in (default: the top of My Drive)
+            keep_both: allow a second file of the same name in that folder
+
+        The file goes up in UPLOAD_CHUNK pieces. After a dropped connection or a
+        Drive server error, Drive is asked what it already holds and the upload
+        carries on from there. A new call starts a new upload.
 
         Returns:
-            File dict for the created file
+            File dict for the created file, with the md5 Drive computed
+
+        Raises:
+            FileExistsError: `folder` already holds a file of that name
         """
         local = Path(path).expanduser()
         if not local.is_file():
             raise ValueError(f"File not found: {path}")
 
-        service = self._get_service()
-        media = MediaFileUpload(
-            str(local),
-            mimetype=mimetypes.guess_type(local.name)[0] or "application/octet-stream",
-            resumable=True,
-        )
-        created = service.files().create(
-            body={"name": name or local.name},
-            media_body=media,
-            fields=FILE_FIELDS,
-            supportsAllDrives=True,
-        ).execute()
+        name = name or local.name
+        # Drive allows two files of one name, so a rerun would leave two (#4506).
+        same_name = [] if keep_both or not folder else self._list(_named(name, folder), None)
+        if same_name:
+            raise FileExistsError(f"{name} is already in that folder: {', '.join(f['id'] for f in same_name)}")
 
-        return self._file_dict(created)
+        say = progress or (lambda line: None)
+        with self._media_session() as session, local.open("rb") as handle:
+            start = partial(self._start_upload, session, name, local, folder)
+            return self._file_dict(self._send(session, start, handle, local.stat().st_size, say))
+
+    @staticmethod
+    def _start_upload(session, name: str, local: Path, folder: str | None):
+        """Open a resumable upload; its Location header is where the bytes go."""
+        kind = mimetypes.guess_type(local.name)[0] or "application/octet-stream"
+        return session.post(
+            DRIVE_UPLOAD_URL, json={"name": name, **({"parents": [folder]} if folder else {})},
+            timeout=(30, STALL_SECONDS),
+            params={"uploadType": "resumable", "supportsAllDrives": "true",
+                    "fields": f"{FILE_FIELDS}, {CHECK_FIELDS}"},
+            headers={"X-Upload-Content-Type": kind, "X-Upload-Content-Length": str(local.stat().st_size)})
+
+    @staticmethod
+    def _send(session, start, handle, total: int, say) -> dict:
+        """Send every chunk, continuing from what Drive holds; give up after STALL_RETRIES failures in a row."""
+        meter, url, held, stalls, ask = _Meter(total, 0, say), None, 0, 0, False
+        while True:
+            try:
+                response = _put_chunk(session, url, handle, held, total, ask) if url else start()
+                why = _transient(response)
+            except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+                why = "the connection dropped"
+            if why:
+                stalls, ask = stalls + 1, True  # Drive may have kept part of that chunk: ask before sending more
+                where = f"at {_human(held)} of {_human(total)}"
+                if stalls > STALL_RETRIES:
+                    raise DriveUploadError(
+                        f"Stuck: {why} {where}, {stalls} times in a row. The upload was not confirmed; check whether "
+                        "the file is on Drive before you run it again, because a new run starts from the beginning.")
+                say(f"{why} {where}; retrying from what Drive has (attempt {stalls} of {STALL_RETRIES})")
+                time.sleep(min(2 ** stalls, RETRY_WAIT_SECONDS))
+                continue
+            if url is None:
+                url = response.headers["Location"]
+                ask = False
+                continue
+            if response.status_code != 308:
+                break
+            before, held = held, _held(response)
+            ask = False
+            if held > before:
+                stalls = 0
+            meter.update(held)
+        if total > UPLOAD_CHUNK:
+            say(f"done: {_human(total)} in {meter.elapsed()}")
+        return response.json()
 
     def share(self, file_id: str, email: str, role: str = "reader", notify: bool = True) -> dict:
         """Give one person access to a file or folder (#3735). Drive emails them unless `notify` is False.
@@ -590,11 +656,7 @@ class GDrive:
                 for chunk in iter(lambda: handle.read(1 << 20), b""):
                     digest.update(chunk)
             md5, size = digest.hexdigest(), local.stat().st_size
-            escaped = local.name.replace("\\", "\\\\").replace("'", "\\'")
-            query = f"name = '{escaped}' and trashed = false"
-            if folder:
-                query += f" and '{_quoted_id(folder)}' in parents"
-            same_name = self._list(query, None)
+            same_name = self._list(_named(local.name, folder), None)
             same = [f for f in same_name if f.get("md5") == md5 and f["size"] == size]
             owned = [f for f in same if f.get("owned_by_me")]
             status = ("on_drive" if owned else "shared_copy" if same
@@ -630,6 +692,12 @@ def _quoted_id(file_id: str) -> str:
     if not file_id or not all(ch.isalnum() or ch in "-_" for ch in file_id):
         raise ValueError(f"{file_id!r} is not a Drive folder id")
     return file_id
+
+
+def _named(name: str, folder: str | None) -> str:
+    """The files().list() query for files of exactly this name, in `folder` when given."""
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    return f"name = '{escaped}' and {_query(folder=folder)}"
 
 
 def _query(*, kind: str | None = None, folder: str | None = None, mine: bool = False) -> str:
@@ -691,7 +759,7 @@ class _PartFile:
 
 
 class _Meter:
-    """Reports bytes, rate and time left every PROGRESS_SECONDS while a download runs."""
+    """Reports bytes, rate and time left every PROGRESS_SECONDS while a file is on its way."""
 
     def __init__(self, total: int, start: int, say):
         self.total, self.start, self.say = total, start, say
@@ -721,6 +789,32 @@ def _check(part: _PartFile, item: dict, total: int) -> None:
         f"The download of {item['name']} did not match Drive ({_human(part.size)} of {_human(total)}"
         f"{', md5 differs' if part.size == total else ''}); the partial file was removed. "
         "Run the same command again to download it afresh.")
+
+
+def _put_chunk(session, url: str, handle, held: int, total: int, ask: bool):
+    """Send the next chunk, or only ask what Drive holds; an empty file has nothing to send but the question."""
+    span, chunk = f"bytes */{total}", b""
+    if not ask and total:
+        handle.seek(held)
+        chunk = handle.read(UPLOAD_CHUNK)
+        span = f"bytes {held}-{held + len(chunk) - 1}/{total}"
+    return session.put(url, data=chunk, headers={"Content-Range": span}, allow_redirects=False,
+                       timeout=(30, STALL_SECONDS))
+
+
+def _held(response) -> int:
+    """How many bytes Drive has, from a 308's Range header (bytes=0-N); no header means none."""
+    kept = response.headers.get("Range")
+    return int(kept.rsplit("-", 1)[1]) + 1 if kept else 0
+
+
+def _transient(response) -> str:
+    """Why Drive refused, when trying again can help; empty when it did not refuse. Any other refusal raises."""
+    if response.status_code < 400:
+        return ""
+    if response.status_code >= 500 or response.status_code == 429 or b"ateLimitExceeded" in response.content:
+        return f"Drive answered HTTP {response.status_code}"
+    raise HttpError(httplib2.Response({"status": response.status_code, "reason": response.reason}), response.content)
 
 
 def _human(count: float) -> str:

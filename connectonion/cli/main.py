@@ -3590,14 +3590,28 @@ def gdrive_verify(
     handle_gdrive_verify(paths, folder=folder, as_json=as_json)
 
 
-@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"")
+@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"  |  co gdrive put film.mp4 --in <folder-id> --json")
 def gdrive_put(
     path: str = typer.Argument(..., help="Local file to upload"),
     name: str = typer.Option(None, "--name", help="Name to give it in Drive"),
+    folder: Optional[str] = typer.Option(None, "--in", "--folder", metavar="FOLDER_ID", help="Drive folder to put it in; without it, the top of My Drive"),
+    keep_both: bool = typer.Option(False, "--keep-both", help="With --in: upload even if the folder already has a file of that name"),
+    as_json: bool = typer.Option(False, "--json", help="Print the created file as JSON, with id, size and md5"),
+    quiet: bool = typer.Option(False, "--quiet", help="No progress lines on stderr"),
 ):
-    """Upload a local file to Drive. Uploads it immediately."""
+    """Upload a local file to Drive. Uploads it immediately.
+
+    With --in it goes into that folder, and is refused (exit 1) when the folder
+    already has a file of that name. Nothing on Drive is ever overwritten.
+
+    A large file goes up in 8 MB chunks, with a progress line (bytes, rate,
+    time left) on stderr. After a dropped connection or a Drive server error
+    it carries on from what Drive already has, up to 5 tries without progress.
+    A new run starts from the beginning.
+    """
     from .commands.gdrive_commands import handle_gdrive_put
-    handle_gdrive_put(path, name=name)
+    options = {key: value for key, value in (("folder", folder), ("keep_both", keep_both), ("as_json", as_json)) if value}
+    handle_gdrive_put(path, name=name, quiet=quiet, **options)
 
 
 @gdrive_app.command("rm", epilog="Example:  co gdrive rm <file-id>  |  co gdrive rm 2 --listing <listing-id>")
