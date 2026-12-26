@@ -262,7 +262,11 @@ def _control(vin: str, words: list) -> None:
                  "-connect-timeout", "30s", "-command-timeout", "15s", *words],
                 stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=90)
 
-    done = with_cached_token(_cache(), _renew, run, retry=False)
+    try:
+        done = with_cached_token(_cache(), _renew, run, retry=False)
+    except subprocess.TimeoutExpired:
+        raise ExperimentError("tesla-control did not finish in 90 seconds, so the command may have worked. "
+                              "Next: co tesla status") from None
     if done.returncode:
         raise ExperimentError(_refusal(" ".join(done.stderr.split())[-300:]), status=done.returncode)
 

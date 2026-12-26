@@ -225,6 +225,16 @@ def test_what_tesla_control_says_becomes_a_next_step(car, says, next_step):
     assert len(car.commands) == 1
 
 
+def test_a_tesla_control_that_hangs_may_have_worked_and_is_not_run_again(car, monkeypatch):
+    runs = []
+
+    def hang(command, **kwargs):
+        runs.append(command)
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+    monkeypatch.setattr(tesla.subprocess, "run", hang)
+    assert "may have worked" in failure("lock", "--yes") and len(runs) == 1
+
+
 def test_commands_need_teslas_program_and_the_private_key(car, monkeypatch):
     car.settings["TESLA_KEY_FILE"] = "/nowhere/key.pem"
     assert "co env set TESLA_KEY_FILE" in failure("lock", "--yes")
