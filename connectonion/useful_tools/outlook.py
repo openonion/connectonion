@@ -332,6 +332,38 @@ class Outlook:
         """
         return self._format_dicts(self.list_inbox(last=last, unread=unread))
 
+    def list_sent(self, last: int = 10) -> list:
+        """Sent messages as dicts (id, subject, date, to, snippet).
+
+        Same job as list_inbox, for the Sent Items folder. `from` is empty:
+        these are messages this mailbox sent.
+        """
+        endpoint = "/me/mailFolders/sentitems/messages"
+        params = {
+            "$top": last,
+            "$orderby": "sentDateTime desc",
+            "$select": "id,subject,sentDateTime,bodyPreview,toRecipients",
+        }
+        result = self._request(
+            "GET", endpoint, params=params, headers={"Prefer": 'IdType="ImmutableId"'}
+        )
+        rows = []
+        for msg in result.get("value", []):
+            recipients = [
+                item.get("emailAddress", {}).get("address", "")
+                for item in msg.get("toRecipients", [])
+            ]
+            rows.append({
+                "id": msg["id"],
+                "from": "",
+                "subject": msg.get("subject", "No Subject"),
+                "date": msg.get("sentDateTime", "Unknown"),
+                "to": ", ".join(address for address in recipients if address),
+                "snippet": (msg.get("bodyPreview") or "")[:100],
+                "unread": False,
+            })
+        return rows
+
     def get_sent_emails(self, max_results: int = 10) -> str:
         """Get emails you sent.
 
