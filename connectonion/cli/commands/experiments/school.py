@@ -1,5 +1,6 @@
 """School (#4292): what is due, from the private calendar link that Canvas and Moodle give each student."""
 
+import ipaddress
 import os
 import re
 from datetime import date, datetime, time, timedelta, timezone
@@ -60,11 +61,20 @@ def _saved(child: Optional[str] = None) -> dict:
     return {child.lower(): links[child.lower()]}
 
 
+def _public(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host and not host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
+
+
 def _fetch(link: str) -> str:
     """The calendar file. Errors never repeat the link: it works like a password."""
     parts = urlsplit(re.sub("^webcal:", "https:", link.strip()))
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ExperimentError(f"That is not a web link. {AGAIN}")
+    if parts.scheme == "http" and _public(parts.hostname):
+        raise ExperimentError("That link is not encrypted, and it works like a password. Next: use the same link with https://")
     try:
         text = request(parts._replace(query="").geturl(), params=dict(parse_qsl(parts.query)), raw=True, timeout=60)
     except httpx.TransportError as error:

@@ -219,6 +219,7 @@ def test_another_programs_calendar_is_refused(web, line):
 
 @pytest.mark.parametrize("args, said", [
     (["add", "my calendar"], "not a web link"),
+    (["add", CANVAS_LINK.replace("https:", "http:")], "not encrypted"),
     (["add", CANVAS_LINK, "--child", "小明"], "English letters"),
     (["due"], "co school add"),
     (["due", "--tz", "Mars"], "not a time zone"),
