@@ -29,6 +29,16 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a11** makes `co browser` open the paid WTF Browser by default ($0.005 per 15 minutes until June 2027;
+`co browser config system` keeps the free Chrome). It also moves the default model to `co/gemini-3.6-flash`, sends files
+with a handoff, and keeps a filled password field out of what `co browser` reports. Connections added after 1.9.9a10
+wait for 1.9.10.
+[Preview notes](releases/1.9.9a11.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a11'
+```
+
 Preview **1.9.9a10** gives a refused WeChat update one more chance to add a cited History entry. The [preview notes](releases/1.9.9a10.md) explain how to tell which pages changed.
 
 ```bash
