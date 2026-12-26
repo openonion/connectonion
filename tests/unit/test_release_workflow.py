@@ -173,6 +173,9 @@ def test_external_actions_are_pinned_to_immutable_commits():
 import copy
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -413,12 +416,27 @@ def test_a_red_run_on_the_release_commit_itself_still_blocks():
     assert decision.verdict == GATE.BLOCKED
 
 
-def test_a_version_only_pr_skips_the_matrix_and_tests_passed_says_so():
+def test_only_a_pull_request_or_a_version_bump_runs_less_than_everything():
     jobs = yaml.safe_load(TESTS)["jobs"]
-    skip = "needs.scope.outputs.version_only != 'true'"
-    for name in ["test", "cli-help-audit", "remote-browser-egress", "windows-browser",
-                 "windows-e2e", "macos-e2e"]:
-        assert jobs[name]["needs"] == "scope" and jobs[name]["if"] == skip, name
-    assert "scope" in jobs["tests-passed"]["needs"]
     steps = str(jobs["scope"]["steps"])
     assert "pull_request" in steps and "refs/heads/release/*" in steps  # main and workflow_call run everything
+    for name, job in jobs.items():
+        if name not in ("scope", "tests-passed"):
+            assert "scope" in job["needs"] or job["needs"] == "cli-help-audit", name
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="GitHub's runners have jq")
+@pytest.mark.parametrize("full, results, passes", [
+    ("true", {}, True),
+    ("true", {"coverage": "skipped"}, False),    # a release accepts only a run that skipped nothing
+    ("false", {"coverage": "skipped", "cli-help-audit": "skipped", "cli-help-audit-tree": "skipped"}, True),
+    ("false", {"test": "skipped"}, False),
+    ("false", {"scope": "failure", "test": "skipped"}, False),
+    ("false", {"cli-help-audit": "cancelled"}, False),
+])
+def test_tests_passed_is_green_only_for_what_the_plan_asked(full, results, passes):
+    job = yaml.safe_load(TESTS)["jobs"]["tests-passed"]
+    needs = {name: {"result": results.get(name, "success")} for name in job["needs"]}
+    script = job["steps"][0]["run"].replace("${{ needs.scope.outputs.full }}", full)
+    done = subprocess.run(["bash", "-e", "-c", script], env={**os.environ, "JOBS": json.dumps(needs)}, capture_output=True)
+    assert (done.returncode == 0) is passes, done.stderr
