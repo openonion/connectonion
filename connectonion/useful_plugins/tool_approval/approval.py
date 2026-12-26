@@ -154,6 +154,10 @@ Rejection Modes:
         - Breaks iteration loop → waits for user input
         - Used when user wants to redirect approach
 
+    reject_one:
+        - Skips this tool, the loop continues, and nothing more is asked about it
+        - Sent for a "no" on the owner's phone: they are away, so the rest of the work goes on
+
     reject_explain:
         - Like reject_soft but includes system-reminder
         - Instructs LLM to explain in simple terms (15-year-old level)
@@ -733,6 +737,17 @@ def check_approval(agent: 'Agent') -> None:
             "Keep it simple, avoid jargon, use everyday analogies.\n"
             "After explaining, ask if they want to proceed or have more questions.\n"
             "Do NOT retry the tool until the user explicitly approves.\n"
+            "</system-reminder>"
+        )
+
+    if mode == 'reject_one':
+        raise ValueError(
+            f"User rejected tool '{tool_name}'."
+            + (f" Feedback: {feedback}" if feedback else "")
+            + "\n\n<system-reminder>"
+            f"The owner said no to this '{tool_name}' call only. Do not retry it, do not get the same thing done "
+            "another way, and do not ask about it again.\n"
+            "Go on with whatever does not depend on it. At the end, say what was not done because of this no."
             "</system-reminder>"
         )
 

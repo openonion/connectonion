@@ -476,7 +476,7 @@ class WebSocketIO(IO):
         if approved:
             return {"approved": True, "scope": scope}
         mode = response.get("mode", "reject_hard")
-        if mode not in {"reject_soft", "reject_hard", "reject_explain"}:
+        if mode not in {"reject_soft", "reject_hard", "reject_one", "reject_explain"}:
             return rejected
         result = {"approved": False, "scope": "once", "mode": mode}
         feedback = response.get("feedback")

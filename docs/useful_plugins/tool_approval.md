@@ -110,6 +110,11 @@ Skip this tool, agent loop continues. The LLM receives a hint to ask the user wh
 - Next tool in the batch proceeds normally
 - LLM gets: `"User rejected tool 'write'. Feedback: Don't write that file\n\n[System reminder: Ask the user...]"`
 
+### reject_one (Leave out this one)
+
+The tool is skipped and the loop continues, as with `reject_soft`, but the agent is told to ask nothing more about it
+and to say at the end what it left out. A "no" on the [owner's phone](../cli/trust.md#your-phone) sends this.
+
 ### reject_hard (Stop)
 
 Skip this tool AND all remaining tools in the batch. The agent loop stops and waits for new user input.
