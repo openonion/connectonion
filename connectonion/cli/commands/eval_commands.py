@@ -23,6 +23,7 @@ from typing import Optional
 import yaml
 from pydantic import BaseModel
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 console = Console()
@@ -147,7 +148,7 @@ def handle_eval(name: Optional[str] = None, agent_file: Optional[str] = None):
     if name:
         eval_files = list(evals_dir.glob(f"{name}.yaml"))
         if not eval_files:
-            console.print(f"[red]Eval not found: {name}[/red]")
+            console.print(f"[red]Eval not found: {escape(name)}[/red]")
             return 1
     else:
         eval_files = list(evals_dir.glob("*.yaml"))
@@ -233,7 +234,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
 
             # Show input (truncated)
             display_input = input_text[:60] + "..." if len(input_text) > 60 else input_text
-            console.print(f"  [dim]input:[/dim] {display_input}")
+            console.print(f"  [dim]input:[/dim] {escape(display_input)}")
 
             # Run agent and capture result
             result = agent.input(input_text)
@@ -278,11 +279,11 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
                 turn['pass'] = judge.passed
                 turn['analysis'] = judge.analysis
                 status = "[green]✓[/green]" if judge.passed else "[red]✗[/red]"
-                console.print(f"  {status} {judge.analysis[:60]}...")
+                console.print(f"  {status} {escape(judge.analysis[:60])}...")
             else:
                 # Show output (truncated)
                 display_output = result[:60] + "..." if len(result) > 60 else result
-                console.print(f"  [green]output:[/green] {display_output}")
+                console.print(f"  [green]output:[/green] {escape(display_output)}")
 
         if file_modified:
             # Update runs count and save
@@ -362,8 +363,8 @@ def _show_eval_status(eval_files: list) -> int:
             table.add_row(
                 eval_file.stem,
                 status,
-                expected_display or "[dim]not set[/dim]",
-                output_display
+                escape(expected_display) or "[dim]not set[/dim]",
+                escape(output_display)
             )
 
     console.print(table)
