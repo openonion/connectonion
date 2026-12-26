@@ -204,6 +204,10 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+#### Car chargers
+
+`co maps charge along "Sydney" "Canberra" --kw 100` lists chargers on the way, and `co maps charge near "Goulburn NSW"` those around a place, with how many plugs are free and how old that number is. Same key as `co maps place`. See [co maps charge](chargers.md).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
