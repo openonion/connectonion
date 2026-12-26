@@ -24,7 +24,7 @@ ROOT_COMMANDS = ["init", "map", "investigate", "catchup",
                  "open", "show", "search", "merge", "person", "reflect", "start", "stop", "status", "task", "bots",
                  "exec", "next", "submit", "policy",
                  "sources", "config", "upgrade", "logs", "morning", "doctor", "fleet", "devices"]
-BY_HAND = ["import", "projects", "headlines", "privacy-migrate", "history", "propose", "review", "capture"]
+BY_HAND = ["import", "projects", "headlines", "privacy-migrate", "history", "review", "capture"]
 OLD_NAMES = {"unfinished": "investigate", "people": "search --in people --aliases", "daily": "sync",
              "subscriptions": "sources", "subscribe": "sources add", "unsubscribe": "sources remove",
              "route": "config set", "usage": "logs --usage",
@@ -91,7 +91,7 @@ def test_every_command_is_on_the_root_page_or_is_an_old_name():
     lists the everyday ones first, then those run by hand, and the rest say what replaced them."""
     listed = re.findall(r"^  ([a-z][a-z-]*)\s{2,}\S", pages()["co rem"], re.M)
     assert listed == [*ROOT_COMMANDS, *BY_HAND]
-    assert set(REM.commands) == {*ROOT_COMMANDS, *BY_HAND, "advanced", *OLD_NAMES, "sync"}
+    assert set(REM.commands) == {*ROOT_COMMANDS, *BY_HAND, "advanced", "propose", *OLD_NAMES, "sync"}
     assert runner.invoke(app, ["rem", "advanced"]).stdout == help_of([])
     assert "until 1.9.0" not in help_of([])
     assert REM.commands["sync"].help.startswith("Collect, then investigate what is unfinished;")

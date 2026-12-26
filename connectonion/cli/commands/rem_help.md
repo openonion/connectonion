@@ -53,7 +53,6 @@ By hand — repairs, imports and experiments; everyday use needs none of them
   headlines     Preview or fill missing to-do headlines and Bot roles.
   privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
   history       Check or archive old background investigation chats for this notebook.
-  propose       Save a question about a page, or a possible link between two pages.
   review        Answer the saved questions and links.
   capture       Queue the user's messages from one coding-session file. Run by a hook.
 
@@ -77,7 +76,7 @@ Every page:   co rem <command> --help
 Old names:    collect, abstract, translate, tag, deepen, enrich, muse, list, decisions, reflections,
               scan, map-skills, backfill, stub, models, advanced, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
-              print their new name.
+              print their new name. propose still keeps a question by hand; REM asks none itself.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
               --only collect for new material only, co rem catchup for a whole day.
               Installed schedules still use co rem sync --scheduled.
@@ -1476,27 +1475,12 @@ Next:     co rem investigate KIND NAME
 Back:     co rem --help
 ```
 
-## co rem propose
-
-```
-Save a question about one page, or a possible link between two pages, for a
-person to answer with co rem review. Proposing the same thing twice keeps one.
-
-Usage:    co rem propose question PAGE QUESTION --basis TEXT
-          co rem propose link PAGE QUESTION --related PAGE --basis TEXT
-Example:  co rem propose link people/mei-lin.md "Is Mei the Harbour Labs contact on this project?" \
-            --related projects/tide-agent.md --basis "same week, same subject line"
-          --basis    the evidence that raised it (required)
-          --related  link only: the second page
-Next:     co rem review
-Back:     co rem --help
-```
-
 ## co rem review
 
 ```
-List the saved questions and links, or answer one. A link takes yes or no; a
-question takes an answer. A decided item is not asked again.
+List the questions and links saved before REM settled its own pages itself, or
+answer one. A link takes yes or no; a question takes an answer. REM adds none:
+it links pages from the originals and leaves what no source settles as Unknown.
 
 Usage:    co rem review
           co rem review ID --verdict yes|no --author NAME

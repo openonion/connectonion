@@ -2169,9 +2169,9 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
 
     if stage == "maintain" or stage in ONE_PAGE_STAGES:
         prompt += "\n\n## Citations and review\nFor each cited claim, define its real source ID under Sources as `- [1] source-id`, not a bare numbered list. "
-        prompt += (f" Optionally write {directory / 'review-candidates.json'} as a JSON list of zero to two evidence-linked questions or connections. "
-                   'Each item has kind (question/link), subjects (one/two existing notebook paths), question, basis. '
-                   'A connection is only a candidate; do not establish it before user review. Do not repeat rejected proposals. ')
+        prompt += ('Decide what stays inside this notebook yourself and ask nobody about it: link two pages when an original '
+                   'shows the connection, and cite that original; do not repeat a link a person rejected. '
+                   'What no source settles stays Unknown. ')
     if stage == "abstract":
         prompt += (f"\n\nWrite your report, including the VERDICT lines, to {directory / 'report.md'}. "
                    "Repeat those lines in your final message; a link alone does not account for a captured line. ")
