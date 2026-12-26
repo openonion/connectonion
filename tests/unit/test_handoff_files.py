@@ -324,3 +324,9 @@ def test_a_result_too_large_for_done_says_how_to_hand_it_back(backend, tmp_path)
     refused = _invoke("handoff", "done", code, "Done", "--file", str(tmp_path / "result.bin"))
     said = " ".join(refused.output.split())
     assert refused.exit_code == 1 and f'co handoff send {SENDER["mail"]} "<the result>" --file' in said
+
+
+def test_received_files_keep_both_contents_when_safe_names_collide(tmp_path):
+    listed = [{"name": ".notes"}, {"name": "file-1"}]
+    handoff_commands._save_files(listed, [b"first", b"second"], tmp_path)
+    assert sorted(p.read_bytes() for p in (tmp_path / "files").iterdir()) == [b"first", b"second"]

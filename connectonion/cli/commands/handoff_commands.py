@@ -997,7 +997,17 @@ def _save_files(listed: list, contents: list[bytes], folder: Path) -> list[str]:
     for n, (file, data) in enumerate(zip(listed, contents), 1):
         saved = folder / "files" / _safe_name(file["name"], f"file-{n}")
         saved.parent.mkdir(exist_ok=True)
-        saved.write_bytes(data)
+        # A hidden name can map to the same fallback as a literal file-1.
+        original = saved
+        suffix = 1
+        while True:
+            try:
+                with saved.open("xb") as target:
+                    target.write(data)
+                break
+            except FileExistsError:
+                suffix += 1
+                saved = original.with_name(f"{original.stem}-{suffix}{original.suffix}")
         lines.append(f"The sender's file is saved, exactly as they sent it: {saved} ({attached.human(len(data))})")
     return lines
 
