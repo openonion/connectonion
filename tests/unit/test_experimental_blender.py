@@ -124,6 +124,8 @@ def test_a_crash_gives_blenders_last_words_and_a_way_round_it(fake):
     assert "exit code -6" in said and "--engine cycles" in said
     assert said.count("no display") == 1
     assert "--engine" not in failure("inspect", "scene.blend")
+    already = failure("render", "scene.blend", "-o", "x.png", "--engine", "cycles")
+    assert "--engine cycles" not in already and "use_compositing" in already
 
 
 # -- Finding Blender ------------------------------------------------------------------

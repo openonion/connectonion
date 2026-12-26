@@ -89,18 +89,21 @@ def _ask(do: str, **request) -> dict:
         with log.open("wb") as said:
             done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT)
         if not answer.exists():
-            raise _stopped(do, done.returncode, log.read_text(encoding="utf-8", errors="replace"))
+            raise _stopped(do, done.returncode, log.read_text(encoding="utf-8", errors="replace"), request.get("engine"))
         found = json.loads(answer.read_text(encoding="utf-8"))
     if "refused" in found:
         raise ExperimentError(found["refused"])
     return found
 
 
-def _stopped(do: str, code: int, log: str) -> ExperimentError:
+def _stopped(do: str, code: int, log: str, engine: Optional[str] = None) -> ExperimentError:
     lines = list(dict.fromkeys(line.strip() for line in log.splitlines() if line.strip()))
     # A crash on a computer without a graphics card is the usual reason, and Cycles is the way round it.
     way = ("EEVEE and Workbench need a graphics driver, which many servers lack; Cycles does not. "
            "Next: repeat with --engine cycles") if do == "render" else "Next: co blender --help"
+    if engine == "cycles":
+        way = ("In Blender 5 the file's compositing nodes can need a graphics driver too. Next: turn them off in a copy, "
+               "with a script that sets bpy.context.scene.render.use_compositing = False, and render the copy")
     return ExperimentError(f"Blender stopped before it finished (exit code {code}). Its last lines: "
                            f"{' / '.join(lines[-4:])[-600:].rstrip('.') or 'none'}. {way}")
 

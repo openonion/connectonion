@@ -541,7 +541,7 @@ co blender run make_table.py --save table.blend                  # start without
 - **Scripts inside a file:** a `.blend` file can carry scripts and driver expressions, and `co` never runs them. Some rigs need theirs, so such a file can look different here; `inspect` shows `scripts_not_run`, and `render` says so.
 - **Files:** a file that is already there is replaced only with `--yes`. `render` leaves the `.blend` as it is, and does not write the extra pictures that a File Output node in the file asks for.
 - **Other formats:** import them in a script, for example `bpy.ops.wm.stl_import(filepath="part.stl")`, and save a `.blend`.
-- **Engine:** `render` uses the file's own. EEVEE and Workbench need a graphics driver. On a server without one, use `--engine cycles`.
+- **Engine:** `render` uses the file's own. EEVEE and Workbench need a graphics driver. On a server without one, use `--engine cycles`. In Blender 5 a file's compositing nodes can need the driver too; turn them off in a copy with a script that sets `bpy.context.scene.render.use_compositing = False`.
 - **Unsaved work:** if the file is open in Blender, `co` sees the version that was last saved.
 
 `co ai` sees the picture that `render` makes, as it does with `co browser take_screenshot`.
