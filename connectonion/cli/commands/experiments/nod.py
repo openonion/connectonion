@@ -49,7 +49,7 @@ SECONDS = typer.Option(8, "--seconds", min=2, max=60, help="How long to wait for
 
 def _need_mac() -> None:
     if sys.platform != "darwin":
-        raise ExperimentError("AirPods give head movement to a Mac only, so co nod works on macOS 14 or later. "
+        raise ExperimentError("AirPods give head movement to a Mac only, with macOS 14 or later. "
                               "Next: ask the question in the chat")
     if int(platform.mac_ver()[0].split(".")[0]) < 14:
         raise ExperimentError(f"This Mac has macOS {platform.mac_ver()[0]}, and AirPods head movement needs macOS 14 or "
@@ -192,8 +192,8 @@ class _Listening:
         if self.samples:
             return
         if self.access in ("denied", "restricted"):
-            raise ExperimentError(f"macOS does not let co nod read head movement. A person can allow it: {MOTION_SETTING}. "
-                                  "Next: co nod status")
+            raise ExperimentError("macOS does not let ConnectOnion Nod read head movement. A person can allow it: "
+                                  f"{MOTION_SETTING}. Next: co nod status")
         reason = f" ({self.lost})" if self.lost else ""
         raise ExperimentError(f"No head movement is arriving{reason}. Put the AirPods in, choose them as this Mac's sound "
                               "output, and answer macOS if it asks about motion. Next: co nod status")
