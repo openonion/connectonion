@@ -72,7 +72,7 @@ def ask_user(
     answer = response.get("answer", "")
     if trust and not fields:  # a form can hold a password, so what was typed into one is never written down
         why = f' (asked: {verdict.basis})' if verdict else ''
-        _keep(agent, trust, question, answer, f'the owner{why}')
+        _keep(agent, trust, question, answer, f'the owner{why}', options=options, multi_select=multi_select)
     return answer
 
 
@@ -97,7 +97,7 @@ def _settled(verdict) -> str:
 
 
 def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'owner',
-          done: bool = True) -> None:
+          done: bool = True, options=None, multi_select: bool = False) -> None:
     """One line in the record: the question, the answer, and who or what gave it."""
     from .. import approvals
     from ..network.trust.judge import asks_for_a_secret
@@ -109,6 +109,7 @@ def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'o
         "who": approvals.identity((session.get("requester") or {}).get("address")),
         "session": session.get("session_id"),
         "tool": "ask_user",
+        **({"option_key": approvals.option_key(options, multi_select)} if options is not None else {}),
         "args": approvals.short(question),
         "decision": "done" if done else "declined",
         "answer": approvals.short(str(answer)),
