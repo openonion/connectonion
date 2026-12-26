@@ -184,6 +184,17 @@ def test_a_folder_keeps_its_shape():
     assert file_inbox.safe_name("footage/day1/C2350.MP4") == "footage/day1/C2350.MP4"
 
 
+def test_a_folder_with_no_files_says_nothing_was_sent(tmp_path):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    (tmp_path / "footage" / "day 1").mkdir(parents=True)
+
+    result = CliRunner().invoke(app, ["send", "0x" + "b1" * 32, str(tmp_path / "footage")])
+
+    assert result.exit_code == 1
+    assert "nothing sent" in result.output and "footage" in result.output
+
+
 def test_bytes_that_do_not_match_the_offer_are_not_kept(tmp_path):
     root = file_inbox.files_dir(tmp_path)
     receiver = file_inbox.FileReceiver(root, "0xsender")
