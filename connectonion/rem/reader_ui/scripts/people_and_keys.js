@@ -688,7 +688,7 @@ function personTodayLink(r, late = 0) {
 // 封新邮件 when material arrived since, 深挖 · N 条线索 when the last enrich left leads open, 已是最新 greyed. A
 // click runs `co rem investigate PAGE --enrich` through the Host (POST /rem/investigate); the ⋯ beside it holds
 // the levels for whoever wants them. The run's steps show under the button while it works, then what changed,
-// with Undo; a rewrite waits as a draft to replace or discard. In a snapshot the button is off and says why.
+// with Undo; a rewrite that lost a quote or a source waits as a draft to replace or discard. In a snapshot the button is off and says why.
 Object.assign(UI.zh, { "Investigate": "调查", "Up to date": "已是最新", "Nothing new to read": "没有新材料可读", "Not investigated yet": "还没调查过这页", "last {date}": "上次 {date}",
   "1 new mail not in this page yet": "有 1 封新邮件还没写进这页", "{n} new mails not in this page yet": "有 {n} 封新邮件还没写进这页",
   "1 new session not in this page yet": "有 1 个新会话还没写进这页", "{n} new sessions not in this page yet": "有 {n} 个新会话还没写进这页",
@@ -696,12 +696,12 @@ Object.assign(UI.zh, { "Investigate": "调查", "Up to date": "已是最新", "N
   "Investigation level": "调查深度",
   "Quick update": "快速更新", "Full investigation": "完整调查", "Rewrite the page": "整页重写", "default": "默认",
   "Reads only the new material, no web": "只读新材料，不联网", "Adds the web follow-up": "含联网补充",
-  "Writes a new draft; replaces the page only when you accept it": "生成新稿，确认后替换",
+  "Keeps every quote and source; you can undo it": "保留所有引文和来源，可以撤销",
   "Last time about {n} points": "上次约 {n} 点", "Last investigated {date}": "上次调查 {date}", "Never investigated": "还没调查过这页",
   "Investigating…": "正在调查…", "Write": "写", "Append": "追加", "Web follow-up": "联网补充", "Rewrite": "重写",
   "Updated · {n} lines added": "已更新 · 新增 {n} 行", "Updated · 1 line added": "已更新 · 新增 1 行", "Updated": "已更新",
   "Nothing new to add": "没有可补充的内容", "new organisation page": "新建组织页", "linked": "已关联", "What changed": "改了什么", "Undone · the page is back as it was": "已撤销 · 页面已恢复",
-  "A rewrite is ready · {before} → {after} characters": "整页重写稿已就绪 · {before} → {after} 字",
+  "A rewrite lost a quote or a source · {before} → {after} characters": "整页重写稿少了引文或来源 · {before} → {after} 字",
   "Replace the page": "替换页面", "Discard": "丢弃", "Rewrite discarded": "已丢弃重写稿",
   "The investigation stopped: {why}": "调查没有完成：{why}", "The investigation stopped": "调查没有完成",
   "The draft did not pass the page check; the page is unchanged": "这次调查的稿子没通过检查，页面保持原样",
@@ -721,7 +721,7 @@ Object.assign(UI.zh, { "the page is too long to add to; the draft is kept and th
   "the draft left out lines the page had, so it was not saved; the page is unchanged": "候选稿漏掉了页面原有的内容，没有保存，页面没有改动",
   "Earlier history": "更早的经历" });
 const INV_LEVELS = [["full", "Full investigation", "Adds the web follow-up"],
-  ["quick", "Quick update", "Reads only the new material, no web"], ["rewrite", "Rewrite the page", "Writes a new draft; replaces the page only when you accept it"]];
+  ["quick", "Quick update", "Reads only the new material, no web"], ["rewrite", "Rewrite the page", "Keeps every quote and source; you can undo it"]];
 const INV_RUNS = new Map();  // what this tab has seen of a page's run since the page data was built
 // The head's one action slot (rc35 hunt, #3131): the same component in the same place on a person, an organisation
 // and a project, 调查 then 查看来源; nothing else in a record's head is an action.
@@ -872,7 +872,7 @@ function invFailed(run) {
 function invResult(r, s, paint) {
   const run = s.run;
   if (run.result === "failed") return invFailed(run);
-  if (run.mode === "rewrite") return [];
+  if (run.mode === "rewrite" && (s.rewrite || !run.changed)) return [];
   const added = run.added_lines || [], count = run.added_count ?? added.length;
   const words = !run.changed ? t("Nothing new to add") : count === 1 ? t("Updated · 1 line added")
     : count ? t("Updated · {n} lines added", { n: count }) : t("Updated");
@@ -896,7 +896,7 @@ function invResult(r, s, paint) {
 }
 function invDraft(r, s, paint) {
   const [before, after] = s.rewrite.chars || [0, 0];
-  const line = el("p", { class: "inv-line", role: "status" }, [t("A rewrite is ready · {before} → {after} characters",
+  const line = el("p", { class: "inv-line", role: "status" }, [t("A rewrite lost a quote or a source · {before} → {after} characters",
     { before: before.toLocaleString(uiLocale()), after: after.toLocaleString(uiLocale()) })]);
   if (liveHere()) {
     const accept = el("button", { type: "button", text: t("Replace the page") }), discard = el("button", { type: "button", text: t("Discard") });

@@ -314,10 +314,11 @@ Usage:
                                               The map did not find them: this makes the page, then fills it.
                                                org NAME --domain DOMAIN and project NAME --path DIR too.
   co rem investigate KIND NAME --quick        The same as no option: write or append only.
-  co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material as a draft; the page
-                                               itself does not change until you accept the draft.
+  co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material. It is saved when it keeps
+                                               every quote and source the page had; --undo puts the old page back.
+                                               Otherwise it waits as a draft, and the result names what it lost.
   co rem investigate KIND NAME --accept-rewrite
-                                              Replace the page with its waiting draft (refused if the page
+                                              Replace the page with its waiting draft anyway (refused if the page
                                                changed after the draft was made).
   co rem investigate KIND NAME --discard-rewrite
                                               Delete the waiting draft.
@@ -381,8 +382,8 @@ Options:
                  questions about the page and add new insights; seven model turns
   --deepen       People, orgs or projects PAGE, or all: leads, then insights; no writing or
                  appending first. Used alone, or with --limit N after all
-  --rewrite      People, orgs or projects PAGE: a whole-page rewrite, kept as a draft
-                 for --accept-rewrite or --discard-rewrite
+  --rewrite      People, orgs or projects PAGE: a whole-page rewrite, saved unless it lost
+                 a quote or a source; then --accept-rewrite or --discard-rewrite
   --undo         PAGE only: restore the page from before its last investigation
   --limit N      With CATEGORY: at most N pages this run (default all)
   --workers N    With CATEGORY: concurrent pages (default limits.workers, 16; 1-32;
