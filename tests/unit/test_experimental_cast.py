@@ -190,6 +190,18 @@ def test_stop_kills_nothing_when_the_file_is_no_longer_served(home):
     assert home.killed == []
 
 
+def test_stop_on_another_network_kills_nothing(home, monkeypatch):
+    # The process number may belong to another program by then.
+    answer("play", home.file("clip.mp4"), "--to", ADDRESS)
+
+    def silence(url, **kwargs):
+        raise httpx.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(command.httpx, "head", silence)
+    answer("stop")
+    assert home.killed == []
+
+
 def test_stop_leaves_somebody_elses_film_alone_unless_forced(home):
     answer("page", "http://192.168.1.20:8000/", "--to", ADDRESS)
     home.now = on_screen("Family film", session="theirs")

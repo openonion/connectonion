@@ -136,7 +136,7 @@ def _end_serving(record: dict) -> None:
     """End catt if it still hands out the file. Its address answering proves that the process is still ours."""
     try:
         httpx.head(record["content"], timeout=5, trust_env=False)
-    except httpx.ConnectError:
+    except (httpx.ConnectError, httpx.ConnectTimeout):  # ended, or this computer is on another network now
         return
     except httpx.HTTPError:
         pass
