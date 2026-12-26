@@ -11,3 +11,7 @@ Each new tile follows the existing pattern: an 88x88 file in `assets/logos/`, th
 The wall now has 102 tiles. It will fall behind again unless adding the tile is part of adding the connection.
 
 Then someone looked for LinkedIn, Reddit, Bluesky and Mastodon on that wall and could not find them. All four were there, in the seventh group of ten. A visitor scans the top for a name they know and stops. So the groups stayed, and the order changed: mail, chat and social come first, the pieces that are ours alone come last, and inside each group the names most people know lead.
+
+### December 26
+
+The feature request now asks whether the command connects a new app, service or device. If it does, the pull request checklist asks the contributor to add the tile and its README link with the command. A reviewer can open the link and check that the guide describes what the command actually does.
