@@ -190,6 +190,7 @@ def test_an_order_previews_the_trip_the_car_and_the_price_and_calls_nobody(price
     assert not priced.calls
     assert shown["body"]["from"]["name"] == "北京南站" and shown["body"]["to"]["name"] == "首都机场T3航站楼"
     assert shown["body"]["cars"] == [CARS[0]] and shown["body"]["priced_at"].endswith("+08:00")
+    assert "said yes to this ride" in shown["note"]
     assert "real driver right away" in shown["note"] and "--yes" in shown["next"]
 
 
@@ -212,6 +213,11 @@ def test_an_order_without_an_answer_is_not_sent_twice(priced):
     priced.answers["taxi_create_order"] = "dropped"
     assert "a car may be coming" in failure("order", "TRACE1", "--car", "快车", "--yes")
     assert tools(priced) == ["taxi_create_order"]
+    priced.answers["taxi_create_order"] = PLACED
+    assert "already sent as an order" in failure("order", "TRACE1", "--car", "快车", "--yes")
+    assert tools(priced) == ["taxi_create_order"]
+    run("price", "北京南站", "首都机场T3", "--city", "北京")  # a new price of the trip may be ordered
+    run("order", "TRACE1", "--car", "快车", "--yes")
 
 
 def test_an_account_without_password_free_payment_is_told_so_and_offered_the_app(priced):

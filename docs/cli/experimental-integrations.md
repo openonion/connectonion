@@ -281,7 +281,8 @@ co didi link <estimate-id>                            # or: open the same trip i
 - **Cars:** `--car` takes the name or the number from `price`, and repeats: `--car 快车 --car 特惠快车` takes whichever comes first.
 - **Estimates:** the price is an estimate, and it expires. Then `order` says to price the trip again. The last 20 are kept in `~/.co/didi-estimates.json`, readable only by you, so `order` can show the trip it is about to call.
 - **Cancelling:** after a driver accepts, Didi may charge a fee. `cancel --yes` asks Didi first: a free ride is cancelled at once, and one with a fee is left alone until you add `--accept-fee`.
-- **No answer:** if Didi does not answer an order, a car may still be coming. `co didi status` without a number reads the unfinished orders. Look there before ordering again.
+- **Didi's rule on ordering:** its [tool docs](https://mcp.didichuxing.com/api) want the user to have seen the car and the price and clearly said yes before each order, and forbid ordering automatically. The preview says so too.
+- **No answer:** if Didi does not answer an order, a car may still be coming. `co didi status` without a number reads the unfinished orders. Look there before ordering again. Each estimate is sent as an order once: a repeat is refused, and a new `price` allows a new order.
 - **Not covered:** rides booked for later, and finished rides, which are in the Didi app.
 
 [Didi's tool docs](https://mcp.didichuxing.com/api) (Chinese).

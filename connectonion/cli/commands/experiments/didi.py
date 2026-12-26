@@ -258,7 +258,8 @@ def didi_order(
     car: Optional[list[str]] = typer.Option(None, help="productName or productCategory from price, such as 快车 or 1; "
                                                        "repeat to take whichever comes first"),
     phone: Optional[str] = typer.Option(None, help="Phone number of the person calling, if not the account's own"),
-    yes: bool = typer.Option(False, help="Call the car; otherwise preview"),
+    yes: bool = typer.Option(False, help="Call the car, once the user has said yes to this car and price, as Didi's rules "
+                             "ask; otherwise preview"),
 ):
     """Sends a real driver to the pickup only with --yes; otherwise previews the trip, the car and its estimated price."""
     ride = _estimate(estimate)
@@ -267,12 +268,20 @@ def didi_order(
             **({"phone": phone} if phone else {})}
     if not mutation(yes, "Call a Didi", body, {"estimate": estimate},
                     note="Nobody is called yet. --yes sends a real driver right away, and Didi charges the key's account "
-                         "without asking again (免密支付). The price is an estimate. co didi cancel stops it; after a "
+                         "without asking again (免密支付). Didi's rules want its user to have seen the car and the price "
+                         "and said yes to this ride first. The price is an estimate. co didi cancel stops it; after a "
                          "driver accepts, that may cost a fee."):
         return
+    if ride.get("ordered_at"):
+        raise ExperimentError(f"This estimate was already sent as an order at {ride['ordered_at']}, so a second one could "
+                              "be a second car. Look first: co didi status. If no car is coming, price the trip again. "
+                              "Next: co didi status")
     sent = {"estimate_trace_id": estimate, "product_category": ",".join(str(one["productCategory"]) for one in cars),
             **({"caller_car_phone": phone} if phone else {})}
     with Didi() as didi:
+        path, saved = _estimates()  # noted before it is sent: a run that is cut off here may have called a car
+        saved[estimate] = {**ride, "ordered_at": datetime.now(CHINA).isoformat(timespec="seconds")}
+        _save_token_cache(path, saved)
         try:
             placed = didi.call("taxi_create_order", sent, unsure="Didi did not answer the order, so a car may be coming "
                                "or not. Look before ordering again. Next: co didi status")
