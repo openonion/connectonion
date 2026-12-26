@@ -339,15 +339,47 @@ Lists take `-n` and `--page`. Nothing here merges or closes. A private certifica
 
 ### ga4
 
-Uses Google Application Default Credentials with `analytics.readonly`, as `co gsc` does with its own scope. This replaces your saved default login, so ask for both scopes at once:
+`properties`, `report PROPERTY_ID --metrics sessions,totalUsers --dimensions date`, `pages PROPERTY_ID`, `sources PROPERTY_ID`, with `--since` and `--until`. The default range is the last 28 full days. Read-only.
+
+#### Sign in once for GA4 and Search Console
+
+```sh
+co ga4 login --input-file ~/Downloads/client_secret.json
+```
+
+It opens Google in your browser, asks for `analytics.readonly` and `webmasters.readonly` and nothing else, and saves the login in `co`'s encrypted store. gcloud is not needed, and its default login stays as it was. Before the first time, in a [Google Cloud project](https://console.cloud.google.com/) of your own:
+
+1. Enable the Google Analytics Data API, the Google Analytics Admin API and the Search Console API.
+2. Set up the consent screen, then set its publishing status to "In production" (or its user type to Internal in a Google Workspace). While it is in "Testing", Google [ends every login after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration), so a weekly report stops after the first one. For an app only you use, Google shows a warning page that it has not checked the app.
+3. Create an OAuth client of the type Desktop app and download its JSON file. The file is needed only for this command.
+
+The browser must run on the same computer. To take the login back, delete `~/.co/keys/secrets/google_reports_login.enc` and remove the app at https://myaccount.google.com/permissions.
+
+The older way still works, and a file named in `GOOGLE_APPLICATION_CREDENTIALS` goes before the saved login. It replaces your saved default login, so ask for both scopes at once:
 
 ```sh
 gcloud auth application-default login --scopes=https://www.googleapis.com/auth/analytics.readonly,https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform
 ```
 
-The Google Analytics Admin API and Data API must be enabled in the project that login bills. `properties`, `report PROPERTY_ID --metrics sessions,totalUsers --dimensions date`, `pages PROPERTY_ID`, `sources PROPERTY_ID`, with `--since` and `--until`. The default range is the last 28 full days. Read-only.
+gcloud now warns that `analytics.readonly` will soon be blocked here unless you add your own client with `--client-id-file`.
 
-[GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1).
+#### What happened this week
+
+```sh
+co ga4 pages PROPERTY_ID --with-search https://example.com/ --week last
+co ga4 pages PROPERTY_ID --with-search sc-domain:example.com --week 2026-12-09
+```
+
+One line for each page, with views from Analytics and clicks and impressions from Google Search, for one Monday-to-Sunday week and the week before. The site is a property from `co gsc sites`.
+
+- **Matching.** Search Console writes a whole address and Analytics a host and a path. `www.`, the last `/`, `%`-codes, the query (`?ref=a`) and http or https make no difference. Pages that differ only in the query are added together.
+- **up and down** appear only when the two weeks differ by more than twice the square root of their sum, which is about what chance does. Otherwise it is `no clear change`, and below 20 in both weeks together `too little to say`. About one unchanged page in 23 still gets an `up` or `down`.
+- **Unfinished search days.** Google finishes counting search clicks two or three days later. `co` asks which days are finished and compares the same number of days in both weeks; `search_dates` says which.
+- `cannot_know` lists what is missing from the numbers, such as sampling. The two services also count days in different time zones.
+
+The `site-week` skill turns this into one short answer with a page to improve and a page to write. `co init` links it to your coding agents; ask how the site did this week. For a hosted agent, run `co skills discover` and `co skills copy site-week --to-project`, then add the entry at the end of the skill to `.co/schedule.yaml`.
+
+[GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1), [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query), [OAuth for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app). Issue #4384.
 
 ## More work tools
 
