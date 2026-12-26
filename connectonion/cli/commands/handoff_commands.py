@@ -589,7 +589,7 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
     if not result.get("success"):
         _fail(f"Not sent: {result.get('error')}", f"co handoff send {bundle['to']} --draft {bundle['id']} --yes")
     record = {"id": bundle["id"], "to": bundle["to"], "from": result.get("from"), "subject": mail["subject"],
-              "message_id": result.get("message_id"), "content_hash": bundle["content_hash"],
+              "title": bundle["title"], "message_id": result.get("message_id"), "content_hash": bundle["content_hash"],
               "secret": secret, "sent_at": sent_at, "keep_names": keep_names,
               "inbox": True, "via": result.get("via", "mail"), "in_their_inbox": result.get("inbox", False),
               "key": sealing.key_text(key), "page": transport.viewer_url(drop, key)}
@@ -649,7 +649,8 @@ def handle_status(handoff_id: str, wait: bool = False, verbose: bool = False, ti
     if sent.exists():
         record = json.loads(sent.read_text(encoding="utf-8"))
         (_task_status if record.get("task") else _sender_status)(record, mails, verbose)
-        sent.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")   # what was answered
+        if "secret" in record:
+            replies.remember(record, "accepted")   # what was answered is saved as it goes out
     _shown_file(handoff_id).write_text(json.dumps(sorted(map(_key, replies.received(handoff_id, mails)))) + "\n")
 
 
@@ -802,7 +803,8 @@ def _questions(record: dict, state: dict) -> None:
         if key in mine:
             out.print(f"  You answered, {mine[key]['at']}: {mine[key]['text']}", markup=False)
         elif key in record.get("waiting", []):
-            out.print("  Waiting on you: they have the session copy and say the answer is not in it.", markup=False)
+            why = "they have the session copy and say the answer is not in it" if record.get("session") else "no session went with it"
+            out.print(f"  Waiting on you: {why}.", markup=False)
         elif key in record.get("answered", []):
             out.print(f"  Answered automatically: {_how_answered(record, q)}", markup=False)
 
@@ -1166,7 +1168,7 @@ def handle_answer(handoff_id: str, text: str) -> None:
     if not result.get("success"):
         _fail(f"Not delivered: {result.get('error')}", f'co handoff answer {handoff_id} "<your answer>"')
     record.setdefault("mine", []).append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "text": text})
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    replies.remember(record, "mine")
     out.print(style.ok(f"Answered {who['mailbox']} about {handoff_id}."))
     _next(f"co handoff status {handoff_id}")
 
