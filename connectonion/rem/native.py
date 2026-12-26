@@ -1178,7 +1178,7 @@ def _submission_output(task):
             raise RemError("Output must be a regular file within the one-megabyte limit")
         output["result"] = json.dumps({key: path.read_text(encoding="utf-8") if path.is_file() else ""
                                        for key, path in files.items()}, ensure_ascii=False)
-    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag", "policy"):
+    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag", "policy", "answers"):
         if not candidate.is_file():
             raise RemError(f"Write the output file: {candidate}")
         output["result"] = (json.dumps(read_json(candidate, None), ensure_ascii=False) if candidate.suffix == ".json"
@@ -1643,7 +1643,7 @@ def _offer_review(root, task):
 
 
 def _source_view(root, task, *, handler):
-    if handler in ("extract", "translate", "sessions", "draft", "tag", "policy"):
+    if handler in ("extract", "translate", "sessions", "draft", "tag", "policy", "answers"):
         return None
     from .reader_model import _source_ids, cited_context, later_in_threads
     items = [*task.get("items", []), *task.get("prior_items", [])]

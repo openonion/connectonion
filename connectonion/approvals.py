@@ -12,6 +12,7 @@ asked about, so this file is how the owner finds out what was done. It is the
 safety net, which is why nothing here can edit or remove a line.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -68,6 +69,11 @@ def append(co_dir: Path, entry: dict) -> None:
         os.write(fd, line.encode("utf-8"))
     finally:
         os.close(fd)
+
+
+def choice_id(options) -> str:
+    """Distinguish choices without recording their potentially private labels."""
+    return hashlib.sha256(json.dumps(options, ensure_ascii=False).encode()).hexdigest()
 
 
 def short(args) -> str | None:

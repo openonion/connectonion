@@ -7,6 +7,8 @@ without the conversation it answered.
 """
 import base64
 import email
+from email.header import decode_header, make_header
+from email.utils import getaddresses
 from unittest.mock import MagicMock
 
 import pytest
@@ -53,6 +55,11 @@ def _decoded(body):
 def _sent(service):
     body = service.users().messages().send.call_args.kwargs["body"]
     return _decoded(body), body
+
+
+def _people(header):
+    """Split as a mail server does, on the raw header, and only then decode the names."""
+    return [(str(make_header(decode_header(name))), address) for name, address in getaddresses([header])]
 
 
 def _files(message):
@@ -163,3 +170,21 @@ def test_a_file_outside_the_project_is_refused_before_anything_is_sent(tmp_path)
     finally:
         outside.unlink()
     service.users().messages().send.assert_not_called()
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_a_reply_encodes_the_name_and_leaves_the_address_readable(tmp_path, draft):
+    gmail, service = _gmail(tmp_path, [
+        ("From", "张三 <zhang@example.cn>"), ("Subject", "报价"), ("Message-ID", "<q@example.cn>")])
+
+    gmail.reply("M1", "收到", cc='"李, 四" <li@example.cn>, José <jose@example.com>, plain@example.com',
+                bcc="王五 <wang@example.cn>", draft=draft)
+
+    if draft:
+        message = _decoded(service.users().drafts().create.call_args.kwargs["body"]["message"])
+    else:
+        message, _ = _sent(service)
+    assert _people(message["To"]) == [("张三", "zhang@example.cn")]
+    assert _people(message["Cc"]) == [
+        ("李, 四", "li@example.cn"), ("José", "jose@example.com"), ("", "plain@example.com")]
+    assert _people(message["Bcc"]) == [("王五", "wang@example.cn")]
