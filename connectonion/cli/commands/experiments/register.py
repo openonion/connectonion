@@ -28,6 +28,7 @@ from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
+from .warnings import warnings_app
 from .wecom import wecom_app
 from .zapier import zapier_app
 
@@ -78,6 +79,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "warnings": warnings_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
