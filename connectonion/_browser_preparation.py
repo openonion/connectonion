@@ -24,7 +24,7 @@ current = ContextVar("browser_preparation", default=None)
 @contextmanager
 def measure(mode):
     clock = current.get()
-    if mode != "onion" or clock is None:
+    if mode == "system" or clock is None:
         yield
         return
     clock.started = time.monotonic()
