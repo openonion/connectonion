@@ -6,6 +6,8 @@ LLM-Note:
   Integration: exposes TokenUsage, MODEL_PRICING, MODEL_CONTEXT_LIMITS, calculate_cost(), get_context_limit(), is_estimated_price(), FREE_MANAGED_MODELS and PAID_MANAGED_MODELS (read by exceptions.py for PaidModelRequiredError and by project_cmd_lib.py for what `co auth` prints)
 """
 
+from datetime import date
+
 from pydantic import BaseModel
 
 
@@ -353,6 +355,45 @@ def get_context_limit(model: str) -> int:
             return MODEL_CONTEXT_LIMITS[known_model]
 
     return DEFAULT_CONTEXT_LIMIT
+
+
+
+GEMINI_4_CACHE_WRITE_EFFECTIVE_DATE = date(2027, 1, 12)
+
+
+def calculate_gemini4_cost(
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int | None,
+    input_rate: float,
+    output_rate: float,
+    billing_date: date,
+) -> float | None:
+    """Preview provider cost; input includes disjoint cache reads and writes.
+
+    Rates are USD per million tokens for the applicable service tier.
+    The caller supplies the provider billing date. This helper is deliberately
+    not wired into live billing until the metadata and cutoff are verified.
+    """
+    if min(input_tokens, output_tokens, cache_read_tokens) < 0:
+        raise ValueError("Negative token count")
+    if cache_read_tokens > input_tokens:
+        raise ValueError("Invalid cache read count")
+    writes = cache_write_tokens or 0
+    if writes < 0 or cache_read_tokens + writes > input_tokens:
+        raise ValueError("Invalid cache write count")
+    paid_writes = billing_date >= GEMINI_4_CACHE_WRITE_EFFECTIVE_DATE
+    if paid_writes and cache_write_tokens is None:
+        return None
+    ordinary = input_tokens - cache_read_tokens - writes
+    return (
+        ordinary * input_rate
+        + cache_read_tokens * input_rate * 0.05
+        + writes * input_rate * (1.25 if paid_writes else 1.0)
+        + output_tokens * output_rate
+    ) / 1_000_000
 
 
 def calculate_cost(
