@@ -36,8 +36,9 @@ nod_app = typer.Typer(
     no_args_is_help=True,
     help="Experimental: ask your user a yes or no question in their AirPods, and they answer with a nod or a shake of "
          f"the head. Problems? Write to {CONTACT} or open {ISSUES}. Setup: a Mac with macOS 14 or later, AirPods with "
-         "head tracking (Pro, Max, or 3rd generation and later) connected to it, and co nod setup once; macOS asks once "
-         "to allow motion. Head movement is not saved or sent anywhere.",
+         "head tracking (Pro, Max, or 3rd generation and later) connected to it, and co nod setup once, which builds a "
+         "small Mac app with Apple's free Command Line Tools (xcode-select --install); macOS asks once to allow motion. "
+         "Head movement is not saved or sent anywhere.",
     short_help="Experimental: ask a yes or no question in the user's AirPods; they nod or shake their head.",
     epilog='Example: co nod ask "Send this email to Maya?"',
 )
