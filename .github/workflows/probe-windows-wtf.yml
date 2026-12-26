@@ -5,9 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  paid-path:
+  timing:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     defaults: {run: {shell: bash}}
     env: {PYTHONIOENCODING: utf-8}
     steps:
@@ -15,47 +15,12 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: {python-version: "3.12"}
       - run: |
-          pip install -q uv && uv pip install -q --system . "onionwright==0.0.19"
+          pip install -q uv && uv pip install -q --system "onionwright==0.0.19" patchright
           python -m patchright install chromium --no-shell > /dev/null
           cd probe && gcc -municode -O1 wrapper.c -o plain.exe 2>/dev/null
-          CH=$(ls -d "$LOCALAPPDATA"/ms-playwright/chromium-*/chrome-win* | head -1); ls "$CH" | head -5
+          CH=$(ls -d "$LOCALAPPDATA"/ms-playwright/chromium-*/chrome-win* | head -1)
           python package.py "$RUNNER_TEMP/pkg" plain.exe "$CH" . ; ls -la "$RUNNER_TEMP/pkg"
-      - name: A home folder with a Chinese name and a space, an agent key, and the loopback service
-        run: |
-          python - <<'P'
-          import os, pathlib
-          home = pathlib.Path(r"C:\Users\runneradmin") / "张 三"; home.mkdir()
-          os.environ["USERPROFILE"] = str(home)
-          from connectonion import address
-          a = address.generate(); address.save(a, home / ".co")
-          from onionwright.windows_runtime import private_path
-          private_path(home / ".co/keys/agent.key"); print("the driver accepts the key co wrote")
-          pathlib.Path("t.html").write_text("<meta charset=utf-8><title>你好 WTF</title><h1>中文页面 🚀</h1><input id=q>", encoding="utf-8")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
-              f.write(f"USERPROFILE={home}\nFAKE_ACCOUNT={a['address']}\nOPENONION_API_KEY=not-a-real-key\nHELPER_PYTHON={os.sys.executable}\n")
-          P
-      - name: As released (onionwright 0.0.19)
-        continue-on-error: true
-        run: &try |
-          unset CI
-          CORE=$(ls -d "$LOCALAPPDATA"/ms-playwright/chromium-*/chrome-win*/chrome.exe | head -1); export CORE=$(cygpath -w "$CORE")
-          python probe/paid_server.py "$RUNNER_TEMP/pkg" ${PORT:-8791} & S=$!
-          sleep 3; python probe/patch_driver.py ${PORT:-8791} $FIX
-          U="file:///$(cygpath -m "$PWD")/t.html"
-          set +e
-          co browser tab open w --who ci --for "try"
-          time co browser -t w go_to "$U"
-          co browser status | head -8
-          co browser -t w get_text
-          co browser -t w take_screenshot shot.png | head -2
-          co browser close
-          echo "service saw: $(curl -s http://127.0.0.1:${PORT:-8791}/log)"
-          tail -25 "$USERPROFILE/.co/logs/"*rowser* 2>/dev/null | cut -c1-400
-          kill $S; true
-      - name: With the driver starting Chromium itself
-        continue-on-error: true
-        env: {FIX: fix, PORT: "8792"}
-        run: *try
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: shot, path: "**/shot*.png", if-no-files-found: ignore}
+          FAKE_ACCOUNT=0x00 python paid_server.py "$RUNNER_TEMP/pkg" 8791 & sleep 2; python patch_driver.py 8791
+          python timing.py
+          python -c "import os,pathlib; p=pathlib.Path('k'); p.write_bytes(b'a'*10+b'\x1a'+b'\r\n'+b'b'*19); f=os.open(p,os.O_RDONLY); print('as opened today', len(os.read(f,33))); f=os.open(p,os.O_RDONLY|os.O_BINARY); print('opened as bytes', len(os.read(f,33)))"
+          powershell -NoProfile -c "Get-MpComputerStatus | Select RealTimeProtectionEnabled"
