@@ -69,6 +69,18 @@ def test_verify_tells_a_backup_from_a_shared_copy_and_a_different_file(tmp_path)
     assert drive.verify([str(clip)])[0]["status"] == "shared_copy"
 
 
+def test_verify_counts_a_file_in_the_shared_drive_folder_it_was_asked_about(tmp_path):
+    """Drive sends no ownedByMe for a shared drive, where nobody owns a file."""
+    film = tmp_path / "film.mp4"
+    film.write_bytes(b"footage")
+    there = file_resource(id="s", name="film.mp4", size="7", md5Checksum=hashlib.md5(b"footage").hexdigest(),
+                          driveId="team")
+    with patch.dict(os.environ, ENV, clear=False):
+        drive = drive_with_service(listing({"files": [there]}, {"files": [there]}))
+    assert drive.verify([str(film)], folder="Folder_1")[0]["status"] == "on_drive"
+    assert drive.verify([str(film)])[0]["status"] == "shared_copy"
+
+
 def test_share_grants_one_person_and_can_skip_the_email():
     service = MagicMock()
     service.permissions.return_value.create.return_value.execute.return_value = {
