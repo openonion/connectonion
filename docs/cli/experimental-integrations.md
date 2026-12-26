@@ -261,6 +261,31 @@ Baidu's own coordinates are BD-09. Every request here asks for GCJ-02 instead, s
 
 [Places](https://lbs.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2Fuse), [transit](https://lbs.baidu.com/docs/webapi?title=directionlite%2Fguide%2Fwebservice-lwrouteplanapi%2Ftransit), [weather](https://lbs.baidu.com/docs/webapi?title=weatherinquiry%2Fweather%2Fbase). Report problems to aaron@openonion.ai.
 
+### didi
+
+滴滴出行, for mainland China: price a ride, call the car, follow the driver, cancel (#4238). It talks to Didi's own MCP server, so there is nothing of Didi's to install.
+
+Setup: open [mcp.didichuxing.com/claw](https://mcp.didichuxing.com/claw), scan the code with the Didi app to get a key, then run `co env set DIDI_MCP_KEY <key> --secret`. The key can call cars on your account, so keep it private. `co` never prints it, or the server address that carries it.
+
+```bash
+co didi price 北京南站 首都机场T3航站楼 --city 北京     # every kind of car with its price; prints estimate_id
+co didi order <estimate-id> --car 快车                # preview: pickup, destination, car, price
+co didi order <estimate-id> --car 快车 --yes          # a real driver sets off
+co didi status <order-id>                             # state, driver, plate, minutes away, where the car is
+co didi cancel <order-id> --yes                       # stops and says so if Didi charges a fee
+co didi link <estimate-id>                            # or: open the same trip in the Didi app and call it there
+```
+
+- **Paying:** Didi [takes orders only from an account with password-free payment (免密支付)](https://github.com/didi/didi-ride-skill/blob/main/references/error_handling.md) switched on for its MCP service, which Didi reviews first. After that a ride is charged to the account with no further step. Without it `price` works, `order --yes` says what is missing, and `link` hands the trip to a person in the Didi app.
+- **Which place:** `from` and `to` show what each name was taken to mean, and `other_places` lists the runners-up. To choose one, write it as `name@latitude,longitude`, such as `望京SOHO@39.9959,116.4811`. Locations from [`co amap place`](#amap) fit as they are. A raw GPS position is a few hundred metres off a Chinese map.
+- **Cars:** `--car` takes the name or the number from `price`, and repeats: `--car 快车 --car 特惠快车` takes whichever comes first.
+- **Estimates:** the price is an estimate, and it expires. Then `order` says to price the trip again. The last 20 are kept in `~/.co/didi-estimates.json`, readable only by you, so `order` can show the trip it is about to call.
+- **Cancelling:** after a driver accepts, Didi may charge a fee. `cancel --yes` asks Didi first: a free ride is cancelled at once, and one with a fee is left alone until you add `--accept-fee`.
+- **No answer:** if Didi does not answer an order, a car may still be coming. `co didi status` without a number reads the unfinished orders. Look there before ordering again.
+- **Not covered:** rides booked for later, and finished rides, which are in the Didi app.
+
+[Didi's tool docs](https://mcp.didichuxing.com/api) (Chinese).
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).
