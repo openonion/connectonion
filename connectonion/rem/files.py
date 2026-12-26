@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import re
@@ -56,7 +57,7 @@ CONTACT_LABELS = ALIAS_LABELS + EMAIL_LABELS + (
     "location:", "time zone:", "links:", "how we know them:", "first contact:", "last contact:",
     "电话:", "电话：", "公司:", "公司：")
 
-CATEGORIES = ("people", "orgs", "devices", "projects", "skills", "knowledge", "keys", "opportunities",
+CATEGORIES = ("people", "orgs", "devices", "agents", "bots", "projects", "skills", "knowledge", "keys", "opportunities",
               "decisions", "principles", "works", "agenda", "sessions", "notes", "logs")
 MAX_NOTE_BYTES = 1_000_000
 # The map's default window. 90 days left out people the owner works with every
@@ -89,6 +90,17 @@ def notebook_path(relative: str) -> bool:
     return _relative_form(relative) and not _hidden(relative)
 
 
+def record_path_error(record: str) -> str | None:
+    """Check the logical page name without opening the notebook."""
+    path = PurePosixPath(record)
+    parts = path.parts
+    if len(parts) < 2 or parts[0] not in CATEGORIES or path.suffix != ".md":
+        return "expected a Markdown record inside a co rem category"
+    if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
+        return "skill notes belong in skills/catalog or skills/candidates"
+    return None
+
+
 def safe_path(root: Path, relative: str) -> Path:
     """Reject traversal and links instead of following them into another store."""
     if not _relative_form(relative):
@@ -103,17 +115,42 @@ def safe_path(root: Path, relative: str) -> Path:
     return path
 
 
-def atomic_write(path: Path, text: str) -> None:
+def _newlines_read(text: str) -> str:
+    """As a text-mode reader gives it: every line ending is one newline."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _page_newlines(previous: str, content: str) -> str:
+    """A text-mode reader normalizes CRLF. Keep original line endings on surviving rows."""
+    if "\r" not in previous or "\r" in content:
+        return content
+    if previous.count("\n") == previous.count("\r\n") == previous.count("\r"):
+        return content.replace("\n", "\r\n")
+    from difflib import SequenceMatcher
+    old, new = previous.splitlines(keepends=True), content.splitlines(keepends=True)
+    matches = SequenceMatcher(None, [row.rstrip("\r\n") for row in old],
+                              [row.rstrip("\r\n") for row in new], autojunk=False)
+    for a, b, size in matches.get_matching_blocks():
+        for offset in range(size):
+            prior = old[a + offset]
+            if prior.endswith(("\n", "\r")):
+                new[b + offset] = prior
+    return "".join(new)
+
+
+def atomic_write(path: Path, text: str, *, newline: str | None = None, mode: int = 0o600) -> None:
     """Replace one file, not the notebook; this is not a snapshot/version store."""
     if path.is_symlink():
         raise RemError("Refusing to replace a symlink")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, name = tempfile.mkstemp(prefix=".rem-", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as output:
             output.write(text)
             output.flush()
             os.fsync(output.fileno())
+        if mode != 0o600:  # what mkstemp gives
+            os.chmod(name, mode)
         os.replace(name, path)
     finally:
         if os.path.exists(name):
@@ -126,7 +163,7 @@ def atomic_write(path: Path, text: str) -> None:
 # Notebook.delete touch it; the lock's own files, rewritten or created by every
 # Host minute tick, are bookkeeping and do not (nor does the reader's full walk).
 CHANGED = "reader-changed"
-QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED}
+QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED, "status-card.json"}
 
 
 def _changed(path: Path) -> None:
@@ -293,11 +330,13 @@ def _native_waiter(root: Path, waited_for: dict, *, scheduled=False):
 
 
 @contextmanager
-def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_native=False, scheduled=False):
+def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_native=False, scheduled=False,
+                     bring_in=True):
     """One OS-owned lock for every write path; process death releases it.
 
     `wait` bounds thread and file waits together. Manual next waits only for
     another next/submit; scheduled next waits for any maintenance holder.
+    `bring_in=False` leaves the pages to the caller, who has to put a lost notebook.db back first.
     """
     deadline = time.monotonic() + wait
     waited_for = {}
@@ -307,6 +346,8 @@ def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_na
     try:
         with _file_lock(root, max(0, deadline - time.monotonic()), operation=operation, on_busy=on_busy,
                         scheduled=scheduled):
+            if bring_in:
+                page_store.bring_in(root)
             yield waited_for
     finally:
         _THREADS.release()
@@ -436,13 +477,11 @@ class Notebook:
             # repr, because this is the one place the path has not yet been checked for control characters.
             raise RemError(f"{record!r}: {error}") from error
         parts = PurePosixPath(record).parts
-        if parts[0] not in CATEGORIES or len(parts) < 2 or path.suffix != ".md":
-            raise RemError(f"{record}: expected a Markdown record inside a co rem category")
+        if error_message := record_path_error(record):
+            raise RemError(f"{record}: {error_message}")
         if writing and (path.name.lower() in ("agents.md", "skill.md", "claude.md")
                         or parts[:2] == ("skills", "approved")):
             raise RemError("Runtime instructions and approved Skills are not writable notebook targets")
-        if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
-            raise RemError(f"{record}: skill notes belong in skills/catalog or skills/candidates")
         if path.is_file() and path.stat().st_nlink != 1:
             raise RemError(f"{record}: hardlinked files are not supported notebook content")
         return path
@@ -457,39 +496,54 @@ class Notebook:
         reads = cache.setdefault("_notebook_reads", {}) if cache is not None else None
         result = []
         for name in (category,) if category else CATEGORIES:
-            directory = safe_path(self.root, name)
-            for path in sorted(directory.rglob("*.md")):
-                record = path.relative_to(self.root).as_posix()
-                # Not pages: Finder's `._x.md` AppleDouble files, Emacs `.#x.md` lock
-                # links, an editor's hidden settings folder. Each one used to make
-                # every command refuse the whole notebook as a "hidden path".
-                if any(part.startswith(".") for part in PurePosixPath(record).parts):
-                    continue
-                # A page no command can use is left out by name rather than failing
-                # every command; asking for that one page still refuses it (read()).
-                try:
-                    self.path(record)  # symlinks, hardlinks, a note outside its category's shape
-                    if not path.is_file():
-                        continue
-                    if path.stat().st_size > MAX_NOTE_BYTES:
-                        _warn_skipped(record, "it is larger than 1 MB, the page limit; split or trim it to include it")
-                        continue
-                    if reads is not None and record in reads:
-                        text = reads[record]
-                    else:
-                        text = path.read_bytes().decode("utf-8")
-                        if reads is not None:
-                            reads[record] = text
-                except UnicodeDecodeError:
-                    _warn_skipped(record, "it is not UTF-8 text; re-save it as UTF-8 to include it")
-                    continue
-                except RemError as error:
-                    _warn_skipped(record, str(error).removeprefix(f"{record!r}: ").removeprefix(f"{record}: ").removeprefix(f"{record} "))
-                    continue
-                result.append(record)
+            if not page_store.stored(self.root, name):
+                result += [record for record, _ in self.files(name, reads)]
+            elif reads is None:
+                result += page_store.records(self.root, name)
+            else:
+                bodies = page_store.bodies(self.root, name)
+                reads.update({record: _newlines_read(text) for record, text in bodies.items() if record not in reads})
+                result += bodies
         if cache is not None:
             cache.setdefault("_notebook_lists", {})[category] = tuple(result)
         return result
+
+    def files(self, category: str, reads: dict | None = None, *, only=None):
+        """(page, text) for each page file in a category's folder, or for `only` those files, leaving out by name
+        what cannot be a page."""
+        directory = safe_path(self.root, category)
+        for path in sorted(directory.rglob("*.md") if only is None else only):
+            record = path.relative_to(self.root).as_posix()
+            # Not pages: Finder's `._x.md` AppleDouble files, Emacs `.#x.md` lock
+            # links, an editor's hidden settings folder. Each one used to make
+            # every command refuse the whole notebook as a "hidden path".
+            if any(part.startswith(".") for part in PurePosixPath(record).parts):
+                continue
+            # A counterpart's policy file sits beside its page and is not a page (#3542).
+            if record.endswith(".policy.md"):
+                continue
+            # A page no command can use is left out by name rather than failing
+            # every command; asking for that one page still refuses it (read()).
+            try:
+                self.path(record)  # symlinks, hardlinks, a note outside its category's shape
+                if not path.is_file():
+                    continue
+                if path.stat().st_size > MAX_NOTE_BYTES:
+                    _warn_skipped(record, "it is larger than 1 MB, the page limit; split or trim it to include it")
+                    continue
+                if reads is not None and record in reads:
+                    text = reads[record]
+                else:
+                    text = path.read_bytes().decode("utf-8")
+                    if reads is not None:
+                        reads[record] = text
+            except UnicodeDecodeError:
+                _warn_skipped(record, "it is not UTF-8 text; re-save it as UTF-8 to include it")
+                continue
+            except RemError as error:
+                _warn_skipped(record, str(error).removeprefix(f"{record!r}: ").removeprefix(f"{record}: ").removeprefix(f"{record} "))
+                continue
+            yield record, text
 
     PERSON_SECTIONS = ("Who they are", "Why they are here", "Our relationship",
                        "History", "Open threads", "How they communicate",
@@ -514,7 +568,7 @@ class Notebook:
         It also turns the notebook into its own work list: an `Unknown` is not
         a gap in a report, it is the next thing to go and find out.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         # Whatever the enumeration already knew. A correspondent is discovered
         # *by* their address, so leaving `Email: Unknown` on a page the roster
@@ -546,7 +600,7 @@ class Notebook:
         copies: the point of the page is that institutional facts live in one place
         instead of being repeated on every contact's page and drifting.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## Domains"]
         lines += [f"- {domain}" for domain in domains] or ["- Unknown"]
@@ -569,7 +623,7 @@ class Notebook:
 
     def stub_topic(self, record: str, name: str, aliases=(), *, private=False) -> bool:
         """A candidate's identity only; investigation owns its claims and links."""
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}" + (' [personal]' if private else ''), '',
                  '- Also known as: ' + '; '.join(aliases), '']
@@ -593,7 +647,7 @@ class Notebook:
         so the path is the one fact the free stage has, and it goes on the page
         before any model looks at it.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## Facts", *(f"- {label}: Unknown" for label in FIELDS["projects"])]
         for section in ("Insight", *self.PROJECT_SECTIONS):
@@ -610,7 +664,7 @@ class Notebook:
 
     def stub_skill(self, record: str, name: str, source: str, description: str = "", location: str = "") -> bool:
         """Document an installed skill without copying or modifying executable instructions."""
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## What it does",
                  description or "Unknown — description not provided"]
@@ -724,49 +778,104 @@ class Notebook:
                               *(plain(alias) for alias in person["aliases"])}]
 
     def exists(self, record: str) -> bool:
-        return self.path(record).is_file()
+        path = self.path(record)
+        return self.stamp(record) is not None if page_store.stored(self.root, record) else path.is_file()
+
+    def stamp(self, record: str) -> tuple | None:
+        """What changes whenever the page does: when it was last written, in nanoseconds, its size, and for a page
+        that is still a file the file's own identity. None when there is no page."""
+        path = self.path(record)
+        if page_store.stored(self.root, record):
+            return page_store.stamp(self.root, record)
+        info = path.stat() if path.is_file() else None
+        return (info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns) if info else None
 
     def read(self, record: str) -> str:
         cache = self._held_cache()
         if cache is not None and record in cache.get("_notebook_reads", {}):
             return cache["_notebook_reads"][record]
-        path = self.path(record)
-        if not path.is_file():
-            raise RemError(f"Record not found: {record}; list the notebook for current record paths")
-        if path.stat().st_size > MAX_NOTE_BYTES:
-            raise RemError(f"{record} is larger than 1 MB, the page limit; split or trim it to use it")
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError as error:
-            raise RemError(f"{record} is not UTF-8 text; re-save it as UTF-8 to use it") from error
+        text = _newlines_read(self._saved(record))
         if cache is not None:
             cache.setdefault("_notebook_reads", {})[record] = text
         return text
 
-    def write(self, record: str, content: str) -> bool:
-        path = self.path(record, writing=True)
+    def _saved(self, record: str) -> str:
+        """The page exactly as it was saved, line endings included."""
+        path, text = self.path(record), None
+        stored = page_store.stored(self.root, record)
+        if stored:
+            text = page_store.read(self.root, record)
+        if text is None and path.is_file():
+            # In a category that has moved, this is a file REM could not take in: say why.
+            if path.stat().st_size > MAX_NOTE_BYTES:
+                raise RemError(f"{record} is larger than 1 MB, the page limit; split or trim it to use it")
+            try:
+                text = path.read_bytes().decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise RemError(f"{record} is not UTF-8 text; re-save it as UTF-8 to use it") from error
+            if stored:
+                raise RemError(f"{record} is a new file; it becomes a page the next time REM updates (`co rem sync`)")
+        if text is None:
+            raise RemError(f"Record not found: {record}; list the notebook for current record paths")
+        return text
+
+    def digest(self, record: str) -> str | None:
+        """SHA-256 of the page as saved; None when there is none."""
+        return hashlib.sha256(self._saved(record).encode("utf-8")).hexdigest() if self.exists(record) else None
+
+    def write(self, record: str, content: str, *, migrating_privacy=False) -> bool:
+        self.path(record, writing=True)
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_NOTE_BYTES:
             raise RemError("Markdown exceeds the one-megabyte writing limit")
         if KEY_SHAPES.search(content):
             raise RemError("Refusing to write secret-shaped content (a key or token) into a notebook page")
-        previous = self.read(record) if path.exists() else None
+        previous = self.read(record) if self.exists(record) else None
         # A masked knowledge page keeps its number, or is given the next one, here where pages are written (#3385).
         from .masked import numbered
-        content = numbered(self.root, record, content, previous)
+        from .tags import materialise_privacy, migrated
+        if not migrating_privacy:
+            if migrated(self.root):
+                content = materialise_privacy(record, content, defaults=previous is None)
+            content = numbered(self.root, record, content, previous)
         if previous == content:
             return False
-        atomic_write(path, content)
-        self._invalidate_held(record)
+        if previous:
+            from .translate import index_legacy
+            index_legacy(self.root, record, previous)
+            content = _page_newlines(self._saved(record), content)
+        self._save(record, content)
         return True
+
+    def _save(self, record: str, text: str) -> None:
+        if page_store.stored(self.root, record):
+            page_store.write(self.root, record, text)
+        else:
+            atomic_write(self.path(record), text, newline="")
+        self._invalidate_held(record)
 
     def delete(self, record: str) -> bool:
         path = self.path(record, writing=True)
-        if not path.exists():
+        if not self.exists(record):
             return False
-        path.unlink()
-        _changed(path)
+        if page_store.stored(self.root, record):
+            page_store.delete(self.root, record)
+        else:
+            path.unlink()
+            _changed(path)
         self._invalidate_held(record)
         return True
+
+    def archive(self, record: str, target: Path | None = None) -> Path:
+        """Take the page out of the notebook and keep its text under `.state/archived/`; caller holds the lock."""
+        target = target or archive_path(self.root, record, new=True)
+        atomic_write(target, self._saved(record), newline="")
+        self.delete(record)
+        return target
+
+    def move(self, record: str, to: str) -> None:
+        """The same page under another name; the caller has checked that the name is free."""
+        self._save(to, self._saved(record))
+        self.delete(record)
 
     def search(self, query: str, category: str = "") -> list[dict]:
         if not query.strip():
@@ -777,3 +886,7 @@ class Notebook:
                 if query.casefold() in line.casefold():
                     found.append({"record": record, "line": number, "text": line[:500]})
         return found
+
+
+# Last, because the page store is written with the names above.
+from . import page_store  # noqa: E402

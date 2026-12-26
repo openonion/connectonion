@@ -14,15 +14,29 @@ function todayGroups(entries) {
   // A reply you sent, or one held for its 10 minutes, answers the person: they leave Today until Undo.
   // A promise gone stale is asked about at the side, not counted as someone waiting.
   entries = entries.filter(waitingOnYou);
-  // The owner's own rows are re-homed or dropped before the five places are counted, so none is wasted.
-  const home = list => list.map(entry => entry.r.path !== REM.owner ? entry : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
-  const today = home(todayEntries(entries)), shown = new Set(today.slice(0, 5).map(doneKey));
-  const groups = personGroups([...today.slice(0, 5), ...home(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
-  // #3439: demote elapsed-appointment or needs-recheck draft cards below current actionable items.
+  // The owner's own rows are re-homed or dropped, so none is wasted. Every item is a candidate now: the list is
+  // four rows and the rest go in its last row, so a person is never hidden because five entries came first
+  // (owner, 2026-11-29: two rows over «还有 9 件» hid nine items behind two people).
+  const today = homeEntries(todayEntries(entries)), shown = new Set(today.map(doneKey));
+  const groups = personGroups([...today, ...homeEntries(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
+  // #3439: demote elapsed-appointment or needs-recheck cards below current actionable items.
   if (typeof groupNeedsRecheck !== "function") return groups;
   const active = [], demoted = [];
   for (const group of groups) (groupNeedsRecheck(group) ? demoted : active).push(group);
   return [...active, ...demoted];
+}
+// The owner's own rows are re-homed to whoever they name, and dropped when they name nobody (build 3b review).
+function homeEntries(list) {
+  return list.map(entry => entry.r.path !== REM.owner ? entry
+    : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
+}
+// The four lines are an index over everything waiting, not over the due list alone. When the due and morning rows
+// come to fewer than four, the queue's own next rows fill the rest in the same order — so a notebook with nothing
+// due in three days no longer opens on two lines with nine items behind them (owner, 2026-11-29).
+function todayCandidateGroups(groups, entries) {
+  const shown = new Set(groups.flatMap(group => group.entries.map(doneKey)));
+  const fill = homeEntries(rankedEntries(entries).filter(entry => !shown.has(doneKey(entry)) && waitingOnYou(entry)));
+  return fill.length ? personGroups([...groups.flatMap(group => group.entries), ...fill]) : groups;
 }
 // A row on your own page is waiting on whoever it names: the person who asked or is owed. When it
 // names nobody it is your own note, and it is not a person waiting on you (build 3b review).
@@ -80,7 +94,7 @@ function stepAction({ entry, step }, group, cls) {
   if (step === "live") return liveReaderAction(cls);
   if (step === "open") return null;  // the name above already opens the page; opening it does nothing about the item
   const review = step === "send" || step === "recheck";
-  const button = el("button", { type: "button", class: (step === "recheck" ? "btn-line" : cls) + (review ? " review-reply" : ""),
+  const button = el("button", { type: "button", "data-action": "", class: (step === "recheck" ? "btn-line" : cls) + (review ? " review-reply" : ""),
     text: t({ send: "Review the reply to {name}", recheck: "Review the reply to {name}", approve: "Approve", done: "Mark done" }[step], { name }) });
   button.onclick = event => {
     if (review) return openDraft(event.currentTarget.closest(".qcard"));
@@ -91,7 +105,7 @@ function stepAction({ entry, step }, group, cls) {
 }
 // A snapshot cannot draft: the step is named and disabled; the page's one snapshot line says why (D-60).
 function liveReaderAction(cls) {
-  return el("button", { type: "button", class: cls, disabled: "", text: t("Draft in the live reader") });
+  return el("button", { type: "button", class: cls, "data-action": "", disabled: "", text: t("Draft in the live reader") });
 }
 // "Not done yet": REM decided the item looks handled by your reply; you say it is not. Kept on this device,
 // it stays in Today and on the People list until it is marked done.
@@ -126,16 +140,14 @@ function closeEntries(node, entries, state = "done", extra = null, until = null)
 // with rows left stays where it is, its next row moving up.
 function leadAfter(card, gone) {
   if (!card) return;
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")], at = cards.indexOf(card);
-  const empties = card.querySelectorAll(".qitem").length <= gone;
-  todayLead = empties && cards.length > 1 ? cards[(at + 1) % cards.length].dataset.path : card.dataset.path;
+  if (card.querySelectorAll(".qitem").length <= gone) todayOpen = null;  // the item left with its last row: the list is in front
 }
 // The card's head: the name (→ their page), their organisation as a chip, and the fuse: days overdue in red,
 // or how long it has waited. Skip to the next card appears on hover (S), and on a card of several rows so
 // does the tick that marks all of them done at once (E). A card of one row has no tick: it would only repeat that
 // row's own Mark done (one control per row, owner 2026-11-11); E still closes it. In a snapshot it is disabled.
 // tick: false where another control on the card already closes every row (personCard says when).
-function cardHead(group, late, skippable, tick = group.entries.length > 1, pos = null) {
+function cardHead(group, late, skippable, tick = group.entries.length > 1, pos = null, closeable = false) {
   const { r, entries } = group;
   const role = contactFields(r).find(f => f.label === "Role")?.value;
   const org = r.path === REM.owner ? "" : company(r), page = r.organisations?.length ? byPath(r.organisations[0]) : null;
@@ -144,19 +156,15 @@ function cardHead(group, late, skippable, tick = group.entries.length > 1, pos =
   const done = tick
     ? el("button", { type: "button", class: "ibtn", "aria-label": doneWord + " · E", title: doneWord + " · E", ...snapshotWhy("This is an offline snapshot; open REM to mark it.") }, [icon("check"), el("span", { text: doneWord })]) : null;
   if (done) done.onclick = event => event.currentTarget.closest(".qcard").markDone();
-  // ‹ 3 / 19 › at the top right, always visible (#3312 G): 下一张 used to be 11 px grey text that showed on hover.
-  const step = (dir, label, key) => {
-    const button = el("button", { type: "button", class: "ibtn qnav-step", "aria-label": t(label) + " · " + key, title: t(label) + " · " + key, text: dir < 0 ? "‹" : "›" });
-    button.onclick = () => dealNext(dir);
-    return button;
-  };
-  const skip = skippable ? el("span", { class: "qnav", role: "group", "aria-label": t("Next or previous card") }, [step(-1, "Previous card", "K"),
-    pos ? el("span", { class: "qcount", text: pos.i + " / " + pos.n }) : null, step(1, "Next card", "J")]) : null;
+  // No ‹ 1 / 2 › here: the list above is the index, and a second way to page people read as a second count.
+  // The detail opens beside the list, so it says how to put it away again.
+  const close = closeable ? dismissControl("btn-quiet qclose", { legacyText: t("Close") }) : null;
+  if (close) close.onclick = () => openToday(r.path);
   return el("div", { class: "qhead" }, [
     el("span", { class: "qmark" + (r.category === "orgs" ? " org" : ""), title: t(r.category === "orgs" ? "Organisation" : "Person") }),
     el("a", { class: "today-who", href: href(r), text: threadWho(r) }),
-    org ? el(page ? "a" : "span", { class: "meta org-chip", title: role ? plainLine(role) : "", ...(page ? { href: href(page) } : {}) }, [el("span", { class: "org-mark", "aria-hidden": "true", text: org.trim()[0]?.toUpperCase() || "" }), org]) : null,
-    el("span", { class: "qhead-acts" }, [done, skip]),
+    org ? el(page ? "a" : "span", { class: "meta org-chip reader-tag", title: role ? plainLine(role) : "", ...(page ? { href: href(page) } : {}) }, [el("span", { class: "org-mark", "aria-hidden": "true", text: org.trim()[0]?.toUpperCase() || "" }), org]) : null,
+    el("span", { class: "qhead-acts" }, [close, done]),
     qageNode(late, entries[0].t, r)]);
 }
 // On a 中文 reader the card speaks his language where REM already wrote it: the draft's gist.
@@ -187,20 +195,11 @@ function cardItem(entry, many, seen = new Set(), more = null, handled = false, l
   item.onclick = event => { if (!event.target.closest("a, button, textarea, input, select, summary, .talk")) item.classList.toggle("show"); };
   return item;
 }
-function cardDraft(draft, group, recheck = null) {
-  const n = group.entries.length;
-  const sent = held => {
-    // Sent at once: one reply answers every item on the card. Held: Undo must bring them all back.
-    if (!held && n > 1) setDone(group.entries[0], true, "done", group.entries);
-    todaySent = { name: threadWho(group.r), path: group.r.path, ...(held || {}) };
-    const card = document.querySelector('.qcard[data-path="' + CSS.escape(group.r.path) + '"]');
-    card?.classList.add("leaving");
-    // The card after it comes forward, as after every action; when another reply is ready to send, that one does
-    // (deckOrder puts it on top), so a run of Sends goes on without a card in between.
-    leadAfter(card, n);
-    if ([...document.querySelectorAll('#main .today-brief .qcard[data-step="send"]')].some(other => other !== card)) todayLead = null;
-    setTimeout(render, motionStilled() ? 0 : 320);
-  };
+// The reply draft is its own component (owner, 2026-11-29: «邮件草稿要成为独立的 component，不要再嵌在那张
+// 「要你做什么」的卡里»): one section with its own label, apart from the rows that say what is being asked,
+// so it can move or be shown on its own.
+function draftPanel(draft, group, recheck, onSent) {
+  const n = group.entries.length, sent = onSent;
   const entry = group.entries[0], ask = morningWords(entry.t.text, entry.r, entry.t).words;
   const close = (event, state = "done", extra = null, until = null) => closeEntries(event.currentTarget.closest(".qcard"), [entry], state, extra, until);
   const banner = recheck ? el("div", { class: "draft-recheck", role: "alert", "data-recheck": recheck.kind }, [
@@ -212,13 +211,13 @@ function cardDraft(draft, group, recheck = null) {
       : t("Fill or edit the remaining placeholder text before sending.") })
   ]) : null;
   const draftNode = replyDraftCard(draft, sent, group.r, { ask, triage: n === 1 && liveHere() ? handOff(entry, close, null, true) : null });
-  const wrap = el("div", { class: "qdraft" + (recheck ? " qdraft-recheck" : "") }, [
+  const wrap = el("section", { class: "today-draft qdraft" + (recheck ? " qdraft-recheck" : ""), "aria-label": t("Reply draft") }, [
     n > 1 ? el("p", { class: "quiet-line", text: t(n === 2 ? "One reply can answer both." : "One reply can answer all {n}.", { n }) }) : null,
     ...(banner ? [banner] : []), draftNode]);
   // #3439: demote Send for recheck drafts, including when a redraft replaces the card.
   if (recheck && typeof wrap.querySelectorAll === "function") {
     const demoteSend = () => {
-      for (const sendBtn of wrap.querySelectorAll(".mail-actions > .btn-act")) {
+      for (const sendBtn of wrap.querySelectorAll(".mail-actions > .btn-act, .mail-review .btn-act")) {
         sendBtn.classList.remove("btn-act");
         sendBtn.classList.add("btn-line");
       }
@@ -229,6 +228,23 @@ function cardDraft(draft, group, recheck = null) {
     }
   }
   return wrap;
+}
+// The card's own draft: what happens to the list after Send, and the panel above it.
+function cardDraft(draft, group, recheck = null) {
+  const n = group.entries.length;
+  const sent = held => {
+    // Sent at once: one reply answers every item on the card. Held: Undo must bring them all back.
+    if (!held && n > 1) setDone(group.entries[0], true, "done", group.entries);
+    todaySent = { name: threadWho(group.r), path: group.r.path, ...(held || {}) };
+    const card = document.querySelector('.qcard[data-path="' + CSS.escape(group.r.path) + '"]');
+    card?.classList.add("leaving");
+    // The row after it comes forward, as after every action; when another reply is ready to send, that one does
+    // (deckOrder puts it on top), so a run of Sends goes on without a row in between.
+    leadAfter(card, n);
+    todayOpen = null;  // the detail closes with it; a redraw shows the list and the sent note
+    setTimeout(render, motionStilled() ? 0 : 320);
+  };
+  return draftPanel(draft, group, recheck, sent);
 }
 // A snapshot can show the work but not do it: one plain line per page says so, never a command (D-60).
 function snapshotLine() {
@@ -270,7 +286,7 @@ function sentNote() {
 }
 // 交给 Codex / 交给 Claude (D-100) on every unfinished row: REM starts the work now, with that agent
 // and full access. The row then says where the work is, in place: working (Stop, Take back), then See result.
-const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"];
+const AGENT_NAMES = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" }, ACTIVE_TASK = ["queued", "starting", "running"];
 // An open conversation outlives a redraw: the same panel, its turns and its typed words, goes back in place.
 const OPEN_TALKS = new Map();
 function todayRow(entry) {
@@ -497,14 +513,31 @@ function oneAction(status, primary, keep, rest) {
   }
   return [...(status ? [status] : []), ...dotted([primary, ...keep.filter(node => node !== primary), more])];
 }
+function botName(bot) {
+  return REM.active_bots?.find(card => card.record === bot)?.name ||
+    REM.records?.find(card => botId(card) === bot)?.title.split(" · ")[0] || bot.split("/").pop();
+}
+function handChoices(entry, show, status, lead, draftFooter = false) {
+  if (rowTask(entry)?.sending || handed(rowTask(entry)) && !["failed", "stopped"].includes(rowTask(entry).result)) return [];
+  const cards = REM.active_bots || [];
+  const recommended = todayRow(entry)?.recommended_bot || cards.find(card => card.record === "bots/context-manager")?.record || cards[0]?.record;
+  const buttonFor = (target, name) => {
+    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && target === (recommended || "codex") ? " strip-lead" : ""),
+      "data-agent": target, "data-action": draftFooter ? "secondary" : null,
+      text: t(entry.ask && !recommended ? "Ask {agent} to look" : "Hand to {agent}", { agent: name }),
+      ...snapshotWhy("Handing work to an agent happens in the live reader.") });
+    button.onclick = event => handOver(entry, target, show, event?.currentTarget?.closest(".qcard"), status);
+    return button;
+  };
+  if (!cards.length) return Object.entries(AGENT_NAMES).map(([id, name]) => buttonFor(id, draftFooter && id === "claude" ? "Claude Code" : name));
+  const others = cards.filter(card => card.record !== recommended);
+  return [buttonFor(recommended, botName(recommended)), ...(others.length ? [el("details", { class: "row-more" }, [
+    el("summary", { class: "row-more-btn", text: t("Other Bots") }),
+    el("div", { class: "row-more-menu" }, others.map(card => buttonFor(card.record, card.name)))])] : [])];
+}
 function handButtons(entry, show, panel, mark, lead, draftFooter = false) {
   const status = el("span", { class: "handoff-status", role: "status" });
-  const buttons = Object.entries(AGENT_NAMES).map(([agent, name]) => {
-    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && agent === "codex" ? " strip-lead" : ""), "data-agent": agent,
-      text: t(entry.ask ? "Ask {agent} to look" : "Hand to {agent}", { agent: draftFooter && agent === "claude" ? "Claude Code" : name }), ...snapshotWhy("Handing work to an agent happens in the live reader.") });
-    button.onclick = event => handOver(entry, agent, show, event?.currentTarget?.closest(".qcard"), status);
-    return button;
-  });
+  const buttons = handChoices(entry, show, status, lead, draftFooter);
   const talk = entry.ask ? null : talkMenu(entry, panel), closes = stripDone(entry, mark, lead === "done");
   if (draftFooter) return [el("div", {class: "triage-row"}, closes), el("div", {class: "triage-row"}, buttons),
     moreButton(entry, talk), status].filter(Boolean);
@@ -525,19 +558,21 @@ function handRefusal(code) {
     : "REM is not answering right now. Try again in a moment.";
 }
 function handOver(entry, agent, show, card, status) {
+  if (rowTask(entry)?.sending) return;
   const key = obligationKey(entry), onDeck = card && railActive() === "today";
   const redraw = () => onDeck && railActive() === "today" ? redrawKeepingScroll() : refreshHandoff(entry, show);
+  const target = agent.startsWith("bots/") ? { bot: agent } : { agent };
   HAND_FAILED.delete(key);
-  if (!todayRow(entry)) status.textContent = taskStatus({ result: "starting", agent });  // a row the queue does not hold keeps its words in place
-  keepTask(entry, { result: "starting", agent, queued_at: new Date(clockNow()).toISOString(), sending: true });
+  if (!todayRow(entry)) status.textContent = taskStatus({ result: "starting", ...target });  // a row the queue does not hold keeps its words in place
+  keepTask(entry, { result: "starting", ...target, queued_at: new Date(clockNow()).toISOString(), sending: true });
   if (onDeck) { workOpen = true; leadAfter(card, card.querySelectorAll(".qitem").length); }
   redraw();
-  return hostPost("/rem/task", { action: "run", key, agent }).then(({ ok, code, ...task }) => {
+  return hostPost("/rem/task", { action: "run", key, ...target }).then(({ ok, code, ...task }) => {
     // The row turned at the click; any answer but a run takes it back and says why (a Host that never answered,
     // code 0, included), so a card never sits on "working" for a hand-off that did not happen.
     // A gateway's 502-504 may come after the Host started the run (Codex's app-server is slow to answer, #3147):
     // the row stays turned and asks the Host, three times; anything else takes it back at once.
-    const refuse = why => { keepTask(entry, null); HAND_FAILED.set(key, { agent, why }); if (onDeck) todayLead = card.dataset.path;
+    const refuse = why => { keepTask(entry, null); HAND_FAILED.set(key, { ...target, why }); if (onDeck) todayLead = card.dataset.path;
       if (!todayRow(entry)) status.textContent = t(why); redraw(); };
     if (ok) keepTask(entry, { ...rowTask(entry), ...task, sending: false, agent: task.agent || agent });
     else if ([502, 503, 504].includes(code)) return confirmHandoff(entry, redraw, () => refuse(handRefusal(code)));
@@ -560,8 +595,9 @@ function taskElapsed(at) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 function taskFailure(task) {
+  if (task.bot) return t("{bot} could not finish this time. Try again.", {bot: botName(task.bot)});
   if (task.failure) return task.failure;
-  const agent = AGENT_NAMES[task.agent || 'codex'];
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
   if (task.reason?.includes('Operation not permitted') && agent === 'Codex') return 'Codex 当时无法启动（已修复），可以重试';
   return task.result === 'timed-out' ? `${agent} 超时了，可以重试` : task.result === 'stopped' ? `${agent} 已停止，可以重试` : `${agent} 这次未能完成，可以重试`;
 }
@@ -569,27 +605,38 @@ function taskFailure(task) {
 // English headings ("… — written feedback preparation", rc34 check). The row already says the item in its own words;
 // the agent's heading stays inside the report.
 function summaryHere(summary) {
-  const clean = summary ? String(summary).replace(/[ \t]*[\[［](?:personal|sensitive)[\]］]/gi, "").trim() : "";
+  const clean = summary ? String(summary).replace(/[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim() : "";
   return clean && (uiLanguage !== "zh" || /[\u4e00-\u9fff]{2}/.test(clean)) ? clean : "";
 }
 function taskStatus(task, entry = null) {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return "";
-  const agent = AGENT_NAMES[task.agent || 'codex'];
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
+  if (task.sending && task.bot) return t("Requesting handoff to {bot}", {bot: agent});
+  if (task.bot_session && task.result === "queued") return t("Queued for {bot}", {bot: agent});
+  if (task.result === "handed") {
+    const work = REM.bot_work?.[task.bot]?.find(row => row.id === task.decision_task);
+    if (work?.state === "needs_you") return t("{bot} needs your answer", {bot:agent});
+    if (work?.state === "done") return t("{agent} finished", {agent});
+    return t("Handed to {bot}", {bot: agent});
+  }
+  if ((task.result || task.status) === 'ready') return t('Ready to hand over');
   if (ACTIVE_TASK.includes(task.result)) return t('{agent} is working', { agent }) + ' · ' + taskElapsed(task.started_at || task.queued_at) + (taskStep(task) && !(level === "sensitive" && pLevel === "cover") ? ' · ' + taskStep(task) : '');
   // State in words first (owner: words for state), then what it found in one line (#3436: never leak sensitive summary at cover/public).
   const sum = level === "sensitive" && pLevel === "cover" ? "" : summaryHere(task.summary);
-  return task.result === 'completed' ? t('{agent} finished', { agent }) + (sum ? ' · ' + sum : '') : taskFailure(task);
+  if (task.result === 'completed') return t('{agent} finished', { agent }) + (sum ? ' · ' + sum : '');
+  const ended = task.finished_at || task.started_at || task.queued_at;
+  return taskFailure(task) + (ended && clockNow() - Date.parse(ended) > 7 * 86400e3 ? ' · ' + calendarDay(ended) : '');
 }
 function taskStatusNode(task, entry = null) {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return null;
   if (ACTIVE_TASK.includes(task.result)) startTaskClock();
-  const agent = AGENT_NAMES[task.agent || 'codex'], sum = summaryHere(task.summary);
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'], sum = summaryHere(task.summary);
   if (task.result === 'completed' && sum && level === 'sensitive' && pLevel === 'cover') {
     return el('span', { class: 'handed', role: 'status' }, [
       t('{agent} finished', { agent }) + ' · ',
@@ -597,14 +644,14 @@ function taskStatusNode(task, entry = null) {
     ]);
   }
   return el('span', { class: 'handed' + (level ? ' private' : ''), ...(level ? { 'data-level': level } : {}), role: 'status', text: taskStatus(task, entry),
-    ...(ACTIVE_TASK.includes(task.result) ? { 'data-task-start': task.started_at || task.queued_at || new Date(clockNow()).toISOString(),
-      'data-task-agent': task.agent || 'codex', 'data-task-step': level === 'sensitive' && pLevel === 'cover' ? '' : taskStep(task) } : {}) });
+    ...(!task.sending && !(task.bot && task.result === "queued") && ACTIVE_TASK.includes(task.result) ? { 'data-task-start': task.started_at || task.queued_at || new Date(clockNow()).toISOString(),
+      'data-task-agent': agent, 'data-task-step': level === 'sensitive' && pLevel === 'cover' ? '' : taskStep(task) } : {}) });
 }
 // The running rows' elapsed clocks tick once a second, started by the first running row drawn (not at load).
 function startTaskClock() {
   if (startTaskClock.timer || typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
   startTaskClock.timer = setInterval(() => document.querySelectorAll('[data-task-start]').forEach(node => {
-    node.textContent = t('{agent} is working', { agent: AGENT_NAMES[node.dataset.taskAgent] }) + ' · ' + taskElapsed(node.dataset.taskStart) + (node.dataset.taskStep ? ' · ' + node.dataset.taskStep : '');
+    node.textContent = t('{agent} is working', { agent: node.dataset.taskAgent }) + ' · ' + taskElapsed(node.dataset.taskStart) + (node.dataset.taskStep ? ' · ' + node.dataset.taskStep : '');
   }), 1000);
 }
 
@@ -616,7 +663,7 @@ function refreshHandoff(entry, fallback) {
 
 function handFailedNote(entry) {
   const failed = HAND_FAILED.get(obligationKey(entry));
-  return failed ? el("p", { class: "hand-failed", role: "alert", text: t("{agent} did not take this: {why}", { agent: AGENT_NAMES[failed.agent], why: t(failed.why) }) }) : null;
+  return failed ? el("p", { class: "hand-failed", role: "alert", text: t("{agent} did not take this: {why}", { agent: failed.bot ? botName(failed.bot) : AGENT_NAMES[failed.agent], why: t(failed.why) }) }) : null;
 }
 // An agent holds the row: handed over and not finished. Such a row is out of the deck and in the work strip.
 function agentBusy(entry) { return ACTIVE_TASK.includes(rowTask(entry)?.result); }
@@ -634,23 +681,30 @@ function workRows() {
   return threadEntries().filter(entry => !isDone(entry)).map(entry => ({ entry, task: rowTask(entry) }))
     .filter(({ entry, task }) => {
       if (!handed(task)) return false;
-      if (pLevel === "public" && (/[\[［](?:personal|sensitive)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
-      return ACTIVE_TASK.includes(task.result) || task.result !== "completed" || task.finished_at && localDay(task.finished_at) === localDay(clockNow());
+      if (pLevel === "public" && (/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
+      if (task.result === "handed" && task.bot) return true;
+      if (ACTIVE_TASK.includes(task.result)) return true;
+      if (task.result === "completed") return task.finished_at && localDay(task.finished_at) === localDay(clockNow());
+      const age = clockNow() - Date.parse(task.finished_at || task.started_at || task.queued_at);
+      return age >= 0 && age <= 7 * 86400e3;
     });
 }
 function workSummary(rows) {
-  const count = (agent, test) => rows.filter(({ task }) => (task.agent || "codex") === agent && test(task)).length;
-  const say = (n, one, many, agent, more = "") => n ? t(n === 1 ? one : many, { n, agent: AGENT_NAMES[agent] }) + more : null;
-  return Object.keys(AGENT_NAMES).flatMap(agent => {
-    const first = rows.filter(({ task }) => (task.agent || "codex") === agent && ACTIVE_TASK.includes(task.result))
+  const count = (agent, test) => rows.filter(({ task }) => (task.bot || task.agent || "codex") === agent && test(task)).length;
+  const say = (n, one, many, agent, more = "") => n ? t(n === 1 ? one : many, { n, agent: AGENT_NAMES[agent] || botName(agent) }) + more : null;
+  return [...new Set(rows.map(({task}) => task.bot || task.agent || "codex"))].flatMap(agent => {
+    const first = rows.filter(({ task }) => (task.bot || task.agent || "codex") === agent && ACTIVE_TASK.includes(task.result))
       .map(({ task }) => task.started_at || task.queued_at).filter(Boolean).sort()[0];
-    return [say(count(agent, task => ACTIVE_TASK.includes(task.result)), "{agent} is working on 1 thing", "{agent} is working on {n} things", agent, first ? " · " + taskElapsed(first) : ""),
+    const waiting = task => task.bot && (task.sending || task.result === "queued" || task.result === "handed");
+    const stopped = task => !waiting(task) && !ACTIVE_TASK.includes(task.result) && task.result !== "completed";
+    return [say(count(agent, waiting), "{agent} · 1 handoff", "{agent} · {n} handoffs", agent),
+      say(count(agent, task => !waiting(task) && ACTIVE_TASK.includes(task.result)), "{agent} is working on 1 thing", "{agent} is working on {n} things", agent, first ? " · " + taskElapsed(first) : ""),
       say(count(agent, task => task.result === "completed"), "{agent} finished 1 thing", "{agent} finished {n} things", agent),
       // Beside "working on 1 thing", a stopped one is another task: «正在做 1 件事 · 有 1 件事没做完就停了» read as one
       // task both running and stopped (#3396).
       count(agent, task => ACTIVE_TASK.includes(task.result))
-        ? say(count(agent, task => !ACTIVE_TASK.includes(task.result) && task.result !== "completed"), "another 1 stopped before finishing", "another {n} stopped before finishing", agent)
-        : say(count(agent, task => !ACTIVE_TASK.includes(task.result) && task.result !== "completed"), "{agent} stopped before finishing 1 thing", "{agent} stopped before finishing {n} things", agent)];
+        ? say(count(agent, stopped), "another 1 stopped before finishing", "another {n} stopped before finishing", agent)
+        : say(count(agent, stopped), "{agent} stopped before finishing 1 thing", "{agent} stopped before finishing {n} things", agent)];
   }).filter(Boolean).join(" · ");
 }
 // What the agent is doing now (#3138): the latest step its run reported, in the Work Room's safe words.
@@ -660,7 +714,7 @@ function taskStep(task) {
 }
 // Watch the running session in Terminal, or carry on with the finished one in its agent: on this computer only.
 function terminalButtons(entry, task, active) {
-  const agent = AGENT_NAMES[task.agent || "codex"] || task.agent;
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent;
   const want = active ? (task.tmux ? "watch" : null) : (task.session_id ? "resume" : null);
   if (!want) return [];
   if (!liveHere()) return [el("span", { class: "handoff-status", text: t("Watching and continuing happen on your computer.") })];
@@ -674,7 +728,15 @@ function terminalButtons(entry, task, active) {
   return [button];
 }
 function workRow({ entry, task }) {
-  const agent = AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result), who = entry.who || entry.r;
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result), who = entry.who || entry.r;
+  if (task.bot && task.result === "handed") return el("li", {class:"work-row"}, [
+    el("a", {href:"#r=" + encodeURIComponent(task.bot.replace(/\.md$/, "")), text:agent}),
+    el("a", {href:task.decision_task ? "#view=open&task=" + task.decision_task : href(who),
+      text:morningWords(entry.t.text, entry.r, entry.t).words}), taskStatusNode(task, entry)]);
+  // The snapshot cannot stop or take back a run: it says who holds the row and since when, nothing to press.
+  if (!liveHere()) return el("li", { class: "work-row" }, [el("a", { href: href(who), text: threadWho(who) }),
+    wordsLine("work-what", morningWords(entry.t.text, entry.r, entry.t).words, entry.r, []),
+    el("p", { class: "work-state" }, dotted([taskStatusNode(task, entry), sinceWords(task.started_at || task.queued_at)]))]);
   const act = (action, label) => {
     const button = el("button", { type: "button", class: "btn-quiet", text: label });
     button.onclick = async () => {
@@ -696,12 +758,13 @@ function workRow({ entry, task }) {
       ...(task.sending ? [] : active ? [...terminalButtons(entry, task, true), act("stop", t("Stop")), act("undo", t("Take back from {agent}", { agent }))]
         : [taskPrimary(entry, task, redrawKeepingScroll), see, ...terminalButtons(entry, task, false), show, act("undo", t("Take back from {agent}", { agent }))])]))]);
 }
+// The snapshot shows the rows an agent holds (#3518): they left the waiting-on-you count, so they must be seen here.
 function workStrip() {
-  const rows = liveHere() ? workRows() : [];
+  const live = liveHere(), rows = workRows().filter(({ task }) => live || ACTIVE_TASK.includes(task.result));
   if (!rows.length) return null;
   const strip = el("details", { id: "work-strip", class: "work-strip" }, [el("summary", { text: workSummary(rows) }), el("ul", { class: "work-rows" }, rows.map(workRow))]);
   const failed = rows.filter(({ task }) => !ACTIVE_TASK.includes(task.result) && task.result !== 'completed');
-  if (failed.length) {
+  if (live && failed.length) {
     const clear = el('button', { type: 'button', class: 'btn-quiet clear-failed', text: t('Clear failed runs') });
     clear.onclick = async () => {
       const reply = await hostPost('/rem/task', { action: 'clear_failed' });
@@ -713,7 +776,7 @@ function workStrip() {
   }
   strip.open = workOpen;
   strip.addEventListener("toggle", () => { workOpen = strip.open; });
-  followWork();
+  if (live) followWork();
   return strip;
 }
 // The strip follows the runs by itself, one timer for all of them; a run that ends redraws only the strip, so
@@ -777,7 +840,7 @@ function contextLinks(entry) {
 }
 function openContext(entry, talk) {
   const part = (title, nodes) => nodes.length ? el("section", { class: "context-part" }, [el("h3", { text: t(title) }), ...nodes]) : null;
-  const close = el("button", { type: "button", class: "ibtn", "aria-label": t("Close") }, [icon("x")]);
+  const close = dismissControl();
   const messages = contextMessages(entry);
   const dialog = el("dialog", { id: "item-context", class: "n3-sheet context-sheet", "aria-labelledby": "context-title" }, [
     el("div", { class: "sheet-head" }, [el("h2", { id: "context-title", text: threadWho(entry.who || entry.r) }), close]),
@@ -785,7 +848,7 @@ function openContext(entry, talk) {
       ...contextWhy(entry).map(text => el("p", { class: "context-fact", text }))].filter(Boolean)),
     part("The message", messages.length ? [el("ul", { class: "context-messages" }, messages)] : [el("p", { class: "quiet-line", text: t("This item cites no message the page carries.") })]),
     part("Related", [el("p", { class: "context-links" }, dotted(contextLinks(entry)))]),
-    part("Talk it over", [talk])]);
+    threadTagEditor(entry), part("Talk it over", [talk])]);
   close.onclick = () => dialog.close();
   // A link or a talk leaves the sheet: the page it opens, or the conversation in the card, is what he asked for.
   dialog.addEventListener("click", event => { if (event.target.closest("a[href^='#'], [data-talk]") || event.target === dialog) dialog.close(); });
@@ -797,7 +860,7 @@ function openContext(entry, talk) {
 // Codex is working · Stop · Take back, then Codex finished · See result · Take back; it follows the run by itself.
 // The three closes stay first, as before the hand-off (D-100's order).
 function handState(entry, show, panel, mark, compact = false) {
-  const task = rowTask(entry), agent = AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result);
+  const task = rowTask(entry), agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result);
   const status = taskStatusNode(task, entry);
   const act = (action, label) => {
     const button = el("button", { type: "button", class: "btn-quiet", text: label });
@@ -824,7 +887,7 @@ function handState(entry, show, panel, mark, compact = false) {
     // runs there is nothing to press but the status says what it is doing.
     const resume = actions.find(node => node?.classList?.contains("task-resume"));
     const lead = active ? null : primary || (task.result === "completed" ? see : resume) || closes[0];
-    return oneAction(el("span", { class: "task-line" }, [status, by].filter(Boolean)), lead, closes, [...actions, primary, see,
+    return oneAction(el("span", { class: "task-line" }, [status, by].filter(Boolean)), lead, closes, [...actions, primary, see, threadTagEditor(entry),
       entry.ask ? null : moreButton(entry, talkMenu(entry, panel))]);
   }
   return dotted([...closes, ...work]);
@@ -832,7 +895,7 @@ function handState(entry, show, panel, mark, compact = false) {
 // 让 Codex 查 (#2909): automatic investigations skip a private project, so the owner asks here. The same
 // /rem/task run as 交给 Codex, keyed by the project's own page; its progress and result show in place.
 function investigateRequest(r) {
-  if (!REM.live) return liveReaderLine("This is a snapshot: ask Codex to look from the live reader.");
+  if (!REM.live) return liveReaderLine(REM.active_bots?.length ? "Handing work to an agent happens in the live reader." : "This is a snapshot: ask Codex to look from the live reader.");
   // Its own row: r.investigation is the Investigate button's state (#3105), and sharing it crashed the page.
   r.codex_look ||= { keys: [r.path], task: r.task || null };
   return handOff({ key: r.path, row: r.codex_look, ask: true });
@@ -854,6 +917,7 @@ function followTask(entry, task, status, show) {
 }
 // One next step: prepare the proposed reply locally, close the item, or retry a failed run.
 function taskPrimary(entry, task, show) {
+  if (task.result === 'handed') return el('a', {href: '#r=' + encodeURIComponent(task.bot), text: botName(task.bot)});
   const completed = task.result === 'completed', reply = completed && !!task.reply;
   // A finished run with no reply to draft has the strip's own Mark done as its next step; no second one.
   if (completed && !reply) return null;
@@ -884,13 +948,17 @@ function seeResult(task) {
   if (task.has_output === false || (task.result !== 'completed' && !task.has_output)) return [null, null];
   const button = el('button', { type: 'button', class: 'btn-quiet', text: t('See result') });
   button.onclick = async () => {
+    if (task.report) {
+      openTaskPanel(task.title || t('Task result'), taskReport(task.report, task), button);
+      return;
+    }
     const reply = await hostPost('/rem/task', { id: task.id, action: 'result' });
     openTaskPanel(task.title || t('Task result'), reply.ok ? taskReport(reply.text || reply.reason || '', task) : el('p', { text: reply.error || t('Could not do that. Try again.') }), button);
   };
   return [button, null];
 }
 function openTaskPanel(title, content, trigger) {
-  const panel = evidencePanel(), close = el('button', { type: 'button', class: 'evidence-close', text: t('Close ×'), 'aria-label': t('Close source context') });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el('div', { class: 'evidence-handle', 'aria-hidden': 'true' }),
     el('div', { class: 'evidence-top' }, [el('span', { text: title }), close]), content);
@@ -955,6 +1023,10 @@ function wireTaskSources(box) {
 }
 // 和 Codex 聊这件事: a real conversation with the agent about this row, under it, in this page.
 function talkMenu(entry, panel) {
+  if (REM.active_bots?.length) {
+    const bot = rowTask(entry)?.bot || todayRow(entry)?.recommended_bot || REM.active_bots[0].record;
+    return el("a", { href: "#r=" + encodeURIComponent(bot), text: t("Talk with {bot}", { bot: botName(bot) }) });
+  }
   const menu = el("details", { class: "talk-menu" }, [el("summary", {}, [t("Talk it over"), " ", el("span", { class: "caret", "aria-hidden": "true", text: "▾" })])]);
   menu.append(el("div", { class: "talk-choices" }, Object.entries(AGENT_NAMES).map(([agent, name]) => {
     const button = el("button", { type: "button", class: "btn-quiet", "data-talk": agent, text: t("With {agent}", { agent: name }),
@@ -988,8 +1060,8 @@ function talkTurn(turn, name, from) {
 // One conversation: each message is a turn of the same agent session; the page follows it while it answers.
 function talkPanel(begin) {
   const turns = el("div", { class: "talk-turns" }), status = el("p", { class: "talk-status", role: "status", text: t("Opening the conversation…") });
-  const input = el("textarea", { rows: "2", "aria-label": t("Your message"), "data-keep": "talk:" + (begin.agent || "codex") + ":" + (begin.key || begin.session) });
-  const send = el("button", { type: "submit", class: "btn-line", text: t("Send"), disabled: "" });
+  const input = el("textarea", { rows: "2", class: "control-field", "aria-label": t("Your message"), "data-keep": "talk:" + (begin.agent || "codex") + ":" + (begin.key || begin.session) });
+  const send = el("button", { type: "submit", class: "btn-line", "data-action": "", text: t("Send"), disabled: "" });
   const form = el("form", { class: "talk-form" }, [input, send]), box = el("section", { class: "talk", "aria-live": "polite" }, [turns, status, form]);
   box.talkBegin = begin;  // Reloads reopen this same Host conversation, even before begin has answered.
   let talk = null;
@@ -1015,8 +1087,176 @@ function talkPanel(begin) {
   hostPost("/rem/talk", begin).then(paint);
   return box;
 }
-// The first card is open and carries the page's one green action; the others
-// show who and what, and reveal their action on hover, focus or tap.
+// Today's top is a list, not an opened thread (owner, 2026-11-29: «一上来就把整个线程、邮件草稿、操作按钮全
+// 摊开，信息量太大…改成 3～4 条概要行，跟 To-do list / Waiting 页的行一样轻»). One line per item: where it came
+// from, who, the one thing being asked, how long it has waited, and the one action. The thread and the draft
+// open under it, one row at a time.
+let todayOpen = null;   // the row whose detail is open; the list alone when null
+const TODAY_ROWS = 4;   // 3–4 lines above the fold; the rest are one link to Waiting on you
+// The row's own click opens its drawer, and the open row's click puts it away again. The focus follows it, so a
+// keyboard reader opens, reads and closes without leaving the list.
+function openToday(path) {
+  const closing = todayOpen === path;
+  todayOpen = closing ? null : path;
+  redrawKeepingScroll();
+  if (typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => {
+    const target = closing ? document.querySelector('.today-row[data-path="' + CSS.escape(path) + '"] .today-row-open')
+      : document.querySelector("#today-detail .qclose");
+    target?.focus({ preventScroll: true });
+  });
+}
+// What it is, said on the line (sprint review: the one task among eleven reads like a reply until it is opened).
+function rowType(entry) {
+  const draft = threadDraft(entry);
+  if (rowTask(entry) || approvalTask(entry)) return "task";
+  if (draft && /[\[［【]/.test(draft.body || "") && !draft.status?.startsWith("no_reply")) return "decision";
+  if (threadKind(entry) || draft?.provider || draft) return "reply";
+  return "fyi";
+}
+// Why this is on the list at all, in one grey line (owner, sprint review: he does not mind the information, he
+// has no reliable way to decide). It also names the rows he can leave alone today, and the person a second row
+// about the same thing would have been.
+// The agent's report as a row reads it (owner, 2026-11-30: the whole report pasted under the line was long, cut by
+// the row, and still the report's own voice). A row keeps the first clause, the verb and the amount, and the one
+// thing the owner must do — never its narration about when it will confirm, nor the rest of what it audited.
+function agentClause(summary) {
+  let text = String(summary || "").replace(/[ \t]+/g, " ").trim();
+  // 1. The first thing it reported: a sentence end, or a comma that turns to what is still open.
+  text = text.split(/[；;。！？!?]/)[0];
+  text = text.split(/[，,]\s*(?=但|却|然而|不过|尚未|尚|仍然|仍|还|留待|待你|留给|未完成|其余|剩余|but |however |still |left |remaining )/i)[0];
+  // 2. Its own timing is not something it did ("…，留待早晨确认").
+  text = text.replace(/[，,]?\s*(?:留待|静待|等待|待|请|需要你|由你|留给)\s*(?:你)?\s*(?:早晨|明早|明天|早上|下周|稍后|之后|再)?\s*(?:确认|核实|复核|过目|拍板|审批|决定|回复)[\s\S]*$/u, "").trim();
+  // 3. The row keeps the verb and the amount; what the amount is of stays on the card.
+  const amount = /^(.*?\d[\d,. ]*\s*(?:条|个|页|份|项|篇|封|件|张|位|人|家|次|轮|批|prs?|items?|pages?|files?|documents?|threads?|replies?|mails?))/iu.exec(text);
+  if (amount) text = amount[1];
+  return glanceCut(text);
+}
+// A row's grey line is a glance: 30 汉字 or 60 characters, whichever comes first, cut at a word edge and said to be cut.
+function glanceCut(text, han = 30, chars = 60) {
+  const source = String(text || "").trim(), hanRe = /[\u3400-\u9fff]/;
+  let out = "", counted = 0;
+  for (const ch of source) {
+    if (out.length >= chars || (counted >= han && hanRe.test(ch))) break;
+    out += ch;
+    if (hanRe.test(ch)) counted += 1;
+  }
+  return out.length >= source.length ? out : out.replace(/[，,、\s]+\S*$/, "") + "…";
+}
+// Does the report itself say it waits for him? That is the one thing a row says he must do.
+function agentWaits(summary) {
+  return /留待|等你|待你|请你|需要你|由你(?:确认|决定)|留给(?:你|下周)|for your (?:review|approval|confirmation|yes)|awaiting your/i.test(String(summary || ""));
+}
+// "{agent} {what}", and the owner's own step when the report says it waits for him.
+function agentDone(agent, task) {
+  const report = typeof summaryHere === "function" ? summaryHere(task?.summary) : String(task?.summary || "");
+  const what = agentClause(report);
+  if (!what) return t("{agent} is done", { agent });
+  // An English report opens with its verb ("Organised 91 pages"); a label ("Barbara Watson — …") keeps its case.
+  const sentence = what.replace(/^([A-Z])([a-z]{2,}(?:ed|ing|ise|ize|es|s))\b/, (_, first, rest) => first.toLowerCase() + rest);
+  return agentWaits(report) ? t("{agent} {what}, {wait}", { agent, what: sentence, wait: t("waiting for your yes") })
+    : t("{agent} {what}", { agent, what: sentence });
+}
+function rowReason(row, next) {
+  const { group, also } = row, entry = next.entry;
+  const same = also.length ? t("· {name} on the same thing", { name: firstName(also[0].group.r) }) : "";
+  const withSame = words => (same ? words + " " + same : words);
+  // "You can leave it today" is said only where it is true: a row the night had to recheck, or one an agent is
+  // working on right now. A row that is merely overdue is not one of those, and neither is a top row the page
+  // itself picked as the first thing to do (owner, 2026-11-29: the two most pressing rows both said 可以不管).
+  if (typeof groupNeedsRecheck === "function" && groupNeedsRecheck(group)) return t("You can let this go today.");
+  if (group.entries.every(item => agentBusy(item))) return t("An agent is on it — you can let this go today.");
+  // Why this line is up here (owner, 2026-11-30): a line with work says the work, never only how long it waited.
+  if (next.step === "send") return withSame(t("Draft ready — about 30 seconds to send."));
+  if (next.step === "approve") return withSame(t("REM prepared this — it only needs your yes/no."));
+  const finished = rowTask(entry), agent = finished?.bot ? botName(finished.bot) : (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
+  if (finished?.result === "completed") return withSame(agentDone(agent, finished));
+  if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
+  if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
+  if (blocksWork(entry.t)) return withSame(t("Their work stops until you answer."));
+  const days = entry.t.since ? daysSince(entry.t.since) : null;
+  // A line with no work is explained by its wait alone (owner, 2026-11-30): the days it has waited, said the way the
+  // row says them. "A reply is queued" is left for an item with no day to count, so the reason never dodges the wait.
+  if (days) return withSame(days >= 7 ? t("Waiting {n} days for an answer.", { n: days }) : t("Waiting {n} days.", { n: days }));
+  if (queuedReply(entry)?.state === "queued") return withSame(t("A reply is queued."));
+  return withSame(t("On your list today."));
+}
+// A Today line is the Waiting-for-you row (bauRow, #3603; owner, 2026-12-01: «跟 to-do list 里面的一样的 UI…完成啊什
+// 么之类的，这些都一样的 UI»). The same done mark, sentence, name, pills, age and reserved Snooze / Details; Today
+// adds only what the row has a place for: why the line is up here as its grey second line, and what kind of thing
+// it is as a pill when it is not a plain reply. The sentence and Details open the item's thread beside the list;
+// a reply that is ready opens on its draft, as the row's old «Review the reply» did.
+// One topic, one line (sprint review: two of the three "start here" slots were one PR series). Two people whose
+// asks both name the same project page share a line; the second is named in that line's reason and keeps their own
+// row in Waiting on you. A person's own second ask is already the same line (personGroups).
+// A line is one topic: the one its lead item is about. The person's other asks join the line through personGroups
+// and are counted there, so they must not lend their own threads to it — an item that cites three mails would
+// otherwise swallow everyone those mails mention.
+// The identities are what the lead is: the archived conversation it cites, the pull-request series a citation
+// points at, or a project page its words name. A pull series is what joins two asks whose citations name no shared
+// thread (owner, 2026-11-29: the same PR series came by mail, and each of the two pages cited a different source).
+function topicKeys(group) {
+  const keys = new Set(), text = group.entries.map(entry => entry.t.originalText || entry.t.text || "").join(" ").toLowerCase();
+  const lead = group.entries[0];
+  if (lead) {
+    const kind = threadKind(lead);
+    if (kind?.thread) keys.add(String(kind.kind) + ":" + String(kind.thread));
+    for (const id of citedIds(lead)) {
+      const series = pullSeries(id);
+      if (series) keys.add(series);
+    }
+  }
+  const named = (REM.records || []).find(record => record.category === "projects" && (record.title || "").length > 3
+    && text.includes(record.title.toLowerCase()));
+  if (named) keys.add(named.path);
+  return [...keys];
+}
+// Every source the ask cites, in the order the page lists them.
+function citedIds(entry) {
+  const ids = [];
+  for (const [, n] of String(entry.t.text || "").matchAll(/\[(W?\d{1,3})\]/g)) {
+    const id = citationId(entry.r, n);
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+// A pull request, one of its comments, or the repository's pull list: one series, one topic, whichever page cited it.
+function pullSeries(id) {
+  const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)\/(?:pull\/\d+|pulls)(?:[#?/]|$)/i.exec(String(id || ""));
+  return match ? "github:" + match[1].toLowerCase() + "/" + match[2].toLowerCase() + ":pulls" : null;
+}
+// Today's order (owner, 2026-11-30, option A): work he can do in one click comes before work he cannot, and inside a
+// tier the ask that has waited longest comes first. "Ready" is the row's own lead step — a reply REM prepared, a
+// yes/no REM prepared — or an agent that has already finished. Nothing new is introduced for it: it is cardStep,
+// the approval REM recorded and the task's own result. Ties keep Python's rank, which the sort's stability keeps.
+function workReady(group) {
+  if (["send", "approve"].includes(groupStep(group.entries).step)) return true;
+  return group.entries.some(entry => rowTask(entry)?.result === "completed");
+}
+// How long the line has waited, in the number the row itself shows and says in its reason: the days it is late by
+// when it had a date, else the days since it arrived. The list is then monotonic in what the reader can read.
+function waitDays(group) {
+  const entry = groupStep(group.entries).entry || group.entries[0];
+  if (!entry?.t) return 0;
+  const late = overdueDays(entry.t), days = late || (entry.t.since ? daysSince(entry.t.since) : null);
+  return days == null ? 0 : days;
+}
+function todayRowOrder(groups) {
+  return [...groups].sort((a, b) => (workReady(b) ? 1 : 0) - (workReady(a) ? 1 : 0) || waitDays(b) - waitDays(a));
+}
+function todayRowGroups(groups, limit = TODAY_ROWS) {
+  const rows = [], byTopic = new Map();
+  for (const group of todayRowOrder(groups)) {
+    const keys = topicKeys(group), host = keys.map(key => byTopic.get(key)).find(Boolean);
+    if (host) { host.also.push({ group }); for (const key of keys) byTopic.set(key, host); continue; }
+    if (rows.length >= limit) continue;
+    const row = { group, also: [] };
+    for (const key of keys) byTopic.set(key, row);
+    rows.push(row);
+  }
+  return rows;
+}
+// The first row's detail is open and carries the page's one green action; the list above it is the page's index.
 function personCard(group, focal, total = 1, index = 0) {
   const { r, entries } = group, next = groupStep(entries), late = groupLate(group);
   const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(next.entry) : null, seen = new Set();
@@ -1039,7 +1279,7 @@ function personCard(group, focal, total = 1, index = 0) {
   const triageInFooter = !!draft && entries.length === 1 && liveHere();
   const card = el("li", { class: "qcard" + (focal ? " open focal" : "") + (late ? " late" : "") + (triageInFooter ? " triage-footer" : "") + (recheck ? " recheck-draft" : ""),
     tabindex: "-1", "data-path": r.path, "data-step": next.step, ...(recheck ? { "data-recheck": recheck.kind } : {}) }, [
-    cardHead(group, late, total > 1, allClosed ? false : undefined, { i: index + 1, n: total }), el("ul", { class: "qitems" }, entries.map((entry, i) => cardItem(entry, entries.length > 1, seen, i ? null : more,
+    cardHead(group, late, total > 1, allClosed ? false : undefined, { i: index + 1, n: total }, focal), el("ul", { class: "qitems" }, entries.map((entry, i) => cardItem(entry, entries.length > 1, seen, i ? null : more,
       cardStep(entry) === "done" && !(step && closing.includes(entry)), entry === leadEntry ? leadKind : null))),
     draft ? cardDraft(draft, group, recheck) : null,
     el("div", { class: "card-acts" }, [step, notDoneAction(next), mailboxLink(next.entry)]), snapshotCloseLine()]);
@@ -1213,3 +1453,8 @@ function groupNeedsRecheck(group) {
   });
 }
 
+
+Object.assign(UI.zh, {
+  "Other Bots": "换一个", "Talk with {bot}": "和{bot}聊聊",
+  "{bot} could not finish this time. Try again.": "{bot} 这次未能完成，可以重试"
+});

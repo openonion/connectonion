@@ -19,8 +19,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .files import Notebook, archive_path, read_json, state_path, write_json
+from .files import Notebook, RemError, archive_path, read_json, state_path, write_json
 from .page_review import prose
+from .source import ABSOLUTE_PATH
 
 ALIASES = "aliases.json"
 PLACEHOLDER = re.compile(r"^(?:- )?Unknown\b")
@@ -36,16 +37,59 @@ MAP_LINES = re.compile(r"^- (?:File|Discovery|Status|Sessions|First seen|Last se
 
 def aliases(root: Path) -> dict:
     """Old record -> the record it was merged into."""
-    return read_json(state_path(root, ALIASES), {})
+    return _table(root)[0]
 
 
 def resolve(root: Path, record: str) -> str:
     """The page an old record now lives in, following merges of merges."""
-    table, seen = aliases(root), set()
+    return _follow(_table(root)[0], record)
+
+
+def records_for(root: Path, record: str) -> set:
+    """This record and every old record merged into it, from one table read (#3523)."""
+    return {record, *_table(root)[1].get(record, ())}
+
+
+def _follow(table: dict, record: str) -> str:
+    """The page a record lives in, following merges of merges."""
+    seen = set()
     while record in table and record not in seen:
         seen.add(record)
         record = table[record]["into"]
     return record
+
+
+# The table and its reverse index, per notebook, re-read only when aliases.json changes.
+_TABLES: dict = {}
+
+
+def _table(root: Path) -> tuple[dict, dict]:
+    """(`aliases.json`, {page: the old records merged into it}), one stat per call after the first.
+
+    A round asked for this table once per alias of every person and re-read the file each
+    time: 377,864 reads, 155 s of a `co rem next` that should take seconds (#3523). The file
+    is small, and every write of it is atomic, so its own mtime and size answer "still the
+    table I have". The reverse index is why `last_activity` scans no aliases per page.
+    """
+    key = str(root)
+    kept = _TABLES.get(key)
+    try:
+        if kept is None:
+            if len(_TABLES) >= 32:  # a Host may name many notebooks; keep the map small
+                _TABLES.clear()
+            kept = _TABLES[key] = {"path": state_path(root, ALIASES), "stamp": None,
+                                   "table": {}, "reverse": {}}
+        info = kept["path"].stat()
+    except (OSError, RemError):
+        return {}, {}
+    stamp = (info.st_mtime_ns, info.st_size)
+    if kept["stamp"] != stamp:
+        table = read_json(kept["path"], {})
+        reverse = {}
+        for old in table:
+            reverse.setdefault(_follow(table, old), set()).add(old)
+        kept.update(stamp=stamp, table=table, reverse=reverse)
+    return kept["table"], kept["reverse"]
 
 
 def mapped_only(page: str) -> bool:
@@ -125,7 +169,7 @@ def _merged(kept: str, other: str) -> tuple[str, int]:
     for heading, body in sorted(theirs, key=lambda part: part[0] == "Sources"):
         lines = [_renumber(line, offset) for line in body.splitlines() if _meaningful(line)]
         if heading == "Paths":
-            lines = [line for line in lines if line.startswith("- /")]
+            lines = [line for line in lines if re.match("- " + ABSOLUTE_PATH, line)]
         if heading == "Sources":
             defined = [(re.match(r"^\s*(?:- )?\[(W?\d+)\]", line), line) for line in lines]
             lines = [line for match, line in defined if not match or match[1] in used]
@@ -148,7 +192,7 @@ def _merged(kept: str, other: str) -> tuple[str, int]:
         if not any(_meaningful(line) or MAP_LINES.match(line.strip()) for line in mine):
             body = new  # the kept section said only Unknown
         elif heading == "Paths":  # folders first, then the map's counts
-            last = max((i for i, line in enumerate(mine) if line.startswith("- /")), default=-1)
+            last = max((i for i, line in enumerate(mine) if re.match("- " + ABSOLUTE_PATH, line)), default=-1)
             body = mine[:last + 1] + new + mine[last + 1:]
         else:
             # A restored generated block may open another section. Keep the
@@ -220,10 +264,8 @@ def promote_merge(notebook: Notebook, plan: dict) -> dict:
     if old.startswith("projects/"):
         from .project_material import adopt
         adopt(root, old, kept)
-    target = root / plan["aliases"][old]["archived"]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if notebook.path(old).is_file():
-        notebook.path(old).replace(target)
+    if notebook.exists(old):
+        notebook.archive(old, root / plan["aliases"][old]["archived"])
     write_json(state_path(root, ALIASES), plan["aliases"])
     for record, text in plan["relinked"].items():
         notebook.write(record, text)

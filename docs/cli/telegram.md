@@ -113,7 +113,8 @@ same token, or a webhook set on the bot). Telegram hands each update to one
 reader, so two listeners would each see a random half of the conversation.
 
 `co telegram edit`, `delete` and `react` exist so the verbs match every other
-provider, and say plainly that they are not wired up for Telegram yet.
+provider; they check support before requiring credentials, exit `1` with
+`co telegram <verb> is not implemented. WhatsApp is the only provider with it so far; ... Next: co telegram send`.
 
 ## Upgrades reach the listener
 

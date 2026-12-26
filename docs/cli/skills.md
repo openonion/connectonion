@@ -147,15 +147,21 @@ The other direction. `discover`/`copy` pull skills **in** from your agent tools;
 
 ```bash
 co skills link
+co skills link --only co-discord
+co skills discover --no-save
 ```
 
+The Discord skill also ships with `co ai`. Use `co copy co-discord` for
+a project copy. For example, a partial listing might look like this.
+
 ```
-                     Linking 5 bundled skill(s)
+                     Linking bundled skills
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓
 ┃ Skill                          ┃ claude         ┃ codex          ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━┩
 │ browser-workflow-skill-builder │ linked         │ linked         │
 │ co-browser                     │ linked         │ already linked │
+│ co-discord                     │ linked         │ linked         │
 │ co-mail-and-drive              │ linked         │ linked         │
 │ install-connectonion           │ linked         │ linked         │
 │ ship-feature                   │ already linked │ already linked │
@@ -170,6 +176,7 @@ On macOS and Linux these are symlinks, so a ConnectOnion upgrade updates the ski
 
 | Option | Description |
 |--------|-------------|
+| `--only NAME` | Link a single bundled skill by exact name. Other links stay unchanged. |
 | `--force` | Replace directories you own (destructive) |
 
 ### `co skills index`

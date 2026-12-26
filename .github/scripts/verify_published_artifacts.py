@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,6 +16,10 @@ from typing import Callable
 
 MAX_ARTIFACT_BYTES = 100 * 1024 * 1024
 PYPI_HOST = "files.pythonhosted.org"
+# PyPI's JSON for a version appears up to a minute after the upload succeeds
+# (#2467). Failing then skipped the GitHub release on a package that was live.
+METADATA_ATTEMPTS = 12
+METADATA_PAUSE_SECONDS = 10
 
 
 class ArtifactError(RuntimeError):
@@ -35,6 +40,24 @@ def _read_url(
     if len(data) > MAX_ARTIFACT_BYTES:
         raise ArtifactError(f"artifact exceeds {MAX_ARTIFACT_BYTES} bytes: {url}")
     return data
+
+
+def _pypi_metadata(
+    version: str,
+    *,
+    opener: Callable[..., object] = urllib.request.urlopen,
+    pause: Callable[[float], object] = time.sleep,
+) -> dict:
+    """Wait for PyPI to serve this version's JSON instead of failing the release."""
+    url = f"https://pypi.org/pypi/connectonion/{version}/json"
+    error = None
+    for _ in range(METADATA_ATTEMPTS):
+        try:
+            return json.loads(_read_url(url, opener=opener))
+        except (json.JSONDecodeError, urllib.error.URLError) as exc:
+            error = exc
+            pause(METADATA_PAUSE_SECONDS)
+    raise ArtifactError(f"cannot read PyPI metadata for {version}: {error}") from error
 
 
 def _archive_contents(path: Path) -> dict[str, tuple[str, bytes]]:
@@ -103,16 +126,13 @@ def recover_published_artifacts(
     output_dir: Path,
     *,
     opener: Callable[..., object] = urllib.request.urlopen,
+    pause: Callable[[float], object] = time.sleep,
 ) -> list[Path]:
     wheel = f"connectonion-{version}-py3-none-any.whl"
     sdist = f"connectonion-{version}.tar.gz"
     expected = {wheel, sdist}
 
-    metadata_url = f"https://pypi.org/pypi/connectonion/{version}/json"
-    try:
-        metadata = json.loads(_read_url(metadata_url, opener=opener))
-    except (json.JSONDecodeError, urllib.error.URLError) as exc:
-        raise ArtifactError(f"cannot read PyPI metadata for {version}: {exc}") from exc
+    metadata = _pypi_metadata(version, opener=opener, pause=pause)
 
     entries = {entry.get("filename"): entry for entry in metadata.get("urls", [])}
     available = {name for name in entries if isinstance(name, str)}

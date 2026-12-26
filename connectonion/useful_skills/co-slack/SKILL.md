@@ -7,7 +7,7 @@ description: Read and answer Slack with `co slack` — what a channel said, a th
 
 `co slack` is the user's own Slack app. Read verbs ask Slack directly (Web API);
 inbox verbs (`listen`, `receive`, `reply`) only see what arrived while a
-listener ran. It is experimental: not yet run on a live workspace.
+listener ran. It is experimental; problems go to aaron@openonion.ai.
 
 **Read the help before the first command**, and read every output, not just
 the exit code:

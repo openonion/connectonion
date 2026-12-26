@@ -197,13 +197,16 @@ def pytest_configure(config):
 def _never_touch_the_real_applications(monkeypatch, tmp_path_factory):
     """No test may read or replace the operator's /Applications/WTF Browser.app.
 
-    A WTF launch on macOS makes that app the build it started, and `co browser
-    status` reads it (#2932). /Applications is not under HOME, so isolating HOME
-    does not cover it. Pointing it at a folder that does not exist does: there
-    is nothing to read, and nowhere to copy 350 MB to. real_api included.
+    The SDK reads the bundle for offline status. Isolate the driver's install
+    destination as well, even when a test uses the default Onionwright home.
     """
     from connectonion.useful_tools.browser_tools import engine
-    monkeypatch.setattr(engine, "APPLICATIONS", tmp_path_factory.getbasetemp() / "no-Applications-in-tests")
+    target = tmp_path_factory.getbasetemp() / "no-Applications-in-tests"
+    monkeypatch.setattr(engine, "APPLICATIONS", target)
+    import importlib.util
+    if importlib.util.find_spec("onionwright"):
+        from onionwright import paid
+        monkeypatch.setattr(paid, "SYSTEM_APPLICATIONS", target, raising=False)
 
 
 _frozen_home_constants = (-1, [])
@@ -294,6 +297,13 @@ def _no_network(request, monkeypatch):
     if any(request.node.get_closest_marker(m) for m in _OFFLINE_EXEMPT_MARKERS):
         yield
         return
+
+    # The night asks GitHub, through the `gh` binary, whether a project's repository is public (#3542). A child
+    # process is outside the socket guard below, so the question itself is refused here; a test about it
+    # passes its own checker.
+    def _no_gh(repo):
+        raise ConnectionRefusedError("tests do not ask GitHub; pass check= to suggest_public_projects")
+    monkeypatch.setattr("connectonion.rem.policy_own.repo_visibility", _no_gh)
 
     # Point every backend client at a port nothing listens on. 57 tests were
     # reaching production through the default URL on every run — `co init`,
@@ -713,8 +723,8 @@ def _nothing_written_into_the_repos_own_project():
 
 @pytest.fixture(autouse=True)
 def _no_weather_request(monkeypatch):
-    """The night's calendar step also asks Open-Meteo for a forecast (rem/weather.py). No test may: the one
+    """The night's calendar step also asks a provider for a forecast (rem/weather.py). No test may: the one
     function that talks to it answers as a dead network would, and a test of the forecast replaces it."""
     def refused(url, params):
-        raise ConnectionError("tests do not reach Open-Meteo; replace connectonion.rem.weather.get_json")
-    monkeypatch.setattr("connectonion.rem.weather.get_json", refused)
+        raise ConnectionError("tests do not reach a weather provider; replace connectonion.forecast.fetch.get_json")
+    monkeypatch.setattr("connectonion.forecast.fetch.get_json", refused)

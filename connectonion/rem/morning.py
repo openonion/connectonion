@@ -456,6 +456,16 @@ def _record(root, day, entry):
     write_json(state_path(root, 'morning.json'), saved)
 
 
+def own_target(root, channel, target):
+    """The digest names what the owner owes and to whom, so by email it goes only to an address the
+    notebook knows as his own. Outlook checks its own mailbox when it sends; a chat id (Telegram, Lark,
+    WhatsApp) cannot be checked against the notebook and is taken as he set it."""
+    from .files import RemError
+    from .store_messages import owner_addresses
+    if channel == 'email' and target.strip().casefold() not in owner_addresses(root):
+        raise RemError('notify.target must be one of your own email addresses')
+
+
 def send_message(channel, target, message, html='', subject=''):
     """Use precisely the existing CLI send paths, including their test seams."""
     from contextlib import redirect_stdout
@@ -522,6 +532,7 @@ def run(root, *, dry_run=False):
     if entry['status'] != 'sending':
         return entry
     try:
+        own_target(root, value['channel'], config['notify']['target'])
         send_message(value['channel'], config['notify']['target'], value['message'], value['html'], value['subject'])
         entry['status'] = 'sent'
     except (Exception, SystemExit) as error:
@@ -559,14 +570,16 @@ def sender_status():
 def doctor(root):
     config = read_config(root)
     senders = sender_status()
-    rows = [{'check': 'morning sender ' + item['channel'], 'ok': True,
+    # None: neither a pass nor a fix — an unused sender, or no morning note at all (#3864).
+    rows = [{'check': 'morning sender ' + item['channel'], 'ok': True if item['configured'] else None,
              'detail': ('configured' if item['configured'] else 'not configured') + '; next: ' + item['next']}
             for item in senders]
     selected = config['notify']['channel']
     sender = next((item for item in senders if item['channel'] == selected), {})
     ready = (selected == 'outlook' or bool(config['notify']['target'])) and sender.get('configured', False)
-    rows.append({'check': 'morning channel', 'ok': selected == 'none' or ready,
-                 'detail': selected if selected == 'none' or ready else selected + '; setup incomplete',
+    rows.append({'check': 'morning channel', 'ok': None if selected == 'none' else ready,
+                 'detail': ('none: no morning note is sent' if selected == 'none' else
+                            selected if ready else selected + '; setup incomplete'),
                  'fix': sender.get('next', 'co rem morning --help')})
     saved = _markers(root)
     latest = max(saved, default=None)  # A later good morning supersedes an old failure.

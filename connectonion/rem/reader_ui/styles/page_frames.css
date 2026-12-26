@@ -1,0 +1,61 @@
+/* The route chooses the frame, including during lazy loading.
+   Tables and calendars keep their internal scroll. */
+:root #main[data-layout] {
+  padding-inline: var(--page-gutter);
+  max-width: calc(var(--measure) + 2 * var(--page-gutter));
+}
+:root #main:is([data-layout="workspace"], [data-layout="directory"]) {
+  max-width: calc(var(--measure-wide) + 2 * var(--page-gutter));
+}
+:root #main[data-layout="directory"] > * {
+  margin-inline: 0;
+}
+:root #main[data-layout="directory"]:not([data-wide-directory]) > * {
+  max-width: var(--measure);
+}
+/* The map and its entries list keep their common title edge and full-bleed canvas.
+   These two surfaces apply the page gutter inside their viewport. */
+:root #main:has(> :is(.gx-map, .gx-topics)) { padding-inline: 0; }
+:root #main > :is(.gx-map, .gx-topics) { padding-inline: var(--page-gutter); }
+:root .gx-map .gx-stage { margin-inline: calc(-1 * var(--page-gutter)); }
+
+:root #main[data-layout="reading"] :is(.page-head, .entry-head, .ov-say) h1,
+:root #main[data-layout="directory"] .page-head h1,
+:root #main .session-page > .page-head h1 {
+  font-size: var(--s-head);
+  line-height: var(--lh-head);
+}
+@media (max-width: 719px) {
+  :root #main[data-layout="reading"] :is(.page-head, .entry-head, .ov-say) h1,
+  :root #main[data-layout="directory"] .page-head h1,
+  :root #main .session-page > .page-head h1 {
+    font-size: var(--s-title);
+  }
+}
+
+:root :is(p.reader-prose, .reader-prose p, .reader-prose blockquote) {
+  max-inline-size: var(--measure-read);
+  line-height: var(--lh-read);
+}
+@media (min-width: 1280px) {
+  /* Keep the record's section index beside the 720px reading column. */
+  :root #main.reading:has(> .page-nav) {
+    max-width: calc(var(--measure) + 260px + 48px + 2 * var(--page-gutter));
+    grid-template-columns: minmax(0, var(--measure)) 260px;
+  }
+  :root #main.reading::before {
+    width: min(calc(var(--measure) + 48px), calc(100% - 32px));
+  }
+  :root #main.reading:not(:has(> .page-nav)) {
+    display: block;
+  }
+}
+@media (min-width: 1100px) {
+  /* Reserve the evidence panel's actual footprint when the reading pane reflows. */
+  :root body.evidence-open #main[data-layout] {
+    width: calc(100% - 404px);
+  }
+  :root body.evidence-open #main.reading:has(> .page-nav) {
+    grid-template-columns: minmax(0, var(--measure));
+  }
+}

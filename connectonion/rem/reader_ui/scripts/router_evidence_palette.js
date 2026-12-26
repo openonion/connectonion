@@ -12,32 +12,70 @@ function localiseTitles() {
     // A privacy label is never printed in a title (#3159): the page keeps it; the list hides the title in private
     // mode like any labelled passage.
     r.private = r.private || hasPrivacy(title);
-    r.title = title.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "").trim();
+    r.title = title.replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim();
   }
+}
+// Route-owned page width. A missing record still gets a reading frame, and
+// choosing a skin does not change which view a link opens.
+function readerPageLayout(state, closed) {
+  if (closed) return "reading";
+  if (state.reviews || state.query) return "directory";
+  if (state.record === "skills/catalog/index.md") return "directory";
+  if (state.record) return state.record.startsWith("sessions/") ? "workspace" : "reading";
+  if (state.view === "changes" || state.view === "activity") return "directory";
+  if (state.view === "open" || state.view === "agenda" || knowledgeShowsGraph(state)) return "workspace";
+  if (!state.category || ["agenda", "projects"].includes(state.category)) return "workspace";
+  return "directory";
 }
 function render() {
   if (!REM) return;
-  const cur = route();
-  if (cur.view !== "open" || cur.item) document.querySelector(".bau-toast")?.remove();
+  const state = route();
+  const main = document.getElementById("main");
+  const header = document.querySelector(".top");
+  header.classList.toggle("memory-find", state.view === "memory" || !!state.query);
+  header.classList.toggle("work-view", ["open", "bots"].includes(railPlace(railActive())));
+  document.getElementById("record-list")?.remove();
+  if (revealedPage !== state.record) revealedPage = "";
+  const closed = publicClosedPlace(state);
+  main.dataset.layout = readerPageLayout(state, closed);
+  main.toggleAttribute("data-wide-directory", !state.record && !state.query && !state.reviews &&
+    ["people", "orgs", "skills", "keys", "principles", "knowledge"].includes(state.category));
+  if (state.view !== "open" || state.item) document.querySelector(".bau-toast")?.remove();
   localiseTitles();
   listedRecords._c = null;
   renderLangProgress();
   threadEntries.cacheEnabled = true;
-  const state = route();
   // An opened page with no Chinese version is asked for at once (live reader); its state is the top bar's (#3143).
   if (state.record && byPath(state.record)) translationQueued(byPath(state.record));
   if (!detailReady && needsDetails(state)) {
+    main.classList.remove("reading", "wide");
     renderRail(railActive());
-    document.getElementById("main").replaceChildren(el("p", { role: "status", text: t("Loading…") }));
+    main.replaceChildren(el("p", { role: "status", text: t("Loading…") }));
     loadDetails().then(render, error => {
       detailLoad = null;
       if (!needsDetails(route())) return;
       const retry = el("button", { type: "button", text: t("Try again") });
       retry.onclick = render;
-      document.getElementById("main").replaceChildren(el("p", { role: "alert", text: error.message }), retry);
+      main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
     });
     return;
   }
+  const opening = state.record && byPath(state.record);
+  if (pageBodyMissing(opening)) {
+    main.classList.remove("reading", "wide");
+    renderRail(railActive());
+    main.replaceChildren(el("p", { role: "status", text: t("Opening this page…") }));
+    loadPageBody(opening).then(render, error => {
+      if (route().record !== opening.path) return;
+      const retry = el("button", { type: "button", text: t("Try again") });
+      retry.onclick = render;
+      main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
+    });
+    return;
+  }
+  if (railActive() !== "today") todayCal.expanded = false;
+  const curHash = location.hash;
+  beginListRender(curHash, state);
   cacheChineseInterface();
   for (const r of REM.records) swapLanguage(r, r.readLanguage ?? (uiLanguage === "en" ? "" : uiLanguage));
   // A session whose title came from a labelled turn is named in the reader's own words, in its current language.
@@ -49,44 +87,70 @@ function render() {
   document.getElementById("q").setAttribute("aria-label", t("Search the notebook"));
   document.querySelector(".skip").textContent = t("Skip to content");
   document.querySelector(".search .kbd").setAttribute("aria-label", t("Command palette"));
-  const { record: r, category: c, query, related, heading, view, reviews } = route();
+  const { record: r, category: c, query, related, heading, view, reviews } = state;
   renderRail(railActive());
-  renderCrumb(route());
+  renderCrumb(state);
   const box = document.getElementById("q");
   if (!(document.activeElement === box && box.value.trim() === (query || "")) && box.value !== (query || "")) box.value = query || "";
-  const curHash = typeof location !== "undefined" ? location.hash : "";
-  if (curHash !== "#today-calendar") window.scrollTo(0, 0);
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
-  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
-  if (reviews) reviewPage();
+  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
+  if (closed) main.replaceChildren(publicGate(closed, !!r));
+  else if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
+  else if (view === "skin-guide") renderSkinGuide(main);
+  else if (view === "connections") connectionsPage(main);
+  else if (view === "memory") memoryHub();
+  else if (view === "bots") botsHub();
   else if (view === "open" || view === "changes") taskView(view);
   else if (view === "activity" || c === "logs" || c === "notes") activityView();
   else if (knowledgeShowsGraph({ category: c, view })) knowledgeGraph();
   else if (c === "agenda" || view === "agenda") { todayCal.expanded = true; overview(); document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
   else if (c) { category(c); tagBarInto(c); }
   else { overview(); if (curHash === "#today-calendar") document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
+  if (!closed && !query && !reviews && reading) recordList(reading, main);
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
-  document.title = (reviews ? t("Questions & connections") : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+  document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (pageCovered(byPath(r)) || privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
+    view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? "Bot" : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
   entranceView = viewKey;
   refreshFocusExpansion();
+  finishListRender();
   restoreAfterReload();
 }
 
 // Where you are, in the top bar: the day on Today, the list a record belongs to, or the page's name.
+function recordList(current, main) {
+  if (!["people","orgs","projects","principles","decisions","knowledge"].includes(current.category)) return;
+  const rows = inCategory(current.category);
+  if (rows.length < 2) return;
+  // Bound directory work for large notebooks. The heading always opens the full list.
+  const offset = Math.max(0,rows.findIndex(r => r.path === current.path) - 10);
+  const links = rows.slice(offset,offset + 24).map(r => el("a", {
+    href:href(r), text: privateTopicHidden(r) ? t("Hidden labelled passage") : pageName(r),
+    "aria-current":r.path === current.path ? "page" : null
+  }));
+  const category = label(current.category);
+  main.before(el("nav",{id:"record-list","aria-label":category}, [
+    el("a",{href:categoryHref(current.category),text:category}), ...links]));
+}
+
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "open" ? t("Waiting on you") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? "Bot" : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
-  document.getElementById("crumb").replaceChildren(page ? el("a", { href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
+  const crumb = document.getElementById("crumb");
+  if (!page && (c || view === "graph" || view === "activity" || view === "changes" || view === "agenda")) {
+    const agenda = view === "agenda" || c === "agenda";
+    crumb.replaceChildren(el("a",{href:agenda ? "#view=open" : "#view=memory", text:"‹ " + (agenda ? t("To-do") : t("Memory"))}));
+    return;
+  }
+  crumb.replaceChildren(page ? el("a", { "data-list-back": "‹ ", href: categoryHref(page.category), text: "‹ " + (page.category === "notes" ? label("notes") : categoryName(page.category)) }) : name);
 }
 function sourceFind(excerpt, quote) {
   const input = el("input", { type: "search", id: "evidence-find-input", "aria-label": t("Find in archived source") });
@@ -152,10 +216,8 @@ function personChip(text) {
     [avatar(name), el("span", { text: name })]);
 }
 function messageMeta(context) {
-  const to = context.participants?.to || [];
-  const people = (Array.isArray(to) ? to : [to]).filter(Boolean).map(text => sourceSender({ sender: text }));
   const sent = context.time ? fmtTime(context.time) : t("Sent date unknown");
-  return [people.length ? t("to") + " " + people.join(", ") : "", sent, sourceChannel(context.source)].filter(Boolean).join(", ");
+  return [sent, sourceChannel(context.source)].filter(Boolean).join(" · ");
 }
 function mailMessage(context, quote) {
   const subject = context.subject || REM.conversations?.[context.thread]?.subject;
@@ -170,12 +232,13 @@ function mailMessage(context, quote) {
     ...(subject ? [el("p", { class: "msg-subject evidence-subject", text: subject })] : [])]),
     ...(rows.length ? [el("div", { class: "msg-people evidence-participants" }, rows.map(([label, people]) =>
       el("div", { class: "msg-row" }, [el("span", { class: "msg-label", text: t(label) }), ...people.map(personChip)])))] : []),
-    context.body_empty ? el("p", { class: "evidence-empty-body", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
+    context.body_empty ? el("p", { class: "evidence-empty-body reader-empty", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
       : "The retained message has no body text. Its headers are available.") })
       : el("div", { class: "msg-body" }, [quote])]);
 }
 // Match original words only; offsets keep whitespace and punctuation intact.
 function spanMatch(text, phrase, wholeWords = false) {
+  if (phrase.trim().length > 60000) return null;
   const pattern = phrase.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
   const bounded = wholeWords ? "(?<![\\p{L}\\p{N}])" + pattern + "(?![\\p{L}\\p{N}])" : pattern;
   const match = new RegExp(bounded, "iu").exec(text.slice(0, 60000));
@@ -251,7 +314,8 @@ function evidenceSentence(trigger, line) {
   return text.slice(start, end).trim();
 }
 function evidenceLine(trigger) {
-  const line = trigger.closest("li, p, dd, blockquote") || trigger.closest(".focus-head") || trigger.parentElement;
+  if (trigger === document.body) return { text: "", numbers: [] };
+  const line = trigger.closest("li, p, dd, blockquote, .ov-say") || trigger.closest(".focus-head") || trigger.parentElement;
   const copy = (line.querySelector(".focus-statement") || line).cloneNode(true);
   const path = new URLSearchParams((trigger?.hash || location.hash || "").slice(1)).get("r");
   const chips = [...line.querySelectorAll("a.cite")].filter(chip => new URLSearchParams(chip.hash.slice(1)).get("r") === path);
@@ -286,10 +350,22 @@ function closeEvidence() {
   const layer = document.getElementById("evidence-layer");
   if (!layer || layer.hidden) return;
   layer.hidden = true;
+  const openPanel = document.getElementById("evidence-panel");
+  openPanel?.cancelSourceRead?.();
+  if (openPanel) openPanel.onscroll = null;
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
   evidenceLayout();
-  evidenceTrigger?.focus({ preventScroll: true });
+  const href = evidenceTrigger?.getAttribute("href");
+  const trigger = evidenceTrigger?.isConnected ? evidenceTrigger
+    : (href ? document.querySelector(`a.cite[href="${CSS.escape(href)}"]`) : null);
+  trigger?.focus({ preventScroll: true });
+  // The desktop side panel reflows the note. Return to the line the reader tapped.
+  const origin = openPanel?.wechatOrigin;
+  if (origin && origin.trigger === trigger && trigger.isConnected && trigger.getClientRects().length) {
+    window.scrollBy({ top: trigger.getBoundingClientRect().top - origin.top, behavior: "instant" });
+  }
+  if (openPanel) openPanel.wechatOrigin = null;
 }
 function evidencePanel() {
   let panel = document.getElementById("evidence-panel");
@@ -311,6 +387,140 @@ function attachmentPreview(context) {
   }
   return null;
 }
+// The local Host returns only retained originals. Snapshots use the citations already
+// available to the reader, and never stitch together legacy quotes by sender.
+function wechatTimeline(record, context, anchor, quote) {
+  const verified = /^wechat:[a-f0-9]{64}$/.test(context.thread);
+  const cached = new Map([[anchor, context]]);
+  for (const item of verified ? sourceList(record) : []) {
+    const id = sourceId(item.text, item.plain), other = REM.source_context?.[id];
+    if (other?.source === "wechat" && other.thread === context.thread) cached.set(id, other);
+  }
+  // A private offline file already carries the owner's other visible citations.
+  if (verified && !REM.live && REM.shared === false) {
+    for (const [id, other] of Object.entries(REM.source_context || {})) {
+      if (other?.source === "wechat" && other.thread === context.thread) cached.set(id, other);
+    }
+  }
+  const zh = uiLanguage === "zh";
+  const timeline = el("section", { class: "wechat-history private", role: "region",
+    "aria-label": zh ? "微信原消息" : "Retained WeChat messages" });
+  function bubble(id, message) {
+    const mine = message.direction === "outgoing", current = id === anchor;
+    const name = sourceSender(message) || (zh ? "微信" : "WeChat");
+    const body = current && message.excerpt === context.excerpt && !context.truncated ? quote
+      : el("blockquote", { text: message.excerpt + (message.truncated ? "…" : "") });
+    const row = el("article", { class: "source-chat" + (mine ? " outgoing" : ""), "data-message": id }, [
+      el("span", { class: "wechat-avatar", "aria-hidden": "true", text: Array.from(name)[0] }),
+      el("div", { class: "wechat-content" }, [
+        el("div", { class: "evidence-meta", text: [current && (zh ? "当前引用" : "Cited here"),
+          name, message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }), body])]);
+    if (current) row.setAttribute("aria-current", "true");
+    return row;
+  }
+  const initial = [...cached].sort((a,b) => Date.parse(a[1].time) - Date.parse(b[1].time) || a[0].localeCompare(b[0]));
+  timeline.append(...initial.map(([id, m]) => bubble(id, m)));
+  const panel = evidencePanel();
+  const visible = () => timeline.isConnected && timeline.getClientRects().length && !panel.parentElement.hidden;
+  function center() {
+    const selected = timeline.querySelector("[aria-current]");
+    if (!visible() || !selected) return;
+    const top = selected.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTop += top - Math.max(76, (panel.clientHeight - selected.offsetHeight) / 2);
+  }
+  let started = false, pending = false, before = false, after = false;
+  function load(side = "") {
+    if (!visible() || pending || !verified || !liveHere() || !/^https?:$/.test(location.protocol)) return;
+    pending = true;
+    const query = new URLSearchParams({ id: anchor, view: "wechat" });
+    const initialScroll = panel.scrollTop;
+    const first = timeline.firstElementChild;
+    if (side) {
+      query.set("side", side);
+      query.set("cursor", (side === "before" ? first : timeline.lastElementChild).dataset.message);
+    }
+    // Keep the saved bubbles and use the existing sticky heading while reconnecting.
+    const status = panel.querySelector(".evidence-top span"), heading = status.textContent;
+    status.setAttribute("role", "status");
+    readRetained(status, query, (reply, page) => {
+      if (!reply.ok || !Array.isArray(page?.messages) || !page.messages.length ||
+          page.messages.some(m => m?.thread !== context.thread || typeof m.excerpt !== "string") ||
+          (!side && !page.messages.some(m => m.id === anchor))) {
+        panel.onscroll = null;
+        status.textContent = t([401, 403].includes(reply.status)
+          ? "Access to more messages is restricted." : "More messages are unavailable.");
+        return;
+      }
+      pending = false;
+      status.textContent = heading;
+      const rows = page.messages.map(m => bubble(m.id, m));
+      if (side !== "after") before = page.before;
+      if (side !== "before") after = page.after;
+      if (side === "before") {
+        const offset = first.getBoundingClientRect().top;
+        timeline.prepend(...rows);
+        panel.scrollTop += first.getBoundingClientRect().top - offset;
+      } else if (side) timeline.append(...rows);
+      else {
+        const reading = Math.abs(panel.scrollTop - initialScroll) > 8 &&
+          [...timeline.children].find(row => row.getBoundingClientRect().bottom > panel.getBoundingClientRect().top + 56);
+        const same = reading && rows.find(row => row.dataset.message === reading.dataset.message);
+        const offset = same && reading.getBoundingClientRect().top;
+        timeline.replaceChildren(...rows);
+        if (same) panel.scrollTop += same.getBoundingClientRect().top - offset;
+        else center();
+      }
+      // A fast swipe can reach the opposite edge while this page is retrying.
+      if (side) checkEdge();
+    }, visible);
+  }
+  function checkEdge() {
+    if (before && panel.scrollTop < 140) load("before");
+    else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
+  }
+  timeline.activate = () => {
+    center();
+    if (!visible() || started) return;
+    started = true;
+    panel.onscroll = checkEdge;
+    load();
+  };
+  return timeline;
+}
+
+// Only neighbouring citations already authorised for this page. Subject or sender alone
+// cannot identify a conversation, especially in old notebooks with no chat identifier.
+function citedMessages(record, context, quote, anchor) {
+  if (context.source === "wechat") return wechatTimeline(record, context, anchor, quote);
+  const mail = ["gmail", "outlook"].includes(context.source);
+  if (!mail) return evidenceOriginal(context, quote);
+  const verified = context.thread?.startsWith("mail:" + context.source + ":");
+  const messages = new Set([context]);
+  if (verified && Number.isFinite(Date.parse(context.time))) {
+    for (const item of sourceList(record)) {
+      const other = REM.source_context?.[sourceId(item.text, item.plain)];
+      if (other?.source === context.source && other.thread === context.thread &&
+          Number.isFinite(Date.parse(other.time))) messages.add(other);
+    }
+  }
+  const ordered = [...messages].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const index = ordered.indexOf(context);
+  const rows = ordered.slice(Math.max(0, index - 2), index + 3).map(message => {
+    const current = message === context;
+    const body = current ? quote : el("blockquote", { text: (message.excerpt || "") + (message.truncated ? "…" : "") });
+    const card = evidenceOriginal(message, body);
+    if (current) card.setAttribute("aria-current", "true");
+    if (!current) {
+      return el("details", { class: "private source-neighbour" }, [
+        el("summary", { text: [sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
+    }
+    return card;
+  });
+  if (rows.length === 1) return rows[0];
+  const label = sourceChannel(context.source) + " · " + (uiLanguage === "zh" ? "本页引用的消息" : "Messages cited on this page");
+  return el("section", { class: "source-thread private" }, [el("p", { class: "evidence-meta", text: label }), ...rows]);
+}
+
 function evidenceOriginal(context, quote) {
   const mail = /^(gmail|outlook)$/.test(context.source), attachment = context.source === "attachment";
   const structured = attachment && (/\.(xlsx|csv|docx|pptx)$/i.test(context.filename || "")
@@ -337,36 +547,55 @@ function sourceIdentity(context) {
   const sender = (Array.isArray(from) ? from[0] : from) || context.sender || "";
   return byPath(sender)?.title || sourceSender(context);
 }
-function openEvidence(r, number, trigger, { fromList = false } = {}) {
+function openEvidence(r, number, trigger, { fromList = false, missing = false, refresh = false } = {}) {
   const source = sourceList(r).find(item => item.n.toLowerCase() === number.toLowerCase()) || { n: number.toUpperCase(), text: "" };
   // From the Sources list there is no line of the page to quote: the card is the source alone (#3134).
   const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
-  close.onclick = closeEvidence;
-  panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
-    el("div", { class: "evidence-top" }, [el("span", { text: fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
-    ...(fromList || !line.text.trim() ? [] : [el("div", { class: "evidence-claim" }, [el("small", { text: t("On this page") }), el("div", { html: markedSpan(line.text, span?.claim) })])]));
+  const panel = evidencePanel(), sourceKey = sourceId(source.text, source.plain);
+  const chat = sourceKey?.startsWith("wechat:") || context?.source === "wechat";
+  const heading = chat ? (context ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : t("WeChat"))
+    : fromList ? t("Source {n}", { n: source.n })
+    : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length });
+  // Preserve both the hit target and the original scroll anchor across a late reply.
+  panel.cancelSourceRead?.();
+  let close;
+  if (!refresh) {
+    panel.wechatOrigin = chat && trigger?.isConnected ? { trigger, top: trigger.getBoundingClientRect().top } : null;
+    close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+    close.onclick = closeEvidence;
+    panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
+      el("div", { class: chat ? "evidence-top wechat-top" : "evidence-top" }, [el("span", { text: heading }), close]));
+  } else {
+    const top = panel.querySelector(".evidence-top");
+    close = top.querySelector(".evidence-close");
+    top.firstElementChild.textContent = heading;
+    while (top.nextSibling) top.nextSibling.remove();
+  }
+  panel.onscroll = null;
+  if (!fromList && line.text.trim()) panel.appendChild(el("div", { class: "evidence-claim" }, [
+    el("small", { text: t("On this page") }), el("div", { html: markedSpan(line.text, span?.claim) })]));
   if (numbers.length > 1) {
     const select = el("select", { class: "evidence-source-select", "aria-label": t("Source for this line") }, numbers.map(n => el("option", { value: n, text: chipLabel(r, n) })));
     select.value = source.n;
     select.onchange = () => openEvidence(r, select.value, trigger);
     panel.insertBefore(select, panel.querySelector(".evidence-claim"));
   }
-  const sourceKey = sourceId(source.text, source.plain), web = isWebSource(sourceKey) ? webSource(sourceKey, context) : null;
+  const web = isWebSource(sourceKey) ? webSource(sourceKey, context) : null, unnamed = sourceUnnamed(sourceKey, context);
   // A web source says which page, on which site, read when (rc35 hunt: its card said nothing at all).
   const webDay = web && (context?.captured_at || /\b\d{4}-\d{2}-\d{2}\b/.exec(source.text.slice(sourceKey.length))?.[0] || "");
-  panel.appendChild(el("div", { class: "evidence-identity" }, web ? [
+  if (!chat && !["gmail", "outlook"].includes(context?.source))
+    panel.appendChild(el("div", { class: "evidence-identity" }, web ? [
     el("p", { class: "evidence-meta", text: [t("Web"), web.site, webDay && fmtDate(webDay)].filter(Boolean).join(" · ") }),
     el("p", { class: "evidence-subject", text: web.title })] : [
-    el("p", { class: "evidence-meta", text: context
+    el("p", { class: "evidence-meta", text: context && !unnamed
       ? [sourceIdentity(context), sourceChannel(context.source), context.time && fmtTime(context.time)].filter(Boolean).join(" · ")
       : chipLabel(r, source.n) }),
-    context && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
+    context && !unnamed && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
   // From a line to its row in the page's source list, and back with the row's "Cited N×" (#3104).
   const band = trigger?.closest?.(".deep-sources") ? null : document.getElementById?.("sources")?.closest?.(".deep-sources");
-  if (band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
+  if (context?.source !== "wechat" && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
     const show = el("button", { type: "button", class: "btn-action evidence-in-sources", text: t("Show in sources") });
     show.onclick = () => { closeEvidence(); band.closest("details")?.setAttribute("open", ""); band.reveal(numbers); };
     panel.appendChild(show);
@@ -381,17 +610,17 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   }
   if (context) {
     const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
-    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); scrollEvidenceSpan(panel); };
+    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
     panel.appendChild(el("div", { class: "private-hidden-notice" }, [
       el("p", { text: t("Original excerpts are hidden until you show labelled passages.") }), reveal]));
     // `co fetch`'s own URL:/Title: lines repeat what the card's head already says.
     const shown = web ? excerpt.replace(/^(?:(?:URL|Title|Status):[^\n]*\n)+\s*/, "") : excerpt;
     const text = shown + (context.truncated ? "…" : ""), quote = el("blockquote", { html: markedSpan(text, span?.source) });
-    panel.appendChild(evidenceOriginal(web ? { ...context, source: "", captured_at: "" } : context, quote));
+    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote, sessionSource));
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
-  } else panel.append(...missingOriginal(r, number, trigger, { fromList }, sourceId(source.text, source.plain)));
+  } else panel.append(...missingOriginal(r, number, trigger, { fromList, missing }, sourceId(source.text, source.plain)));
   // The card's own words (who, when, what the source is) in the reader's form; the quoted original stays as written.
   panel.querySelectorAll(".evidence-identity, .evidence-description").forEach(tidyText);
   evidenceTrigger = trigger;
@@ -400,27 +629,82 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   evidenceLayout();
   panel.scrollTop = 0;
   close.focus({ preventScroll: true });
+  if (context?.source === "wechat") {
+    panel.querySelector(".wechat-history")?.activate();
+    return true;
+  }
+  const anchor = context && panel.querySelector(".source-thread [aria-current=true]");
+  if (anchor && anchor.offsetTop > panel.clientHeight / 2) panel.scrollTop = anchor.offsetTop - 96;
   scrollEvidenceSpan(panel);
   return true;
 }
-// A card never opens empty (#3165: 29/40, 32/40 and 40/40 source titles on three real project pages did). The
-// snapshot's excerpts share one budget across the notebook, mail first, so the live reader asks its Host for the one
-// source it is opening, once, and redraws the card when it comes. Without a Host, or when REM kept nothing, the card
-// says so in words and still offers what it can: the web page for a link.
-const SOURCE_ASKED = new Set();
+// A saved copy and a failed attempt mean different things. Keep recovery scoped
+// to the visible card, even when several citations share one trigger (#3987).
+function readRetained(status, query, show, visible = () => true) {
+  const card = new AbortController(), reader = REM;
+  let timer, attempts = 0;
+  const current = () => !card.signal.aborted && reader === REM && status.isConnected &&
+    !status.closest("[hidden]") && liveHere() && visible();
+  const panel = evidencePanel();
+  panel.cancelSourceRead = () => {
+    clearTimeout(timer);
+    card.abort();
+    delete panel.cancelSourceRead;
+  };
+  function recover(retryAfter) {
+    if (!current()) return;
+    status.textContent = t("Connection interrupted. Reconnecting…");
+    const delay = [750, 2500, 10000, 30000][Math.min(attempts++, 3)];
+    const wait = Number(retryAfter) * 1000 || Date.parse(retryAfter) - Date.now();
+    timer = setTimeout(load, Math.max(delay, wait || 0));
+    if (wait > 0) return;
+    window.addEventListener("online", load, { once: true, signal: card.signal });
+  }
+  async function load() {
+    clearTimeout(timer);
+    window.removeEventListener("online", load);
+    if (!current()) return;
+    let reply, data;
+    const request = new AbortController(), abort = () => request.abort();
+    const timeout = setTimeout(abort, 10000);
+    card.signal.addEventListener("abort", abort);
+    try {
+      reply = await fetch("/rem/source?" + query, { signal: request.signal, cache: "no-store" });
+      if (reply.ok && !reply.redirected && reply.headers.get("Content-Type")?.includes("application/json")) data = await reply.json();
+    } catch {
+      return recover();
+    } finally {
+      clearTimeout(timeout);
+      card.signal.removeEventListener("abort", abort);
+    }
+    if (!current()) return;
+    if (reply.status >= 500 || [408, 429].includes(reply.status)) return recover(reply.headers.get("Retry-After"));
+    show(reply, data);
+  }
+  queueMicrotask(load);
+}
+function readOriginal(status, id, show) {
+  readRetained(status, "id=" + encodeURIComponent(id), (reply, data) => {
+    if (reply.status === 404) return show(null);
+    if (reply.ok && typeof data?.excerpt === "string" && data.excerpt) return show(data);
+    status.textContent = t([401, 403].includes(reply.status)
+      ? "Access to this original is restricted." : "This original is unavailable.");
+  });
+}
 function missingOriginal(r, number, trigger, options, id) {
   const parts = [];
-  if (id && liveHere() && !SOURCE_ASKED.has(id)) {
-    SOURCE_ASKED.add(id);
-    fetch("/rem/source?id=" + encodeURIComponent(id)).then(reply => reply.ok ? reply.json() : null).catch(() => null).then(context => {
-      const open = document.getElementById("evidence-layer")?.hidden === false && evidenceTrigger === trigger;
+  // WKWebView uses a private URL scheme with no HTTP source endpoint.
+  const onlineReader = liveHere() && ["http:", "https:"].includes(location.protocol);
+  if (id && onlineReader && !options.missing) {
+    const status = el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") });
+    readOriginal(status, id, context => {
       if (context) (REM.source_context = REM.source_context || {})[id] = context;
-      if (open) openEvidence(r, number, trigger, options);
+      openEvidence(r, number, trigger, { ...options, missing: !context, refresh: true });
     });
-    return [el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") })];
+    return [status];
   }
   const web = /^https?:\/\//.test(id || "");
-  parts.push(el("p", { class: "evidence-unavailable", text: t(web ? "REM kept this link, not a copy of the page." : liveHere()
+  parts.push(el("p", { class: "evidence-unavailable", text: t(web ? "REM kept this link, not a copy of the page." : onlineReader
     ? "REM did not keep a copy of this source." : "The original isn't in this snapshot.") }));
   if (web) parts.push(webLink(id));
   return parts;
@@ -435,7 +719,7 @@ function evidenceControls(panel) {
 }
 document.addEventListener("keydown", event => {
   const panel = document.getElementById("evidence-panel");
-  if (!panel || panel.parentElement.hidden) return;
+  if (!panel || panel.parentElement.hidden || document.querySelector("dialog:modal")) return;
   if (event.key === "Escape") { event.preventDefault(); closeEvidence(); }
   if (event.key !== "Tab" || innerWidth >= 1100) return;
   const controls = evidenceControls(panel);
@@ -499,7 +783,8 @@ document.addEventListener("click", e => {
 });
 // The source card for a chip whose page is not in this snapshot (a private or unlisted page): it says so, no jump.
 function openMissingSource(number, trigger) {
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+  panel.onscroll = null;
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: t("Source {n}", { n: number.toUpperCase() }) }), close]),
@@ -514,15 +799,17 @@ function openMissingSource(number, trigger) {
 
 const qInput = document.getElementById("q");
 const qClear = document.getElementById("q-clear");
-let qTimer = null, preSearchHash = "";
+let qTimer = null, preSearchHash = "#view=memory";
 qInput.addEventListener("focus", () => {
   const cur = location.hash;
   if (!/^#?q=/.test(cur)) preSearchHash = cur;
 });
 qInput.addEventListener("input", e => {
-  if (e.isComposing) return;
   clearTimeout(qTimer);
+  if (e.isComposing) return;
+  const origin = location.hash;
   qTimer = setTimeout(() => {
+    if (location.hash !== origin) return;
     const q = e.target.value.trim();
     const next = q ? "#q=" + encodeURIComponent(q) : (preSearchHash || "#");
     if (location.hash !== next) {
@@ -532,7 +819,7 @@ qInput.addEventListener("input", e => {
   }, 90);
 });
 qInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && !e.isComposing) {
     clearTimeout(qTimer);
     const q = qInput.value.trim();
     if (q) { history.replaceState(null, "", "#q=" + encodeURIComponent(q)); render(); }
@@ -565,14 +852,19 @@ document.addEventListener("click", e => {
 qInput.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== qInput && document.activeElement !== qClear) document.body.classList.remove("searching"); }, 120); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (document.activeElement === qInput) {
       if (qInput.value) { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); } else qInput.blur();
       return;
     }
-    closeNav();
-    if (document.activeElement.closest("#rail-menu")) toggle.focus();
+    if (rail.dataset.open === "true") {
+      e.preventDefault();
+      closeNav();
+      toggle.focus();
+    }
   }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    document.body.classList.add("searching");
     e.preventDefault(); qInput.focus();
   }
 });
@@ -619,15 +911,18 @@ function todayActions() {
 }
 function paletteItems() {
   const go = link => () => { location.hash = link; };
-  const pages = [["Today", "#"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
+  const pages = [["Calendar", "#view=agenda"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
     .map(([title, link]) => [t(title), link]).concat(memoryCategories().map(c => [label(c), "#c=" + c]), [[graphT("Knowledge graph"), "#view=graph"]])
     .map(([title, link]) => ({ id: "page:" + link, label: t("Open {page}", { page: title }), hint: t("Page"), run: go(link) }));
-  const skins = REM_SKINS.map(([key, name]) => ({ id: "skin:" + key, label: t("Skin: {skin}", { skin: t(name) }), hint: t("Skin"), run: () => setSkin(key) }));
+  const skinSettings = { id: "skin:settings", label: t("Choose a skin"), hint: t("Settings"), run: () => {
+    openSettings();
+    document.querySelector('#settings .skin-switch [aria-checked="true"]').focus();
+  } };
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
-  const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
-  const records = listedRecords().filter(r => ["people", "orgs", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
+  const privs = privacyLevels().map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
+  const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category) && !publicClosedRecord(r))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
-  return [...todayActions(), ...pages, ...skins, ...themes, ...privs, ...records];
+  return [...(publicClosing() ? [] : todayActions()), ...pages, skinSettings, ...themes, ...privs, ...records];
 }
 function paletteResults(query, items) {
   if (!query.trim()) {
@@ -639,14 +934,8 @@ function paletteResults(query, items) {
     .filter(row => row.score >= 0).sort((a, b) => b.score - a.score).slice(0, 12).map(row => row.item);
 }
 function onTodayCard(path, act) {
-  const run = () => {
-    dealCard(path);
-    const card = document.querySelector("#main .qcard.focal");
-    if (card?.dataset.path === path) act(card);
-  };
-  if (railActive() === "today") return run();
-  window.addEventListener("hashchange", run, { once: true });
-  location.hash = "";
+  const group = todayGroups(threadEntries().filter(entry => !isDone(entry))).find(group => group.r.path === path);
+  if (group) act(personCard(group, true, 1, 0));
 }
 // A closed dialog leaves the page in its "close" event, which the browser fires a task later. Until then its node is
 // still here: only an open one may stop a second ⌘K, or ⌘K right after a pick or Esc did nothing at all.
@@ -662,8 +951,10 @@ function openPalette() {
   const input = el("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", autocomplete: "off", spellcheck: "false",
     "aria-label": t("Search or run a command"), placeholder: t("Search people, projects, pages — or type an action") });
   const list = el("ul", { id: "palette-list", role: "listbox" });
-  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, list,
+  const close = dismissControl("ibtn palette-dismiss");
+  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, close, list,
     el("p", { class: "palette-foot", text: t("↑↓ move · Enter open · Esc close") })]);
+  close.onclick = () => dialog.close();
   let shown = [], active = 0;
   const mark = () => {
     [...list.children].forEach((node, i) => node.setAttribute("aria-selected", String(i === active)));
@@ -683,7 +974,7 @@ function openPalette() {
     mark();
   };
   input.oninput = () => { active = 0; draw(); };
-  dialog.addEventListener("keydown", event => {
+  input.addEventListener("keydown", event => {
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && shown.length) {
       event.preventDefault();
       active = (active + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
@@ -706,7 +997,7 @@ function openPalette() {
 const SHORTCUTS = [["J / K", "Next or previous card"], ["S", "Skip to the next card"], ["E", "Mark done (the card in focus)"], ["R", "Reply"], ["⌘K", "Search or run a command"], ["/", "Search"], ["?", "These shortcuts"], ["Esc", "Close"]];
 function openShortcuts() {
   if (!dropClosed("shortcuts")) return;
-  const close = el("button", { type: "button", class: "btn-quiet", text: t("Close") });
+  const close = dismissControl("btn-quiet", { legacyText: t("Close") });
   const dialog = el("dialog", { id: "shortcuts", class: "palette shortcuts", "aria-labelledby": "shortcuts-title" }, [
     el("h2", { id: "shortcuts-title", text: t("Keyboard shortcuts") }),
     el("dl", {}, SHORTCUTS.flatMap(([keys, what]) => [el("dt", {}, [el("kbd", { text: keys })]), el("dd", { text: t(what) })])), close]);
@@ -719,23 +1010,28 @@ function openShortcuts() {
 function typingIn(target) {
   return !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
 }
-// J/K deal the next or previous card, S skips to the next, R replies. E closes the raised card when the focus is
-// in it or in the notice the last E left, so E, E, E works through the deck; from anywhere else it does nothing,
-// and nothing again while the card it closed is still leaving. Only on Today, never while typing.
+// Walk the same ordered requests on the keyboard as on screen.
 function todayKey(key) {
-  const card = document.querySelector("#main .qcard.focal");
-  if (!card) return false;
-  if (key === "j" || key === "s") dealNext(1);
-  else if (key === "k") dealNext(-1);
-  else if (key === "r") card.reply();
-  else if (!card.classList.contains("leaving") && document.activeElement?.closest("#main .qcard.focal, #done-notice")) card.markDone();
-  else return false;
-  return true;
+  const rows = [...document.querySelectorAll(".home-waiting .waiting-row")];
+  if (!rows.length) return false;
+  const index = rows.findIndex(row => row.contains(document.activeElement));
+  if (["j", "k", "s"].includes(key)) {
+    const next = index < 0 ? (key === "k" ? rows.length - 1 : 0)
+      : (index + (key === "k" ? -1 : 1) + rows.length) % rows.length;
+    rows[next].querySelector(".waiting-subject").focus();
+    return true;
+  }
+  if (index < 0) return false;
+  const action = key === "e" ? rows[index].querySelector(".waiting-check:enabled")
+    : rows[index].querySelector(".waiting-action") || rows[index].querySelector(".waiting-subject");
+  action?.click();
+  return !!action;
 }
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || typingIn(event.target) || document.querySelector("dialog[open]")) return;
   if (event.key === "?") { event.preventDefault(); openShortcuts(); return; }
+  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { openToday(todayOpen); return; }
   const key = event.key.toLowerCase();
   if (key === "e" && event.repeat) return;  // a held E is one press: Undo brings back one card, not a deck
   if (railActive() === "today" && ["j", "k", "e", "r", "s"].includes(key) && todayKey(key)) event.preventDefault();
@@ -948,7 +1244,7 @@ function waitForNewBuild(again = false) {
   waitForNewBuild.active = true;
   waitForNewBuild.tries = (waitForNewBuild.tries || 0) + 1;
   if (!document.getElementById("upgrading")) {
-    const dismiss = el("button", { type: "button", class: "lang-act", "aria-label": t("Close"), text: "×" });
+    const dismiss = dismissControl("lang-act", { legacyText: "×" });
     dismiss.onclick = () => { waitForNewBuild.dismissed = true; waitForNewBuild.active = false; document.getElementById("upgrading")?.remove(); };
     document.body.appendChild(el("div", { id: "upgrading", class: "host-lost", role: "status" },
       [el("span", { id: "upgrading-words", text: t("Switching to the new version…") }), dismiss]));
@@ -1020,31 +1316,41 @@ document.addEventListener("keydown", ev => {
   if (document.querySelector("dialog[open]")) return;
   const cur = route();
   if (cur.view !== "open") return;
-  if (cur.item) {
-    openBatchQueue = null;
-    location.hash = openHref({ item: "" });
-  } else if (openMultiMode || openSelected.size > 0) {
-    openSelected.clear();
-    openMultiMode = false;
-    redrawKeepingScroll();
-  }
+  if (cur.item) location.hash = openHref({ item: "" });
 });
 
+document.addEventListener("click", followListLink);
 window.addEventListener("hashchange", render);
+// CSS changes automatically with the skin. Keep the printed spec values in sync as well.
+new MutationObserver(refreshSkinGuide).observe(document.documentElement, {
+  attributes: true, attributeFilter: ["data-skin", "data-theme", "class"]
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSkinGuide);
+matchMedia("(pointer: coarse)").addEventListener("change", refreshSkinGuide);
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", refreshSkinGuide);
+let guideFrame = 0;
+window.addEventListener("resize", () => {
+  if (route().view !== "skin-guide" || guideFrame) return;
+  guideFrame = requestAnimationFrame(() => { guideFrame = 0; refreshSkinGuide(); });
+});
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });
 document.addEventListener("click", event => {
-  if (!event.target.closest?.("#lang-progress")) document.querySelector(".lang-menu") && toggleLangMenu(false);
   if (!event.target.closest?.(".display-menu-host")) document.querySelector(".display-pop") && toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (document.querySelector(".lang-menu")) toggleLangMenu(false);
   if (document.querySelector(".display-pop")) toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => { if (event.key === "Escape" && document.querySelector(".privacy-menu")) togglePrivacyMenu(false); });
-new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) applyPrivacy(node); })
-  .observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(records => {
+  for (const record of records) {
+    // Words written into a passage that is covered (a translation arriving, a row refreshed in place) are covered too.
+    const covered = privacyLevel === "cover" && record.addedNodes.length ? record.target.closest?.(".curtain:not(.lifted)") : null;
+    if (covered && !record.target.closest(".frost") && !frostDrawn(covered)) coverCurtain(covered, !covered.classList.contains("curtain-more"));
+    for (const node of record.addedNodes) applyPrivacy(node);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener("click", event => {
   const curtain = event.target.closest?.(".curtain:not(.lifted)");
   if (!curtain || privacyLevel !== "cover") return;
@@ -1078,8 +1384,27 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   // The level this device chose, else this computer's default (cover) or a shared or remote reader's (public).
   // A shared snapshot always starts at Public only, whatever this device chose before.
   setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
-  render();
+  try {
+    render();
+  } catch (error) {
+    console.error(error.stack || error);
+    const reload = el("button", {type: "button", text: uiLanguage === "zh" ? "页面没能打开 · 重新载入" : "This page could not open · Reload"});
+    reload.onclick = reloadOnto;
+    document.getElementById("main").replaceChildren(reload);
+    return;
+  }
   // Offline snapshots finish loading after the shell without navigation.
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});
   if (REM.live) reconcileThreads().then(redraw);
 });
+
+function refreshVisibleConnections() {
+  if (document.visibilityState === "visible" && (["today", "open", "connections"].includes(railActive()) || document.getElementById("settings").open))
+    refreshConnections();
+}
+if (REM?.live) {
+  window.addEventListener("focus", refreshVisibleConnections);
+  window.addEventListener("hashchange", refreshVisibleConnections);
+  setTimeout(refreshVisibleConnections, 0);
+  setInterval(refreshVisibleConnections, 60000);
+}

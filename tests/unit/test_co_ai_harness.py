@@ -407,3 +407,111 @@ def test_a_delegate_that_ran_out_of_time_is_a_timeout_not_an_error(monkeypatch, 
     monkeypatch.setattr(claude, "_run_claude_code", lambda **kw: json.dumps(envelope))
     answer = harness_mod.run(harness, "do it", "", timeout=2)
     assert answer["outcome"] == "timeout" and "timed out" in answer["error"]
+
+
+# ---- antigravity (agy print mode) -------------------------------------------
+
+import connectonion.useful_tools.antigravity as agy_module
+
+
+def _fake_agy(monkeypatch, stdout="", stderr="", returncode=0):
+    """Record the agy command line and answer with the given output."""
+    seen = {}
+
+    class Process:
+        pid = 0
+
+        def __init__(self, cmd, cwd=None, **kwargs):
+            seen.update(cmd=cmd, cwd=cwd, stdin=kwargs.get("stdin"))
+            self.returncode = returncode
+
+        def communicate(self, timeout=None):
+            return stdout, stderr
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(agy_module.subprocess, "Popen", Process)
+    return seen
+
+
+def test_antigravity_answer_becomes_the_shared_envelope(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({
+        "conversation_id": "conv-1", "status": "SUCCESS", "response": "done",
+        "usage": {"input_tokens": 9, "output_tokens": 2}}))
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer == {"result": "done", "outcome": "natural", "error": None,
+                      "usage": {"input_tokens": 9, "output_tokens": 2},
+                      "session_id": "conv-1"}
+
+
+def test_antigravity_print_timeout_is_a_timeout_not_a_success(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({
+        "conversation_id": "c", "status": "ERROR", "response": "1\n2",
+        "error": "print timeout after 3s with the turn still in progress; the response is partial",
+        "finished_reason": "print_timeout"}))
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "timeout"
+    assert answer["result"] == "1\n2"
+
+
+def test_antigravity_error_status_is_an_error_even_without_an_error_field(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({"status": "ERROR", "response": ""}))
+    assert harness_mod.run("antigravity", "do it", "")["outcome"] == "error"
+
+
+def test_antigravity_command_line_runs_unattended_in_cwd(monkeypatch):
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "do it", "gemini-4-hydrogen-low", cwd="/tmp/work",
+                    timeout=30, session_id="conv-9")
+    cmd = seen["cmd"]
+    assert seen["cwd"] == "/tmp/work"
+    assert cmd[cmd.index("-p") + 1] == "do it"
+    # Print mode has no one to ask: auto mode is what lets it run commands.
+    assert cmd[cmd.index("--mode") + 1] == "auto"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert cmd[cmd.index("--print-timeout") + 1] == "30s"
+    assert cmd[cmd.index("--model") + 1] == "gemini-4-hydrogen-low"
+    assert cmd[cmd.index("--conversation") + 1] == "conv-9"
+    assert "--dangerously-skip-permissions" not in cmd
+    # An idle stdin pipe can hold agy's startup forever (antigravity-cli#76).
+    assert seen["stdin"] == agy_module.subprocess.DEVNULL
+
+
+def test_antigravity_unset_model_and_session_pass_nothing(monkeypatch):
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "do it", "")
+    assert "--model" not in seen["cmd"] and "--conversation" not in seen["cmd"]
+
+
+def test_antigravity_json_after_other_output_is_still_read(monkeypatch):
+    # An unknown --model prints the model list before the JSON line.
+    _fake_agy(monkeypatch, stdout="Available models:\n  Gemini 4 Hydrogen (Low)\n"
+              + json.dumps({"status": "ERROR", "error": "invalid model selection"}))
+    answer = harness_mod.run("antigravity", "do it", "nope")
+    assert answer["outcome"] == "error" and "invalid model" in answer["error"]
+
+
+def test_antigravity_without_json_reports_what_it_said(monkeypatch):
+    _fake_agy(monkeypatch, stderr="Error: not signed in; run 'agy login' to sign in", returncode=1)
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "error" and "agy login" in answer["error"]
+
+
+def test_antigravity_missing_binary_says_how_to_install(monkeypatch):
+    monkeypatch.setenv("AGY_CMD", "/nonexistent/agy")
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "error" and "install.sh" in answer["error"]
+
+
+def test_antigravity_refuses_our_model_names():
+    problem = harness_mod.validate("antigravity", "co/gemini-3.8-flash")
+    assert problem and "gemini-4-hydrogen" in problem
+
+
+def test_a_skill_reaches_antigravity_as_its_instructions(monkeypatch, tmp_path, registry):
+    registry["demo"] = _skill(tmp_path)
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "/demo now", "")
+    prompt = seen["cmd"][seen["cmd"].index("-p") + 1]
+    assert "Do the demo thing." in prompt and "now" in prompt

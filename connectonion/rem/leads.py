@@ -13,7 +13,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import Notebook, read_json, state_path, write_json
+from .files import Notebook, read_json, split_handles, state_path, write_json
 from .investigate import project_paths
 
 MAX_LEADS = 15
@@ -45,6 +45,64 @@ def _not_leads(notebook: Notebook) -> set:
     return skip
 
 
+def _wechat_handle(item):
+    from .chat import WECHAT_CITATION, _one_to_one
+
+    handle = item.get("correspondent") or ""
+    if handle and _one_to_one(handle) and WECHAT_CITATION.fullmatch(item.get("source") or ""):
+        return handle.casefold()
+    return ""
+
+
+def direct_wechat_ids(record, page, items):
+    """A direct contact owns both sides of chats with its handles, regardless of speaker."""
+    if not record.startswith("people/"):
+        return set()
+    handles = _own_ids(page, handles_only=True)
+    return {item["source"] for item in items if _wechat_handle(item) in handles}
+
+
+def wechat_page_material(record, page, items, originals=None):
+    """A mixed digest cannot be split safely. Give each direct contact its own originals."""
+    from .chat import WECHAT_CITATION, retry_material
+
+    if not record.startswith("people/"):
+        return items
+    expanded = originals or retry_material(items)
+    own = direct_wechat_ids(record, page, expanded)
+    if not own:
+        return items  # A name-only lead can still be mentioned in someone else's chat.
+    scoped = [item for item in expanded if item.get("source") in own
+              or not WECHAT_CITATION.fullmatch(item.get("source") or "")]
+    return scoped if len(scoped) < len(expanded) else items
+
+
+def held_wechat_material(notebook, record, items, *, retry=False):
+    """Scope older mixed ledgers before deciding which sources a retry can clear."""
+    if record.startswith("people/") and any(_wechat_handle(i) for i in items) and notebook.exists(record):
+        page = notebook.read(record)
+        if retry and _own_ids(page, handles_only=True):
+            # A previous retry can leave only foreign DMs. They are still held,
+            # not a fresh name-only lead for this person.
+            own = direct_wechat_ids(record, page, items)
+            return [i for i in items if not _wechat_handle(i) or i["source"] in own]
+        return wechat_page_material(record, page, items)
+    return items
+
+
+def wechat_pages(notebook, items):
+    """Resolve direct chats only when exactly one eligible page owns the handle."""
+    wanted = {handle for item in items if (handle := _wechat_handle(item))}
+    if not wanted:
+        return []
+    skip = _not_leads(notebook)
+    matches = {}
+    for record in notebook.list("people"):
+        for handle in wanted.intersection(_own_ids(notebook.read(record), handles_only=True)):
+            matches[handle] = record if handle not in matches else None
+    return sorted({record for record in matches.values() if record and record not in skip})
+
+
 def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
     text = "\n".join(str(item.get("text", "")) for item in items)
     skip = _not_leads(notebook)
@@ -60,12 +118,7 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
             if depth:
                 deepest = max(depth.values())
                 leads += [(10_000, record) for record, size in depth.items() if size == deepest]
-    for person in notebook.people():
-        if person["path"] in skip:
-            continue
-        hits = sum(_named(name, text) for name in {person.get("title", ""), *person.get("aliases", [])})
-        if hits:
-            leads.append((hits, person["path"]))
+    leads += _people_named(notebook, text, skip, items)
     for record in notebook.list("projects"):
         page = notebook.read(record)
         if project_paths(page):
@@ -79,7 +132,48 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
         if hits and all(record != lead for _, lead in leads):
             leads.append((hits, record))
     leads.sort(key=lambda lead: (-lead[0], lead[1]))
-    return _with_agendas(notebook, [record for _, record in leads[:MAX_LEADS]])
+    direct = wechat_pages(notebook, items)
+    ordered = list(dict.fromkeys(direct + [record for _, record in leads]))
+    return _with_agendas(notebook, ordered[:MAX_LEADS])
+
+
+def _own_ids(page: str, *, handles_only=False) -> set[str]:
+    """The addresses, handles and phone a page lists: what only that person's own material carries."""
+    ids = set()
+    for line in page.splitlines()[:40]:
+        label, _, value = line.strip().lstrip("-").strip().partition(":")
+        if handles_only and label.casefold() != "handles":
+            continue
+        if label.casefold() in ("email", "emails", "handles", "phone"):
+            ids |= {part.casefold() for part in split_handles(re.sub(r"\([^()]*\)", "", value)) if handles_only or len(part) > 4}
+    return ids
+
+
+def _people_named(notebook: Notebook, text: str, skip: set, items: list[dict]) -> list[tuple[int, str]]:
+    """(hits, record) for each person page the text names by its title or an alias.
+
+    A never-investigated page is left out when every name it was found by is also a name of an
+    investigated page the text names, unless the batch carries the stub's own address, handle or
+    phone: then it is the stub's own chat, about someone else who shares a first name (review of
+    #3537). #3537: mail about "Mia" went to her investigated page and to a chat stub titled "Mia";
+    the stub's turn copied her facts onto it and People showed her twice. Whether the stub is her
+    as well is the same-person pass's question, not a maintenance turn's.
+    """
+    import json
+    from .merge import mapped_only
+    carried = json.dumps(items, ensure_ascii=False, default=str).casefold()
+    found = []
+    for person in notebook.people():
+        if person["path"] in skip:
+            continue
+        names = {name for name in {person.get("title", ""), *person.get("aliases", [])} if _named(name, text)}
+        if names:
+            found.append((sum(_named(name, text) for name in names), person["path"], names,
+                          mapped_only(notebook.read(person["path"]))))
+    known = {name.casefold() for _, _, names, stub in found if not stub for name in names}
+    return [(hits, record) for hits, record, names, stub in found
+            if not stub or any(name.casefold() not in known for name in names)
+            or any(own in carried for own in _own_ids(notebook.read(record)))]
 
 
 def _with_agendas(notebook: Notebook, leads: list[str]) -> list[str]:
@@ -198,8 +292,10 @@ def nothing_new(notebook: Notebook, record: str, items: list[dict]) -> bool:
     title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
     # A project with folders is pointed at by its folders alone, as page_leads routes it.
     names = set() if roots else {person.get("title", title), *person.get("aliases", [])}
+    handles = _own_ids(text, handles_only=True) if record.startswith("people/") else set()
     pointing = {source for item in items
                 if (item.get("project") and _under(str(item["project"]), roots))
+                or _wechat_handle(item) in handles
                 or any(_named(name, str(item.get("text", ""))) for name in names)
                 for source in item.get("sources") or [item.get("source")] if source}
     read = {source.rstrip(".,;") for source in SOURCE_ID.findall(text)}

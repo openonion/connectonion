@@ -224,10 +224,10 @@ def test_changing_what_the_backfill_writes_needs_a_version_bump():
     import hashlib
     import inspect
     body = "".join(inspect.getsource(f) for f in (onboard.backfill, onboard.record_activity, onboard._retitle_known))
-    pinned = {2: (("first", "last", "mine", "n90", "preview", "total"), PINNED_SOURCE)}
+    pinned = {
+        2: (("first", "last", "mine", "n90", "preview", "total"), "460551c4b62f4af8"),
+        3: (("first", "last", "mine", "n90", "preview", "received", "sent", "since", "total"), "70a41cedf3e3b38d"),
+    }
     fields, digest = pinned[onboard.BACKFILL_VERSION]
     assert tuple(sorted(onboard.ACTIVITY_FIELDS)) == fields
     assert hashlib.sha256(body.encode()).hexdigest()[:16] == digest, "backfill changed: bump BACKFILL_VERSION"
-
-
-PINNED_SOURCE = "460551c4b62f4af8"

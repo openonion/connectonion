@@ -355,7 +355,7 @@ def test_abstract_promotes_twenty_sourced_pages_and_updates_existing_question(bo
     book.write('decisions/existing.md', DECISION)
     prepared = task(book, tmp_path)
     output = Notebook(Path(prepared['task_root']))
-    output.write('decisions/existing.md', DECISION.replace('Inspectability.', 'Inspectability and portability.'))
+    output.write('decisions/existing.md', '## Why\n- Portability also mattered. [1]\n')
     for index in range(18):
         output.write(f'decisions/choice-{index}.md', DECISION)
     output.write('principles/inspection.md', '# Prefer inspection\n\nDrawn from:\n'
@@ -364,7 +364,7 @@ def test_abstract_promotes_twenty_sourced_pages_and_updates_existing_question(bo
     runner.check(prepared, {}, native=True)
     assert len(book.list('decisions')) == 19
     assert book.list('principles') == ['principles/inspection.md']
-    assert 'portability' in book.read('decisions/existing.md')
+    assert 'Inspectability. [1]\n- Portability also mattered. [1]' in book.read('decisions/existing.md')
 
 
 def test_abstract_refuses_twenty_one_pages(book, tmp_path):
@@ -503,8 +503,7 @@ def test_offered_sections_are_oldest_first_changed_and_crash_retry(book, monkeyp
     from connectonion.rem import native
     import os
     material(book)
-    os.utime(book.path('projects/fixture.md'), (1, 1))
-    os.utime(book.path('sessions/fixture.md'), (2, 2))
+    os.utime(book.path('sessions/fixture.md'), (4_000_000_000, 4_000_000_000))  # newer than the project, just written
     config = default_config()
     config['limits']['input_chars_per_batch'] = 600
     first = native_round.prepare_abstract(book.root, cursor(), config, book.root / 'first')
@@ -534,7 +533,7 @@ def test_offered_sections_are_oldest_first_changed_and_crash_retry(book, monkeyp
 
 def test_existing_unquoted_decision_can_be_maintained():
     original = DECISION.replace(f'“{WORDS}”', 'Use Markdown for inspectability.')
-    candidate = original.replace('## Why\nInspectability.', '## Why\nInspectability and portability.')
+    candidate = original.replace('## Why\n', '## Why\n- Portability also mattered. [1]\n')
     assert validate('decisions/legacy.md', candidate, original, [{'source': SOURCE, 'text': WORDS}]) == []
 
 
@@ -569,8 +568,20 @@ def test_maintain_prompt_is_byte_identical_to_main(book, tmp_path, monkeypatch, 
     for path, name in ((directory.resolve(), '<TASK>'), (directory, '<TASK>'),
                        (book.root.resolve(), '<NOTEBOOK>'), (book.root, '<NOTEBOOK>')):
         frame = frame.replace(str(path), name)
+    # W4 adds the owner-language headline instructions to the existing maintain call.
     expected = Path(__file__).parents[1] / 'fixtures' / 'rem_maintain_prompt.txt'
-    assert frame == expected.read_text(encoding='utf-8')
+    headline_note = (
+        "\n\n"
+        "For every bullet you write in Open threads, keep the full cited detail. Write one plain "
+        "sentence in en for each obligation, addressed to the owner. Say who wants what and by when, or "
+        "what you promised whom. Keep names and real deadlines. Aim for at most 30 Chinese characters or "
+        "16 English words. Use you (你), never the user or 用户欠. Leave out reasoning about evidence, open "
+        "status, quote fragments and ticket numbers unless the ticket itself is the deliverable. Never "
+        "invent a person, promise or date. For example in Chinese: Mara 想在周五前拿到预算表；你答应给 Fern 发合同初稿；Ines "
+        "问你下周哪天方便开会。 On the next line, indented under that bullet, write only <!-- headline[en]: "
+        "SENTENCE -->."
+    )
+    assert frame == expected.read_text(encoding='utf-8') + headline_note
 
 
 def test_large_section_progresses_in_bounded_packets(book):

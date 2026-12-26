@@ -41,7 +41,7 @@ co --env-file /path/to/project/.env env # the project file, same selector rule
 co env set OPENAI_API_KEY sk-...
 ```
 
-A hosted agent adds one layer: `host()` (what `python agent.py` runs) also
+A hosted agent adds one layer: `host()` (what `co host` and `python agent.py` run) also
 reads the project's own `.env`, below the process environment and above
 `~/.co/keys.env`. That is where `co create` writes the agent's
 `CO_INVITE_CODE`. `co` commands themselves still never pick up a `.env` from

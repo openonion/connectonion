@@ -150,7 +150,8 @@ def test_file_reader_navigation_search_and_mobile(tmp_path, monkeypatch):
             page.goto(page_path.as_uri())
             page.locator("#main .count-line .count").wait_for()
             page.screenshot(path=str(shots / "rem-desktop.png"), full_page=True)
-            page.locator('#nav a[href="#c=projects"]').click()
+            page.locator('#nav a[href="#view=memory"]').click()  # Projects is a section of Memory (#3669)
+            page.locator('#main .hub a[href="#c=projects"]').click()
             page.locator("#main").get_by_role("link", name="Aurora", exact=True).first.click()
             # A project page is a map: no open-work rows and no Mark done; open work lives in Today (#3096).
             page.locator(".record-focus.projects").first.wait_for()
@@ -343,11 +344,14 @@ def test_reader_mobile_menu_keyboard_and_resize(reader_page):
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(button).to_be_focused()
     page.keyboard.press("Space")
-    page.locator("#nav").get_by_role("link", name="People").click()
+    page.locator("#nav").get_by_role("link", name="Memory").click()  # People is in Memory, empty or not (#3669)
+    page.locator("#main .hub a[href='#c=people']").click()
     expect(page.get_by_role("heading", name="People", exact=True)).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "false")
-    assert page.locator('#main .empty .lead').inner_text() == 'No contacts yet'
-    assert page.locator('#main .empty a').inner_text() == 'Explore memory →'
+    # #3095: an empty place says what it will hold and names the command that fills it, not "Explore memory"
+    assert page.locator('#main .place-empty-lead').inner_text().startswith('People will hold a page for everyone you write to')
+    assert page.locator('#main .place-empty code.place-command').inner_text() == 'co rem investigate'
+    assert page.locator('#main .empty').count() == 0
     assert page.locator("#main").evaluate("e => e.getBoundingClientRect().top") < 260
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#nav")).to_be_visible()
@@ -408,14 +412,14 @@ def test_catalog_search_and_root_command_regressions(tmp_path):
     with sync_playwright() as api:
         browser=api.chromium.launch(channel='chrome',headless=True)
         page=browser.new_page();page.goto(path.as_uri())
-        page.locator('#nav a[href="#c=skills"]').click()
+        page.locator('#nav a[href="#view=memory"]').click();page.locator('#main .hub a[href="#c=skills"]').click()
         page.locator('.skills-view a[href^="#r=skills%2Fcatalog%2F"]').wait_for()
         assert page.locator('.skills-view a[href^="#r=skills%2Fcatalog%2F"]').count() == 1
         page.locator('#q').fill('Demo');page.wait_for_function("document.querySelectorAll('.hits > li').length === 1")
         assert page.locator('.hits > li').count()==1
         # Since #1976 a skill installed twice is one catalog page; its copies are listed on it.
         page.locator('.hits .t a').click();page.get_by_role('heading', name='Demo', exact=True).wait_for()
-        page.locator('#nav a[href="#c=people"]').click()
+        page.locator('#nav a[href="#view=memory"]').click();page.locator('#main .hub a[href="#c=people"]').click()
         page.evaluate('''() => {
           copyToClipboard = command => { window.copiedCommand = command; };
         }''', isolated_context=False)
@@ -575,7 +579,7 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
             # dead): Send stays the filled button, the hint names what is left, and nothing is sent until it is answered.
             assert not letter.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).is_disabled()
             # Sprint 13: the hint names what is left to choose, in the reader's language.
-            assert ('处要选：' if language == 'zh' else ' left: ') in letter.locator('.choose-hint').inner_text()
+            assert ('处要选' if language == 'zh' else ' left') in letter.locator('.choose-hint').inner_text()
             assert page.evaluate('draftRequests.length', isolated_context=False) == 0
         else:
             # D-60 (build 3b review): Send disabled, no command anywhere on the page, one plain line says why.

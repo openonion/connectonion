@@ -21,6 +21,19 @@ CATEGORIES = (("people", "People"), ("projects", "Projects"), ("orgs", "Organisa
               ("sessions", "Agent sessions"))
 
 
+def _turn_label(turn: dict) -> str:
+    result = turn['result']
+    if turn.get('exit_code') is not None:
+        result += f" · exit {turn['exit_code']}"
+    if not turn.get('route_retry'):
+        return result
+    if turn['result'] == 'running':
+        return 'Codex retry in progress'
+    if turn.get('failure_code') == 'workspace_routing':
+        return 'Codex workspace still unreachable after one retry'
+    return result + ' · retried Codex once'
+
+
 def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool = False) -> str:
     """The status result as markup (the plain text is the same markup read without its styles).
 
@@ -40,7 +53,7 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
              *([highlight(seen(value['calendar']['text'])), ""] if value.get('calendar') else []),
              *([highlight(seen(value['day_plan']['text'])), ""] if value.get('day_plan') else []),
              *_notebook(root, value, counts, spell), "",
-             *_mailboxes(root, spell), *_archive(value, spell), ""]
+             *_mailboxes(root, spell), *_stale_sources(value, spell), *_archive(value, spell), ""]
     if value.get('models'):
         lines += [rem_look.section('Models'), *(row for line in value['models'] for row in _level_rows(line))]
     if value.get('schedule_runner'):
@@ -52,10 +65,11 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
                  if up['outcome'] == 'failed'
                  else f"upgraded {up.get('from', '')} -> {up.get('to', '')}" + (" · reader prewarmed" if up.get('prewarmed') else ""))
         lines += [rem_look.section('Auto-upgrade', label)]
+    if value.get("wechat_reviews"):
+        lines.append(rem_look.section("Pages with WeChat evidence today", wechat_review_text(value["wechat_reviews"])))
     if value.get('last_turn'):
         turn = value['last_turn']
-        exit_code = f" · exit {turn['exit_code']}" if turn.get('exit_code') is not None else ''
-        lines += [rem_look.section('Last turn', f"{turn['result']}{exit_code} · {_local(root, turn.get('finished_at') or turn['started_at'])}")]
+        lines += [rem_look.section('Last turn', f"{_turn_label(turn)} · {_local(root, turn.get('finished_at') or turn['started_at'])}")]
         if turn.get('started_codex_after_s') is not None:
             lines += [rem_look.follow(style.muted(f"Codex startup: {turn['started_codex_after_s']:g}s"), glyph='')]
         handled = ((value.get('schedule_failure') or {}).get('stuck') or {}).get('handled')
@@ -147,12 +161,13 @@ def _tonight(value):
 
 def _waiting(root, found: dict, value: dict | None = None) -> list[str]:
     """What needs the owner, first: the open threads waiting on them, counted as the reader's home counts them."""
-    from ...rem.census import open_threads
-    found = open_threads(Path(root), found)
+    from ...rem.census import open_threads, waiting_counts
+    from ...rem.connections import connections
+    found = waiting_counts(open_threads(Path(root), found), connections(Path(root), stale=(value or {}).get("stale_sources")))
     unmatched = (value or {}).get('closed_unmatched', 0)
     # A mark kept although its line is gone (#3174): said, so nothing the owner closed is lost quietly.
     gone = [rem_look.follow(f"{_plural(unmatched, 'closed item')} no longer match a line on their page", glyph='')] if unmatched else []
-    return [rem_look.section("Waiting on you", f"{_number(found['mine'])} of {_plural(found['open'], 'open thread')}"),
+    return [rem_look.section("Waiting on you", f"{_number(found['mine'])} of {_plural(found['open'], 'open item')}"),
             *gone, ""]
 
 
@@ -220,6 +235,19 @@ def _running(run: dict, zone) -> str:
     return f"{what} running since {started}"
 
 
+def wechat_review_text(checks):
+    parts = [f"{checks['passed']} of {checks['reviewed']} passed"]
+    for key, label in (("retention", "would remove prior claims"), ("missing_guidance", "missing WeChat instructions"),
+                       ("insufficient", "inconclusive"), ("unavailable", "missing original"),
+                       ("unsupported", "unsupported claim"), ("parked", "parked")):
+        if count := checks.get(key):
+            suffix = "s" if count != 1 and key in ("unavailable", "unsupported") else ""
+            parts.append(f"{count} {label}{suffix}")
+    if len(parts) > 1:
+        parts.append("see co rem logs")
+    return " · ".join(parts)
+
+
 def status_next(value: dict) -> list:
     """What status ends on: the step its first line names, or the log once it runs by itself.
 
@@ -266,7 +294,10 @@ def _sources_mapped(root) -> list[str]:
             continue
         done = summary(root, name)
         made = ", ".join(f"{n} {kind}" for kind, n in done["created"].items() if n) or "no new pages"
-        when = {"never": "never mapped", "earlier": f"mapped earlier · {done.get('pages', 0)} pages"}.get(
+        # Session sources are read by the daily round; "never mapped" beside
+        # "Agent sessions 542 of 542" read as a contradiction (#3864).
+        never = "never mapped" if "people" in yields(sub) else "read daily, not mapped for pages"
+        when = {"never": never, "earlier": f"mapped earlier · {done.get('pages', 0)} pages"}.get(
             done["mapped_at"], done["mapped_at"][:10])
         text = f"{when} · {made} · {done['to_investigate']} to investigate" + (
             f" · {done['coverage']}" if done.get("coverage") else "")
@@ -294,7 +325,7 @@ def next_to_write(root, counts: dict, *, scheduled: bool = False) -> tuple:
     from ...rem.merge import mapped_only
     owner = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
     book = Notebook(root)
-    if owner and book.path(owner).is_file() and mapped_only(book.read(owner)):
+    if owner and book.exists(owner) and mapped_only(book.read(owner)):
         if scheduled:
             return "your own page queued for tonight", []
         return "your own page", ["investigate", "me"]
@@ -384,7 +415,8 @@ def _notebook(root, value: dict, counts: dict, spell) -> list[str]:
     lines.append(rem_look.row("People coverage", "pages for correspondents meeting the page rule in the archive"))
     if coverage.get("missing"):
         lines.append(rem_look.follow(style.muted(
-            f"{coverage['missing']} people you write to have no page yet"), glyph=""))
+            "1 person you write to has no page yet" if coverage["missing"] == 1
+            else f"{coverage['missing']} people you write to have no page yet"), glyph=""))
     for line in _sources_mapped(root):
         lines.append(line)
     if private := _private_unwritten(root):
@@ -441,9 +473,13 @@ def _today(root, value: dict) -> list[str]:
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
                                  f"since {since}, on one page. {_handled_said(value)}")]
         else:
+            next_step = ("Check that Codex can connect to this workspace."
+                         if warning.get("failure_code") == "workspace_routing" else "co rem logs")
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
-                                 f"since {since}. Last error: {warning['evidence']}. Next: co rem logs")]
+                                 f"since {since}. Last error: {warning['evidence']}. Next: {next_step}")]
     if not runs:
+        if warning and warning.get("failure_code") == "workspace_routing":
+            return [*failure, rem_look.section("Today", style.muted("No completed batches yet."))]
         return [*failure, rem_look.section("Today", style.muted(f"nothing ran yet ({value.get('date', '')})"))]
     usage = value.get("usage_today") or {}
     spent = ("tokens unknown" if usage.get("input_tokens") is None else
@@ -489,6 +525,24 @@ def _mailboxes(root, spell=lambda arguments: "co rem " + " ".join(arguments)) ->
             lines.append(rem_look.follow(style.command(command)))
     return lines
 
+
+
+def _stale_sources(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
+    """A read source that brought nothing new for days (#3524): ✗, since when, and what holds it."""
+    rows = []
+    for row in value.get("stale_sources") or []:
+        if row.get("fix") == "session_import":
+            detail = row.get("error") or f"Session files waiting for import for {row['days']} days"
+            rows.append(rem_look.row(row["source"], highlight(detail), style.warn(rem_look.BROKEN)))
+            continue
+        last = f"; last {row['last'][:10]}" if row.get("last") else ""
+        why = (f"; held: {row['held']}" if row.get("held")
+               else "; the last read failed" if row.get("error") else "")
+        rows.append(rem_look.row(f"No news {row['source']}",
+                                 highlight(f"nothing new for {row['days']} days{last}{why}"),
+                                 style.warn(rem_look.BROKEN)))
+        rows.append(rem_look.follow(style.command(spell(["logs"]))))
+    return rows
 
 def _archive(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
     """An unfinished init mail archive (#2035): ↻ and how far it got; nothing once it is complete."""

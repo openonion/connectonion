@@ -1,4 +1,4 @@
-"""Provider plugins for bounded Codex and Claude Code delegation.
+"""Provider plugins for bounded Codex, Claude Code and Antigravity delegation.
 
 LLM-Note:
   This is the lifecycle writer for the OIP Work Room: it creates the monotonic
@@ -27,6 +27,7 @@ from ..core.provider_events import (
     provider_status_summary,
     provider_task_title,
     provider_terminal_summary,
+    remember_provider_activity,
     take_provider_activity_history,
 )
 from ..core.provider_permissions import (
@@ -35,6 +36,7 @@ from ..core.provider_permissions import (
     provider_permission_state,
     selected_provider_permission_option,
 )
+from ..useful_tools.antigravity import _run_antigravity, envelope as _antigravity_envelope
 from ..useful_tools.claude_code import ClaudeRestriction, run_co_claude
 from ..useful_tools.codex import codex as _run_codex
 
@@ -378,6 +380,101 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
             AUTO: ("auto", PermissionMode.AUTO),
             FULL_ACCESS: ("auto", PermissionMode.FULL_ACCESS),
         }[current]
+
+class AntigravityPlugin(_CodingAgentPlugin):
+    """Install an Antigravity (`agy`) tool whose workspace and authority are operator-owned.
+
+    agy's print mode has no approval channel, so the three modes map onto its
+    own --mode: read-only plans without changing anything, auto and full
+    access run with --mode auto (irreversible commands are refused, never asked).
+    """
+
+    provider = "antigravity"
+    display_name = "Antigravity"
+
+    def __init__(
+        self,
+        *,
+        permission_mode: PermissionMode | str = PermissionMode.AUTO,
+        workspace: str | Path | None = None,
+        use_host_permissions: bool = False,
+    ) -> None:
+        self.use_host_permissions = use_host_permissions
+        super().__init__(permission_mode=permission_mode, workspace=workspace)
+
+    def antigravity(
+        self,
+        prompt: str,
+        cwd: str = ".",
+        session_id: str = "",
+        model: str = "",
+        timeout: int = 600,
+        agent=None,
+    ) -> str:
+        """Run or resume Antigravity inside the configured workspace."""
+        working_directory, error = self._cwd(cwd)
+        if error:
+            return json.dumps({"provider": "antigravity", "session_id": session_id, "error": error})
+        effective_mode = self._policy(agent)
+        mode = "plan" if effective_mode == PermissionMode.READ_ONLY else "auto"
+        stop = _stop_check(agent, "antigravity")
+        return self._invoke(
+            agent,
+            prompt,
+            lambda: json.dumps(_antigravity_envelope(_run_antigravity(
+                # Expand only at the CLI boundary so session traces do not duplicate the transcript.
+                prompt=agent.bot_turn_prompt(prompt) if hasattr(agent, 'bot_card') else prompt,
+                cwd=str(working_directory), model=model, timeout=timeout,
+                session_id=session_id, mode=mode, cancelled=stop,
+                on_activity=_work_room_steps(agent, "antigravity"),
+            ))),
+            permission_mode=effective_mode,
+            automatic=mode == "auto",
+        )
+
+    def _policy(self, agent) -> PermissionMode:
+        if not self.use_host_permissions:
+            return self.permission_mode
+        session = getattr(agent, "current_session", {}) or {}
+        return {READ_ONLY: PermissionMode.READ_ONLY, AUTO: PermissionMode.AUTO,
+                FULL_ACCESS: PermissionMode.FULL_ACCESS}[mode_of(session)]
+
+
+def _stop_check(agent, provider: str):
+    """True once the Work Room's Stop names this invocation, or the whole turn."""
+    io = getattr(agent, "io", None)
+    parent_id = _parent_tool_call_id(agent)
+    invocation_id = f"{provider}:{parent_id}" if parent_id else ""
+    targeted = getattr(io, "is_provider_cancelled", None)
+    everything = getattr(io, "is_cancelled", None)
+
+    def stopped() -> bool:
+        if callable(everything) and everything():
+            return True
+        return bool(invocation_id and callable(targeted) and targeted(invocation_id))
+
+    return stopped
+
+
+def _work_room_steps(agent, provider: str):
+    """Each step of a delegate's run into this invocation's Work Room, as Claude Code's stream does.
+
+    None when there is no Work Room to show it in (no io, or no tool call to group under).
+    """
+    parent_id = _parent_tool_call_id(agent)
+    if not parent_id or getattr(agent, "io", None) is None:
+        return None
+    invocation_id = f"{provider}:{parent_id}"
+    sequences: dict[str, int] = {}
+
+    def forward(activity: dict) -> None:
+        fields = {key: value for key, value in activity.items() if key != "type"}
+        fields["sequence"] = sequences.setdefault(fields["activityId"], len(sequences) + 1)
+        remember_provider_activity(agent, invocation_id, fields)
+        _emit(agent, "provider_activity", **fields, invocationId=invocation_id, parentToolCallId=parent_id)
+
+    return forward
+
 
 def _parent_tool_call_id(agent) -> str | None:
     session = getattr(agent, "current_session", None)

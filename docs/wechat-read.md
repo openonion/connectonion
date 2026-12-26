@@ -35,10 +35,20 @@ WeChat 4.x for Mac keeps SQLite databases under:
 ```
 
 Reading that container triggers a macOS privacy (TCC) prompt. An unattended `find`
-or `ls` there blocks on the prompt — observed twice while researching this. So the
-command asks for access up front (`co wechat doctor` names the folder and tells the
-owner to grant the terminal Full Disk Access) and never traverses the container in
-a way that can hang a non-interactive run.
+or `ls` there blocks on the prompt — observed twice while researching this, and
+once more in the field for 51 minutes during `co rem status`. So the command asks
+for access up front (`co wechat doctor` names the folder and tells the owner to
+grant the terminal Full Disk Access) and never traverses the container in a way
+that can hang a non-interactive run.
+
+Concretely: presence is one `stat`. The account folder is looked at once, shallow,
+under a 2 s deadline (`useful_tools/bounded_fs`), and the result is saved in
+`~/.co/wechat/account.json`; REM and later commands then only `stat` that path.
+A directory read that does not return is recorded and shown with its fix
+("… timed out after 2s and was skipped: <path>") instead of waited on, and the
+account is never found by walking the tree. A failed look is also remembered in
+`~/.co/wechat/blocked.json` for five minutes, so the next commands answer at once
+instead of each waiting the deadline again; `co wechat doctor` looks afresh.
 
 ## Encryption, and why no new dependency is needed
 
@@ -89,6 +99,21 @@ Once obtained, `co wechat key set x'<hex>'` stores it (owner-only `0600`) in
 - https://github.com/robbin/wechat-exporter — a written decryption spec (page format, HMAC, WAL, acceptance)
 - https://github.com/huohuoer/wechat-cli — macOS arm64 CLI, closest in shape to `co`
 - https://github.com/ppwwyyxx/wechat-dump — long-standing reference implementation
+
+## What `read` and `search` cover
+
+Both read the whole history WeChat for Mac holds, from two places:
+
+1. **The message databases** (`message/message_0.db`, `message_1.db`, …) that a saved
+   key opens. One chat is often spread over several of them, so all are read.
+2. **WeChat's own full-text index** (`message/message_fts.db`), for the text of a
+   database that has no key, such as one written by a phone migration after the last
+   key capture. A message found in both places is shown once.
+
+`search` looks at text messages, quoted replies, and the names of links and files. When a
+database was not read directly, the last lines say which one, whether the index stood in for
+it, and the command that fixes it. Pictures and voice messages from the index show as
+`[图片]` or `[语音]`. Chats that are still only on the phone are not on the Mac to be read.
 
 ## Message types to cover (export)
 

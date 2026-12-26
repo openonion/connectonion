@@ -25,13 +25,16 @@ from httpx import RequestError
 from ..provider_credentials import ProviderCredentialError
 
 from .config import describe_levels, prepare, read_config, validate
+from .schedule import publish_after_round
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
-from .mail import collect_mail
+from .mail import AUTOMATED_SENDER, _address, collect_mail
 from .mail_archive import archive_state, resume_stalled
 from .chat import CHAT_KINDS, chat_home, collect_chat
 from .source import KINDS, collect, pending_metadata, timestamp
 
 MAIL_KINDS = ("gmail", "outlook")
+# The card's answer for one notebook version (#3523). Derived, so writing it is not a change.
+STATUS_SNAPSHOT = "status-card.json"
 
 
 def mail_client(kind: str, *, attachments: bool = False):
@@ -82,7 +85,7 @@ MAX_LOOKBACK_DAYS = {"codex": 180, "claude-code": 180, "gmail": 730, "outlook": 
 READABLE = (*KINDS, *MAIL_KINDS, *CHAT_KINDS)
 
 
-def _is_default_owner_root(root: Path) -> bool:
+def is_default_owner_root(root: Path) -> bool:
     """True only for the owner's default ~/.co/rem notebook; custom/temp roots never inherit HOME defaults (#3375)."""
     return Path(root).expanduser().resolve() == (Path.home() / ".co" / "rem").resolve()
 
@@ -93,7 +96,7 @@ def subscriptions(root: Path) -> dict:
         raise RemError("Invalid subscriptions file; preserve it for diagnosis")
     since = (now() - timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat()
     _home_wechat_ready = (Path.home() / ".co" / "wechat" / "keys.json").is_file()
-    _wechat_ready = _home_wechat_ready and _is_default_owner_root(root)
+    _wechat_ready = _home_wechat_ready and is_default_owner_root(root)
     defaults = {
         "codex": {"id": "codex", "kind": "codex", "root": str(codex_sessions_root()),
                   "project": None, "since": since, "max_lookback_days": MAX_LOOKBACK_DAYS["codex"],
@@ -114,7 +117,7 @@ def subscriptions(root: Path) -> dict:
                      "enabled": False, "consented": False,
                      "adapter": "available" if (chat_home("whatsapp") / "received.jsonl").is_file()
                      else "waiting for co whatsapp listen"},
-        # Off until chosen. Unlike WhatsApp it needs no listener: `co wechat sync` reads WeChat for Mac's own
+        # Off until chosen. Unlike WhatsApp it needs no listener: REM reads WeChat for Mac's own
         # databases each time, and "*" reads every one-to-one chat (people), never a group unless named.
         # On by default once WeChat's keys are captured (co wechat key capture) for the owner's default notebook
         # (~/.co/rem) only (#3375); non-default roots never inherit HOME-wide sources automatically.
@@ -123,12 +126,14 @@ def subscriptions(root: Path) -> dict:
                    "enabled": _wechat_ready, "consented": _wechat_ready,
                    "adapter": "available" if _home_wechat_ready else "waiting for co wechat"},
     }
+    wechat_defaults = defaults["wechat"]
     defaults.update(saved)
     # Capturing WeChat's keys IS the local, reversible consent (#3279): keys present means the source is
     # enabled and consented on the default owner notebook or a notebook that already explicitly stored a
     # wechat subscription (#3281, #3375). An explicit `co rem sources remove wechat` stays off.
-    wechat = defaults.get("wechat")
-    if _home_wechat_ready and (_is_default_owner_root(root) or "wechat" in saved) and wechat and not wechat.get("unsubscribed"):
+    wechat = defaults["wechat"] = {**wechat_defaults, **defaults["wechat"]}
+    if (_home_wechat_ready and (is_default_owner_root(root) or "wechat" in saved)
+            and wechat.get("chats") == ["*"] and not wechat.get("unsubscribed")):
         wechat["enabled"] = True
         wechat["consented"] = True
     return defaults
@@ -437,6 +442,7 @@ def _active_scheduled_run(root: Path):
                  and record.get("host") == host and record.get("pid") and _run_alive(record, boot)), None)
 
 
+@publish_after_round
 def run_scheduled(root: Path, operation) -> dict | None:
     """Claim the whole scheduled round, including the gaps between its model turns."""
     if _scheduled_slot(root) is None:
@@ -784,7 +790,12 @@ def schedule_failure(root: Path) -> dict | None:
     if not blocked and not failures:
         return None
     evidence = ' '.join((last.get('reason') or f"{last.get('result')} (exit {last.get('exit_code')})").split())[:240]
+    from .turn_failure import failure_code
+    diagnostic = failure_code(root, last)
+    if diagnostic == 'workspace_routing':
+        evidence = 'Codex could not find a route to the workspace'
     return {'code': 'blocked' if blocked else 'repeated_failure', 'evidence': evidence,
+            **({'failure_code': diagnostic} if diagnostic else {}),
             # `empty`: how many of them exited 0 with no task served and nothing submitted.
             **({'failures': len(failures), 'since': failures[-1].get('started_at', ''),
                 'empty': sum(bool(turn.get('produced_nothing')) for turn in failures),
@@ -862,11 +873,53 @@ def _unmatched_marks(root: Path) -> int:
     return unmatched_marks(root)
 
 
-def status(root: Path, *, include_quota: bool = False, include_coverage: bool = True) -> dict:
-    """The notebook's status; its whole-notebook scans (census, tags) run once in it (tags.held)."""
+def status(root: Path, *, include_quota: bool = False, include_coverage: bool = True,
+           cached: bool = False) -> dict:
+    """The notebook's status; its whole-notebook scans (census, tags) run once in it (tags.held).
+
+    `cached`: the card's call. A whole-notebook status is five scans over ~2,000 pages plus
+    14,790 retained mail observations, and the owner reads it repeatedly between two writes.
+    The payload saved for the notebook version on disk is served instead, and every write
+    moves that version (files.atomic_write touches `.state/reader-changed`), so what the card
+    shows is the notebook as it is. The night and the reader keep the exact call: they decide
+    work from it (#3523).
+    """
     from .tags import held
+    key = _status_key(root, include_quota=include_quota, include_coverage=include_coverage) if cached else None
+    if cached:
+        saved = read_json(state_path(root, STATUS_SNAPSHOT), None)
+        if isinstance(saved, dict) and saved.get("key") == key and isinstance(saved.get("value"), dict):
+            return saved["value"]
     with held(root):
-        return _status(root, include_quota=include_quota, include_coverage=include_coverage)
+        value = _status(root, include_quota=include_quota, include_coverage=include_coverage)
+    # Only a started notebook keeps the card's answer: saving it creates `.state/`, and
+    # looking at a place with no notebook must not start one (the look rule; #3550 broke it).
+    if cached and (root / "config.yaml").is_file():
+        try:
+            write_json(state_path(root, STATUS_SNAPSHOT), {"key": key, "value": value})
+        except (RemError, OSError, ValueError, TypeError):
+            pass  # a card that cannot save its answer still answered
+    return value
+
+
+def _status_key(root: Path, *, include_quota: bool, include_coverage: bool) -> list:
+    """What the saved payload was computed from: a handful of stats, never a listing.
+
+    `.state/reader-changed` moves on every write in the notebook (files.atomic_write);
+    config.yaml, the store database and its WAL cover the rest. The code version is in
+    the key so a new release never serves a card an older one wrote.
+    """
+    from .live_host import version_on_disk
+    state = root / ".state"
+    key = [str(root.resolve()), str(include_quota), str(include_coverage), version_on_disk()]
+    for path in (state / "reader-changed", root / "config.yaml", state / "rem.db", state / "rem.db-wal"):
+        try:
+            info = path.stat()
+        except OSError:
+            key.append(None)
+            continue
+        key.append([None if path.name == "rem.db-wal" and not info.st_size else [info.st_mtime_ns, info.st_size]])
+    return key
 
 
 def _status(root: Path, *, include_quota: bool = False, include_coverage: bool = True) -> dict:
@@ -902,8 +955,10 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
     from .day_plan import status as day_plan_status
     # Counted once: the Budget line and the Investigate line's hold say the same number.
     budget = _quota_status(config, logs) if include_quota else None
+    stages = stage_status(root, config, logs, budget=budget)
+    backlog = next((row["waiting"] for row in stages if row["name"] == "Collect"), 0)
     return {"state": state, "tonight": night_summary(root),
-            "stages": stage_status(root, config, logs, budget=budget),
+            "stages": stages, **({"mail_backlog": backlog} if backlog >= 100 else {}),
             "calendar": calendar_status(root, config),
             "day_plan": day_plan_status(root, str(today)),
             "tasks": {"auto": config["tasks"]["auto"]},
@@ -915,6 +970,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
                 "codex-app" if worker_state(root).get("scheduler") == "codex-native"
                 else "sync" if worker_state(root).get("scheduler") else config['schedule']['runner']),
             "last_turn": read_json(state_path(root, "last-turn.json"), None),
+            **({"wechat_reviews": reviews} if (reviews := wechat_reviews(recent)) else {}),
             "round": round_state(root, config),
             "paused": paused(root),
             "nights": _nights(root),
@@ -928,6 +984,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
             "usage_today": usage, "usage_coverage": coverage,
             "last_run": _status_run(logs[0]) if logs else None,
             "mailboxes": _mailbox_lines(root),
+            **({"stale_sources": stale} if (stale := stale_sources(root, logs)) else {}),
             **({"people_coverage": people_coverage(root),
                 "translation_coverage": translation_coverage(root, next_run=slot)} if include_coverage else {}),
             # An unfinished init archive (#2035): investigations ask the servers until it is done.
@@ -985,6 +1042,25 @@ def notebook_today(root: Path) -> date:
     return now().astimezone(notebook_zone(read_config(root))).date()
 
 
+def wechat_reviews(logs):
+    """Latest review per task in these newest-first logs, including repairs after a refusal."""
+    latest = {}
+    for row in logs:
+        if row.get("wechat_review") and row["outcome"] in ("completed", "parked", "refused"):
+            latest.setdefault(row.get("task_id") or row["id"], row)
+    if not latest:
+        return {}
+    checks = [row["wechat_review"] for row in latest.values()]
+    return {"reviewed": len(checks),
+            "passed": sum(check["verdict"] == "pass" for check in checks),
+            "retention": sum(check["verdict"] == "retention" for check in checks),
+            "missing_guidance": sum(check.get("guidance") is False for check in checks),
+            "insufficient": sum(check["verdict"] == "insufficient" for check in checks),
+            "unavailable": sum(check["unavailable"] for check in checks),
+            "unsupported": sum(check["unsupported"] for check in checks),
+            "parked": sum(row["outcome"] == "parked" for row in latest.values())}
+
+
 def runs_today(logs: list[dict], zone) -> tuple:
     """(today in the notebook's zone, the runs that started today): the day status and the daily cap count in."""
     today = now().astimezone(zone).date()
@@ -993,13 +1069,116 @@ def runs_today(logs: list[dict], zone) -> tuple:
 
 
 def _mailbox_lines(root: Path) -> dict:
+    from .mail_history import left_in_words
+    from .item_results import TRIES, counts
     sources = subscriptions(root)
     lines = {}
     for kind in MAIL_KINDS:
         state, fix = mailbox_state(kind, sources.get(kind, {}), root=root)
         lines[kind] = f"{state}: {fix}" if fix else state
+        if left := left_in_words(root, kind):
+            lines[kind] += f". Old mail still unread: {left}; each night reads on, co rem catchup does it now"
+        found = counts(root, kind)
+        if found.get("waiting"):
+            lines[kind] += f". {found['waiting']} read without a result, read again in the next round"
+        if found.get("no_result"):
+            lines[kind] += f". {found['no_result']} read {TRIES} times without a result"
     return lines
 
+
+
+# How long a connected mailbox or chat may bring nothing new before Today says so. The round reads them every
+# night, so two quiet days is not cadence but a stall: 2026-11-29 (#3524) Gmail and WeChat brought nothing for
+# six days while Today said nothing, and the owner found it himself.
+STALE_SOURCE_DAYS = 2
+
+
+def _session_import_issue(name, sub, progress, errors):
+    from .source import session_paths
+    row = {"source": name, "kind": sub["kind"], "fix": "session_import", "days": 0}
+    error = errors.get(name)
+    if error:
+        return {**row, "error": error}
+    if not sub.get("root"):
+        return None
+    directory = Path(sub["root"])
+    if directory.is_symlink() or not directory.is_dir():
+        return None
+    moment = now()
+    cutoff = moment - timedelta(days=STALE_SOURCE_DAYS)
+    last = progress.get("advanced_at", {}).get(name) or sub.get("consented_at")
+    if last and timestamp(last) > cutoff:
+        return None
+    files = progress.get("files", {})
+    # Format-5 notebooks predating advanced_at still have each imported file's mtime.
+    if not progress.get("advanced_at", {}).get(name) and any(
+            path.startswith(str(directory) + os.sep) and entry.get("mtime_ns", 0) > cutoff.timestamp() * 1e9
+            for path, entry in files.items()):
+        return None
+    start = moment - timedelta(days=progress.get("settings", {}).get("days", 180))
+    for path in session_paths(directory, sub["kind"]):
+        if path.is_symlink() or not path.is_file():
+            continue
+        stat = path.stat()
+        old = files.get(str(path), {})
+        if start.timestamp() <= stat.st_mtime <= cutoff.timestamp() and (
+                old.get("size"), old.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns):
+            return {**row, "last": last, "days": (moment - datetime.fromtimestamp(stat.st_mtime, timezone.utc)).days}
+    return None
+
+
+def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
+    """Session imports, mail headers and chat batches each have their own evidence."""
+    headers = read_json(state_path(root, "mail/headers.json"), {})
+    logs = run_logs(root) if logs is None else logs
+    held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
+    rows = []
+    session_progress = None
+    for name, source in subscriptions(root).items():
+        if source.get("kind") not in READABLE or source.get("unsubscribed") or not source.get("enabled") or not source.get("consented"):
+            continue
+        if source["kind"] in KINDS:
+            if session_progress is None:
+                session_progress = read_json(state_path(root, "sessions.json"), {})
+                import_errors = read_json(state_path(root, "session-import-errors.json"), {})
+            if issue := _session_import_issue(name, source, session_progress, import_errors):
+                rows.append(issue)
+            continue
+        last, failure = None, None
+        for run in logs:  # newest first
+            counts = {**(run.get("items_by_source") or {}), **((run.get("batch") or {}).get("items_by_source") or {})}
+            if counts.get(name):
+                last = run["started_at"]
+                break
+            if failure is None:
+                failure = next((row for row in run.get("source_failures") or [] if row.get("source") == name), None)
+        if source["kind"] in MAIL_KINDS:
+            last = headers.get(name, {}).get("through") or last
+        since = last or source.get("consented_at") or source.get("since")
+        if not since:
+            continue
+        quiet = now() - timestamp(since)
+        if quiet < timedelta(days=STALE_SOURCE_DAYS):
+            continue
+        error = str(failure.get("error", ""))[:200] if failure else ""
+        rows.append({"source": name, "kind": source["kind"], "last": last, "days": quiet.days,
+                     **({"error": error} if error else {}), **({"held": held} if held else {}),
+                     **_owner_fix(source["kind"], error)})
+    return rows
+
+
+# A read failure only the owner can clear, by what the error says, and the fixed fix Today's button starts
+# (rem.coverage.FIX_COMMANDS, through the existing /rem/source-fix route): never a command from the page.
+_SIGN_IN = ("401", "403", "invalid_grant", "unauthorized", "unauthenticated", "expired", "credential", "co auth",
+            "reconnect", "not connected", "consent")
+
+
+def _owner_fix(kind: str, error: str) -> dict:
+    from .coverage import FIX_COMMANDS
+    words = error.casefold()
+    fix = (f"{kind}_auth" if kind in MAIL_KINDS and any(sign in words for sign in _SIGN_IN)
+           else "key_capture" if kind == "wechat" and "key" in words else "")
+    return {"fix": fix, "command": FIX_COMMANDS[fix]} if fix else {}
 
 CAP_LIMIT = "Daily runner-attempt limit reached"
 
@@ -1010,9 +1189,9 @@ def daily_cap(root: Path) -> dict:
     The day is the notebook's own (schedule.timezone), the same day `status`
     counts in, so the reset named here is the one the cap will actually honour.
     """
-    config, state = read_config(root), status(root)
+    config, today = read_config(root), notebook_today(root)
     zone = notebook_zone(config)
-    midnight = datetime.fromisoformat(state["date"]).replace(tzinfo=zone) + timedelta(days=1)
+    midnight = datetime.fromisoformat(today.isoformat()).replace(tzinfo=zone) + timedelta(days=1)
     from .catchup import limit_runs
     runs = limit_runs(root, run_logs(root), zone)
     translation_attempts = sum(row.get("runner_attempts", 0) for row in runs if row.get("phase") in ("daily-translation", "translate"))
@@ -1058,6 +1237,7 @@ def _quota_status(config: dict, logs: list[dict]) -> dict:
 MODEL_ROUTE = {
     "codex": "through your own Codex login (no API key, no OpenOnion server)",
     "claude-code": "through your own Claude Code login (no API key, no OpenOnion server)",
+    "antigravity": "through your own Antigravity login, your Google account (no API key, no OpenOnion server)",
     "coai": "through ConnectOnion's own agent loop: a co/ model goes through OpenOnion's "
             "server on your OpenOnion account, any other model through your own provider key",
 }
@@ -1135,15 +1315,21 @@ def background_summary(config: dict) -> str:
     return "manual sync or cron; no supported background scheduler. Stop: co rem stop"
 
 
-def grant_init_sources(root: Path, *, lock_held: bool = False) -> None:
-    """Init grants local sessions and current/future authenticated mail; removal wins."""
+def grant_init_sources(root: Path, *, lock_held: bool = False, mail_only: bool = False) -> None:
+    """Init grants local sessions and current/future authenticated mail; removal wins.
+
+    `mail_only` is the later-mailbox refresh: a mailbox that authenticated after
+    init is covered by that grant, but a coding source the owner subscribed
+    afterwards is not, so it must not be consented here (#2858).
+    """
     from contextlib import nullcontext
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         sources = subscriptions(root)
         for kind in offered_mailboxes(root):
             sources[kind]["enabled"] = True
+        granted = MAIL_KINDS if mail_only else (*KINDS, *MAIL_KINDS)
         for source in sources.values():
-            if source.get("kind") in (*KINDS, *MAIL_KINDS) and source.get("enabled"):
+            if source.get("kind") in granted and source.get("enabled"):
                 source["consented"] = True
                 if source.get("kind") in MAIL_KINDS and mail_available(source["kind"]):
                     source["adapter"] = "available"
@@ -1154,16 +1340,44 @@ def grant_init_sources(root: Path, *, lock_held: bool = False) -> None:
             "granted_by": "init", "summary_value": consent_summary(root), "summary": summary_fingerprint(root)})
 
 
-def refresh_init_mailboxes(root: Path, *, lock_held: bool = False) -> None:
-    """Admit newly connected mail before a scheduled read, without asking again."""
+def refresh_init_mailboxes(root: Path, *, lock_held: bool = False) -> set[str]:
+    """Admit newly connected mail before a scheduled read, without asking again.
+
+    Returns the source names it admitted, so the caller can tell this mailbox's
+    own arrival from a change the owner never approved.
+    """
     agreed = read_json(state_path(root, "consent.json"), {})
     if agreed.get("granted_by") != "init":
-        return
+        return set()
     sources = subscriptions(root)
-    if any(mail_available(kind) and not sources[kind].get("unsubscribed")
-           and (not sources[kind].get("enabled") or not sources[kind].get("consented")
-                or sources[kind].get("adapter") != "available") for kind in MAIL_KINDS):
-        grant_init_sources(root, lock_held=lock_held)
+    admitted = {name for name, source in sources.items()
+                if source.get("kind") in MAIL_KINDS and mail_available(source["kind"])
+                and not source.get("unsubscribed")
+                and (not source.get("enabled") or not source.get("consented")
+                     or source.get("adapter") != "available")}
+    if not admitted:
+        return set()
+    grant_init_sources(root, lock_held=lock_held, mail_only=True)
+    return admitted
+
+
+def _consent_without_new_mail(summary: dict, previous: dict, admitted: set[str]) -> dict:
+    """`summary` with the mailboxes init already covers put back to what was approved.
+
+    A mailbox that authenticated after init is covered by init's grant of future
+    mail (#1946), so its own arrival is not a change. Everything else in the
+    summary still is: `grant_init_sources` used to replace the whole fingerprint
+    before this check ran, which approved an unrelated source, runner, model or
+    schedule change along with the mailbox (#2858).
+    """
+    sources = dict(summary.get("sources") or {})
+    approved = previous.get("sources") or {}
+    for name in admitted:
+        if name in approved:
+            sources[name] = approved[name]
+        else:
+            sources.pop(name, None)
+    return {**summary, "sources": sources}
 
 
 def _consent_changes(previous: dict, current: dict, prefix='') -> list[str]:
@@ -1180,8 +1394,12 @@ def _consent_changes(previous: dict, current: dict, prefix='') -> list[str]:
 
 def ensure_consent(root: Path, *, confirm, mail=(), report_unchanged=False) -> bool:
     """Approve init/start sources; --mail limits new approvals, never revokes prior consent."""
-    refresh_init_mailboxes(root)
     first = not state_path(root, "consent.json").is_file()
+    agreed = read_json(state_path(root, "consent.json"), {}) if not first else {}
+    # Admitting a mailbox that authenticated after init must not also approve a
+    # source, runner, model or schedule the owner never saw (#2858), so read the
+    # approved summary before the refresh rewrites it.
+    admitted = refresh_init_mailboxes(root)
     # A source subscribed after the first start -- a mailbox, a WhatsApp chat --
     # has not been agreed to. Asking only the first time meant it could never be
     # read; asking again whenever one is waiting means it is read only once shown.
@@ -1194,19 +1412,20 @@ def ensure_consent(root: Path, *, confirm, mail=(), report_unchanged=False) -> b
     waiting += offered
     # The same holds for everything else the summary shows. A consent recorded
     # before the summary was, has no fingerprint and is asked for once more.
-    agreed = read_json(state_path(root, "consent.json"), {}) if not first else {}
-    changed = not first and (not isinstance(agreed, dict)
-                             or agreed.get("summary") != summary_fingerprint(root, mail=mail))
+    agreed_summary = agreed.get("summary_value") if isinstance(agreed, dict) else None
+    summary = consent_summary(root, mail=mail)
+    changed = not first and (
+        agreed_summary is None
+        or agreed_summary != _consent_without_new_mail(summary, agreed_summary, admitted))
     if first or waiting or changed:
-        summary = consent_summary(root, mail=mail)
-        if agreed.get('summary_value'):
-            summary = {**summary, 'changes': _consent_changes(agreed['summary_value'], summary)}
+        if agreed_summary is not None:
+            summary = {**summary, 'changes': _consent_changes(agreed_summary, summary)}
         if not confirm(summary):
             return False
         subscribe_read_mail(root, offered)
         approve_sources(root, mail=mail)
     elif report_unchanged:
-        return confirm(consent_summary(root, mail=mail))
+        return confirm(summary)
     return True
 
 
@@ -1283,11 +1502,14 @@ PAGES_PER_BATCH = 5
 
 def _hold_for_refused(root: Path, result: dict, items: list[dict]) -> None:
     from .refusals import forget_refusal, material_sources, remember_refusal
-    sources = material_sources(items)
+    from .leads import held_wechat_material
+    book = Notebook(root)
     for row in result.get("refusals", []):
-        remember_refusal(root, row["record"], sources, "; ".join(row["errors"]), stage="maintain", material=items)
+        material = held_wechat_material(book, row["record"], items)
+        remember_refusal(root, row["record"], material_sources(material), "; ".join(row["errors"]),
+                         stage="maintain", material=material)
     for page in result.get("changed", []):
-        forget_refusal(root, page, sources)
+        forget_refusal(root, page, material_sources(held_wechat_material(book, page, items)))
 
 
 def _rotated(selected: dict, last: str) -> dict:
@@ -1303,7 +1525,7 @@ def _rotated(selected: dict, last: str) -> dict:
 
 
 def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, leads: list[str],
-                    say=None, *, runner=None, on_page=None, on_start=None) -> dict:
+                    say=None, *, runner=None, on_page=None, on_start=None, unanswered=None) -> dict:
     """Update each page the material concerns in its own turn, and keep going when one fails.
 
     One turn over the whole notebook edited eight pages at once, spent twenty
@@ -1311,25 +1533,33 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
     on the same real batch. A page per turn is small enough to finish, and a
     refusal costs that page, not the batch.
 
+    `unanswered(changed, answers, material)` lists the mails and messages no page has used so
+    far; the last page's turn is asked about them (item_results.py).
+
     Caller holds the maintenance lock.
     """
     from .daily import outcome_line
     from .leads import remember_no_change
     from .page_review import shrinkage
-    from .runner import RunFailed, run_stage
+    from .runner import RunFailed, WorkspaceUnavailable, run_stage
     execute = runner or run_stage
     notebook = Notebook(root)
-    usage, changed, refusals, reviews, sizes, growth = {}, [], [], [], [], {}
+    usage, changed, refusals, reviews, sizes, growth, quotes, answers = {}, [], [], [], [], {}, {}, []
     say = say or (lambda text: None)
     for record in leads:
         material = [item for item in items if item.get("role") != "page" and
                     (not item.get("feedback_revision") or record in item.get("feedback_pending_targets", []))]
         before = notebook.read(record)
+        if kind == "wechat":
+            from .leads import wechat_page_material
+            material = wechat_page_material(record, before, material)
         page_items = [{"role": "page", "record": record, "source": "investigation:page", "one_page": True,
                        "timestamp": now().isoformat(),
                        "text": f"The page as it stands, at {record}. Add what the material says about its "
                                f"subject; keep what is right. Cite only source ids that are on this page or in "
                                f"the material; never make one up:\n\n{before}"}, *material]
+        if unanswered and (record == leads[-1] or kind == "wechat"):
+            page_items[0]["unanswered"] = unanswered(changed, answers, material)
         try:
             if on_start:
                 on_start(record)
@@ -1338,6 +1568,8 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             supplied = page_items if execute is run_stage else [*material, page_items[0]]
             options = {"stage": "maintain", "maintenance_lock_held": True} if execute is run_stage else {}
             result = execute(notebook, supplied, config, kind=kind, **options)
+        except WorkspaceUnavailable:
+            raise
         except RunFailed as error:
             result = {"usage": error.usage, "refused": str(error)}
         shrunk = shrinkage(before, notebook.read(record)) if record in result.get("changed", []) else ""
@@ -1349,9 +1581,12 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
         else:
             changed += result.get("changed", [])
             reviews += result.get("review_candidates", [])
+            answers += result.get("item_answers", [])
             sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
             if result.get("page_chars"):
                 growth[record] = result["page_chars"]
+            for key, rows in (result.get("quotes") or {}).items():
+                quotes.setdefault(key, []).extend({**row, "record": record} for row in rows)
             remember_no_change(root, record, record not in changed)
         if on_page:
             on_page(record, result)
@@ -1362,10 +1597,10 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             usage[key] = usage.get(key, 0) + value
     return {"usage": usage or None, "changed": sorted(set(changed)), "refused": len(refusals),
             "refusals": refusals, "report": f"{len(leads)} pages worked one at a time",
-            "review_candidates": reviews[:2],
+            "review_candidates": reviews[:2], "item_answers": answers,
             # The largest one-page turn: the 15k ceiling is per turn (#1959).
             "instructions_chars": max(sizes) if sizes else None,
-            "page_chars": growth}
+            "page_chars": growth, **({"quotes": quotes} if quotes else {})}
 
 
 def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bool = False,
@@ -1392,10 +1627,16 @@ def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bo
         return {"dry_run": True, "sources": {
             name: (pending_metadata(sub, progress.get(name, {})) if sub.get("kind") in KINDS
                    else {"chats": sub.get("chats") or [], "body_reads": False,
-                         "source_available": sub.get("adapter") == "available"}
+                         "source_available": sub.get("adapter") == "available",
+                         **({"collected_messages": sum(s.startswith("wechat:") for s in progress.get("rem_seen_source_ids", [])),
+                             "chats_with_progress": len(progress.get(name, {}))}
+                            if sub.get("kind") == "wechat" else {})}
                    if sub.get("kind") in CHAT_KINDS else {"candidate_files": None, "message_count": None, "body_reads": False,
                          "source_available": mail_available(sub["kind"]),
-                         "cursor": progress.get(name, {}).get("cursor") or sub.get("since")})
+                         # With no saved cursor this is where the window starts, not how far reading got:
+                         # shown as "Cursor" it read as "mail stopped in August" (#3864).
+                         **({"cursor": progress[name]["cursor"]} if progress.get(name, {}).get("cursor")
+                            else {"window_start": sub.get("since")})})
             for name, sub in _selected_sources(root, source).items()},
             # `status` said 30/30 while the dry run said nothing of it (#1957).
             "daily_cap": daily_cap(root)}
@@ -1620,6 +1861,8 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
     items, updated, seen, counts, unrecognised = [], dict(progress), set(), {}, {}
     source_skips, source_failures, sources_read, dropped_missing = [], [], [], {}
     kind = ""   # the one source this batch is drawn from; see the loop below
+    again, homes = [], {}  # mails and messages read again, and the page each belongs on (item_results.py)
+    from . import item_results
     limits = config["limits"]
     # A batch is gathered against the extraction budget: large, because the
     # extraction pass reads it once. A batch that fits items_per_batch
@@ -1685,7 +1928,12 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
             break
         if len(items) >= max_items or remaining <= 0:
             break
+        again, homes = [], {}
         try:
+            if subscription.get("kind") in item_results.KINDS and not with_person:
+                again, homes = item_results.waiting(root, subscription["kind"], max_items // 2, remaining // 2)
+            room = remaining - sum(len(json.dumps(item, ensure_ascii=False)) for item in again)
+            slots_left = max_items - len(items) - len(again)
             if subscription.get("kind") in MAIL_KINDS:
                 try:
                     client = mail_client(subscription["kind"])
@@ -1694,12 +1942,25 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                 except ValueError as error:
                     provider = "google" if subscription["kind"] == "gmail" else "microsoft"
                     raise RemError(f"Mailbox configuration could not be loaded; run `co auth {provider}`") from error
-                batch = collect_mail(subscription, progress.get(name, {}), max_items - len(items),
-                                     remaining, client, only=with_person)
+                batch = collect_mail(subscription, progress.get(name, {}), slots_left,
+                                     room, client, only=with_person)
+                # Every header the scan listed, kept for investigations to match locally (#3693).
+                from .mail_archive import record_headers
+                if batch.listed_window:
+                    record_headers(root, subscription["kind"], batch.listed, *batch.listed_window)
+                if subscription.get("exclude_automated", True):
+                    item_results.passed_over(root, subscription["kind"], [
+                        mail for mail in batch.listed if AUTOMATED_SENDER.search(_address(mail.get("from", "")))])
             elif with_person:
                 continue  # a person is a mail concept; a coding session has no correspondent
             elif subscription.get("kind") in CHAT_KINDS:
-                batch = collect_chat(subscription, progress.get(name, {}), max_items - len(items), remaining)
+                # One direct chat can need one page turn. Leave later chats
+                # unread when they could not get a turn before the checkpoint.
+                slots = None
+                if subscription["kind"] == "wechat":
+                    slots = min(PAGES_PER_BATCH, max(1, daily_cap(root)["remaining"] - 1))
+                batch = collect_chat(subscription, progress.get(name, {}), slots_left, room,
+                                     max_chats=slots)
             else:
                 batch = collect(subscription, progress.get(name, {}), max_items - len(items), remaining)
         except (RemError, OSError, UnicodeError, ProviderCredentialError, RequestError,
@@ -1719,7 +1980,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                             for path in batch.changed_files)
         if getattr(batch, "unreadable", False):
             unrecognised[name] = batch.unrecognised
-        for item in batch.items:
+        for item in [*again, *batch.items]:
             if item["source"] not in seen:
                 items.append(item)
                 seen.add(item["source"])
@@ -1735,6 +1996,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
             kind = subscription.get("kind", name)
             updated["rem_last_source"] = name
             break
+    again_ids = {item["source"] for item in again}
     if seen:
         updated["rem_seen_source_ids"] = sorted(set(progress.get("rem_seen_source_ids", [])) | seen)
     if selected_feedback:
@@ -1794,15 +2056,30 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                                   for page in item["feedback_pending_targets"]))
     elif runner is None or runner is run_stage:
         from .leads import cooling, nothing_new, page_leads, project_writer_pages
-        found = page_leads(Notebook(root), items)
-        writer, resting = project_writer_pages(Notebook(root), found), cooling(root, found)
+        # What was read before without a result goes to its own page first, rested or not.
+        homes = {source: page for source, page in {
+            **item_results.own_pages(Notebook(root), [item for item in items if item["source"] in again_ids]),
+            **homes}.items() if Notebook(root).exists(page)}
+        owed = list(dict.fromkeys(homes.values()))
+        found = owed + [page for page in page_leads(Notebook(root), items) if page not in owed]
+        # The project writer reads coding sessions. Nobody else would put a mail or a chat on that page (#2835).
+        writer = [] if kind in item_results.KINDS else project_writer_pages(Notebook(root), found)
+        resting = cooling(root, found)
+        if kind == "wechat" and resting:
+            from .leads import wechat_pages
+            direct = wechat_pages(Notebook(root), items)
+            resting = [page for page in resting if page not in direct]
+        resting = [page for page in resting if page not in owed]
         passed = writer + resting
-        current = [lead for lead in found if lead not in passed and nothing_new(Notebook(root), lead, items)]
+        current = [lead for lead in found if lead not in passed + owed and nothing_new(Notebook(root), lead, items)]
         leads = [lead for lead in found if lead not in current + passed][:PAGES_PER_BATCH]
         record.update(**({"for_project_writer": writer} if writer else {}), **({"cooling": resting} if resting else {}))
     if current:
         record["up_to_date"] = current
+    arrived = items if kind in item_results.KINDS and not selected_feedback else []
     if (current or passed) and not leads:
+        if arrived:
+            record["item_results"] = item_results.settle(root, kind, arrived, pages=current + passed)
         record.update(outcome="completed", report="Every page this material concerns has already read it, "
                                                   "is written by the project writer, or changed nothing a day ago")
         write_json(state_path(root, "progress.json"), updated)
@@ -1830,12 +2107,14 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
     attempts = extract_calls + (len(leads) or 1)
     return {"done": False, "items": items, "updated": updated, "record": record, "kind": kind,
             "leads": leads, "current": current, "passed": passed, "digested": digested,
-            "selected_feedback": selected_feedback, "attempts": attempts, "room": room, "local": local}
+            "selected_feedback": selected_feedback, "attempts": attempts, "room": room, "local": local,
+            "arrived": arrived}
 
 
 def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
                  with_person="", include_local=True, say=None):
-    from .extract import NOTHING, extraction_item, run_extract, forget_digest, remember_digest
+    from .extract import NOTHING, extraction_item, kept_nothing, run_extract, forget_digest, remember_digest
+    from . import item_results
     from .runner import run_stage
     from .leads import project_writer_pages
     from . import feedback
@@ -1845,7 +2124,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
     items, updated, record, kind = (task[key] for key in ("items", "updated", "record", "kind"))
     leads, current, passed, digested = (task[key] for key in ("leads", "current", "passed", "digested"))
     selected_feedback, attempts, room = (task[key] for key in ("selected_feedback", "attempts", "room"))
-    local = task["local"]
+    local, arrived, notes = task["local"], task["arrived"], digested or ""
     started = datetime.fromisoformat(record["started_at"])
     path = state_path(root, f"runs/{record['id']}.json")
     runner = runner or run_stage
@@ -1877,27 +2156,32 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
         relevant = [item for item in selected_feedback if page in item["feedback_pending_targets"]]
         if relevant and all(feedback.same_revision(held, item) for item in relevant):
             mark_retried(root, page)
+    evidence = None
+
+    def settle(result, pages):
+        if arrived:
+            record["item_results"] = item_results.settle(
+                root, kind, arrived, notes=notes, said=result.get("item_answers", []), pages=[*leads, *current, *pages])
     try:
         if digested is not None:
             record["extract_reused"] = True
-            items = [] if digested == NOTHING else [extraction_item(digested, items)]
+            items = [] if kept_nothing(digested) else [extraction_item(digested, items)]
         elif record["extracted"]:
             digested_items = items
             digest = (extractor(items, config, kind) if extractor else
-                      run_extract(items, config, kind, root=root))
+                      run_extract(items, config, kind, root=root, **({"account": True} if arrived else {})))
             usage = dict(digest.get("usage") or {})
             record["usage_by_stage"]["extract"] = digest.get("usage")
             if digest.get("instructions_chars"):
                 record.setdefault("instructions_chars", {})["extract"] = digest["instructions_chars"]
             notes = digest["notes"].strip()
-            # The digest is the only thing the maintainer sees. Keeping it is how
-            # a thin page gets traced to the pass that lost the fact.
+            # Keep the digest to trace omissions back to the extraction pass.
             extracts = state_path(root, "extracts")
             extracts.mkdir(parents=True, exist_ok=True, mode=0o700)
             (extracts / f"{record['id']}.md").write_text(notes, encoding="utf-8")
             record["extract_notes"] = f".state/extracts/{record['id']}.md"
             remember_digest(root, digested_items, kind, f"extracts/{record['id']}.md")
-            items = [] if notes == NOTHING else [extraction_item(notes, items)]
+            items = [] if kept_nothing(notes) else [extraction_item(notes, items)]
         if items and leads and record.get("extract_notes"):
             # The notes name projects the raw material could not point at (#1985).
             # Pages found that way join the batch while the day has attempts left;
@@ -1906,7 +2190,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             named, unrouted = note_leads(Notebook(root), items[0].get("text", ""))
             spare = max(0, room - len(leads))
             extra = [page for page in named if page not in leads + current + passed
-                     and not project_writer_pages(Notebook(root), [page])][:spare]
+                     and (arrived or not project_writer_pages(Notebook(root), [page]))][:spare]
             if extra:
                 leads += extra
                 record["runner_attempts"] = record["runner_attempts"] + len(extra)
@@ -1916,18 +2200,30 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
                 record["unrouted_projects"] = unrouted
         if items:
             stage = "maintain"
+            if kind == "wechat" and record["extracted"]:
+                from tempfile import TemporaryDirectory
+                from .chat import wechat_evidence
+                evidence = TemporaryDirectory(dir=root / ".state")
+                items.append(wechat_evidence(Path(evidence.name), task["items"]))
             if leads:
                 options = {"runner": runner, "on_page": feedback_result,
-                           "on_start": feedback_start} if selected_feedback else {}
+                           "on_start": feedback_start} if selected_feedback else {
+                               "unanswered": lambda changed, said, material: item_results.open_sources(
+                                   root, arrived, notes, said, [*leads, *current, *changed], material)} if arrived else {}
                 result = _maintain_pages(root, items, config, kind, leads, say=say, **options)
             else:
                 options = {"maintenance_lock_held": True} if runner is run_stage else {}
+                if arrived and runner is run_stage:
+                    left = item_results.open_sources(root, arrived, notes, [], current, items)
+                    items = [{**items[0], "unanswered": left}, *items[1:]]
                 result = runner(Notebook(root), items, config, kind=kind, **options)
             record["usage_by_stage"]["maintain"] = result.get("usage")
             if result.get("instructions_chars"):
                 record.setdefault("instructions_chars", {})["maintain"] = result["instructions_chars"]
             if result.get("page_chars"):
                 record["page_chars"] = result["page_chars"]
+            if result.get("quotes"):
+                record["quotes"] = result["quotes"]
             for key, value in (result.get("usage") or {}).items():
                 usage[key] = usage.get(key, 0) + value
         else:
@@ -1948,13 +2244,14 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             if not feedback_progress:
                 record.update(outcome="deferred", report="Local feedback remains pending; no target accepted")
         else:
-            _hold_for_refused(root, result, items)
+            _hold_for_refused(root, result, task["items"] if evidence else items)
         # The user's own correction to that page is not marked done either: it waits for the next pass.
         refused_pages = {row["record"] for row in result.get("refusals", [])}
         waiting = {item["source"] for item in local if item.get("record") in refused_pages}
         for key in ("rem_local_material", "rem_seen_source_ids"):
             if key in updated and waiting:
                 updated[key] = sorted(set(updated[key]) - waiting)
+        settle(result, record["changed"])
         write_json(state_path(root, "progress.json"), updated)
         forget_digest(root)
     except BaseException as error:
@@ -1977,13 +2274,18 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
         if written:
             if not isinstance(error, RemError):
                 record["error"] = "Runner failed after writing its pages; source progress advanced"
+            settle({}, written)
             write_json(state_path(root, "progress.json"), updated)
             forget_digest(root)
     finally:
+        if evidence:
+            evidence.cleanup()
         record["finished_at"] = now().isoformat()
         if record["outcome"] == "completed" and record.get("changed"):
             from .claim_changes import material_changes
-            after = {page: notebook.read(page) for page in record["changed"] if notebook.path(page).is_file()}
+            after = {page: notebook.read(page) for page in record["changed"] if notebook.exists(page)}
+            from .page_runs import added_counts
+            record["added_lines"] = added_counts(notebook, before, after)
             record["claim_changes"] = material_changes(before, after, record["changed"])
         record["quota"]["after"] = quota.read(config)
         record["seconds"] = round((datetime.fromisoformat(record["finished_at"])

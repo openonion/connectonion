@@ -59,7 +59,7 @@ See [`co outlook`](cli/outlook.md) for contacts, calendar and sends.
 | --- | --- | --- |
 | Its own mailbox | `co init`, then `co status` | `co email inbox` |
 | Gmail, Calendar and Drive | `co auth google` | `co gmail`, `co gcalendar today`, `co gdrive list` |
-| A logged-in browser | Log in interactively once | `co browser go_to https://example.com` |
+| A logged-in browser | Log in interactively once | `co browser tab open login --who me --for "log in"`, then `co browser -t login go_to https://example.com` |
 | Chat apps | Follow the service's setup guide | `co whatsapp listen`, `co telegram --help` |
 | Skills | `co skills list` | `co skills link`, `co sub --help` |
 

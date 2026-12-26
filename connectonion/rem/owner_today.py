@@ -18,7 +18,8 @@ LOG = 'owner-actions.jsonl'
 DIGEST = 'owner-today.md'
 WINDOW = timedelta(hours=24)
 NOTE_CHARS = 3000
-WORDS = {'done': 'marked done', 'ignored': 'ignored', 'skipped': 'put off', 'open': 'undid the mark on'}
+WORDS = {'done': 'marked done', 'ignored': 'ignored', 'skipped': 'put off', 'open': 'undid the mark on',
+         'deleted': 'deleted'}
 
 
 def record(root: Path, kind: str, **fields) -> None:
@@ -46,6 +47,10 @@ def actions(root: Path) -> list[dict]:
             until = f" until {row['until'][:10]}" if row.get('until') else ''
             out.append({'at': row['at'], 'kind': 'mark', 'record': page,
                         'text': f"{WORDS.get(row.get('state'), row.get('state'))}{until}: {line}"})
+        elif row.get('at', '') >= since and row.get('kind') in ('todo-mark', 'task-mark'):
+            label = row.get('title') or row.get('key') or row.get('task') or ''
+            out.append({'at': row['at'], 'kind': row['kind'], 'record': row.get('task') or row.get('key') or '',
+                        'text': f"{WORDS.get(row.get('state'), row.get('state'))}: {label}"})
     from .config import read_config
     from .day_plan import elapsed_appointment
     now_moment = service.now()
@@ -74,10 +79,12 @@ def actions(root: Path) -> list[dict]:
         if run.get('started_at', '') >= since and run.get('record'):
             out.append({'at': run['started_at'], 'kind': 'investigate', 'record': run['record'],
                         'text': f"investigated this page ({run.get('mode', 'full')}, {run.get('result', 'running')})"})
+    # direct_send._record writes `by` and `reason`, and always has; a tier REM set in its nightly refresh is
+    # `by: rem` and is not something the owner did (it once reached the night as his choice, with no reason).
     for row in _jsonl(state_path(root, 'direct_send.jsonl')):
-        if row.get('at', row.get('when', '')) >= since and row.get('who', 'owner') in ('owner', 'you'):
-            out.append({'at': row.get('at', row.get('when', '')), 'kind': 'send-policy', 'record': row.get('page', ''),
-                        'text': f"set send policy to {row.get('value', '')}: {row.get('why', '')}"})
+        if row['at'] >= since and row['by'] == 'owner':
+            out.append({'at': row['at'], 'kind': 'send-policy', 'record': row['page'],
+                        'text': f"set send policy to {row['value']}: {row['reason']}"})
     return sorted(out, key=lambda row: row['at'])
 
 

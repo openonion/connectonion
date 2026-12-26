@@ -72,7 +72,8 @@ change the core OIP 0.1 lifecycle unless both peers negotiate the extension.
 ### Access revocation
 
 The Host re-reads the requester's trust lists before dispatching each frame on
-an authenticated connection, including INPUT and approval responses. A block
+an authenticated connection, including INPUT and approval responses, and looks
+at the lists once a second while the client sends nothing. A block
 or a downgrade from admin, whitelist, or contact ends the connection's logical
 session and interrupts every running turn owned by that requester. Independently
 of any frame, the Host re-checks trust before every tool or model step of a
@@ -444,6 +445,17 @@ written down. The shipped policy declares `invite_code: [$CO_INVITE_CODE]` and
 `payment: $CO_PAYMENT`; with neither set, nothing resolves and there is no
 onboarding to offer, so a stranger gets `ERROR` from the policy rather than an
 `ONBOARD_REQUIRED` leading nowhere.
+
+That `ERROR` names who was refused, and the Host's log has the same line (#3699):
+`{"type": "ERROR", "message": "forbidden: Denied by fast rules", "code": "not_allowed",
+"identity": "0x…"}`. A client shows the address so the owner can allow it.
+
+**The co rem pairing door.** While the Host's owner holds a code from
+`co rem open --live --pair` (one use, ten minutes), a refused caller is answered
+`ONBOARD_REQUIRED` with `"pair"` among its `methods`. The caller sends the code as
+`invite_code` in its signed `ONBOARD_SUBMIT`; a match makes that address an
+administrator (`ONBOARD_SUCCESS`, `level: "admin"`) and spends the code. With no code
+outstanding the door is not offered.
 
 **A signature is single-use.** Replaying a captured CONNECT is refused with
 `ERROR unauthorized: this CONNECT was already used`. A v2 client also signs every
@@ -1014,7 +1026,7 @@ signed OIP session used by Chat. The Host renders the existing read-only HTML
 template from its configured co rem root and returns it to that request only. A
 non-owner receives an error without notebook content. `co ai` configures the
 default `~/.co/rem` root; other Hosts have no co rem unless configured with
-`rem_root`. The HTML is capped at 16 MiB. This frame is never an Agent profile
+`rem_root`. The HTML is capped at 64 MiB (16 MiB until #3699 refused a real 17 MiB notebook). This frame is never an Agent profile
 or public static artifact.
 
 ```json

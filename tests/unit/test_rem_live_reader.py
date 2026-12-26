@@ -263,7 +263,7 @@ def test_the_rem_path_is_reserved_from_publisher_routes():
     assert "/rem" in _RESERVED_PREFIXES
 
 
-def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, monkeypatch):
+def test_remote_read_uses_only_the_owners_cached_page(host, cache, clock, monkeypatch):
     from connectonion.network.host.ws_router.rem import handle_rem_read
 
     owner_text = "An owner-only detail [sensitive]"
@@ -286,7 +286,8 @@ def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, 
     assert not read("guest")["ok"] and not cache
     assert "preparing" in read("owner")["error"]
     assert cache == [host.root]
-    reader.refresh(host.root, ("shared",))
+    # The remote reader's pages are answered from the full snapshot, so a remote read keeps it current too (#3699).
+    reader.refresh(host.root, ("remote", "shared", "full"))
     cache.clear()
 
     def no_inline_render(*args, **kwargs):
@@ -294,8 +295,9 @@ def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, 
 
     monkeypatch.setattr(reader, "snapshot", no_inline_render)
     response = read("owner")
-    assert response["ok"] and "Public note" in response["html"]
-    assert "An owner-only detail" not in response["html"]
+    # WIKI_READ is owner-only: he sees his page with sensitive text removed before transmission (#3725).
+    assert response["ok"] and "Public note" in response["html"] and "An owner-only detail" not in response["html"]
+    assert "An owner-only detail" not in reader.cached_page(host.root, reader.SHARED_PAGE)[0]
     assert not read("guest")["ok"] and not cache
     clock[0] += reader.STALE_SCHEDULE_SECONDS + 1
     assert read("owner")["html"] == response["html"] and cache == [host.root]
@@ -744,13 +746,14 @@ def test_a_host_that_died_soon_after_open_started_it_names_its_log(host, cache, 
 
 
 
-def test_the_hosts_minute_tick_does_not_make_a_quiet_hour_rebuild(host, cache, clock, monkeypatch):
+def test_the_hosts_minute_tick_only_rebuilds_a_quiet_page_at_its_age_limit(host, cache, clock, monkeypatch):
     """approvals.release takes the lock each minute and rewrites its owner file."""
     from connectonion.rem import approvals
     cookie = f"co_rem={host.token}"
     renders, original = [], reader.snapshot
     monkeypatch.setattr(reader, "snapshot", lambda root, **o: renders.append(1) or original(root, **o))
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: reader.refresh(root, builds) or True)
+    approvals.release(host.root)                             # the first time moves the pages into notebook.db
     call(host.routes, "GET", "/rem", cookie=cookie)
     reader.refresh(host.root)
     clock[0] += reader.REBUILD_INTERVAL + 1
@@ -760,7 +763,9 @@ def test_the_hosts_minute_tick_does_not_make_a_quiet_hour_rebuild(host, cache, c
         clock[0] += 60
         approvals.release(host.root)                         # the Host's minute clock
         call(host.routes, "GET", "/rem/version", cookie=cookie)
-    assert renders == []
+        if minute < 30:
+            assert renders == []
+    assert len(renders) == 1
 
 
 def test_the_hand_to_claude_button_reaches_dispatch_with_claude(host, monkeypatch):
@@ -905,7 +910,7 @@ def old_host_here(host, monkeypatch):
     while not live_host._info(port):
         assert process.poll() is None and time.monotonic() < deadline, "the stub Host did not answer"
     live_host.write_json(host.routes["identity_dir"] / "rem-live-host.json", {
-        "address": "owner", "pid": process.pid, "port": port, "command": " ".join(args[1:])})
+        "address": "owner", "install": live_host._install(), "pid": process.pid, "port": port, "command": " ".join(args[1:])})
     yield process, port
     process.kill()
     process.wait()
@@ -997,3 +1002,279 @@ def test_manual_builder_keeps_saved_cache_when_index_preparation_fails(host, cac
     with pytest.raises(ValueError, match="preparation failed"):
         reader.refresh(root, ("live",))
     assert reader._read_page(root, "live.html") == "old page"
+
+
+@pytest.mark.parametrize("sqlite", [False, True])
+def test_today_answers_the_displayed_local_task_once(host, monkeypatch, sqlite):
+    from connectonion.rem import task_db, task_questions, task_records
+
+    if sqlite:
+        task_db.migrate(host.root, write=True)
+    task = task_records.create(host.root, "Private decision")
+    task_records.ask(host.root, task["id"], "night", "Should this stay on the list?",
+                     options=("Keep", "Dismiss"), from_=task_questions.LOCAL)
+    native = task_records.create(host.root, "Native worker")
+    task_records.ask(host.root, native["id"], "night", "Continue?", options=("Yes",), from_="host/s-1")
+
+    card, = reader.snapshot(host.root, local=True, today=True)["task_questions"]
+    assert reader.snapshot(host.root)["task_questions"] == []
+    assert reader.snapshot(host.root, local=True, public_only=True)["task_questions"] == []
+    assert card["task"] == task["id"]
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    request = {"task": card["task"], "revision": card["revision"], "option": "Keep"}
+
+    def answer(**replace):
+        return call(host.routes, "POST", "/rem/task-answer", cookie=f"co_rem={host.token}",
+                    body=json.dumps({**request, **replace}).encode())
+
+    assert call(host.routes, "POST", "/rem/task-answer", body=json.dumps(request).encode())[0] == 401
+    assert answer(revision="stale")[0] == 409
+    assert answer(option="Another option")[0] == 409
+    assert answer(task=native["id"])[0] == 409
+    assert answer()[0] == 200
+    assert answer(option="Dismiss")[0] == 409
+    saved = task_records.read(host.root, task["id"])
+    assert saved["status"] == "done" and saved["asking"] is None
+    assert [dict(event["keys"])["value"] for event in saved["history"] if event["verb"] == "answer"] == ["Keep"]
+    assert task_questions.pending(host.root) == []
+
+
+def test_old_first_paint_dates_the_saved_build_and_remote_snapshot(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 1801, timezone.utc).isoformat()
+    version = reader.reader_version(host.root)
+    reader._publish(host.root, {"live": reader._render(host.root, "live", stamp)}, version)
+    page, building = reader.cached_page(host.root, "live.html")
+    assert building and 'id="rem-build-time"' in page.partition('<div class="app">')[0]
+    assert stamp in page.partition('<div class="app">')[0]
+    remote = reader._render(host.root, "remote", stamp)[0][reader.REMOTE_PAGE]
+    assert 'id="rem-build-time"' in remote.partition('<div class="app">')[0]
+
+
+def test_stale_file_fallback_polls_for_its_live_replacement(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 1900, timezone.utc).isoformat()
+    page = f'<body><script>const REM = {{"as_of": "{stamp}", "live": false}}</script></body>'
+    reader._publish(host.root, {"file": ({"file.html": page}, stamp, 0)}, reader.reader_version(host.root))
+    page, building = reader.cached_page(host.root, "live.html")
+    assert building and '/rem/version' in page and 'location.reload()' in page
+
+
+def test_midnight_first_paint_uses_notebook_timezone(host, cache, clock, monkeypatch):
+    from datetime import datetime
+    from connectonion.rem import service
+    from connectonion.rem.config import set_config
+    set_config(host.root, ['schedule.timezone', 'Australia/Sydney'])
+    # Two minutes apart, the same UTC day and different local days.
+    stamp = '2026-12-10T12:59:00+00:00'
+    clock[0] = datetime.fromisoformat(stamp).timestamp()
+    monkeypatch.setattr(service, 'now', lambda: datetime.fromtimestamp(clock[0], datetime.fromisoformat(stamp).tzinfo))
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', stamp)}, reader.reader_version(host.root))
+    clock[0] += 120
+    page, rebuilding = reader.cached_page(host.root, 'live.html')
+    assert rebuilding and '2026-12-10 23:59' in page.partition('<div class="app">')[0]
+
+
+def test_first_paint_dates_the_html_when_manifest_has_advanced(host, cache, clock, monkeypatch):
+    from datetime import datetime, timezone
+    old = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
+    fresh = datetime.fromtimestamp(clock[0], timezone.utc).isoformat()
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', old)}, reader.reader_version(host.root))
+    old_manifest = reader._manifest(host.root)
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', fresh)}, reader.reader_version(host.root))
+    new_manifest = reader._manifest(host.root)
+    manifests = iter([old_manifest])
+    monkeypatch.setattr(reader, '_manifest', lambda root: next(manifests, new_manifest))
+    page, _ = reader.cached_page(host.root, 'live.html')
+    assert 'id="rem-build-time"' in page.partition('<div class="app">')[0]
+
+
+def test_bot_handoff_retries_busy_session_and_removes_reader_messaging(host, monkeypatch):
+    from connectonion.rem import bots, tasks, task_records
+    from connectonion.rem.files import Notebook
+    bots.provision(host.root)
+    bots.configure(host.root, "bots/correspondence", "claude-code", "", "")
+    key = "people/fern.md\nReply to Fern"
+    work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Reply to Fern")
+    monkeypatch.setattr(tasks, "unfinished", lambda root, k: work)
+    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    bot = "bots/correspondence"
+    def post(path, **body):
+        status, _, data = call(host.routes, "POST", path, cookie=f"co_rem={host.token}",
+                               body=json.dumps(dict(bot=bot, **body)).encode())
+        assert status == 200, data
+        return json.loads(data)
+    calls = []
+    def submit(session_id, prompt, *, local):
+        assert local
+        calls.append((session_id, prompt))
+        return len(calls) > 1
+    host.routes["bot_turn"] = submit
+    receipt = post("/rem/task", action="run", key=key)
+    assert (receipt["bot"], receipt["agent"]) == (bot, "claude")
+    task, = task_records.listing(host.root)
+    assert task["bot"] == bot
+    assert receipt["result"] == "queued"
+    assert dict(task["history"][-1]["keys"])["session"] == "bot-correspondence"
+    active = SimpleNamespace(status="running")
+    host.routes["bot_registry"] = {"bot-correspondence": active}
+    tick = rem_http.approval_tick(host.root, None, None, 60, routes=host.routes)
+    asyncio.run(tick(tasks.now()))
+    assert len(calls) == 1
+    active.status = "connected"
+    asyncio.run(tick(tasks.now()))
+    asyncio.run(tick(tasks.now()))
+    assert len(calls) == 2 and calls[1] == calls[0]
+    assert calls[0][0] == "bot-correspondence" and task["id"] in calls[0][1]
+    for action in ("message", "conversation"):
+        status, _, _ = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}",
+                            body=json.dumps({"action": action, "bot": bot}).encode())
+        assert status == 400
+    assert not list(host.root.rglob("messages.jsonl"))
+
+
+def test_live_build_time_uses_published_generation(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
+    html = '<body>const REM = {"as_of":"2099-01-01T00:00:00Z"}</body>'
+    reader._publish(host.root, {'live': ({'live.html': html}, stamp, 1)}, reader.reader_version(host.root))
+    page, _ = reader.cached_page(host.root, 'live.html')
+    assert stamp in page
+
+
+def test_template_change_cannot_serve_previous_generation(host, cache, monkeypatch):
+    from connectonion.rem import reader_template
+    version = reader.reader_version(host.root)
+    reader._publish(host.root, {"live": ({"live.html": "old template"}, "2026-12-01T00:00:00Z", 0)}, version)
+    monkeypatch.setattr(reader_template, "SCRIPT_PARTS", reader_template.SCRIPT_PARTS[::-1])
+    assert reader.reader_version(host.root) != version
+    fresh, _ = reader.cached_page(host.root, "live.html")
+    assert "old template" not in fresh and "const REM =" in fresh
+    assert reader.saved(host.root, "live")["template"] != version[3]
+
+
+def test_outgoing_host_cannot_publish(host, cache, monkeypatch):
+    import connectonion
+    version = reader.reader_version(host.root)
+    monkeypatch.setattr(connectonion, "__version__", "older")
+    with pytest.raises(RuntimeError, match="release"):
+        reader._publish(host.root, {"live": ({"live.html": "mixed"}, "", 0)}, version)
+    assert reader.page_path(host.root, "live.html") is None
+
+
+def test_missing_generation_does_not_expose_unverified_file_link(host, cache):
+    reader._publish(host.root, {"file": ({"file.html": "current"}, "", 0)}, reader.reader_version(host.root))
+    stable = reader.page_path(host.root, "file.html")
+    stable.write_text("previous release")
+    (stable.parent / reader._manifest(host.root)["files"]["file.html"]).unlink()
+    assert reader.page_path(host.root, "file.html") is None
+
+
+def test_a_bot_page_reads_and_writes_its_session(host, tmp_path, monkeypatch):
+    """#3726 D8 (owner, 2026-12-12): the Bot lives inside REM and its page is its session — the owner's words and the
+    Bot's replies, sent and read on the owner's own Host; no OO Chat window, no system prompt on the page."""
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.storage import Session
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    storage = SessionStorage(tmp_path / "sessions.jsonl")
+    storage.save(Session(session_id="bot-correspondence", status="done", prompt="", metadata={"title": "往来管家"},
+                         session={"messages": [{"role": "system", "content": "# Agent"},
+                                               {"role": "user", "content": "你好，你是谁？"},
+                                               {"role": "user", "content": "<system-reminder>Mode</system-reminder>", "internal": True},
+                                               {"role": "assistant", "content": "我是你的往来管家。"}],
+                                  "trace": [{"type": "provider_invocation", "invocationId": "codex:1", "status": "running"},
+                                            {"type": "provider_invocation", "invocationId": "codex:1", "status": "completed",
+                                             "provider": "codex"}],
+                                  "requester": {"address": "0x" + "a" * 64, "level": "admin"}}))
+    sent = []
+    def submit(session_id, prompt, *, local):
+        sent.append((session_id, prompt, local))
+        return True
+    host.routes.update(bot_turn=submit, ensure_bot_owner=lambda session_id: session_id == "bot-correspondence" and "0x",
+                       bot_storage=storage, bot_registry={})
+
+    def post(**body):
+        status, _, data = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}", body=json.dumps(body).encode())
+        return status, json.loads(data)
+
+    status, view = post(action="session", bot="bots/correspondence")
+    assert status == 200 and not view["running"]
+    assert view["messages"] == [{"role": "user", "text": "你好，你是谁？"}, {"role": "assistant", "text": "我是你的往来管家。"}]
+    assert view["steps"] == [{"status": "completed", "provider": "codex"}]
+    status, reply = post(action="say", bot="bots/correspondence", text="  明天下午有空吗？ ")
+    assert status == 200 and reply == {"sent": True} and sent == [("bot-correspondence", "明天下午有空吗？", True)]
+    assert post(action="say", bot="bots/correspondence", text=" ")[0] == 400
+    assert post(action="session", bot="bots/nobody")[0] == 404
+    reader.owner_changed.assert_not_called()                  # a chat rebuilds no notebook page
+
+
+def test_a_bots_memory_is_edited_from_its_profile(host, monkeypatch):
+    """#3726 D9: memory lives in the Bot; the owner adds and drops lines from its profile."""
+    from connectonion.rem import bots
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    bots.provision(host.root, ["research"], defaults=False)
+
+    def post(**body):
+        status, _, data = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}", body=json.dumps(body).encode())
+        return status, json.loads(data)
+
+    assert post(action="remember", bot="bots/research", text="Cite the primary source")[1]["memory"][0]["text"] == "Cite the primary source"
+    assert post(action="forget", bot="bots/research", number=1) == (200, {"memory": []})
+    assert post(action="forget", bot="bots/research", number="1")[0] == 409
+    reader.owner_changed.assert_not_called()
+
+
+def test_separate_runtime_prewarm_keeps_running_host_snapshot_and_work(host, cache, monkeypatch, tmp_path):
+    root = host.root
+    saved = reader._reader_install()
+    version = [0, 0, *saved]
+
+    def publish(label):
+        reader._publish(root, {"full": ({"data.json": label}, "", 0)}, version)
+
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "host"))
+    publish("host")
+    own = reader.page_path(root, "data.json")
+    signals = [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+    pending = reader._cached(root, "pending-full")
+    pending.write_text("requested")
+    reader._cached(root, "failed.json").write_text("{}")
+    with monkeypatch.context() as cli:
+        cli.setattr(sys, "prefix", str(tmp_path / "cli"))
+        assert not reader.page_path(root, "data.json")
+        assert not reader._cached(root, "pending-full").exists()
+        assert not reader._cached(root, "failed.json").exists()
+        assert signals == [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+        for i in range(3):
+            publish(f"cli-{i}")
+        other = reader.page_path(root, "data.json")
+        assert other.read_text() == "cli-2"
+    assert reader.page_path(root, "data.json") == own
+    assert own.read_text() == "host"
+    assert pending.is_file()
+    for i in range(3):
+        publish(f"host-{i}")
+    assert other.read_text() == "cli-2"
+    assert not own.exists()
+
+
+def test_bot_delivery_requires_owner_cookie_and_published_file(host):
+    from connectonion.rem import bot_files, bots
+
+    bots.provision(host.root)
+    folder = host.root.parent / 'output'
+    folder.mkdir()
+    (folder / 'brief.txt').write_bytes(b'one')
+    files = bot_files.capture(host.root, folder)
+    message = {'role': 'assistant', 'content': 'Brief', 'rem_files': files}
+    record = SimpleNamespace(session={'messages': [message]})
+    host.routes.update(bot_storage={'bot-code': record}, bot_registry={})
+    data = json.dumps(dict(action='file', bot='bots/code', id=files[0]['id'])).encode()
+    args = host.routes, 'POST', '/rem/bots'
+    assert call(*args, body=data)[0] == 401
+    cookie = f'co_rem={host.token}'
+    status, _, body = call(*args, cookie=cookie, body=data)
+    assert status == 200 and json.loads(body) == {**files[0], 'data': 'b25l'}
+    message['internal'] = True
+    assert call(*args, cookie=cookie, body=data)[0] == 409

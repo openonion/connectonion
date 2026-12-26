@@ -7,7 +7,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .files import MAP_DAYS, Notebook, archive_path, atomic_write, maintenance_lock, read_json, state_path
+from .files import MAP_DAYS, Notebook, atomic_write, maintenance_lock, read_json, state_path
+from .mail_history import MailHistory
 from .scan import (scan_people, scan_projects, canonical_origin, is_repository, main_checkout, not_a_project,
                    institutional_name, AUTOMATED_HINT, SHORT_SESSION, ONE_OFF_TASK)
 from .skill_map import map_skills
@@ -20,7 +21,7 @@ def _record(category: str, name: str, identity: str) -> str:
 
 
 def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, progress=None,
-               inventory=None, own_names=None, *, all_history: bool = False) -> tuple[list[dict], set]:
+               inventory=None, own_names=None, *, all_history: bool = False, history=None) -> tuple[list[dict], set]:
     own, available, merged = set(mine), {}, {}
     for kind, client in clients.items():
         try:
@@ -39,6 +40,7 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
         except Exception as error:  # Provider failures must not block other maps.
             coverage.append(f'{kind}: unavailable ({type(error).__name__}); not searched')
             if errors is not None: errors.append({'source': kind, 'stage': 'account', 'error': type(error).__name__})
+    unscanned = set(clients) - set(available)
     for kind, client in available.items():
         if progress:
             progress(f"scanning {kind} mail metadata")
@@ -54,11 +56,18 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
                                on_row=inventory.mail if inventory else None,
                                on_window=inventory.window if inventory else None, own_names=own_names,
                                all_history=all_history, on_error=window_error if all_history else None,
-                               own_addresses_complete=True)
+                               own_addresses_complete=True, history=history)
         except Exception as error:
             coverage.append(f'{kind}: metadata scan failed ({type(error).__name__}); incomplete')
             if errors is not None: errors.append({'source': kind, 'stage': 'metadata', 'error': type(error).__name__})
+            unscanned.add(kind)
             continue
+        if incomplete and errors is not None and history is not None and next(history.kept(kind), None):
+            # Part of this mailbox is on the map, and the rest is recorded: the nights read on from there
+            # (people_pages._read_older_mail), so this is not a mailbox to repair before going on (#2298).
+            for error in errors:
+                if error.get('source') == kind and error['stage'] == 'metadata-window':
+                    error['later'] = True
         # Scanned and found nothing is not the same answer as never scanned, and
         # the count is what tells them apart. Without it an unauthorized mailbox
         # and an empty one read identically, which is the state the init contract
@@ -82,6 +91,8 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
                 row['name'] = row['name'] or old['name']
                 row['one_way'] = row['sent'] == 0 or row['received'] == 0
             merged[row['address']] = row
+    if history is not None and not unscanned:
+        history.finish()
     return sorted(merged.values(), key=lambda row: (-row['mails'], row['address'])), own
 
 
@@ -126,7 +137,7 @@ def _chat_people_rows(subscriptions: dict) -> list[dict]:
     rows = []
     for sub in (subscriptions or {}).values():
         if sub.get("kind") == "wechat" and sub.get("enabled") and sub.get("consented"):
-            rows += wechat_people()
+            rows += wechat_people(chats=sub.get("chats"), since=sub.get("since", ""))
     return rows
 
 
@@ -304,6 +315,15 @@ def service_page(title: str, emails: list[str], row: dict | None, automated: set
     return _service([{'address': address, 'name': title, 'sent': 0, 'received': 1} for address in addresses])
 
 
+def _wechat_name_collisions(rows: list[dict]) -> set[str]:
+    handles = {}
+    for row in rows:
+        if row.get("source_kind", row.get("kind")) == "wechat" and row.get("name"):
+            name = " ".join(row["name"].split()).casefold()
+            handles.setdefault(name, set()).add(row["address"].casefold())
+    return {name for name, addresses in handles.items() if len(addresses) > 1}
+
+
 def _people_groups(rows: list[dict]) -> list[list[dict]]:
     """Rows that are one person: the same full display name (two words or more).
 
@@ -315,9 +335,12 @@ def _people_groups(rows: list[dict]) -> list[list[dict]]:
     another man's mobile (contacts audit P2, E2). It stays a group of its own.
     """
     groups = {}
+    ambiguous = _wechat_name_collisions(rows)
     for row in rows:
         name = ' '.join(str(row.get('name') or '').split()).casefold()
         named = len(name.split()) >= 2 and '@' not in name and not RELAY.search(row['address'])
+        if row.get("source_kind", row.get("kind")) == "wechat" and name in ambiguous:
+            named = False
         key = name if named else row['address'].casefold()
         groups.setdefault(key, []).append(row)
     return sorted(groups.values(), key=lambda g: (-sum(r.get('mails', 0) for r in g), g[0]['address']))
@@ -521,7 +544,7 @@ def owner_summary(notebook: Notebook, report: dict) -> dict | None:
     stated line of Who they are and History, citations dropped, Unknowns left out.
     """
     record = (report.get('owner') or {}).get('record')
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return None
     page = notebook.read(record)
     title = page.splitlines()[0][2:].strip() if page.startswith('# ') else record
@@ -591,7 +614,7 @@ def needs_review(root: Path) -> set[str]:
     notebook = Notebook(root)
     held = {row['record'] for row in read_json(state_path(root, 'map.json'), {}).get('people', [])
             if row.get('needs_review')}
-    return {record for record in held if notebook.path(record).is_file() and _mapped_only(notebook.read(record))}
+    return {record for record in held if notebook.exists(record) and _mapped_only(notebook.read(record))}
 
 
 def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
@@ -635,9 +658,7 @@ def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
     moved += [record for record in notebook.list('orgs')
               if record not in used and _mapped_only(notebook.read(record))]
     for record in moved:
-        target = archive_path(notebook.root, record, new=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        notebook.path(record).replace(target)
+        notebook.archive(record)
     return sorted(moved)
 
 
@@ -749,9 +770,11 @@ def _listed_paths(page: str) -> list[str]:
     investigated page may write one as prose -- "- `/path` — working directory
     recorded ..." -- and that page is still the folder's page."""
     from .investigate import collapse_worktree_paths, project_paths
+    from .source import ABSOLUTE_PATH, local_path
     listed = project_paths(collapse_worktree_paths(page))
     section = page.partition('## Paths\n')[2].split('\n## ', 1)[0]
-    listed += [main_checkout(path) or path for path in re.findall(r'^- `(/[^`]+)`', section, re.M)]
+    listed += [main_checkout(path) or path
+               for path in map(local_path, re.findall(rf'^- `({ABSOLUTE_PATH}[^`]+)`', section, re.M))]
     return list(dict.fromkeys(listed))
 
 
@@ -799,6 +822,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     """
     from .investigate import collapse_worktree_paths, project_paths
     from .merge import merge_into, resolve, weight
+    from .source import ABSOLUTE_PATH
     record = resolve(notebook.root, _record('projects', row['name'], identity))
     pages = _project_pages(notebook, row['paths'], record, '' if row.get('ambiguous_name') else row['name'])
     if pages:
@@ -829,7 +853,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
                 body = re.sub(r'^- Worktrees: \d+$', f'- Worktrees: {worktrees}', body, flags=re.M)
             else:
                 lines = body.splitlines(keepends=True)
-                last = max((i for i, line in enumerate(lines) if line.startswith('- /')), default=-1)
+                last = max((i for i, line in enumerate(lines) if re.match('- ' + ABSOLUTE_PATH, line)), default=-1)
                 lines.insert(last + 1, f'- Worktrees: {worktrees}\n')
                 body = ''.join(lines)
         recorded_paths = set(project_paths(page))
@@ -933,7 +957,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     # tidy) stays the owner's: without this the next map, run without --mine,
     # made it a correspondent page again (#2008).
     mine = sorted({*mine, *((earlier or {}).get('addresses') or [])})
-    earlier = earlier['record'] if earlier and notebook.path(earlier['record']).is_file() else None
+    earlier = earlier['record'] if earlier and notebook.exists(earlier['record']) else None
     def save():
         atomic_write(state, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     save()
@@ -947,18 +971,22 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
                                   **({'progress': progress} if progress else {}))
     if progress:
         progress("mapped installed skills", len(report['skills']['created']) + len(report['skills']['preserved']))
+    from .devices import map_devices
+    report['devices'] = map_devices(notebook)
     if inventory:
         for skill in report['skills']['skills']:
             inventory.skill(skill)
         inventory.save(report)
     save()
     sent_names = {"addressed": collections.Counter(), "sent": collections.Counter()}
+    history = MailHistory(root) if all_history else None
     if inventory:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
-                                 inventory=inventory, own_names=sent_names, all_history=all_history)
+                                 inventory=inventory, own_names=sent_names, all_history=all_history,
+                                 history=history)
     else:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
-                                 own_names=sent_names, all_history=all_history)
+                                 own_names=sent_names, all_history=all_history, history=history)
     # Chat sources seed people too: a WeChat contact who never emailed still becomes a person, and one who
     # also emails merges by name (#3279). Only when the owner turned the source on; the id is the handle.
     people += _chat_people_rows(subscriptions)
@@ -1165,7 +1193,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     save()
     for action, pages in tidy(root, lock_held=True, own_addresses=False).items():
         report['tidied'][action] = sorted({*report['tidied'].get(action, []), *pages})
-    report['people'] = [row for row in report['people'] if notebook.path(row['record']).is_file()]
+    report['people'] = [row for row in report['people'] if notebook.exists(row['record'])]
     report['archived'] = report['tidied'].get('archived service', []) + _archive_stale(notebook, report)
     if report['archived']:
         report['coverage'].append(f"{len(report['archived'])} pages an earlier map made and nobody investigated were "

@@ -5,6 +5,25 @@ from datetime import date
 from .project_obligations import evidence, iso_day, sections
 
 
+# A finished project's Status leads with the finished verb and then only its day, a dash or a citation (the page
+# writer's own vocabulary, rem-page-project: `held on 2026-08-20`, `delivered 2026-11-17 — nothing open`). A verb
+# with an object (`delivered v1`, `done with design`, `held over`, `ended up`) is a step, not the project
+# finishing, and so is a line that goes on to say work continues (#3539, review of #3557).
+FINISHED = re.compile(r'^\s*-?\s*Status:\s*(?:completed|done|finished|delivered|held|ended|concluded'
+                      r'|已完成|已交付|已结束|已举办|已举行)(?=\s*(?:on\s+)?\d{4}-\d{2}-\d{2}|\s*[—–]|\s*\[|\s*$)[^\n]*',
+                      re.I | re.M)
+CONTINUES = re.compile(r'[;；]|\b(?:pending|underway|ongoing|paused|until|next|still|blocked|remain\w*|continu\w*)\b'
+                       r'|in progress|phase (?:two|2)|进行中|仍在|待处理|待完成|暂停', re.I)
+
+
+def finished_status(record):
+    """The Status line that says the project finished, or None. Something still owed keeps it open."""
+    if any(item['kind'] != 'answerable' and not item.get('project_match', {}).get('needs_review') for item in record['open']):
+        return None
+    status = FINISHED.search(sections(record['text']).get('facts', ''))
+    return status if status and not CONTINUES.search(status[0].split(':', 1)[1]) else None
+
+
 def reason(text, points, source):
     text = ' '.join(text.split())
     text = text if len(text) <= 180 else text[:176].rsplit(' ', 1)[0] + '…'
@@ -141,9 +160,11 @@ def score_project(record, records, contexts, issues, today):
     last = record['last_activity']
     if last and 0 <= (today - date.fromisoformat(last)).days <= 7:
         reasons.append(reason('Activity within seven days', 1, record['date_sources']['last_activity']))
-    status = re.search(r'^\s*-?\s*Status:\s*(completed|done|已完成)\b[^\n]*', sections(record['text']).get('facts', ''), re.I | re.M)
+    status = finished_status(record)
     if status:
-        reasons = [reason('Project explicitly marked completed', 0, evidence(record, status[0], 'facts')[0])]
+        day = re.search(r'\d{4}-\d{2}-\d{2}', status[0])
+        reasons = [{**reason('Project explicitly marked completed', 0, evidence(record, status[0], 'facts')[0]),
+                    'day': iso_day(day[0]) if day else None}]
     score = round(sum(row['points'] for row in reasons), 2)
     reasons = sorted(reasons, key=lambda row: -row['points'])[:3]
     overdue = overdue_promise(record['open'], today)

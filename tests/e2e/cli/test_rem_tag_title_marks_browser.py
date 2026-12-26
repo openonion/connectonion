@@ -85,7 +85,8 @@ def test_the_page_build_unmarks_tag_titles_and_keeps_their_lines_private(page):
 
 def test_tag_pages_keep_their_names_in_the_graph_and_on_a_person_page(page):
     page, uri, _ = page
-    page.locator('#nav a[href="#c=knowledge"]').click()
+    page.locator('#nav a[href="#view=memory"]').click()  # the graph's door is at the top of Memory (#3669)
+    page.locator('#main .hub-graph').click()
     page.locator(".gx-map canvas").wait_for()
     titles = page.evaluate("() => graphModel().nodes.filter(n => n.k === 'knowledge').map(graphTitle).sort()", isolated_context=False)
     assert "Python" in titles and "Night runs" in titles

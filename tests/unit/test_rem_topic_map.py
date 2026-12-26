@@ -380,15 +380,12 @@ def test_backfill_qualifies_a_named_subject_from_plain_historical_text(tmp_path)
 def test_backfill_verifies_archived_mail_and_summary_sources_without_inventing_page_dates(tmp_path):
     import json
     from connectonion.rem.topic_map import backfill_topics
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     notebook = Notebook(tmp_path)
     for record in ('people/mara.md', 'projects/cove.md'):
         notebook.write(record, '# ' + Path(record).stem.title() + '\nThermal storage is relevant.\n## Sources\n- [1] gmail:a — 2026-01-01\n')
     for i, day in enumerate(('2026-01-01', '2026-01-08')):
-        path = message_path(tmp_path, 'gmail', chr(97 + i))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({'provider': 'gmail', 'id': chr(97+i), 'date': day,
-                                   'subject': 'Thermal storage', 'body': 'We discussed Thermal storage.'}))
+        save_mail(tmp_path, 'gmail', chr(97 + i), date=day, subject='Thermal storage', body='We discussed Thermal storage.')
     notebook.write('sessions/one.md', '# Heat planning\n## Summary\nThermal storage is relevant.\n## Sources\n- [1] codex:s1 — 2026-01-15\n')
     proposed(tmp_path, 'Thermal storage')
     row = next(r for r in backfill_topics(notebook, dry_run=True)['candidates'] if r['name'] == 'Thermal storage')
@@ -548,3 +545,24 @@ def test_questions_still_match_on_their_words(tmp_path):
     propose(tmp_path, 'question', ['people/ellis.md'], 'When did you meet Ellis?', 'a basis')
     propose(tmp_path, 'question', ['people/ellis.md'], 'Where does Ellis work?', 'a basis')
     assert len(listing(tmp_path)) == 2
+
+
+def test_existing_only_joins_aliases_before_skipping_unpublished_candidates(tmp_path, monkeypatch):
+    from connectonion.rem import topic_map
+    notebook = Notebook(tmp_path)
+    batch = topic(notebook)
+    batch.write_text(batch.read_text() + "\n- Solar cells | photovoltaics | people/mara.md | Mara, 2026-02-01, gmail:extra1 | Mara discussed solar cells.\n")
+    notebook.stub_topic("knowledge/heat.md", "Heat storage", ["Heat storage"], private=False)
+    rows = topic_map.scan_topics(notebook)
+    expected = [row for row in rows if row["existing"]]
+    assert len(rows) == 2 and len(expected) == 1 and expected[0]["source_count"] == 3
+    original = topic_map._candidate
+    visited = []
+
+    def observe(group, *args):
+        visited.append(group["existing"])
+        return original(group, *args)
+
+    monkeypatch.setattr(topic_map, "_candidate", observe)
+    assert topic_map.scan_topics(notebook, existing_only=True) == expected
+    assert visited == [["knowledge/heat.md"]]

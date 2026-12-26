@@ -119,7 +119,9 @@ class TestTheMessageSaysWhatToDo:
 
     def test_it_names_models_that_do_work(self, message):
         # The whole point: a new user needs a next step, not a diagnosis.
-        assert "co/gemini-3.8-flash" in message
+        assert "co/gemini-3.6-flash" in message
+        # Not a model the backend would refuse the same free account.
+        assert "co/gemini-3.8-flash" not in message
 
     def test_it_links_where_to_buy_credits(self, message):
         assert "o.openonion.ai" in message
@@ -142,7 +144,7 @@ class TestTheAttributesAreReadable:
         assert error.model_requested == "gpt-5"
 
     def test_it_carries_the_free_models(self, error):
-        assert "co/gemini-3.8-flash" in error.free_models
+        assert error.free_models == ("co/gemini-3.6-flash",)
 
 
 class TestTheOtherRowsStillWork:

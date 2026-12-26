@@ -183,7 +183,13 @@ def evaluate_completion(agent: 'Agent') -> None:
     # Generate expected now (after task done) if not already set by another plugin
     expected = agent.current_session.get('expected', '')
     if not expected:
-        expected = _generate_expected(agent)
+        # Same reasoning as generate_expected: the work is already done, so a
+        # refused expectation call costs the expectation, not the turn (#2701).
+        try:
+            expected = _generate_expected(agent)
+        except Exception as exc:
+            agent.logger.print(f"[dim]/expected unavailable ({exc})[/dim]")
+            expected = ''
         agent.current_session['expected'] = expected
     agent.current_session['_eval_expected'] = expected
 

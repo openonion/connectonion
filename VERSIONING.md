@@ -400,7 +400,185 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc35
+## Current Version: 1.9.9a10
+
+Preview 1.9.9a10 retries a refused WeChat update once with a narrower request and counts pages with new citations separately from messages collected. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a10.md).
+
+- 1.9.9a10 (REM automatic WeChat history recovery and citation numbering #4138).
+
+## Previous preview: 1.9.9a9
+
+Preview 1.9.9a9 uses one verified WTF Browser app on macOS. Stable stays 1.9.8.
+See the [preview notes](docs/releases/1.9.9a9.md).
+
+- 1.9.9a9 (Shared macOS WTF Browser installation and launch path in status).
+
+## Previous preview: 1.9.9a8
+
+Preview 1.9.9a8 selects the newest compatible WTF Browser from the signed catalogue. A fresh download gets its own time and macOS updates both installed copies. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a8.md).
+
+- 1.9.9a8 (WTF Browser catalogue selection, interrupted downloads and macOS app updates #4124).
+
+## Previous preview: 1.9.9a7
+
+Preview 1.9.9a7 extends WeChat search across local history and reports unfinished REM work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a7.md).
+
+- 1.9.9a7 (WeChat local history #4059, REM catchup recovery and per-contact progress #3981, skills discovery #4121 and #4122).
+
+## Previous preview: 1.9.9a6
+
+Preview 1.9.9a6 ships what landed on main after 1.9.9a5, including the handoff send that no longer waits on a managed model (#4117). The calling agent writes the report and passes `--report`. From a plain terminal, `send` fills a short report from the conversation.
+
+It also carries experimental connectors, `co gsc`, `co gmail send --at`, Gmail and Outlook `--since` listing the whole window, `co browser` tab and typing fixes, and REM notebook, catchup, citation and Bot recovery work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a6.md).
+
+- 1.9.9a6 (handoff report #4117, #4019; connectors #3932, #3933, #3934, #3926; `co gsc` #3972; mail #3996, #4062; browser #4034, #4040, #4050, #4063, #4064; REM and Host work merged since 1.9.9a5).
+
+## Previous preview: 1.9.9a5
+
+Preview 1.9.9a5 fixes what a real-account smoke test of 1.9.9a4 found (#3786):
+- A WhatsApp send with no text now says so instead of failing as `'text'`.
+- Outlook previews drop invisible padding, and `--mailbox` keeps the current sign-in.
+- `co rem doctor`, `status`, `sync --dry-run` and `sources` now say what is true for the reader.
+
+It also carries REM To Do completion and swipe, read-only task Markdown, and offline speech providers for `co asr`. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a5.md).
+
+- 1.9.9a5 (smoke-test fixes #3863, #3865, #3866, #3867; #3820, #3821, #3827).
+
+## Previous preview: 1.9.9a4
+
+Preview 1.9.9a4 lets an explicit effort win over the effort in an Antigravity model's name: agy's names such as
+`gemini-4-hydrogen-high` are one model at one effort, and agy refuses the name with a different `--effort`, which REM
+sent whenever a level's model and effort disagreed. REM's model picker now lists `gemini-4-hydrogen` once and the effort
+is chosen on its own. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a4.md).
+
+- 1.9.9a4 (Antigravity model names and effort, #3809).
+
+## Previous preview: 1.9.9a3
+
+Preview 1.9.9a3 makes `co auth microsoft --read-only` work through OpenOnion's own Microsoft app, with no app of your
+own: the sign-in and every refresh ask for exactly the read-only mail scopes and refuse a wider token, a refused sign-in
+prints an admin link that approves reading mail only, and the sign-in can be finished from a server reached over SSH by
+pasting back the address the browser stopped on. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a3.md).
+
+- 1.9.9a3 (Microsoft read-only sign-in through the broker, #3815, #3817; oo-api#313).
+
+## Previous preview: 1.9.9a2
+
+Preview 1.9.9a2 fixes `co browser` where it stalled or failed without saying why: a sandboxed process that may not
+reach the running browser now says so instead of starting a second one, a named tab no longer takes over the WTF Browser
+window you are using, a macOS Keychain prompt and the first-run engine download are named when a command times out,
+and `co browser status` shows which co version the running browser came from. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a2.md).
+
+- 1.9.9a2 (co browser fixes, #3812).
+
+## Previous preview: 1.9.9a1
+
+Preview 1.9.9a1 adds the connector features planned for 1.9.9 in one build (#3786, #3787): Outlook shared mailboxes
+with a read-only sign-in, several Microsoft accounts, OneDrive and SharePoint folders shared by link, WhatsApp groups by
+name, mentions, voice-note text and large downloads, Google Drive filters, checks and sharing, Google Sheets rows,
+Notion writes, live Notion, Jira and OneNote reads for REM, and Antigravity as a harness and token provider. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a1.md).
+
+- 1.9.9a1 (connector features for 1.9.9, #3786).
+
+## Previous stable: 1.9.8
+
+Stable 1.9.8 is 1.9.8a26's code plus the fixes merged for it on 2026-12-17, released by the owner's decision
+("你帮我发布吧", "继续，直到发布"). Twenty-six previews (1.9.8a1–a26) fed it. Previews were labelled Alpha; this release
+moves the PyPI classifier to Production/Stable. The REM browser tests that #3743 names are stale and skip in CI, which
+installs no browser; the notes say what else is known. See the [1.9.8 notes](docs/releases/1.9.8.md).
+
+- 1.9.8 (stable; REM Bots, To-do and Memory, Tasks with answers, remote co rem, WeChat and device checks overnight, Discord DMs, and fixes to tools, trust and upgrades).
+
+### Previous candidate: 1.9.8a26
+REM distinguishes reused WeChat message numbers and reports collection progress.
+See the [preview notes](docs/releases/1.9.8a26.md).
+
+- 1.9.8a26 (WeChat collection and citation checks, #3752).
+- 1.9.8a25 (REM reviews of short messages containing line breaks, #3750).
+- 1.9.8a24 (REM review timeout reporting and WeChat retry evidence, #3748).
+- 1.9.8a23 (searchable REM Bot list, role portraits and per-conversation drafts).
+- 1.9.8a22 (REM WeChat routing, notebook write contention and compressed sessions, #3745).
+- 1.9.8a21 (Discord DM history, local search, server administration and the co-discord skill).
+- 1.9.8a20 (REM resumes citation checks for messages containing double quotes, #3740).
+- 1.9.8a19 (Task answers, shared draft review, local Bot settings and connections, #3731).
+- 1.9.8a18 (nightly device checks, Bot sessions, privacy tags and supplements, #3727, #3730).
+- 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
+- 1.9.8a13 (the live Home shows Bots before the full notebook loads, #3698).
+- 1.9.8a14 (remote co rem: pairing, named refusals, pages by query, #3699).
+- 1.9.8a15 (Bots are our Bots: role packs, five defaults, sessions in Memory, #3707).
+- 1.9.8a16 (the logo is Home; the rail is To-do, Bots and Memory, #3712).
+- 1.9.8a17 (truthful reader, scrolling Home, one-line rows, hand work to Bots, Bot conversations, Connections, #3718).
+- 1.9.8a11 (investigations read the collect's header ledger, not the mailbox, #3693).
+- 1.9.8a10 (WeChat and Mail are tags, not a separate Source row, #3687).
+- 1.9.8a9 (WeChat-only people no longer scan the whole mailbox, #3682).
+- 1.9.8a8 (the owner's remote page built at Host start, #3573; policy migration dry run, #3662; discovery question budget, #3659).
+- 1.9.8a7 (Task migration into notebook.db, replay verification, and Markdown export, #3662).
+- 1.9.8a6 (Gmail draft discovery and pending device Tasks, #3659).
+- 1.9.8a5 (Settings ▸ Models, provider discovery, funding and the runner hint, #3496, #3500, #3502, #3541 and #3658).
+- 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
+- 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
+- 1.9.8a2 (REM task records and migration, #3636 and #3651).
+- 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
+
+### Stable release: 1.9.7
+
+Stable 1.9.7 is 1.9.7rc44's code, released by the owner's decision on 2026-12-07 after forty-four
+release candidates. Published candidates are labelled Beta; this release moves the PyPI classifier to
+Production/Stable. The opt-in browser suites (`CO_REM_BROWSER_TEST=1`) were red on main at release (#2868, #3521,
+#2320; not a CI gate), and the notes say what else is known. See the [1.9.7 notes](docs/releases/1.9.7.md).
+
+- 1.9.7 (stable; the REM reader redesign, context-flow policy, SQLite store, WeChat and Discord sources, Hosts on Claude Code).
+
+### Previous candidate: 1.9.7rc44
+Release candidate 1.9.7rc44 defers a timed-out WeChat onboarding step while other REM work continues.
+Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc44.md).
+
+- 1.9.7rc44 (REM onboarding timeout recovery and held/partial receipts, #3641).
+
+### Previous candidate: 1.9.7rc43
+Release candidate 1.9.7rc43 for 1.9.7 targets REM queue recovery, mail index consistency,
+Host relay reconnects, and session persistence. Stable remains 1.9.6.
+See the [candidate notes](docs/releases/1.9.7rc43.md).
+
+- 1.9.7rc43 (REM queue recovery and mail index, Host reconnect and session storage, reader focus).
+
+### Previous candidate: 1.9.7rc42
+Release candidate 1.9.7rc42 for 1.9.7 previews moving published REM Markdown
+between devices. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc42.md).
+
+- 1.9.7rc42 (REM Markdown revision sync, #3628).
+
+### Previous candidate: 1.9.7rc41
+Release candidate 1.9.7rc41 for 1.9.7 adds support for authorized ordinary SSH devices and device-level context-flow policy. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc41.md).
+
+- 1.9.7rc41 (authorized ordinary SSH devices and device context-flow policy).
+
+### Previous candidate: 1.9.7rc40
+Release candidate 1.9.7rc40 for 1.9.7 fixes `co rem open` after snapshot cache cleanup and restores readable Today rows and Waiting on others navigation (#3624). Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc40.md).
+
+- 1.9.7rc40 (REM snapshot recovery, Today task row width, and Waiting on others navigation #3624).
+
+### Previous candidate: 1.9.7rc39
+Release candidate 1.9.7rc39 for 1.9.7: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run (#3603); session pages keep the agent's replies, count desktop and phone turns, and fold one program's job into one page (#3604); replies that need a yes/no or a time offer buttons (#3301). Known gaps and the unchanged night schedule are in the [candidate notes](docs/releases/1.9.7rc39.md).
+
+- 1.9.7rc39 (Today row, calendar and weather, curve #3603; one look #3608; frosted cover #3604; rail and places #3091 #3095 #3096 #3097 #3506; 3D graph; sessions import; reply choices #3301; Keys #3451).
+
+### Previous candidate: 1.9.7rc38
+Release candidate 1.9.7rc38 for 1.9.7: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [candidate notes](docs/releases/1.9.7rc38.md).
+
+- 1.9.7rc38 (white page with depth, steady waiting rows, planned right half #3589; Principles caveat and dates #3588; Sessions list #3587; 只看公开 per place #3586; co auth notion #3455).
+
+### Previous candidate: 1.9.7rc37
+Release candidate 1.9.7rc37 for 1.9.7: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc37.md).
+
+- 1.9.7rc37 (a policy per person, organisation, agent and device, held flows in Today, public projects #3542; the bright green is #00ff85 #3582).
+
+### Previous candidate: 1.9.7rc36
+Release candidate 1.9.7rc36 for 1.9.7: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524); a person page says what they know from the owner (#3547); one person on two pages is found again (#3537); People, the graph and Organisations give one number (#3538); rows keep two lines and Done means finished (#3540, #3539); Today's hand-off count and clock (#3518, #3517); the calendar, WeChat and look-rule fixes (#3503, #3523, #3558); trust-list removal (#3563). Stable is 1.9.6. See [candidate notes](docs/releases/1.9.7rc36.md).
+
+- 1.9.7rc36 (status reads once #3516/#3514; hypnogram stage depth #3520/#3504; collection-stall resume and quiet-source line #3525/#3524; Today summary rows #3513; flow record #3547; one person #3537; one count #3538; rows and Done #3540/#3539; hand-off count #3518; notebook clock #3517; calendar #3503; WeChat wedge #3523; look rule #3558; trust removal #3563).
+
+### Previous candidate: 1.9.7rc35
 Release candidate 1.9.7rc35 shows overnight model tokens and attributable Codex quota estimates in REM Today (#3488). Remote REM reads a cached compressed snapshot. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc35.md).
 
 - 1.9.7rc35 (REM Today shows overnight model usage and Codex quota estimates where available, #3488. O Chat reads a cached compressed REM snapshot.)

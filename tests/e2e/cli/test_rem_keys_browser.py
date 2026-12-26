@@ -42,7 +42,8 @@ def _shot(page, name, width):
 def test_the_keys_list_says_what_each_secret_is_and_never_its_value(today, width):
     page, calls, answers = today
     _with_keys(page, width)
-    assert page.locator(".rail a[href='#c=keys'], #nav a[href='#c=keys']").count() >= 1 or width < 400
+    # Keys are configuration: Settings links them, the rail does not (#3669).
+    assert page.locator("#settings a[href='#c=keys']").count() == 1 and page.locator("#nav a[href='#c=keys']").count() == 0
     # #3326: rows are grouped by site, and a phone gets a list instead of a table, so count the key rows themselves.
     sheet = page.locator(".keys-sheet")
     assert sheet.locator(".key-row").count() == 2
@@ -194,6 +195,25 @@ def test_a_host_outside_the_login_session_says_so_prominently_with_the_one_fix(t
     box = error.bounding_box()
     assert box["height"] >= 40 and box["width"] >= 200  # a block, not a one-line status he misses
     _import_shot(page, "no-session", width)
+
+
+def test_close_import_preserves_the_pending_request_and_its_result(today):
+    page, _, _ = today
+    _empty_keys(page, 390)
+    _held_import(page)
+    adder = page.locator(".key-adder")
+    opener = adder.locator(":scope > summary")
+    adder.locator("[data-source=chrome]").click()
+    cancel = adder.get_by_role("button", name="Cancel", exact=True)
+    close = adder.get_by_role("button", name="Close", exact=True)
+    assert cancel.is_visible() and close.is_visible()
+    close.click()
+    assert adder.get_attribute("open") is None and opener.evaluate("e => e === document.activeElement")
+    page.evaluate("window.importAnswer({ok: true, filed: 1, sites: ['fixture.example']})", isolated_context=False)
+    opener.click()
+    assert "fixture.example" in adder.locator(".key-import-result").inner_text()
+    close.press("Escape")
+    assert adder.get_attribute("open") is None and opener.evaluate("e => e === document.activeElement")
 
 
 def test_cancel_returns_to_the_sources_and_a_late_answer_is_ignored(today):

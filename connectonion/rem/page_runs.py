@@ -209,14 +209,27 @@ def _progress(root: Path, receipt: dict, logs: list[dict]) -> list[dict]:
 
 
 def _added(before: str, after: str) -> list[str]:
-    """The lines the run added or changed, compared without citation numbers: renumbering is not a change.
+    """New body lines, counted once by key, in the order they appear on the page."""
+    from .page_review import _body_rows, _line_key
 
-    The first live run (2026-11-18) said "30 lines added" for 25: five lines differed only in their [n]."""
-    from .page_review import _line_key
-    old = {_line_key(line) for line in before.splitlines()}
-    lines = [line for line in after.splitlines() if line.strip() and _line_key(line) not in old
-             and not line.startswith(("Investigation:", "- [", "## "))]
-    return [re.sub(r"\s*(?:\[W?\d+\](?!\()\s*)+", " ", line).strip() for line in lines]
+    def body(text):
+        return (line for section, line in _body_rows(text)
+                if section != "Pages" and not line.startswith("- Superseded:"))
+
+    seen = {_line_key(line) for line in body(before)}
+    added = []
+    for line in body(after):
+        key = _line_key(line)
+        if key and key not in seen:
+            seen.add(key)
+            added.append(re.sub(r"\s*(?:\[W?\d+\](?!\()\s*)+", " ", line).strip())
+    return added
+
+
+def added_counts(book, before, changed):
+    """Per-page counts in a run log. Its Home summary needs no private passage text."""
+    return {record: count for record in changed if book.exists(record)
+            and (count := len(_added(before.get(record, ""), book.read(record))))}
 
 
 def next_step(root, record: str, logs) -> dict | None:
@@ -341,10 +354,11 @@ def states(root, records: list[str], *, mail_days=None) -> dict[str, dict]:
     # Your own page has its own pass (investigate me), not this button.
     from . import tag_nodes
     topics = tag_nodes.states(root, [record for record in records if record.startswith("knowledge/")])
-    for record in topics:
-        topics[record].update(_run_state(root, record, run_logs(root)))
-    records = [record for record in records if record.startswith(KINDS[:3]) and book.exists(record) and record != _owner(root)]
     logs = run_logs(root)
+    owner = _owner(root)
+    for record in topics:
+        topics[record].update(_run_state(root, record, logs))
+    records = [record for record in records if record.startswith(KINDS[:3]) and book.exists(record) and record != owner]
     mail_days = _mail_days(root, records, book) if mail_days is None else mail_days
     found = {}
     for record in records:
@@ -369,8 +383,8 @@ def _changed_since(root: Path, record: str, moment) -> bool:
     from datetime import datetime
     if not moment:
         return False
-    page = Path(root) / record
-    return page.is_file() and page.stat().st_mtime > datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
+    written = Notebook(root).stamp(record)
+    return written is not None and written[0] / 1e9 > datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
 
 
 def _new_sessions(root: Path, record: str) -> int:
