@@ -103,7 +103,8 @@ How it judges, in this order:
 
 What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`
-([how](../rem-policy.md#what-your-answers-teach-it)).
+([how](../rem-policy.md#what-your-answers-teach-it)). A rule works best when it names the
+step and who sees it: "show work early" is no leave to publish.
 
 ## Your phone
 
