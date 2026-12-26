@@ -121,6 +121,14 @@ NEXT = {
     "co luckin search": "co luckin order <store-id> <product-id>   (previews the final price)",
     "co luckin product": "co luckin order <store-id> <product-id> --option <word>",
     "co luckin order": HANDLER,       # the preview names --yes; a placed order names its status command
+    "co jianying status": "co jianying drafts",
+    "co jianying drafts": 'co jianying edit "<what to change>" --draft <project_id>',
+    "co jianying edit": HANDLER,      # the preview names --yes; a started edit names its task command
+    "co jianying task": HANDLER,      # depends on the answer: wait on, answer a question, or export
+    "co jianying cancel": HANDLER,
+    "co jianying export": HANDLER,    # an unfinished export names the --request-id to repeat
+    "co jianying tools": HANDLER,
+    "co jianying call": HANDLER,
     "co ros topics": "co ros read <topic>",
     "co ros read": HANDLER,           # the message is the answer
     "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture

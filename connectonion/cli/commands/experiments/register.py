@@ -13,6 +13,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .luckin import luckin_app
 from .hass import hass_app
+from .jianying import jianying_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -59,6 +60,7 @@ APPS = {
     "zendesk": zendesk_app,
     "dropbox": dropbox_app,
     "figma": figma_app,
+    "jianying": jianying_app,
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
