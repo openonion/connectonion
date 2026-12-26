@@ -204,6 +204,10 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+### energy
+
+Why did the power bill go up, and what would the same use have cost on another Australian plan? `co energy explain bills.json` and `co energy plans meter.csv --postcode 2000 --retailer agl`. No key. See [co energy](energy.md).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
