@@ -2363,6 +2363,25 @@ def test_superseded_fact_field_name_accepted_with_cited_replacement():
     assert any("Preserve privacy marks" in err for err in retention_errors(private_before, after))
 
 
+def test_the_first_investigation_may_correct_what_the_map_filled_in():
+    """#4071: the mail showed an earlier First contact than the map, and the whole page was thrown away."""
+    from connectonion.rem.page_review import retention_errors
+    mapped = ("# Alice\n\nInvestigation: mapped 2026-12-20 · not investigated yet\n\n## Facts\n"
+              "- Company: Example Pty Ltd [1]\n- First contact: 2026-10-08 [1]\n- Email: alice@example.org [1]\n")
+    corrected = (mapped.replace("2026-10-08 [1]", "2026-09-28 [6]").replace("Example Pty Ltd [1]", "Example Group [6]"))
+    assert retention_errors(mapped, corrected) == []
+
+    # Only with a citation, only those two fields, and only while nobody has investigated the page.
+    assert retention_errors(mapped, corrected.replace("2026-09-28 [6]", "2026-09-28"))
+    assert retention_errors(mapped, corrected.replace("alice@example.org [1]", "alice@example.com [6]"))
+    investigated = mapped.replace("not investigated yet", "investigated 2026-12-21")
+    assert len(retention_errors(investigated, corrected)) == 2
+
+    # What the owner marked private stays private on the new value.
+    private = mapped.replace("2026-10-08 [1]", "2026-10-08 [1] [sensitive]")
+    assert any("Preserve privacy marks" in error for error in retention_errors(private, corrected))
+
+
 def test_patch_preserves_code_examples_spacing_and_existing_source_numbers():
     from connectonion.rem.page_review import merge_patch
     before = "# Test\n\n## Notes\n```\n## History\n```\n\n## Sources\n- [1] gmail:old\n"
