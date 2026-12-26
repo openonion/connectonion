@@ -30,6 +30,7 @@ from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
+from .wechat_mp import wechat_mp_app
 from .wecom import wecom_app
 from .zapier import zapier_app
 
@@ -68,6 +69,7 @@ APPS = {
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
+    "wechat-mp": wechat_mp_app,
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,

@@ -51,6 +51,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <p><b>Chat apps</b><br>
 <a href="docs/cli/whatsapp.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/whatsapp.svg" width="80" height="80" alt="WhatsApp" title="WhatsApp · co whatsapp"></a>
 <a href="docs/wechat-read.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wechat.svg" width="80" height="80" alt="WeChat" title="WeChat · co wechat"></a>
+<a href="docs/cli/wechat-mp.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wechat-mp.svg" width="80" height="80" alt="WeChat Official Account" title="WeChat Official Account · co wechat-mp"></a>
 <a href="docs/cli/imessage.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/imessage.svg" width="80" height="80" alt="iMessage" title="iMessage · co imessage"></a>
 <a href="docs/cli/telegram.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/telegram.svg" width="80" height="80" alt="Telegram" title="Telegram · co telegram"></a>
 <a href="docs/cli/slack.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/slack.svg" width="80" height="80" alt="Slack" title="Slack · co slack"></a>
