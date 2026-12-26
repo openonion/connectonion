@@ -144,6 +144,8 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, quest
     """(name, text) of every policy of the owner's that bears on this question.
 
     The three levels that ship say who may connect and nothing about a question, so only a policy he wrote counts.
+    Of a person's or place's file, only the lines he chose count. REM writes the text below them at night, from mail
+    and chats among other things, so that is background (_described).
     """
     found = []
     if str(trust).lower() not in TRUST_LEVELS and prompt.strip():
@@ -159,16 +161,26 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, quest
             found.append(('policy.md', body.strip()))
     compiled = nodes.index(notebook)
     for node_id in sorted(_named(compiled, text)[1]):
-        held, path = compiled['nodes'][node_id], notebook / (node_id + nodes.SUFFIX)
-        body = parse_policy(path.read_text(encoding='utf-8'), source=str(path))[1].strip() if path.is_file() else ''
+        held = compiled['nodes'][node_id]
         # On a project's file an entry is who may read it, not a topic that may be sent (access.py).
         lines = [_entry(one, 'may read this project' if held['kind'] == 'project'
                         else 'flows by itself, the owner chose that' if one.get('by') == 'owner'
                         else 'they know about this, which is not leave to send more') for one in held.get('open', [])]
         lines += [_entry(one, 'ask first') for one in held.get('ask', [])]
         lines += [f'- {term}: never' for term in held.get('never', [])]
-        if body or lines:
-            found.append((node_id + nodes.SUFFIX, '\n'.join([body, *lines]).strip()))
+        if lines:
+            found.append((node_id + nodes.SUFFIX, '\n'.join(lines)))
+    return found
+
+
+def _described(notebook: Path, compiled: dict, text: str) -> list[tuple[str, str]]:
+    """What the policy files of the people and places the question names say in words, for the judge to understand it."""
+    found = []
+    for node_id in sorted(_named(compiled, text)[1]):
+        path = notebook / (node_id + nodes.SUFFIX)
+        body = parse_policy(path.read_text(encoding='utf-8'), source=str(path))[1].strip() if path.is_file() else ''
+        if body:
+            found.append((node_id + nodes.SUFFIX, body[:memory.PAGE_CHARS]))
     return found
 
 
@@ -266,7 +278,8 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
         chosen = provider(co_dir)
         if chosen is None:
             return Verdict(ASK, basis='no provider is set for the Trust Agent (trust_model: in host.yaml)')
-        about = memory.background(notebook, _named(compiled, text)[0], BACKGROUND_CHARS) if notebook else []
+        about = _described(notebook, compiled, text) + memory.background(
+            notebook, _named(compiled, text)[0], BACKGROUND_CHARS) if notebook else []
         written = '\n\n'.join(f'<{tag} name="{name}">\n{body}\n</{tag}>' for tag, held in
                               (('policy', found), ('decided', decided), ('background', about)) for name, body in held)
         wants = f'\nWho wants it: {who} ({level})' if who else ''
