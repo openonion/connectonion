@@ -1204,8 +1204,9 @@ class Outlook:
         return sorted(rows, key=lambda row: (str(row.get('date', '')), row['id']))
 
     def list_between(self, start: str, end: str, max_results: int = 200,
-                     newest_first: bool = False) -> list:
+                     newest_first: bool = False, *, inbox: bool = False, unread: bool = False) -> list:
         """Messages received in [start, end), oldest first; the shape list_inbox returns.
+        The whole mailbox, sent and deleted mail too, unless `inbox` or `unread` narrows it.
 
         co rem importer walks a mailbox forward from a cursor, so it needs an
         ascending, date-bounded listing rather than a newest-first search — that
@@ -1219,12 +1220,14 @@ class Outlook:
         that end and still hands back ascending rows.
         """
         params = {
-            "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}",
+            "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}" + (
+                " and isRead eq false" if unread else ""),
             "$orderby": f"receivedDateTime {'desc' if newest_first else 'asc'}",
             "$top": max_results,
             "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
-        result = self._request("GET", "/me/messages", params=params, headers={"Prefer": 'IdType="ImmutableId"'})
+        endpoint = "/me/mailFolders/inbox/messages" if inbox else "/me/messages"
+        result = self._request("GET", endpoint, params=params, headers={"Prefer": 'IdType="ImmutableId"'})
         rows = self._email_dicts(result.get('value', []))
         # Graph's conversation id is the thread co rem's chat view groups by (#2067).
         for row, msg in zip(rows, result.get('value', [])):

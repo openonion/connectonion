@@ -889,7 +889,7 @@ class TestOutlookInboxWindow:
         monkeypatch.setattr(outlook_commands, "LISTINGS", tmp_path / ".co" / "outlook-listings")
         monkeypatch.setattr(outlook_commands, "console", Console(force_terminal=False, width=200))
         outlook = MagicMock()
-        outlook.list_between.side_effect = lambda start, end, count, newest_first=False: [
+        outlook.list_between.side_effect = lambda start, end, count, newest_first=False, **where: [
             row for row in self.ROWS
             if start.replace("+00:00", "Z") <= row["date"] < end.replace("+00:00", "Z")][-count:]
         outlook._format_dicts.side_effect = lambda emails: "\n".join(e["id"] for e in emails)
@@ -907,3 +907,12 @@ class TestOutlookInboxWindow:
         handle_outlook_inbox(last=7, since="2026-12-01", until="2026-12-20", json_output=True)
 
         assert [row["id"] for row in json.loads(capsys.readouterr().out)] == [f"m{i}" for i in range(53, 60)]
+
+    @pytest.mark.parametrize("json_output", [False, True])
+    def test_a_window_lists_the_inbox_and_keeps_unread(self, outlook, json_output):
+        handle_outlook_inbox(last=None, unread=True, since="2026-12-01", until="2026-12-20", json_output=json_output)
+        handle_outlook_inbox(last=10, unread=True, until="2026-12-20", json_output=json_output)
+
+        outlook.list_inbox.assert_not_called()
+        assert all(call.kwargs == {"newest_first": True, "inbox": True, "unread": True}
+                   for call in outlook.list_between.call_args_list)

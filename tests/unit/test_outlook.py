@@ -1720,6 +1720,21 @@ def test_list_between_keeps_the_recipients_names(monkeypatch):
     assert row["cc"] == ["briar@g.com"]
 
 
+def test_list_between_covers_the_whole_mailbox_unless_asked_for_the_inbox(monkeypatch):
+    """co rem reads sent mail through it; co outlook inbox --since must not."""
+    from connectonion.useful_tools.outlook import Outlook
+    outlook = Outlook.__new__(Outlook)
+    asked = []
+    monkeypatch.setattr(outlook, "_request", lambda method, path, params, headers: asked.append(
+        (path, params["$filter"])) or {"value": []}, raising=False)
+    for where in ({}, {"inbox": True}, {"inbox": True, "unread": True}):
+        outlook.list_between("2026-09-01T00:00:00Z", "2026-09-20T00:00:00Z", **where)
+
+    whole = "receivedDateTime ge 2026-09-01T00:00:00Z and receivedDateTime lt 2026-09-20T00:00:00Z"
+    assert asked == [("/me/messages", whole), ("/me/mailFolders/inbox/messages", whole),
+                     ("/me/mailFolders/inbox/messages", whole + " and isRead eq false")]
+
+
 class TestReplyAll:
     """reply_all keeps every original recipient; a plain reply reaches only the sender (#1834)."""
 

@@ -273,11 +273,11 @@ def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
         # window does not fit, without paging through all of it first.
         limit = NUMBERED_ROWS + 1 if last is None and not json_output else last
         emails = _folder_messages(outlook, mailbox, path, since, until, unread, limit)
-    elif since:
+    elif since or until:
         # No -n is the whole window (#4048); -n still caps it.
         try:
-            emails = (window_listing(outlook, since, until, last) if json_output
-                      else numbered_window(outlook, since, until, last))
+            listing = window_listing if json_output else numbered_window
+            emails = listing(outlook, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
             raise typer.Exit(2) from None
