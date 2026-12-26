@@ -133,6 +133,11 @@ def test_send_previews_the_whole_topic_and_sends_nothing(broker):
     assert not broker.sent and broker.closed == 0
 
 
+def test_a_message_that_starts_with_a_minus_is_sent_after_two_dashes(broker):
+    mqtt("send", "heating/set", "--yes", "--", "-5")
+    assert broker.sent == [("heating/set", "-5", False)]
+
+
 def test_send_says_when_no_device_was_listening(broker):
     broker.taken = Reason("No matching subscribers")
     assert mqtt("send", "lamp/desk", "on", "--yes")[0]["nobody_listens"] is True
@@ -163,6 +168,7 @@ def test_a_wrong_login_and_an_old_broker_each_say_what_to_do(broker, command):
 
 @pytest.mark.parametrize("address, said", [
     ("mqtt://broker.example.com", "must start with mqtts://"), ("broker.example.com", "must look like"),
+    ("mqtt://192.168.1.20:18x3", "must look like"), ("mqtt://192.168.1.20:99999", "must look like"),
     ("mqtts://sam:word@broker.example.com", "without a login"), ("https://broker.example.com", "must look like")])
 def test_an_address_that_is_wrong_or_would_send_the_login_in_the_clear_is_refused(broker, address, said):
     broker.settings["MQTT_URL"] = address

@@ -33,14 +33,18 @@ def _broker() -> tuple:
     """(host, port, encrypted) from MQTT_URL. Unencrypted only at home, so a login never crosses the internet in the clear."""
     address = key("MQTT_URL")
     parsed = urlparse(address)
-    if parsed.scheme not in ("mqtt", "mqtts") or not parsed.hostname or parsed.username or parsed.path.strip("/"):
+    try:
+        port = parsed.port
+    except ValueError:  # letters, or a number above 65535
+        port = 0
+    if port == 0 or parsed.scheme not in ("mqtt", "mqtts") or not parsed.hostname or parsed.username or parsed.path.strip("/"):
         raise ExperimentError("MQTT_URL must look like mqtts://broker.example.com or mqtt://192.168.1.20:1883, without a "
                               "login. Next: co env set MQTT_URL <address>")
     safe = parsed.scheme == "mqtts"
     if not safe and not at_home(parsed.hostname):
         raise ExperimentError("MQTT_URL is a public address, so it must start with mqtts://. "
                               "Next: co env set MQTT_URL mqtts://<address>")
-    return parsed.hostname, parsed.port or (8883 if safe else 1883), safe
+    return parsed.hostname, port or (8883 if safe else 1883), safe
 
 
 def _trust(file: Optional[str]):
@@ -205,7 +209,8 @@ def _line(message, change: bool) -> None:
 
 @mqtt_app.command("send", epilog='Example: co mqtt send lamp/desk/set "on" --yes')
 def mqtt_send(topic: str = typer.Argument(..., help="One exact topic, such as lamp/desk/set"),
-              text: str = typer.Argument(..., help="The message, in the words the device expects"),
+              text: str = typer.Argument(..., help="The message, in the words the device expects. Put -- before one that starts with a minus, "
+                                                "as the last thing: --yes -- -5"),
               keep: bool = typer.Option(False, "--keep", help="The broker also gives it to every device that connects later"),
               yes: bool = typer.Option(False, help="Send it; otherwise preview")):
     """Send one message to a topic, such as switching a lamp on. Sends it only with --yes; otherwise previews. The same call can open a door or start a pump."""
