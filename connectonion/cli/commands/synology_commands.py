@@ -174,12 +174,54 @@ def execute(operation: str, action) -> None:
     emit(operation,result,exit_code=1 if partial else 0)
 
 
+def _same_fingerprint(typed: str, certificate: str) -> bool:
+    from ...useful_tools.synology_connection import fingerprint
+    return typed.replace(':','').strip().upper()==fingerprint(certificate).replace(':','')
+
+
+def _presented(url: str, seconds: float) -> str:
+    from ...useful_tools.synology_connection import failure, presented_certificate
+    from ...useful_tools.synology_transport import SynologyError
+    try:
+        return presented_certificate(url,seconds)
+    except OSError as error:
+        code,reason,message=failure(error,url)
+        raise SynologyError(message,code,reason) from None
+
+
+def _accept_certificate(options: dict, url: str, reason: str, seconds: float) -> str:
+    """Show the certificate that failed the normal checks and ask once, like ssh does for a new host."""
+    from ...useful_tools.synology_connection import endpoint, fingerprint
+    certificate=_presented(url,seconds)
+    why='is for a different host name' if reason=='hostname_mismatch' else 'is not signed by an authority this computer trusts'
+    shown=(f'The certificate of {endpoint(url)} {why}. Its SHA-256 fingerprint is\n{fingerprint(certificate)}\n'
+           'Compare it with the certificate on the NAS itself. No password has been sent.')
+    if not interactive(options):
+        from ...useful_tools.synology_transport import SynologyError
+        raise SynologyError(shown+' If it matches, log in again with --trust-cert and this fingerprint.','tls_error',reason)
+    if not typer.confirm(shown+'\nTrust this certificate for this NAS?',default=False,err=True):
+        _error('declined','The certificate was not accepted; nothing was saved.')
+    return certificate
+
+
+def _pinned_certificate(url: str, trust_cert: str, seconds: float) -> str:
+    from ...useful_tools.synology_connection import endpoint, fingerprint
+    certificate=_presented(url,seconds)
+    if not _same_fingerprint(trust_cert,certificate):
+        _error('tls_error',f'{endpoint(url)} shows a certificate with the fingerprint {fingerprint(certificate)}, '
+               'not the one given with --trust-cert. No password has been sent.')
+    return certificate
+
+
 def handle_login(options: dict, *, name, url, quickconnect, username, password_stdin,
-                 ca_cert, credential_store, monitoring, snmp_secrets_file) -> dict:
+                 ca_cert, credential_store, monitoring, snmp_secrets_file, trust_cert=None) -> dict:
     from ...useful_tools.synology import Synology, pick_reachable, resolve_quickconnect
     from ...useful_tools.synology_profiles import ProfileStore, read_private_json, validate_settings
+    from ...useful_tools.synology_transport import SynologyError
     if url and quickconnect:
         _error('invalid_input','Choose URL or QuickConnect ID.')
+    if trust_cert and (ca_cert or not url):
+        _error('invalid_input','--trust-cert names the certificate of one --url; do not combine it with --ca-cert or --quickconnect.')
     if options.get('nas') and name and name!=options['nas']:
         _error('invalid_input','--name and --nas select different profiles.')
     name=name or options.get('nas') or 'home'
@@ -222,10 +264,22 @@ def handle_login(options: dict, *, name, url, quickconnect, username, password_s
     elif settings.get('snmp'):
         _require_interaction(options)
         secret.update(snmp_auth=prompt_secret('SNMPv3 authentication key'),snmp_priv=prompt_secret('SNMPv3 privacy key'))
-    client=Synology(url,username,password,ca_cert=ca_cert,timeout=max(.001,deadline-time.monotonic()),
-                    otp_callback=(lambda:prompt_secret('DSM one-time password')) if interactive(options) else None)
+    def connect(trusted_cert):
+        client=Synology(url,username,password,ca_cert=ca_cert,trusted_cert=trusted_cert,timeout=max(.001,deadline-time.monotonic()),
+                        otp_callback=(lambda:prompt_secret('DSM one-time password')) if interactive(options) else None)
+        return client,client.connectivity()
     # No state publication occurs before authenticated File Station access.
-    connection=client.connectivity()
+    trusted_cert=_pinned_certificate(url,trust_cert,options['timeout']) if trust_cert else None
+    try:
+        client,connection=connect(trusted_cert)
+    except SynologyError as error:
+        if trusted_cert or error.reason not in {'certificate_untrusted','hostname_mismatch'}:
+            raise
+        trusted_cert=_accept_certificate(options,url,error.reason,options['timeout'])
+        deadline=time.monotonic()+options['timeout']  # Reading a fingerprint takes a person longer than a command.
+        client,connection=connect(trusted_cert)
+    if trusted_cert:
+        settings={**settings,'ca_cert':None,'trusted_cert':trusted_cert}
     secret['sid']=client.sid
     profile=ProfileStore().save(name,settings,secret,storage=credential_store)
     return {'profile':name,'url':profile['url'],'account':username,'credential_store':credential_store,

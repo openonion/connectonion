@@ -157,11 +157,12 @@ def login(name:Optional[str]=typer.Option(None,'--name',help='Profile name to sa
           username:Optional[str]=typer.Option(None,'--username',help='DSM account name; asked for when omitted.'),
           password_stdin:bool=typer.Option(False,'--password-stdin',help='Read the DSM password from the first line of standard input.'),
           ca_cert:Optional[str]=typer.Option(None,'--ca-cert',help='CA certificate file to trust when the NAS uses a private certificate.'),
+          trust_cert:Optional[str]=typer.Option(None,'--trust-cert',help='SHA-256 fingerprint of the one certificate to accept from --url, for a NAS that still has its factory certificate. Login shows it when the usual checks fail.'),
           credential_store:str=typer.Option('keyring','--credential-store',help='OS keyring, or explicit POSIX file fallback.'),
           monitoring:Optional[str]=typer.Option(None,'--monitoring',help='JSON file with explicit non-secret snmp/ssh settings.'),
           snmp_secrets_file:Optional[str]=typer.Option(None,'--snmp-secrets-file',help='Private JSON file with snmp_auth/snmp_priv; otherwise prompt.')):
     commands.execute('login',lambda o:commands.handle_login(o,name=name,url=url,quickconnect=quickconnect,username=username,
-        password_stdin=password_stdin,ca_cert=ca_cert,credential_store=credential_store,monitoring=monitoring,snmp_secrets_file=snmp_secrets_file))
+        password_stdin=password_stdin,ca_cert=ca_cert,trust_cert=trust_cert,credential_store=credential_store,monitoring=monitoring,snmp_secrets_file=snmp_secrets_file))
 
 
 @command(syno_app,'logout','co syno --nas home logout','Sign out of a saved NAS. Removes its saved password and session from this computer and keeps the profile settings. '

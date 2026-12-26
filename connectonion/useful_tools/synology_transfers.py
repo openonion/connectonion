@@ -217,7 +217,7 @@ class TransferMixin:
             except FileExistsError:
                 raise SynologyError('Local destination appeared during transfer; original bytes were preserved.', 'conflict') from None
             except httpx.TransportError as error:
-                code,reason,message = failure(error,self.url)
+                code,reason,message = failure(error,self.url,self.trusted_cert)
                 raise SynologyError(message+' The download stopped; original bytes were preserved.', code, reason) from None
             finally:
                 if parent_fd is None:

@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from ..environment import global_config_dir
 from ..env_file import env_lock
+from .synology_connection import fingerprint
 
 
 class ProfileError(ValueError):
@@ -71,7 +72,7 @@ def validate_settings(settings: dict) -> dict:
     if not isinstance(account, str) or not account.strip():
         raise ProfileError('invalid_profile', 'A DSM username is required.')
     result = {'url':url.rstrip('/'), 'account':account}
-    for key in ('ca_cert', 'quickconnect', 'snmp', 'ssh'):
+    for key in ('ca_cert', 'trusted_cert', 'quickconnect', 'snmp', 'ssh'):
         if settings.get(key) is not None:
             result[key] = settings[key]
     allowed = {
@@ -122,8 +123,9 @@ class ProfileStore:
     def list(self) -> dict:
         data = self._read()
         return {'default':data['default'], 'items':[
-            {key:value for key,value in profile.items() if key not in {'credential_ref','snmp','ssh'}}
+            {key:value for key,value in profile.items() if key not in {'credential_ref','snmp','ssh','trusted_cert'}}
             | {'authenticated':bool(profile.get('credential_ref'))}
+            | ({'certificate_sha256':fingerprint(profile['trusted_cert'])} if profile.get('trusted_cert') else {})
             for profile in data['profiles'].values()]}
 
     def use(self, name: str) -> None:
