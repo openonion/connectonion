@@ -212,7 +212,7 @@ def _mail_from(channel: str, to: str, mail: dict, idempotency_key: str) -> dict:
     if channel == "agent":
         return {**_send_mail(to, mail["subject"], mail["html"], idempotency_key), "via": "agent mailbox"}
     tool = _own_tool(channel)
-    said = tool.send(to, mail["subject"], mail["text"], html=mail["html"])
+    said = tool.send(to, mail["subject"], mail["text"], html=mail["html"], **({"cc": mail["cc"]} if mail.get("cc") else {}))
     found = re.search(r"Message ID: (\S+)", said)
     return {"success": True, "via": channel, "from": own_mailboxes().get(channel, ""),
             "message_id": found.group(1) if found else ""}
