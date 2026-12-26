@@ -16,7 +16,7 @@ log = {"starts": 0, "releases": 0, "renewals": 0, "downloads": 0}; sessions = {}
 def signed(body):
     raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode(); return raw.hex(), key.sign(raw).signature.hex()
 class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
+    def log_message(self, *a): print(time.strftime("  %H:%M:%S"), self.command, self.path[:70], flush=True)
     def reply(self, body, raw=None):
         out = raw if raw is not None else json.dumps(body).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)

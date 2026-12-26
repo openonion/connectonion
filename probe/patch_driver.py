@@ -12,4 +12,10 @@ if "fix" in sys.argv:
     s = s.replace("browser_owns_runtime = is_browser_owned(prepared)", "browser_owns_runtime = False")
     s = s.replace("Path(prepared.executable), args", 'Path(prepared.executable).parent / "core" / "chrome.exe", args')
     p.write_text(s, encoding="utf-8")
+    p = d / "paid_session.py"; s = p.read_text(encoding="utf-8")
+    assert s.count('os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),') == 1
+    s = s.replace('os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),', 'os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),')
+    p.write_text(s, encoding="utf-8")
+    p = d / "windows_runtime.py"; s = p.read_text(encoding="utf-8")
+    print("OWNER_RIGHTS known:", "S-1-3-4" in s)
 print("driver ready", sys.argv[1:])
