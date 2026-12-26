@@ -7,6 +7,7 @@ who hits a problem reaches a person who can fix it.
 from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
+from .calendly import calendly_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
@@ -38,6 +39,7 @@ APPS = {
     "gslides": gslides_app,
     "gforms": gforms_app,
     "gtasks": gtasks_app,
+    "calendly": calendly_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
