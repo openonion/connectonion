@@ -121,6 +121,10 @@ class TestAnswers:
         assert io.receive() == {"approved": True, "scope": "once"}
         assert host.questions() == []
 
+    def test_without_a_description_the_phone_shows_what_the_agent_says_the_call_is_for(self, host, phone):
+        ask(host, {**APPROVAL, "description": "", "summary": "Sending Sam the agenda"})
+        assert json.loads(host.questions()[0]["body"])["question"] == "Sending Sam the agenda"
+
     def test_a_no_needs_no_face(self, host, phone):
         io = ask(host, APPROVAL)
         [question] = host.questions()
