@@ -39,19 +39,19 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gtasks
 
-`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the `tasks` permission, which the normal Google sign-in leaves out: add it once with `co auth google --tasks` (see [Google permissions](../integrations/google.md#add-one-permission-later)). When the saved sign-in lists its permissions and `tasks` is not among them, the command says so before sending anything.
+`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the Google sign-in to grant the `tasks` permission, which `co auth google` does not ask for yet, so this cannot work until it does. When the saved sign-in lists its permissions and `tasks` is not among them, the command says so before sending anything.
 
 [Google Tasks API](https://developers.google.com/workspace/tasks/reference/rest).
 
 ### meet
 
-Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, which the normal Google sign-in leaves out: add it once with `co auth google --meet` (see [Google permissions](../integrations/google.md#add-one-permission-later)). Without it the command says so before sending anything. Someone must also have turned transcription on in the meeting.
+Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, which `co auth google` does not ask for yet, so this cannot work until it does; the command says so before sending anything. Someone must also have turned transcription on in the meeting.
 
 [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview).
 
 ## Microsoft setup
 
-Run `co auth microsoft` with full consent, rather than `--core`. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**, and `co auth microsoft` grants files read-only (`Files.Read.All`): add it once with `co auth microsoft --excel` (see [Microsoft permissions](../integrations/microsoft.md#excel-added-on-its-own)). Without it `co excel` says so before sending anything.
+Run `co auth microsoft` with full consent, rather than `--core`. Existing users must consent again after the broker adds `Files.ReadWrite`; refreshing an existing token does not grant new permissions. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**, and `co auth microsoft` grants files read-only (`Files.Read.All`) today, so `co excel` cannot work yet; it says so before sending anything.
 
 
 ### sharepoint

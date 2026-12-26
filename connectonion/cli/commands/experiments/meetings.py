@@ -18,8 +18,8 @@ MEET = "https://meet.googleapis.com/v2"
 meet_app = group(
     "meet",
     "Google Meet: conference records, their transcripts, and transcript text.",
-    "co auth google, then co auth google --meet once to add meetings.space.readonly; transcription must also "
-    "have been on",
+    "co auth google, but its sign-in does not ask for meetings.space.readonly yet, so this cannot work until it "
+    "does; transcription must also have been on",
     "records",
 )
 teams_meeting_app = group(
@@ -33,8 +33,8 @@ teams_meeting_app = group(
 
 
 MEET_SCOPE = {"need": ("meetings.space.readonly", "meetings.space.created"),
-              "missing": "Your Google sign-in does not include Google Meet records (meetings.space.readonly). "
-                         "Next: co auth google --meet"}
+              "missing": "Your Google sign-in does not include Google Meet records (meetings.space.readonly), "
+                         "and co auth google does not ask for it yet."}
 TRANSCRIPTS = {"need": ("OnlineMeetingTranscript.Read.All",),
                "missing": "Reading Teams transcripts needs OnlineMeetingTranscript.Read.All, which the normal Microsoft "
                           "sign-in leaves out. Add it once (your organisation's administrator may have to approve "
