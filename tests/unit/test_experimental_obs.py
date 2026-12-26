@@ -223,4 +223,4 @@ def test_the_address_is_a_websocket_and_plain_only_at_home(studio, address, told
 
 def test_help_says_what_runs_at_once():
     page = runner.invoke(app, ["obs", "--help"], env={"COLUMNS": "400"}).output
-    assert "Going live previews until --yes" in page and "Experimental" in page
+    assert "Going live previews until" in page and "everything else runs at once" in page and "Experimental" in page
