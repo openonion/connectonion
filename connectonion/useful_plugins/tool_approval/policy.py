@@ -237,7 +237,7 @@ _CO_PATH_EFFECTS = {
     ("env", "unset"): ("credentials", "ask", "changing a stored setting requires human approval"),
     ("env", "rotate"): ("credentials", "ask", "changing a stored setting requires human approval"),
     **{("trust", verb): ("authorization_control", "ask", "changing who may reach this agent requires human approval")
-       for verb in ("add", "remove", "block", "unblock", "level", "admin", "phone")},
+       for verb in ("add", "remove", "block", "unblock", "level", "admin", "phone", "invite")},
     ("claude", "run"): ("code_execution", "ask", "the command runs another agent this policy cannot read"),
     ("schedule", "run"): ("code_execution", "ask", "the command runs a scheduled job this policy cannot read"),
 }
