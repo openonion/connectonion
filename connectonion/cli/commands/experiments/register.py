@@ -13,6 +13,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
+from .kaggle import kaggle_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
@@ -81,6 +82,7 @@ APPS = {
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
     "ga4": ga4_app,
+    "kaggle": kaggle_app,
     "planes": planes_app,
     "line": line_app,
     "qq": qq_app,
