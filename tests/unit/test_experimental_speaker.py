@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from typer.main import get_command
 from typer.testing import CliRunner
 
 from connectonion import environment
@@ -202,8 +203,7 @@ def test_an_answer_longer_than_the_speaker_allows_is_cut_and_says_so():
 def test_a_speaker_can_only_be_answered():
     with pytest.raises(RuntimeError, match="can only answer"):
         Alexa().send("home", "Dinner is ready")
-    page = runner.invoke(app, ["alexa", "--help"]).output
-    verbs = {line.replace("│", " ").split()[0] for line in page.splitlines() if line.startswith("│ ") and line[2] != " "}
+    verbs = set(get_command(app).commands["alexa"].commands)
     assert {"setup", "status", "listen", "reply", "consume"} <= verbs and not {"send", "edit", "delete", "react"} & verbs
 
 
