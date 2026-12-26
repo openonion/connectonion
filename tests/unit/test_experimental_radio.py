@@ -162,7 +162,7 @@ def test_a_computer_without_sound_is_not_blamed_on_the_station(air):
 def test_without_mpv_it_says_how_to_get_it_and_where_to_listen(air, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name, **kwargs: None)
     said = failure("play", ID)
-    assert "install mpv" in said and "https://radio.example/" in said
+    assert "install mpv" in said and said.split()[-1].startswith("https://radio.example/")
 
 
 def test_windows_is_told_that_playing_is_not_there_yet(air, monkeypatch):
