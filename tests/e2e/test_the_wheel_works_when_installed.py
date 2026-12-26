@@ -51,7 +51,7 @@ from pathlib import Path
 import pytest
 
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]   # the first test installs every dependency
 
 REPO = Path(__file__).resolve().parents[2]
 

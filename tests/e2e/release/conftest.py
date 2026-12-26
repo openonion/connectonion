@@ -22,7 +22,7 @@ class Computer:
     def __init__(self, home: Path, **env):
         self.home, self.work = home, home / "work"
         self.work.mkdir(parents=True)
-        kept = ("PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "LANG", "LD_LIBRARY_PATH")
+        kept = ("PATH", "USERNAME", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "LANG", "LD_LIBRARY_PATH")
         self.env = {key: os.environ[key] for key in kept if key in os.environ}
         self.env["PATH"] = os.pathsep.join([str(Path(CO).parent), self.env["PATH"]])   # as an install leaves it
         self.env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
