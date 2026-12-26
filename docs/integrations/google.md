@@ -37,6 +37,21 @@ The allowed short names are the default scopes plus `drive.readonly`,
 Restricted requests do not ask Google to combine earlier grants. They do not
 revoke earlier grants elsewhere; use Google Account permissions to revoke.
 
+### Add one permission later
+
+Two permissions are left out of the normal sign-in and added only by someone who
+wants them, to the login they already have:
+
+```bash
+co auth google --tasks   # tasks, for co gtasks
+co auth google --meet    # meetings.space.readonly, for co meet
+```
+
+Google asks for the permissions you already granted plus the new one, so keep
+them all ticked. If one is unticked, or you approve with another account,
+nothing is saved and your login keeps working. While Google has not reviewed
+OpenOnion for these two, it shows an "unverified app" warning first.
+
 ## Where credentials live
 
 The CLI creates an ephemeral encryption key and a loopback callback. oo-api keeps
