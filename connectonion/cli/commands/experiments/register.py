@@ -9,7 +9,9 @@ from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
+from .docusign import docusign_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .esign import esign_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
@@ -60,6 +62,8 @@ APPS = {
     "stripe": stripe_app,
     "confluence": confluence_app,
     "zendesk": zendesk_app,
+    "docusign": docusign_app,
+    "esign": esign_app,
     "dropbox": dropbox_app,
     "figma": figma_app,
     "jianying": jianying_app,
