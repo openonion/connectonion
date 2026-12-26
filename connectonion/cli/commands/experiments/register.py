@@ -22,6 +22,7 @@ from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .photos import photos_app
 from .planes import planes_app
 from .printer import print_app
 from .ros import ros_app
@@ -47,6 +48,7 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "photos": photos_app,
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
