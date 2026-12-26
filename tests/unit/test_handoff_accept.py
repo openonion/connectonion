@@ -1133,6 +1133,42 @@ def test_a_patch_named_to_escape_stays_inside_the_handoff_folder(world, tmp_path
     assert not any("/." in p or p.startswith("escaped") for p in written)
 
 
+@pytest.fixture
+def no_git(monkeypatch):
+    """A computer without git: which() finds none, and running it raises as the system does."""
+    import shutil
+    import subprocess
+    which, run = shutil.which, subprocess.run
+
+    def missing(argv, *args, **kwargs):
+        if argv[0] == "git":
+            raise FileNotFoundError(2, "No such file or directory", "git")
+        return run(argv, *args, **kwargs)
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "git" else which(name, *a, **k))
+    monkeypatch.setattr(subprocess, "run", missing)
+
+
+def test_a_handoff_goes_out_and_is_accepted_without_git(world, no_git):
+    """#4128: the sender's name and mail were asked of git, and send crashed where it is not installed."""
+    from connectonion.cli.commands import handoff_commands as hc
+    code = _code(_send(world))
+    assert hc._my_name() == "" and hc._my_email() == ""
+    world["be"](RECIPIENT)
+    said = _invoke("handoff", "accept", code)
+    assert said.exit_code == 0, said.output
+
+
+def test_without_git_accept_saves_the_code_and_says_how_to_rebuild_it(world, no_git, tmp_path):
+    """The sender is told before the code is rebuilt, so a crash there left an accepted handoff with no brief."""
+    from connectonion.cli.commands import handoff_commands as hc
+    folder = tmp_path / "accepted" / "ho-1"
+    [line] = hc._unpack_code([{"repository": "", "commit": "a" * 40, "branch": "main"}],
+                             [{"name": "slugify", "base": "", "commits": "", "changes": "diff"}], folder)
+    assert "no git" in line and "git apply" in line
+    assert (folder / "code" / "slugify" / "changes.diff").read_text() == "diff"
+    assert not (tmp_path / "slugify").exists()
+
+
 def test_an_opened_handoff_runs_in_the_recipients_agent_without_full_access_unless_asked(monkeypatch, tmp_path):
     """co handoff open ran Claude with bypassPermissions and Codex with danger-full-access, and fed the
     sender's answers in for seven days. Now the work folder sandbox, and full access only on request."""
