@@ -95,6 +95,12 @@ def test_doubt_failure_and_an_invented_rule_all_go_to_the_owner(co_dir, notebook
     assert ask('May I send Mira the demo schedule?', co_dir, notebook, model).outcome == 'ask'
 
 
+def test_the_model_says_what_would_happen_before_it_answers(co_dir, notebook):
+    """A yes must rest on leave for this kind of step, so the step comes first and the answer last."""
+    shape = judge.SYSTEM[judge.SYSTEM.index('{"step"'):].splitlines()[0]
+    assert list(json.loads(shape)) == ['step', 'rule', 'reason', 'answer']
+
+
 def test_no_model_runs_when_no_policy_bears_on_it(co_dir, notebook):
     assert ask('Which colour should the button be?', co_dir, notebook, options=['Blue', 'Green']).outcome == 'ask'
     assert ask('May I send Mira the demo schedule?', co_dir).outcome == 'ask'   # no notebook at all
