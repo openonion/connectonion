@@ -398,14 +398,24 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+almanac = [
+    { name = "opentideconstants" },
+]
 asr = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sherpa-onnx" },
 ]
+caldav = [
+    { name = "icalendar" },
+    { name = "recurring-ical-events" },
+]
 dev = [
+    { name = "icalendar" },
     { name = "mujoco" },
+    { name = "netaddr" },
     { name = "openpyxl" },
+    { name = "paho-mqtt" },
     { name = "psutil" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -413,6 +423,13 @@ dev = [
     { name = "pytest-mock" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+    { name = "recurring-ical-events" },
+]
+lan = [
+    { name = "netaddr" },
+]
+mqtt = [
+    { name = "paho-mqtt" },
 ]
 mujoco = [
     { name = "mujoco" },
@@ -449,6 +466,8 @@ requires-dist = [
     { name = "google-auth", specifier = ">=2.0.0" },
     { name = "httplib2", specifier = ">=0.32.0" },
     { name = "httpx", specifier = ">=0.24.0,<1" },
+    { name = "icalendar", marker = "extra == 'caldav'", specifier = ">=6.3,<8" },
+    { name = "icalendar", marker = "extra == 'dev'", specifier = ">=6.3,<8" },
     { name = "idna", specifier = ">=3.15" },
     { name = "ifaddr", specifier = ">=0.2.0" },
     { name = "keyring", marker = "extra == 'synology'", specifier = ">=25,<26" },
@@ -457,6 +476,8 @@ requires-dist = [
     { name = "mujoco", marker = "extra == 'dev'", specifier = ">=3.3,<5" },
     { name = "mujoco", marker = "extra == 'mujoco'", specifier = ">=3.3,<5" },
     { name = "neonize", marker = "extra == 'whatsapp'", specifier = "==0.10.0" },
+    { name = "netaddr", marker = "extra == 'dev'", specifier = ">=1.3,<2" },
+    { name = "netaddr", marker = "extra == 'lan'", specifier = ">=1.3,<2" },
     { name = "numpy", marker = "extra == 'asr'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'mujoco'", specifier = ">=1.26" },
     { name = "onionwright", marker = "sys_platform == 'darwin' and extra == 'wtf'", specifier = ">=0.0.19" },
@@ -465,7 +486,10 @@ requires-dist = [
     { name = "openpyxl", marker = "extra == 'dev'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'rem'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'wiki'", specifier = ">=3.1.0" },
+    { name = "opentideconstants", marker = "extra == 'almanac'", specifier = ">=0.1.3" },
     { name = "packaging", specifier = ">=23.0" },
+    { name = "paho-mqtt", marker = "extra == 'dev'", specifier = ">=2.0,<3" },
+    { name = "paho-mqtt", marker = "extra == 'mqtt'", specifier = ">=2.0,<3" },
     { name = "paramiko", marker = "extra == 'synology'", specifier = ">=5.1.0" },
     { name = "patchright", specifier = "==1.61.2" },
     { name = "pillow", specifier = ">=13.0.0" },
@@ -490,6 +514,8 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "qrcode", specifier = ">=8.2" },
     { name = "questionary", specifier = ">=2.0.0" },
+    { name = "recurring-ical-events", marker = "extra == 'caldav'", specifier = ">=3.8,<4" },
+    { name = "recurring-ical-events", marker = "extra == 'dev'", specifier = ">=3.8,<4" },
     { name = "requests", specifier = ">=2.33.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "sherpa-onnx", marker = "extra == 'asr'", specifier = ">=2.0.4,<3" },
@@ -504,7 +530,7 @@ requires-dist = [
     { name = "websockets", specifier = ">=14.0" },
     { name = "zstandard", specifier = ">=0.23.0" },
 ]
-provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "wiki", "dev"]
+provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "lan", "almanac", "caldav", "mqtt", "wiki", "dev"]
 
 [[package]]
 name = "coverage"
@@ -887,6 +913,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b1/df/48c586a5fe32a0f01324ee087459e112ebb7224f646c0b5023f5e79e9956/httpx-0.28.1.tar.gz", hash = "sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc", size = 141406, upload_time = "2024-12-06T15:37:23.222Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl", hash = "sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad", size = 73517, upload_time = "2024-12-06T15:37:21.509Z" },
+]
+
+[[package]]
+name = "icalendar"
+version = "7.3.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "python-dateutil" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "tzdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3a/7a/470fdf5fd6e4b4aadc9e0aa9616562767855f02e454bd0d4e9b9ee2771be/icalendar-7.3.3.tar.gz", hash = "sha256:816a74360ad679c93d2c1db00a44d30cef490f4c3d8d62e4d0e40bd5d1cd5082", size = 527551, upload_time = "2026-12-08T08:37:19.06Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/11/0a96984f795b7050a365b5999296f736226230d9633bf9bc3dc3dc500341/icalendar-7.3.3-py3-none-any.whl", hash = "sha256:8bc797aab033668a20228951b8106f01cdc5f4ceb44f48df9f3a303c5ad4a278", size = 542336, upload_time = "2026-12-08T08:37:17.536Z" },
 ]
 
 [[package]]
@@ -1424,6 +1464,15 @@ wheels = [
 ]
 
 [[package]]
+name = "netaddr"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/90/188b2a69654f27b221fba92fda7217778208532c962509e959a9cee5229d/netaddr-1.3.0.tar.gz", hash = "sha256:5c3c3d9895b551b763779ba7db7a03487dc1f8e3b385af819af341ae9ef6e48a", size = 2260504, upload_time = "2024-05-28T21:30:37.743Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/cc/f4fe2c7ce68b92cbf5b2d379ca366e1edae38cccaad00f69f529b460c3ef/netaddr-1.3.0-py3-none-any.whl", hash = "sha256:c2c6a8ebe5554ce33b7d5b3a306b71bbb373e000bbbf2350dd5213cc56e3dbbe", size = 2262023, upload_time = "2024-05-28T21:30:34.191Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1641,12 +1690,30 @@ wheels = [
 ]
 
 [[package]]
+name = "opentideconstants"
+version = "0.1.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/9b/ced67a76f9376801e6d0adec48a1e11e92342fa4d95c43403f3b8380be0f/opentideconstants-0.1.3.tar.gz", hash = "sha256:04c2b3c74958a87031e7b7846490ad9201c7d6301141db7b2b9d1d00140028d4", size = 214690, upload_time = "2026-12-23T21:15:48.86Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/35/2a85e178efde83fde7a4022af2fde3da7555f983c3b143c9820f145e0cab/opentideconstants-0.1.3-py3-none-any.whl", hash = "sha256:15d63fdba418fc13aba7841209791f7e85698dd585137b4c42e0bd4abbb71ab3", size = 156317, upload_time = "2026-12-23T21:15:47.707Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "25.0"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a1/d4/1fc4078c65507b51b96ca8f8c3ba19e6a61c8253c72794544580a7b6c24d/packaging-25.0.tar.gz", hash = "sha256:d443872c98d677bf60f6a1f2f8c1cb748e8fe762d2bf9d3148b5599295b0fc4f", size = 165727, upload_time = "2025-04-19T11:48:59.673Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl", hash = "sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484", size = 66469, upload_time = "2025-04-19T11:48:57.875Z" },
+]
+
+[[package]]
+name = "paho-mqtt"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/66/bba39edaac853235385c59e1e30600cd104b8779164c181780742d8095fc/paho_mqtt-2.2.0.tar.gz", hash = "sha256:bcf706f03f1f49e0fc3ae166dc7b67ee35463496f8bdfd7c9c36181f6ba635c9", size = 133751, upload_time = "2026-11-04T20:10:51.405Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bf/af/fea4b0ee14cee6149f18d180430a14be0963b9a4fbc7875421a7de75f831/paho_mqtt-2.2.0-py3-none-any.whl", hash = "sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d", size = 77202, upload_time = "2026-11-04T20:10:50.148Z" },
 ]
 
 [[package]]
@@ -2238,6 +2305,18 @@ wheels = [
 ]
 
 [[package]]
+name = "python-dateutil"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tzdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/18/39/b3927f3616f6223832f9b760e4208e8a7c7e1dea2b4d9ad7d32a5d214c3a/python_dateutil-4.0.0.tar.gz", hash = "sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06", size = 250419, upload_time = "2026-11-01T07:02:42.426Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl", hash = "sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c", size = 92853, upload_time = "2026-11-01T07:02:40.797Z" },
+]
+
+[[package]]
 name = "python-docx"
 version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2387,6 +2466,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f6/45/eafb0bba0f9988f6a2520f9ca2df2c82ddfa8d67c95d6625452e97b204a5/questionary-2.1.1.tar.gz", hash = "sha256:3d7e980292bb0107abaa79c68dd3eee3c561b83a0f89ae482860b181c8bd412d", size = 25845, upload_time = "2025-08-28T19:00:20.851Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3c/26/1062c7ec1b053db9e499b4d2d5bc231743201b74051c973dadeac80a8f43/questionary-2.1.1-py3-none-any.whl", hash = "sha256:a51af13f345f1cdea62347589fbb6df3b290306ab8930713bfae4d475a7d4a59", size = 36753, upload_time = "2025-08-28T19:00:19.56Z" },
+]
+
+[[package]]
+name = "recurring-ical-events"
+version = "3.10.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "icalendar" },
+    { name = "python-dateutil" },
+    { name = "tzdata" },
+    { name = "x-wr-timezone" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d4/78/9f2f7bc143a391c49461b433d9447e9bff8beaf21b9218cc7348d6c061e6/recurring_ical_events-3.10.3.tar.gz", hash = "sha256:ba9223127b297511c374319339bcefc2c06cb1840a58b56c309cc7a7c17cb52a", size = 615214, upload_time = "2026-12-09T15:41:32.745Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/4d/0ebd9bcb32e02df8d7c377c4cb406ecf4dd0627dede7b11f85714c5ea8e9/recurring_ical_events-3.10.3-py3-none-any.whl", hash = "sha256:5f6cb2d464004ba990daae725e7557f6a81c0efdc7108171ca580541c57133f1", size = 256179, upload_time = "2026-12-09T15:41:31.178Z" },
 ]
 
 [[package]]
@@ -2834,6 +2928,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/86/eb/20b6cdf273913d0ad05a6a14aed4b9a85591c18a987a3d47f20fa13dcc47/websockets-15.0.1-cp313-cp313-win32.whl", hash = "sha256:ba9e56e8ceeeedb2e080147ba85ffcd5cd0711b89576b83784d8605a7df455fa", size = 176393, upload_time = "2025-03-05T20:02:53.814Z" },
     { url = "https://files.pythonhosted.org/packages/1b/6c/c65773d6cab416a64d191d6ee8a8b1c68a09970ea6909d16965d26bfed1e/websockets-15.0.1-cp313-cp313-win_amd64.whl", hash = "sha256:e09473f095a819042ecb2ab9465aee615bd9c2028e4ef7d933600a8401c79561", size = 176837, upload_time = "2025-03-05T20:02:55.237Z" },
     { url = "https://files.pythonhosted.org/packages/fa/a8/5b41e0da817d64113292ab1f8247140aac61cbf6cfd085d6a0fa77f4984f/websockets-15.0.1-py3-none-any.whl", hash = "sha256:f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f", size = 169743, upload_time = "2025-03-05T20:03:39.41Z" },
+]
+
+[[package]]
+name = "x-wr-timezone"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "icalendar" },
+    { name = "tzdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d8/08/c4fab29b74debed585b640fa4aac9cb1b01e20c79c77f76aa953a72e87ed/x_wr_timezone-3.0.0.tar.gz", hash = "sha256:6b8cadcda5b81735af7895ba8e07ccfe4463fe0da00cb4e68331c87b77cd86a7", size = 27301, upload_time = "2026-12-09T15:20:31.924Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6d/52/bfda934c4f12ae82acb9863268e9536fe7033f89ff9541c50c870606c52f/x_wr_timezone-3.0.0-py3-none-any.whl", hash = "sha256:f3a81e02747520d2a02268be32db9757d8ee1c23433dc1b56e58f57aa1257e50", size = 12249, upload_time = "2026-12-09T15:20:30.79Z" },
 ]
 
 [[package]]
