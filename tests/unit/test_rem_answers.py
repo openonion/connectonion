@@ -96,6 +96,7 @@ def test_an_answer_on_the_to_do_page_counts_like_one_given_to_an_agent(root):
     ({'question': 'Which day?'}, 'Friday', 'bots/planner'),                      # somebody else's answer
     ({'question': 'Allow bash once?', 'request': 'r1'}, 'Approve once', 'owner'),  # a yes to one command
     ({'question': 'Which clinic? [sensitive]'}, 'The one in town', 'owner'),
+    ({'question': 'Which clinic?'}, 'The one in town [sensitive]', 'owner'),
     ({'question': 'What is the password for the router?'}, 'hunter22', 'owner')])
 def test_what_is_open_private_a_secret_or_not_his_teaches_nothing(root, ask, answer, who):
     todo(root, ask.pop('question'), answer, who=who, **ask)

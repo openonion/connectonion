@@ -51,7 +51,7 @@ def _on_todo(root: Path):
                 ask, answer = asked.get(fields.get('q'), {}), _norm(fields.get('value') or '')
                 question = f"{task['title']}: {ask.get('text', '')}"
                 if answer and ask.get('text') and not ask.get('request') \
-                        and not privacy_marks(question) and not judge.asks_for_a_secret(question):
+                        and not privacy_marks(question) and not privacy_marks(answer) and not judge.asks_for_a_secret(question):
                     yield _row(event['at'], question, approvals._redact(answer))
 
 
