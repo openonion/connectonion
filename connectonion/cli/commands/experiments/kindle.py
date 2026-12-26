@@ -16,7 +16,7 @@ kindle_app = group(
     "once at Amazon (Content & Devices > Preferences > Personal Document Settings) add your mail address to the approved "
     "senders. For your own reading only: articles keep their author and link, and there is one Kindle address, no list",
     'make monday.md friday.html --title "Week 52" --out week52.epub',
-    writes="make writes only the file you name; send mails only with --yes.",
+    writes="Writes only the file you name with make. Sends mail only with --yes.",
 )
 
 # https://digprjsurvey.amazon.com/csad/help/node/G5WYD9SAF7PGXRNA and T48rsVm3gY7KeGkKUk
@@ -32,7 +32,7 @@ def make(
     language: Optional[str] = typer.Option(None, "--language", help="Such as fr or zh-Hant. Default: what the first article says, or a guess"),
     force: bool = typer.Option(False, "--force", help="Replace --out if it exists"),
 ):
-    """Make one EPUB with a contents page from saved articles, on this computer; nothing is fetched. The answer lists every picture that stayed out and how much text each article has, so a page saved behind a paywall shows."""
+    """Make one EPUB with a contents page from saved articles. Writes only --out on this computer and fetches nothing. The answer lists every picture that stayed out and how much text each article has, so a page saved behind a paywall shows."""
     from .kindle_book import read_article, write_book
 
     if out.suffix.lower() != ".epub" or not out.parent.is_dir():
@@ -95,7 +95,7 @@ def send(
     mail: Optional[str] = typer.Option(None, "--mail", help="gmail or outlook, if both are connected. Default: gmail"),
     yes: bool = typer.Option(False, "--yes", help="Send it; without this, show what would be sent"),
 ):
-    """Mail one file to the Kindle address in KINDLE_EMAIL from your connected Gmail or Outlook. Prints a preview until --yes."""
+    """Mail one file to the Kindle address in KINDLE_EMAIL. Sends it from your connected Gmail or Outlook with --yes; without it, prints a preview."""
     import mimetypes
 
     if mail not in (None, "gmail", "outlook"):
