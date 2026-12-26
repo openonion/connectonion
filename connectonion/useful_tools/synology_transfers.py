@@ -1,10 +1,11 @@
 """Explicit recursive transfers with guarded paths and atomic local placement."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import stat
 import tempfile
 import time
@@ -274,9 +275,88 @@ class TransferMixin:
                 continue
             raise SynologyError('DSM rejected the upload.', 'conflict' if code==1805 else 'upload_rejected')
 
+    def _local_tree(self, local: Path) -> list[Path]:
+        sources=[local]
+        if local.is_dir():
+            for base,dirs,files in os.walk(local,followlinks=False):
+                self._remaining()
+                for name in sorted(dirs+files):
+                    sources.append(checked_local(Path(base)/name))
+                    if len(sources)>MAX_TREE:
+                        raise SynologyError('Local tree exceeded 10000 entries; narrow the transfer.', 'response_too_large')
+        return sources
+
+    def _local_md5(self, path: Path) -> str:
+        digest = hashlib.md5(usedforsecurity=False)
+        with path.open('rb') as stream:
+            while chunk := stream.read(1024*1024):
+                self._remaining(); self._progress()
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def _same_md5(self, local: Path, remote: str) -> bool:
+        return self._local_md5(local) == self.md5(remote)
+
+    @transfer_budget
+    def md5(self, path: str, *, poll_interval: float = .5) -> str:
+        """Have the NAS read a whole file and return its MD5."""
+        path = nas_path(path,root=False)
+        api = 'SYNO.FileStation.MD5'
+        task = self._request(api,'start',file_path=path).get('taskid')
+        if not isinstance(task,str) or not task:
+            raise SynologyError('DSM did not identify its checksum task.', 'invalid_response')
+        try:
+            while True:
+                state = self._request(api,'status',taskid=task)
+                if state.get('finished') is True:
+                    break
+                # Keep enough of the wait to tell the NAS to stop reading.
+                if self._remaining() <= 2:
+                    raise SynologyError('The NAS did not finish the checksum in time; allow a longer --timeout.', 'timeout')
+                time.sleep(poll_interval)
+        except BaseException:
+            with suppress(SynologyError):
+                self._request(api,'stop',taskid=task)
+            raise
+        value = state.get('md5')
+        if not isinstance(value,str) or not re.fullmatch('[0-9a-fA-F]{32}',value):
+            raise SynologyError('DSM finished the checksum without returning one.', 'invalid_response')
+        return value.lower()
+
+    @transfer_budget
+    def verify(self, local_path: str, path: str, *, recursive: bool = False) -> dict:
+        """Compare local files with their NAS copies by size, then MD5. Changes nothing."""
+        local = checked_local(local_path)
+        path = nas_path(path,root=False)
+        if local.is_dir() and not recursive:
+            raise SynologyError('Verifying a directory requires --recursive.', 'recursive_required')
+        boundary = self._remote_boundary(path)
+        root = self._maybe_info(path)
+        remote = {path:root} if root else {}
+        items = []
+        for source in self._local_tree(local):
+            target = str(PurePosixPath(path)/source.relative_to(local).as_posix())
+            existing = remote.get(target)
+            if existing:
+                self._check_remote(existing,boundary)
+            if source.is_dir():
+                if existing and existing['type']=='dir':
+                    remote.update({child['path']:child for child in self._children(target)})
+                continue
+            if not existing:
+                status = 'missing'
+            elif existing['type']!='file' or existing['size']!=source.stat().st_size:
+                status = 'differs'
+            else:
+                status = 'match' if self._same_md5(source,target) else 'differs'
+            items.append({'local':str(source),'path':target,'status':status})
+        counts = {name:sum(item['status']==name for item in items) for name in ('match','differs','missing')}
+        verified = counts['match']==len(items)
+        return {'path':path,'status':'complete' if verified else 'partial','verified':verified,**counts,'items':items}
+
     @transfer_budget
     def upload(self, local_path: str, path: str, overwrite: bool = False, *, recursive: bool = False,
-               skip_existing: bool = False, dry_run: bool = False) -> dict:
+               skip_existing: bool = False, dry_run: bool = False, verify: bool = False) -> dict:
         if overwrite and skip_existing:
             raise SynologyError('Choose either overwrite or skip-existing.', 'invalid_input')
         local = checked_local(local_path)
@@ -286,14 +366,9 @@ class TransferMixin:
         self._check_remote(parent,boundary)
         if local.is_dir() and not recursive:
             raise SynologyError('Directory transfer requires --recursive.', 'recursive_required')
-        sources=[local]
-        if local.is_dir():
-            for base,dirs,files in os.walk(local,followlinks=False):
-                self._remaining()
-                for name in sorted(dirs+files):
-                    sources.append(checked_local(Path(base)/name))
-                    if len(sources)>MAX_TREE:
-                        raise SynologyError('Local tree exceeded 10000 entries; narrow the transfer.', 'response_too_large')
+        if verify:
+            self._api('SYNO.FileStation.MD5',2)
+        sources=self._local_tree(local)
         plan=[]
         listed={}
         for source in sources:
@@ -319,9 +394,10 @@ class TransferMixin:
             elif kind=='dir':
                 listed[remote] = {}
             plan.append({'source':str(source),'target':remote,'type':kind,'action':action})
-        return self._run_transfer(plan,[],dry_run,upload=True,overwrite=overwrite)
+        return self._run_transfer(plan,[],dry_run,upload=True,overwrite=overwrite,verify=verify)
 
-    def _run_transfer(self, plan: list, items: list, dry_run: bool, *, upload: bool, overwrite: bool) -> dict:
+    def _run_transfer(self, plan: list, items: list, dry_run: bool, *, upload: bool, overwrite: bool,
+                      verify: bool = False) -> dict:
         result={'dry_run':dry_run,'plan':plan,'completed':[],'skipped':[],'failed':[],'status':'complete'}
         if dry_run:
             return result
@@ -343,6 +419,10 @@ class TransferMixin:
                 else:
                     value = (self._upload_file(Path(step['source']),step['target'],overwrite) if upload else
                              self._download_file(items[index],Path(step['target']),overwrite))
+                    if verify:
+                        if not self._same_md5(Path(step['source']),step['target']):
+                            raise SynologyError('The NAS copy does not match the local file.', 'checksum_mismatch')
+                        value['evidence']='The MD5 the NAS computed matches the local file'
                     result['completed'].append(value)
             except (SynologyError,OSError) as error:
                 result['status']='partial'
