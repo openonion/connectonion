@@ -9,6 +9,7 @@ from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
+from .doorbell import doorbell_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
@@ -46,6 +47,7 @@ APPS = {
     "watch": watch_app,
     "screen": screen_app,
     "hass": hass_app,
+    "doorbell": doorbell_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,

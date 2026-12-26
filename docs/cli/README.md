@@ -58,7 +58,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
-- **Your home:** `co hass` (Home Assistant)
+- **Your home:** `co hass` (Home Assistant), `co doorbell` (who rang, through ONVIF, [guide](doorbell.md))
 - **Personal:** `co ticktick`, `co anki`
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
