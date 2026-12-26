@@ -173,7 +173,7 @@ def on(address: str = ADDRESS,
                         note="It lights up the room it is in, and whatever is on that input shows on the wall. Stop it with "
                              f"co projector off {address} --yes."):
             return
-        if power != "on":
+        if power not in ("on", "warming"):
             _order(say, address, "POWR 1", "start")
     if code:
         _wait_until_on(address)

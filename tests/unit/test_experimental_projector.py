@@ -1,6 +1,5 @@
 """`co projector` (#4388), offline: a small PJLink projector on this computer, and what the commands say to it."""
 
-import hashlib
 import json
 import socketserver
 import threading
@@ -14,7 +13,9 @@ from connectonion.cli.commands.experiments import api, projector
 from connectonion.cli.main import app
 
 runner = CliRunner()
-HERE, SALT = "127.0.0.1", "498e4a67"
+HERE = "127.0.0.1"
+# What the projector sends, its password, and the MD5 of the two together, worked out with md5sum.
+SALT, PASSWORD, ANSWER = "498e4a67", "secret1", "b82ef6f57c28fd3290e2c959cc8210aa"
 
 
 @pytest.fixture
@@ -57,7 +58,7 @@ def room(monkeypatch):
                     continue
                 text, line = line.decode().strip(), b""
                 if not signed:
-                    if text[:32] != hashlib.md5((SALT + room.password).encode()).hexdigest():
+                    if text[:32] != ANSWER:
                         return self.wfile.write(b"PJLINK ERRA\r")
                     signed, text = True, text[32:]
                 self.wfile.write(f"%{text[1:6]}={answer(text[1], text[2:6], text[7:])}\r".encode())
@@ -152,6 +153,12 @@ def test_a_cooling_projector_is_left_alone(room):
     assert room.said == []
 
 
+def test_a_projector_that_is_already_warming_up_is_not_told_twice(room):
+    room.power = "3"
+    assert data("on", HERE, "--input", "HDMI2", "--yes")["input"] == "33"
+    assert room.said == ["INPT 33"]
+
+
 def test_a_refused_order_says_why(room):
     room.power, room.warm_after = "3", 9
     assert "it is warming" in problem("off", HERE, "--yes")
@@ -164,12 +171,12 @@ def test_mute_hides_picture_and_sound_and_brings_them_back(room):
 
 
 def test_a_password_is_sent_as_a_digest_once(room):
-    room.password = room.saved = "secret1"
+    room.password = room.saved = PASSWORD
     assert data("status", HERE)["name"] == "Room 3"
 
 
 def test_a_missing_and_a_wrong_password_say_so(room):
-    room.password = "secret1"
+    room.password = PASSWORD
     assert "has a PJLink password" in problem("status", HERE)
     room.saved = "wrong-one"
     said = problem("status", HERE)
