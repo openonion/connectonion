@@ -55,13 +55,15 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window), `co footage` ([sort the video and photos](footage.md) of a drone or action camera)
+- **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
-- **Personal:** `co ticktick`, `co anki`
+- **Personal:** `co ticktick`, `co anki`, `co health` ([Apple Health](health.md): workouts, sleep, steps and weight from the file the iPhone exports), [`co kindle`](kindle.md) (saved articles as one book on your Kindle)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
+- **Your money:** `co bank` (read an OFX or CSV [bank statement](bank.md) you downloaded), `co up` (the Australian bank, read-only)
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
