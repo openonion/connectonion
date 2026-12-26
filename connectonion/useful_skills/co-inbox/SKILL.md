@@ -40,7 +40,9 @@ number, kind, action, url). `co github issues | pulls | issue` read through
 the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
 Access) and sends through the Messages app as the owner's own Apple ID. Its ids
 are message guids, its chat is the chat guid (quote it: it has semicolons), and
-group messages arrive with `mentioned: false`. See docs/cli/imessage.md.
+group messages arrive with `mentioned: false`. For what was said before the
+listener ran, `co imessage recent`, `read <who>` and `search "<words>"` read the
+history on that Mac, read-only. See docs/cli/imessage.md.
 
 ## Which command
 
