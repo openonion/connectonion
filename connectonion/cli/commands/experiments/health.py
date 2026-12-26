@@ -412,7 +412,7 @@ def import_(
     zone: Optional[str] = typer.Option(None, "--tz", help="Time zone that days are counted in, such as Australia/Sydney; "
                                                           "without it, the one the phone was in"),
 ):
-    """Copy the named kinds from an Apple Health export into a file on this computer that only you can read. A later import replaces them, so nothing is counted twice."""
+    """Copy the named kinds from an Apple Health export. Writes them to a file on this computer that only you can read. A later import replaces them, so nothing is counted twice."""
     kinds, path = sorted({kind.value for kind in kinds or USUAL}), path.expanduser()
     _zone(zone or "")
     with _export(path):
@@ -475,7 +475,7 @@ def list_(
 
 @health_app.command("forget", epilog="Example: co health forget")
 def forget():
-    """Delete everything co imported from Apple Health on this computer. The export file and the iPhone keep theirs."""
+    """Deletes everything co imported from Apple Health on this computer. The export file and the iPhone keep theirs."""
     found = _store().exists()
     for path in (_store(), _store().with_name("health.db-journal")):
         path.unlink(missing_ok=True)
