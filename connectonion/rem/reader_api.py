@@ -152,7 +152,13 @@ def _page(full: dict, params: Page) -> dict:
     if not record:
         raise APIError(404, "missing", "Page unavailable.")
     contexts = full.get("source_context", {})
-    cited = {k: contexts[k] for k in _source_ids([record]) if k in contexts}
+    ids = _source_ids([record])
+    cited = {k: contexts[k] for k in ids if k in contexts}
+    if not full.get("shared") and full.get("public_threads_only"):
+        reserve = full.get("page_mail", {})
+        for key in ids - cited.keys():
+            if key.startswith(("gmail:", "outlook:")) and key in reserve:
+                cited[key] = reserve[key]
     if isinstance(params, Source):
         if params.id not in cited:
             raise APIError(404, "missing", "Cited source unavailable.")
@@ -296,6 +302,9 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
         return {**result, "generation": token, "as_of": now().isoformat()}
     full, generation, pending = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
+    if "page_mail" in full and not isinstance(validated, Page):
+        full = full.copy()
+        del full["page_mail"]
     if isinstance(validated, Inbox) and validated.known == generation:
         result = {"unchanged": True}
     elif name in ("inbox", "queue", "directory", "project_list", "bot_list", "brief", "questions", "lookup"):

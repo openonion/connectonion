@@ -505,13 +505,15 @@ def _cited_row(db, source: str):
     return None
 
 
-def _unindexed_mail(root: Path, source: str, owners: set) -> dict | None:
+def _unindexed_mail(root: Path, source: str, owners: set, metadata: dict) -> dict | None:
     """A saved mail the index has not caught up with, in the index's shape (#2626)."""
     saved = mail_store.cited(root, source)
     if saved is None:
         return None
     kept = {**saved, "source": saved["provider"]}
-    row = next((row for row in mail_metadata(root) if (row["source"], row["id"]) == (kept["source"], kept["id"])), kept)
+    if not metadata:
+        metadata.update({(row["source"], row["id"]): row for row in mail_metadata(root)})
+    row = metadata.get((kept["source"], kept["id"]), kept)
     return mail_row(row, owners)
 
 
@@ -542,6 +544,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     if not ids or file.is_symlink():
         return {}
     owners = owner_addresses(root)
+    metadata = {}
     mail_limit = 4_096 if budget >= 500_000 else 32_768
     output: dict[str, dict] = {}
     db = sqlite3.connect(file.absolute().as_uri() + "?mode=ro", uri=True) if has_message_index(file) else None
@@ -569,7 +572,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                 break
             row = _cited_row(db, source) if db is not None else None
             if row is None and source.startswith(("gmail:", "outlook:")) and source.count(":") == 1:  # not an attachment
-                row = _unindexed_mail(root, source, owners)
+                row = _unindexed_mail(root, source, owners, metadata)
             if row is None:
                 from .attachments import attachment_context
                 from .chat import wechat_context
