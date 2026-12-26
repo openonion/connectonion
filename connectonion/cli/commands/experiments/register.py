@@ -23,6 +23,7 @@ from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
+from .radio import radio_app
 from .ros import ros_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
@@ -78,6 +79,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "radio": radio_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
