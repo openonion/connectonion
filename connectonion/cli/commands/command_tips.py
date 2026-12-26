@@ -325,6 +325,7 @@ NEXT = {
     "co email share": HANDLER,
     "co email unshare": "See remaining grants:  co email share --list",
     "co email upgrade": "See the new balance:  co status",
+    "co report": 'Only if there is more to add later:  co report <code> "<what changed>"',
     "co handoff send": HANDLER,
     "co handoff status": HANDLER,
     "co handoff contact": HANDLER,
@@ -409,6 +410,7 @@ NEXT = {
     "co project show": "Record what you did:  co project update --help",
     "co project find": "Read a whole project:  co project show <name>",
     "co project update": HANDLER,  # `attention` in its reply is the next step
+    "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",

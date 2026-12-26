@@ -116,7 +116,7 @@ class Gmail(GmailMailbox):
         self._credential_record = value
 
     def __init__(self, emails_csv: str = "data/emails.csv", contacts_csv: str = "data/contacts.csv",
-                 allow_external_attachments: bool = False):
+                 allow_external_attachments: bool = False, *, send_only: bool = False):
         """Initialize Gmail tool.
 
         Args:
@@ -125,18 +125,18 @@ class Gmail(GmailMailbox):
             allow_external_attachments: Let trusted operator code attach files
                 outside the project. Agent-facing instances should keep the
                 secure default.
+            send_only: Require send access instead of inbox access for direct sends.
 
-        Validates that gmail.readonly scope is authorized.
         Raises ValueError if scope is missing.
         """
-        from .google_scopes import granted_scopes
         self._credentials = resolve_provider_credentials("google")
         scopes = self._credentials.scopes
         if not scopes:
             self._credentials.require_configured()
-        if scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+        required = "gmail.send" if send_only else "gmail.readonly"
+        if scopes and not scopes.intersection({required, "gmail.modify", "https://mail.google.com/"}):
             raise ValueError(
-                "Missing 'gmail.readonly' scope.\n"
+                f"Missing '{required}' scope.\n"
                 f"Current scopes: {scopes}\n"
                 "Please authorize Gmail access:\n"
                 "  co auth google"

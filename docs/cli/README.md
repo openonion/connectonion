@@ -45,7 +45,7 @@ The CLI automatically:
 
 ### Experimental integrations
 
-Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
+Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
@@ -342,6 +342,19 @@ See [handoff.md](handoff.md).
 
 ---
 
+#### `co grokbot`, `co muse`, `co cue`, `co dots`, `co report` - Give a Personal Agent a Task (Experimental)
+
+Send a task to Grok Bot, Muse, Cue or a dot. The agent reports back to yours with `co report`.
+
+```bash
+co grokbot send "Summarise today's open PRs"    # by mail, or your routine's webhook
+co handoff status <id> --wait                   # the report, when it comes
+```
+
+See [personal-agents.md](personal-agents.md).
+
+---
+
 #### `co approvals` - What Your Agent Did, for Whom
 
 Every tool call in a turn, every network EXEC, every Remote Browser request and
@@ -463,8 +476,8 @@ co github issues openonion/connectonion         # quick read, gh's --json passed
 ```
 
 Never writes to GitHub: no send, reply, edit, delete or react, and `consume`
-keeps your command's output on this machine. Not yet tested against a real
-account; report problems at https://github.com/openonion/connectonion/issues.
+keeps your command's output on this machine. Experimental; for
+problems, write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues.
 See [github.md](github.md).
 
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
@@ -774,7 +787,8 @@ entry without editing the file. Full reference: [schedule.md](schedule.md).
 ### `co project`: where a project stands, and what changed
 
 Experimental. An agent runs `co project show` before it starts, looks up earlier decisions with
-`co project find`, and records what it did with `co project update < update.json`.
+`co project find`, and records what it did with `co project update < update.json`. `co project share` lets someone else
+read a project, once the owner or their policies say yes.
 Full reference: [project.md](project.md).
 
 #### `co status` - Check Credentials and Account
@@ -1634,7 +1648,7 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
-| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress — [project.md](project.md) | No | ✅ Yes (`update` writes to the notebook) |
+| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress, let someone read one — [project.md](project.md) | No | ✅ Yes (`update` and `share` write to the notebook) |
 | `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
