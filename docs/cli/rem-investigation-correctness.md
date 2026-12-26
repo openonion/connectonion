@@ -159,6 +159,10 @@ stored a month per file in `.state/mail/headers/<provider>/<YYYY-MM>.jsonl`,
 and `.state/mail/headers.json` records the window they cover without a hole.
 A scan that starts after a hole restarts the window.
 
+A page cites a new mail by the 12-character digest of its id. Before the night
+prepares a reply, it finds the mailbox id for that digest in these headers and
+reads the mail (#3684).
+
 An investigation matches people against the ledger inside that window, then
 reads only the matched mails, by id:
 
