@@ -33,6 +33,7 @@ apt install libimage-exiftool-perl       # Debian, Ubuntu
 - Cameras use names again. When two folders of the card both hold a `DJI_0001.MP4` for one day, the second becomes `DJI_0001-101MEDIA.MP4`, and so do its side files.
 - After an interruption, run the same command again. Files with the same size and date as on the card are done; it goes on with the rest. Keep `--utc-offset` the same, because it can change a file's day.
 - A disk that is too small is refused before the first file.
+- A folder on the card that cannot be read stops the command, so its files are not forgotten. Do not erase the card before a copy says `copied` and `different_file_there` is empty.
 
 ## Which clock a time is from
 

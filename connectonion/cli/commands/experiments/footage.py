@@ -35,6 +35,7 @@ PHOTOS = {".jpg", ".jpeg", ".dng", ".heic", ".png", ".insp", ".gpr", ".arw", ".c
 TAGS = ["Model", "CompressorName", "DateTimeOriginal", "OffsetTimeOriginal", "CreationDate", "CreateDate", "Duration",
         "GPSLatitude", "GPSLongitude", "RelativeAltitude", "ImageWidth", "ImageHeight", "VideoFrameRate", "ISO",
         "FNumber", "ExposureTime"]
+SYSTEM_FOLDERS = {"System Volume Information", "$RECYCLE.BIN", "lost+found"}
 CLOCKS = {
     "local": "the camera's own clock, set to local time",
     "utc": "UTC; --utc-offset turns it into local time",
@@ -54,6 +55,8 @@ def _exiftool(paths: list, tags: list, *options: str) -> dict:
     if not shutil.which("exiftool"):
         raise ExperimentError("The exiftool program is not installed. Next: brew install exiftool (macOS), "
                               "apt install libimage-exiftool-perl (Linux), or get it from exiftool.org (Windows)")
+    if odd := next((path for path in paths if "\n" in str(path)), None):  # one line is one word to exiftool
+        raise ExperimentError(f"{str(odd)!r} has a line break in its name. Next: rename it, then repeat the command")
     asked = [*options, *(f"-{tag}" for tag in tags), *(path.as_posix() for path in paths)]
     # -config "" ignores a personal settings file, which could change dates; -@ - reads the rest from stdin.
     done = subprocess.run(["exiftool", "-config", "", "-json", "-n", "-charset", "filename=utf8", "-@", "-"],
@@ -174,8 +177,7 @@ def _look(folder: Path) -> tuple:
     except PermissionError:
         raise ExperimentError(f"This app may not read {folder}. Next: on macOS, System Settings > Privacy & Security > "
                               "Files and Folders, turn on Removable Volumes for the app that runs co") from None
-    found = sorted(Path(place, name) for place, _, names in os.walk(folder) for name in names if "\n" not in place + name
-                   and not any(part.startswith(".") for part in Path(place, name).relative_to(folder).parts))
+    found = _files(folder)
     media = [path for path in found if path.suffix.lower() in VIDEOS | PHOTOS]
     if not media:
         raise ExperimentError(f"No video or photo in {folder}. Next: give the folder that holds DCIM")
@@ -186,6 +188,20 @@ def _look(folder: Path) -> tuple:
         owner = owners.get((path.parent, _stem(path)))
         beside.setdefault(owner, []).append(path) if owner else others.append(path)
     return media, beside, others
+
+
+def _files(folder: Path) -> list:
+    """Every file below folder. A folder that cannot be read stops the command: its files would be missing without a
+    word, and the card may be erased after the copy."""
+    def unreadable(error):
+        raise ExperimentError(f"{error.filename} cannot be read ({error.strerror}), so what is in it would be left out. "
+                              "Next: check the card, or give one folder inside it")
+
+    found = []
+    for place, folders, names in os.walk(folder, onerror=unreadable):
+        folders[:] = [name for name in folders if not name.startswith(".") and name not in SYSTEM_FOLDERS]
+        found += [Path(place, name) for name in names if not name.startswith(".")]
+    return sorted(found)
 
 
 def _stem(path: Path) -> str:
@@ -344,10 +360,10 @@ def _copy(source: Path, target: Path) -> None:
                 new.write(block)
             new.flush()
             os.fsync(new.fileno())
-        if _sha256(part) != checksum.hexdigest():
+        stat = source.stat()
+        if part.stat().st_size != stat.st_size or _sha256(part) != checksum.hexdigest():
             raise ExperimentError(f"The copy of {source.name} is not the same as the file on the card and was thrown "
                                   "away. Next: check the card, the cable and the disk, then repeat the command")
-        stat = source.stat()
         os.utime(part, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         if target.exists():
             raise FileExistsError(errno.EEXIST, "another file took this name just now")
@@ -388,7 +404,7 @@ def copy(
     if by not in ("day", "month"):
         raise ExperimentError("--by must be day or month. Next: co footage copy --help")
     card, to = folder.expanduser().resolve(), to.expanduser().resolve()
-    if to == card or card in to.parents:
+    if card.is_dir() and any(place.exists() and place.samefile(card) for place in (to, *to.parents)):
         raise ExperimentError(f"--to {to} is inside the folder that is read, and nothing is written there. "
                               "Next: give --to a folder on another disk")
     media, beside, others = _look(card)

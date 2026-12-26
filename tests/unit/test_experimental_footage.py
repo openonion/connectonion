@@ -274,6 +274,42 @@ def test_a_card_that_macos_keeps_from_this_app_names_the_setting(card, monkeypat
     assert "turn on Removable Volumes" in co("scan", card.folder)
 
 
+def test_a_folder_that_cannot_be_read_stops_the_copy_so_its_files_are_not_forgotten(card, tmp_path, monkeypatch):
+    card("DCIM/100MEDIA/DJI_0001.JPG")
+    card("DCIM/101MEDIA/DJI_0002.JPG")
+    card("System Volume Information/x", "")
+    scandir = os.scandir
+
+    def broken(place):
+        if Path(place).name in ("101MEDIA", "System Volume Information"):
+            raise OSError(errno.EIO, "Input/output error", str(place))
+        return scandir(place)
+
+    monkeypatch.setattr(footage.os, "scandir", broken)
+    said = co("copy", card.folder, "--to", tmp_path / "trip", "--yes")
+    assert "101MEDIA cannot be read (Input/output error)" in said and "Next:" in said
+    assert not (tmp_path / "trip").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows allows no line break in a name")
+def test_a_name_with_a_line_break_never_reaches_exiftool_as_an_option(card):
+    odd = card("a\n-if\n1.jpg")
+    assert "line break" in co("show", odd) and "line break" in co("scan", card.folder)
+
+
+def test_a_card_that_ends_a_file_early_leaves_no_short_copy(card, tmp_path, monkeypatch):
+    photo = card("DJI_0001.JPG", DateTimeOriginal="2026:12:25 09:00:00")
+    whole, sync = photo.read_bytes(), os.fsync
+
+    def grown(descriptor):  # the card says the file is longer than what could be read
+        photo.write_bytes(whole + b"rest")
+        sync(descriptor)
+
+    monkeypatch.setattr(footage.os, "fsync", grown)
+    assert "was thrown away" in co("copy", card.folder, "--to", tmp_path / "trip", "--yes")
+    assert files_in(tmp_path / "trip") == []
+
+
 def test_a_missing_exiftool_says_how_to_get_it(card, monkeypatch):
     monkeypatch.setattr(footage.shutil, "which", lambda name: None)
     assert "Next: brew install exiftool" in co("show", card("DJI_0001.JPG"))
