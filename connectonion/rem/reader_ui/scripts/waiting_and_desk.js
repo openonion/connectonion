@@ -378,7 +378,7 @@ function taskView(kind) {
         text: waitingCount(d.id, counts[d.id]) })])));
   // Pending Bot replies come before the correspondence queue.
   if (dir.id === "mine" && !tag && privacyLevel !== "public") {
-    const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
+    const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot || card.from_agent));
     if (questions) main.appendChild(questions);
   }
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
@@ -1030,9 +1030,11 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
   }
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });
-  const item = el(compact ? "div" : "li", { class: "task-question" }, [
-    compact ? null : el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
-  ]);
+  const parts = [compact ? null : el("strong", { text: card.title }), el("p", { text: card.question }), choices, status];
+  // An agent's question is its own title, and may list commands: those lines stand under it, not beside it.
+  const rest = card.from_agent ? card.question.slice(card.question.startsWith(card.title) ? card.title.length : 0).trim() : "";
+  const item = el(compact ? "div" : "li", { class: "task-question" }, card.from_agent
+    ? [el("div", { class: "agent-question" }, [parts[0], rest ? el("p", { text: rest }) : null, choices, status])] : parts);
   const input = card.options.length ? null : el("input", {class: "control-field", "aria-label": t("Your message"), disabled: !liveHere()});
   if (input) choices.append(input);
   for (const label of input ? [t("Send")] : card.options) {

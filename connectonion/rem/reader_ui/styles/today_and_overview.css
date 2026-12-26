@@ -509,6 +509,8 @@
 .task-question p { margin: 0.25rem 0; white-space: pre-line; }
 .task-question [role="status"]:empty { display: none; }
 .task-question-choices .btn-quiet { border: var(--hair) solid var(--grey); padding-inline: var(--u3); }
+.agent-question { flex: 1; min-width: 0; }
+.agent-question .task-question-choices { margin-top: 0.5rem; }
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 /* The shell supplies the available height, including its top bar and phone tabs. */
