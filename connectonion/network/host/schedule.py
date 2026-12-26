@@ -556,7 +556,7 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         # the next tick started a second copy beside it (#1756).
         proc = subprocess.Popen(entry.exec, shell=True, cwd=co_dir.parent,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, start_new_session=True)
+                                text=True, encoding="utf-8", errors="replace", start_new_session=True)
         try:
             stdout, stderr = proc.communicate(timeout=EXEC_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:

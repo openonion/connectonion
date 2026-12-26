@@ -453,6 +453,13 @@ jobs:
         run: |
           pytest tests/unit/test_transport.py tests/e2e/cli/test_browser_daemon.py tests/unit/test_rem_file_lock.py -v --tb=short
 
+      # Linux and macOS decode files and pipes as UTF-8, Windows with its code
+      # page, so these pass everywhere else whether or not the code is right.
+      - name: Chinese, emoji and accents survive the Windows code page
+        if: ${{ !cancelled() }}
+        run: |
+          pytest tests/unit/test_text_survives_the_windows_code_page.py tests/unit/test_windows_compat.py -v --tb=short
+
   # Simulate a REAL Windows user end-to-end: install from the wheel (exactly what
   # PyPI ships — not an editable checkout), discover the CLI from the shell,
   # validate the patchright CLI, exercise paths with spaces + non-ASCII characters,

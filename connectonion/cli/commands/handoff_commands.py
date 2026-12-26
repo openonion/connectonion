@@ -275,7 +275,8 @@ def _draft_code(handoff_id: str) -> list:
 def _my_name() -> str:
     """The sender's git user.name, so a person reads a name and not only 0x… ("" when unset)."""
     import subprocess
-    found = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True)
+    found = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
     return _as_name(found.stdout.strip())
 
 

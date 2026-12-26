@@ -163,7 +163,7 @@ def configure(root, bot, harness, provider, model, device=""):
         raise RemError("Choose a runtime, provider and model.")
     if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
         config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
-        if not config.is_file() or provider not in tomllib.loads(config.read_text()).get("model_providers", {}):
+        if not config.is_file() or provider not in tomllib.loads(config.read_text(encoding="utf-8")).get("model_providers", {}):
             raise RemError("Unknown Codex provider.")
     if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
         raise RemError("Unknown Claude Code provider.")

@@ -52,7 +52,7 @@ class SkillReviewer:
 
     def __init__(self, *, model=DEFAULT_MODEL, timeout=90, max_cost_usd=0.25):
         self.model, self.timeout, self.max_cost_usd = model, timeout, max_cost_usd
-        self.policy = POLICY_PATH.read_text()
+        self.policy = POLICY_PATH.read_text(encoding="utf-8")
         self.policy_id = 'control-center-review/1:' + hashlib.sha256(canonical({
             'skill': self.policy, 'model': model, 'max_source_bytes': MAX_REVIEW_BYTES,
             'max_output_tokens': 4096, 'timeout': timeout,

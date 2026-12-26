@@ -16,7 +16,7 @@ def _send(tab: str, *args: str) -> str:
     # client protocol from a development checkout. Never execute a shell string.
     try:
         result = subprocess.run(["co", "browser", "-t", tab, *args],
-                                capture_output=True, text=True, timeout=45)
+                                capture_output=True, text=True, encoding="utf-8", timeout=45)
     except subprocess.TimeoutExpired:
         raise CreatorError("browser_timeout", "Browser inspection timed out. Check the tab board; no automatic retry was made.") from None
     if result.returncode:

@@ -97,7 +97,7 @@ class HistoryRecovery:
         Lark rejects it as one (#2690)."""
         found = {}
         if self.inbox.received.exists():
-            for line in reversed(self.inbox.received.read_text().splitlines()):
+            for line in reversed(self.inbox.received.read_text(encoding="utf-8").splitlines()):
                 try:
                     row = json.loads(line)
                 except ValueError:
@@ -211,7 +211,7 @@ class HistoryRecovery:
         if self._missed_live(int(row['create_time']) / 1000):
             warning = MISSED_LIVE.format(id=message.id)
             self.inbox.log(f'WARNING {warning}')
-            (self.inbox.root / 'missed-live.txt').write_text(f'{message.at} {warning}\n')
+            (self.inbox.root / 'missed-live.txt').write_text(f'{message.at} {warning}\n', encoding='utf-8')
         return 1
 
     def _missed_live(self, at):
@@ -249,7 +249,7 @@ class HistoryRecovery:
             try:
                 self.reconcile()
             except MissingScope as exc:
-                (self.inbox.root / 'recovery-error.txt').write_text(str(exc))
+                (self.inbox.root / 'recovery-error.txt').write_text(str(exc), encoding='utf-8')
                 self.inbox.log(f'history recovery stopped: {exc}. Grant that scope to the app in the '
                                'developer console (a tenant admin may need to approve it), then restart '
                                'the listener. Live messages still arrive.')
@@ -257,7 +257,7 @@ class HistoryRecovery:
             except Exception as exc:
                 # No timer: a retry every minute was 23k identical lines and
                 # 23k quota calls for an error that never changed (#2690).
-                (self.inbox.root / 'recovery-error.txt').write_text(str(exc))
+                (self.inbox.root / 'recovery-error.txt').write_text(str(exc), encoding='utf-8')
                 self.inbox.log(f'history recovery incomplete; checkpoint retained: {exc}. '
                                'It runs again at the next reconnect or restart. Live messages still arrive.')
 
