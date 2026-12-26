@@ -43,6 +43,7 @@ moving and stop after 60 seconds of nothing; with it, the whole transfer must fi
 | `co syno mkdir PATH` | `--parents`, `--dry-run` |
 | `co syno copy SOURCE DEST` | `--recursive`, `--overwrite`, `--dry-run` |
 | `co syno move SOURCE DEST` | `--overwrite`, `--dry-run` |
+| `co syno trash PATH` | `--recursive`, `--expect-files N`, `--yes`, `--dry-run`; moves to the share's Recycle Bin |
 | `co syno share create PATH` | `--expires YYYY-MM-DD` or `--no-expiry`, `--password` or `--password-stdin`, `--yes`, `--dry-run`, migration `--listing ID` |
 | `co syno share list` | `--limit N`, `--cursor TOKEN`, `--show-url` |
 | `co syno share revoke ID` | `--yes`, `--dry-run` |
@@ -151,4 +152,4 @@ stdout and tips to stderr. Use JSON for scripting.
 Before reporting completion, verify the requested outcome, relevant post-write
 inventory, and all partial/unknown fields. Keep unavailable monitoring, local
 hash evidence, live device coverage and release readiness distinct. The core
-has no public delete, service control, package management or shared-root creation.
+can move an item to the Recycle Bin (`trash`) but has no permanent delete, service control, package management or shared-root creation.

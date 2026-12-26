@@ -329,6 +329,21 @@ def move(source:str=typer.Argument(...,help='NAS path to move or rename, such as
     commands.execute('move',lambda o:commands._syno(o,dry_run=dry_run).move(source,destination,overwrite=overwrite,dry_run=dry_run))
 
 
+@command(syno_app,'trash','co syno trash /home/docs/old-draft.pdf --yes',
+         'Move a file or folder into the Recycle Bin of its shared folder, where DSM can restore it. Removes it from its place on the NAS; '
+         'never deletes for good, and refuses when the shared folder has no Recycle Bin. A folder needs --recursive, and one with more '
+         'than 100 files also needs --expect-files. Unattended use requires --yes.')
+def trash(path:str=typer.Argument(...,help='Full NAS path to move to the Recycle Bin, such as /home/docs/old-draft.pdf.'),
+          recursive:bool=typer.Option(False,'--recursive',help='Required for a folder and everything in it.'),
+          expect_files:Optional[int]=typer.Option(None,'--expect-files',min=0,help='Go ahead only if the folder holds exactly this many files; --dry-run shows the number.'),
+          yes:bool=typer.Option(False,'--yes',help='Move it without asking for confirmation.'),
+          dry_run:bool=typer.Option(False,'--dry-run',help='Show the file count and where it would go; move nothing.')):
+    def run(o):
+        commands._confirm(o,f'Move {path} to the Recycle Bin?',yes,dry_run)
+        return commands._syno(o,dry_run=dry_run).trash(path,recursive=recursive,expect_files=expect_files,dry_run=dry_run)
+    commands.execute('trash',run)
+
+
 @command(share_app,'create','co syno share create /home/docs/report.pdf --expires 2026-09-30 --yes',
          'Create a link with explicit NAS-local expiry or no-expiry. Creates a link anyone holding it can open, unless --password. Unattended writes require --yes; passwords are limited to 16 characters.')
 def share_create(path:str=typer.Argument(...,help='Full NAS path to share, or a row number from ls or search output with --listing.'),

@@ -135,6 +135,7 @@ separate from provider waiting.
 | `mkdir PATH` | `--parents`, `--dry-run` |
 | `copy SOURCE DEST` | `--recursive`, `--overwrite`, `--dry-run` |
 | `move SOURCE DEST` | `--overwrite`, `--dry-run` |
+| `trash PATH` | `--recursive`, `--expect-files N`, `--yes`, `--dry-run` |
 | `share create PATH` | `--expires YYYY-MM-DD` or `--no-expiry`, `--password` or `--password-stdin`, `--yes`, `--dry-run`, migration `--listing` |
 | `share list` | `--limit`, `--cursor`, `--show-url` |
 | `share revoke ID` | `--yes`, `--dry-run` |
@@ -184,6 +185,12 @@ from a DSM ZIP response.
 An existing local directory receives the source name. A non-directory local
 path is an exact filename, whose parent must exist. A missing trailing-slash
 directory is an error. Upload requires an existing NAS destination directory.
+`trash` moves an item to `#recycle` in the same shared folder, keeping its path, so
+DSM can restore it. It never deletes for good. It refuses when the shared folder
+has no Recycle Bin (Control Panel > Shared Folder > Edit), for a shared folder
+itself, and for a folder with more than 100 files unless `--expect-files` gives
+the exact number. A name already in the bin is kept; the new one gets the time.
+
 `mkdir --parents` creates ordinary directories inside an existing share, never
 new DSM shared roots.
 
