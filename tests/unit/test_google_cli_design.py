@@ -66,11 +66,11 @@ def test_help_and_skill_parity(path):
 def capture(args, root, failure=None):
     gmail, drive = MagicMock(), MagicMock()
     gmail.get_account_email.return_value = 'sender@example.invalid'
-    email = dict(id='msg-a', **{'from': 'a@example.invalid'}, subject='Test',
+    email = dict(id='msg-a', **{'from': 'a@example.invalid'}, to=['b@example.invalid'], subject='Test',
                  date='Sat, 05 Sep 2026 10:00:00 +0000', unread=False, snippet='Hello')
     gmail.list_inbox.return_value = gmail.list_search.return_value = [email]
     from connectonion.useful_tools.gmail import Gmail
-    gmail._format_dicts.side_effect = lambda emails: Gmail._format_dicts(gmail, emails)
+    gmail._format_dicts.side_effect = lambda emails, **options: Gmail._format_dicts(gmail, emails, **options)
     gmail.get_email_body.return_value = 'From: a@example.invalid\n--- Email Body ---\nHello'
     gmail.get_sent_emails.return_value = '1. ID: sent-a, Subject: Test'
     draft = dict(id='draft-a', to='a@example.invalid', subject='Test', body='Hello',
