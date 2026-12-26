@@ -13,11 +13,8 @@ Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
   map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
 Investigate — fill pages from originals
-  investigate   Fill a page, a whole category, or your own page, using a model.
-Deepen — follow leads, add insights
-  deepen        Add research and insights to pages with useful activity but little detail.
-  enrich        Follow the leads a page has not followed — links, attachments, older threads — and add what they establish.
-  muse          Study questions about one page and add new insights.
+  investigate   Fill a page, a whole category, or your own page, using a model; --enrich follows its leads,
+                --insights thinks it through, --deepen does both where it matters most.
 Run the night's work now
   catchup       Do a whole night's work now, or one stage of it: --only collect, abstract, translate or tag.
 Read
@@ -72,7 +69,7 @@ Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, person, reflect,
               reflections, propose, review, capture, projects, policy, headlines,
               privacy-migrate)
-Old names:    collect, abstract, translate, tag, unfinished, people, daily, subscriptions,
+Old names:    collect, abstract, translate, tag, deepen, enrich, muse, unfinished, people, daily, subscriptions,
               subscribe, unsubscribe, route and usage remain compatibility aliases and
               print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem catchup
@@ -90,7 +87,7 @@ One stage: --only runs that stage alone, with options of its own. Add --help to 
           --only abstract    Write decisions, settled knowledge, then principles from pages.
           --only translate   Translate every page not yet in your language, or one page.
           --only tag         Tag every page that has no tag yet, or one page.
-          Investigate and deepen are commands of their own: co rem investigate, co rem deepen.
+          The other two stages: co rem investigate, co rem investigate all --deepen.
 Options:  --only STAGE          Run one stage: collect, abstract, translate or tag.
           --retry-wechat PAGE   Retry only this person's held WeChat messages now.
           Reopen authorized originals and check citations without advancing the nightly queue.
@@ -300,6 +297,13 @@ Usage:
                                                mail, sessions, files, older threads, attachments.
   co rem investigate KIND NAME --enrich       Then follow its leads: links, attachments, the web (the enrich
                                                step). The Investigate button in the reader runs this.
+  co rem investigate KIND NAME --insights     Then think it through: twenty questions, study five, add only what
+                                               is a new insight. After --enrich when both are given.
+  co rem investigate KIND NAME --deepen       One deepening round on the page as it is: follow its leads, then
+                                               add insights, recorded and paid from the deepening allowance.
+  co rem investigate all --deepen [--limit N]
+                                              The same round on the pages with much activity and little detail,
+                                               most useful first (default limits.depth_pages_per_slot, 3).
   co rem investigate KIND NAME --quick        The same as no option: write or append only.
   co rem investigate KIND NAME --rewrite      Rewrite the whole page from its material as a draft; the page
                                                itself does not change until you accept the draft.
@@ -332,6 +336,8 @@ Examples:
   co rem investigate
   co rem investigate person "Mara Ostrowski"
   co rem investigate org UNSW --enrich
+  co rem investigate person "Mara Ostrowski" --insights
+  co rem investigate all --deepen --limit 1
   co rem investigate project connectonion
   co rem investigate tag "AI Agent"
   co rem investigate people --limit 3
@@ -362,6 +368,10 @@ Options:
                  With PAGE: write or append only, no enrich (the default).
   --enrich       PAGE only: after writing or appending, run the enrich step on the result
                  (links, attachments, older threads, the web; never removes a line).
+  --insights     People, orgs or projects PAGE: after writing or appending (and --enrich), study
+                 questions about the page and add new insights; seven model turns
+  --deepen       People, orgs or projects PAGE, or all: leads, then insights; no writing or
+                 appending first. Used alone, or with --limit N after all
   --rewrite      People, orgs or projects PAGE: a whole-page rewrite, kept as a draft
                  for --accept-rewrite or --discard-rewrite
   --undo         PAGE only: restore the page from before its last investigation
@@ -400,6 +410,13 @@ still counts toward the weekly investigation budget. Scheduled investigations
 and updates reserve calls before starting; unused reservations are not returned
 to the daily cap.
 
+Deepening: --deepen has its own weekly allowance, 30 points of your Codex week by default
+(limits.depth_quota_points), and stops starting pages at 90% weekly usage or after 60 minutes
+(limits.depth_slot_minutes). limits.depth_workers (3) pages run at once. With all, a page rests for
+30 days after a round that changed nothing, or after two that added almost nothing; a page you name
+does not. The night runs one such round by itself. A large page took 35 to 97 minutes (2026-10-20).
+It prints one line per chosen page and per finished round, and why it stopped.
+
 Effects:  Reads message bodies and files. Calls the model configured in co rem config:
           one page-writing run, plus review and repairs as needed. Large inputs
           go into temporary files for the model to search, without a summary first.
@@ -415,128 +432,6 @@ Requires: co rem init.
 Output:   The updated pages, and one line per page: accepted, refused (and why), or skipped.
 
 Next:     co rem show PAGE
-Back:     co rem --help
-```
-
-## co rem enrich
-
-```
-co rem enrich — follow the leads a page has not followed — links, attachments, older threads — and add what they establish.
-
-Moved: `co rem enrich PAGE` runs `co rem investigate KIND NAME --enrich`, which first
-appends what is new and then runs this step. It says so in one line.
-
-Read one existing people, projects or orgs page, its cited originals and the
-reachable saved archive (up to ten years). Follow unread links, attachments and
-older threads; add what they establish and return followed, open and blocked
-leads. No live mailbox is searched; the agent may open links on the web.
-Automatic checks of citations, quotes and claims decide whether to save the page,
-as in co rem investigate. It never removes a line: a contradicted line is
-corrected in place with its old value kept, and the program puts back any cited
-line a draft dropped.
-
-Usage:    co rem enrich PAGE
-Example:  co rem enrich people/avery-lin.md
-          (the same as co rem investigate person "Avery Lin" --enrich)
-
-Inputs:   PAGE is a path from co rem list or co rem search, or a short stem, title
-          or email. Other notebook pages provide context.
-Output:   Whether the page changed, its size before and after, and the lead list.
-Effects:  Uses the configured model; only the selected page can change.
-
-Next:     co rem show people/avery-lin.md
-Back:     co rem --help
-```
-
-## co rem deepen
-
-```
-co rem deepen — research pages with useful activity but little detail, then add insights.
-
-For each selected person, project or organisation, gather more evidence with
-enrich, then study questions and add insights with muse. Each round reads open
-leads and questions from earlier rounds. Prefer pages with more activity, fewer
-quotes and sources, and fewer previous rounds. Recent activity counts more.
-
-Pause a page for 30 days after an unchanged round with no insights. Also pause it
-after two rounds that each add at most 1 in total across quotes, sources and
-insights, with a size change under 600 characters. Count from the last round.
-
-Selection details:
-  value = mail and WeChat message counts for people, session count for projects,
-          or the total mail count of an organisation's mapped people.
-  recent = 2 for activity within 30 days, otherwise 1.
-  thin = 1 / (1 + quotes/3 + sources/10).
-  priority = log2(2 + value) ** 2 * recent * thin / (1 + rounds).
-  Projects outside the source map use Sessions under Paths and Last seen.
-  Other missing activity counts as zero. Organisations use their people's newest
-  Last seen. Mapped organisations with no people, or only automated senders or
-  people with one-way mail, are excluded.
-
-Usage:    co rem deepen [PAGE...] [--pages N]
-Example:  co rem deepen --pages 1
-          co rem deepen projects/lantern-skills.md avery-lin
-
-Arguments:
-  PAGE...       Paths from co rem list or co rem search, or short stems, titles or emails.
-                Named pages start in order, skipping automatic selection and rest periods.
-                Time and budget limits still apply. limits.depth_workers (default 3)
-                controls how many pages run at once, including named pages.
-
-Options:
-  --pages N     Maximum automatically selected pages (default limits.depth_pages_per_slot: 3)
-
-Budget:   Deepening has its own weekly allowance: 30 points of your Codex week
-          by default (limits.depth_quota_points). Investigation has a separate
-          35-point target. Both stop starting new pages at 90% weekly usage.
-          A run is charged its own fresh tokens at the effort it ran at (about 1.66M a
-          point at medium, 140K at max, half that on the fast tier; measured on the
-          owner's nights of 16-17 Nov); the week's meter, which your own coding also
-          moves, only caps the charge, and counts a run alone when it reported no tokens.
-          If weekly usage cannot be measured, count the last seven days of runs.
-          Stop starting new pages after 60 minutes by default
-          (limits.depth_slot_minutes). This also applies to named pages.
-          Rounds already running finish.
-Output:   One line per chosen page: activity, recent-activity weight, quotes,
-          sources and round. JSON also shows priority and previous round counts.
-          Finished rounds show size, quote and source changes, insights, lost
-          quotes, outcomes and points used, in completion order. Also shows why
-          it stopped and how many pages remain. Saves history in .state/depth.json.
-Effects:  Reads selected pages and their sources. Uses the configured model for
-          enrich and muse, saves accepted page changes and records each round in
-          .state/depth.json and run logs.
-Takes:    Large-page rounds took 35–97 minutes (2026-10-20).
-Schedule: Scheduled sync runs this after a due daily round that is not partial.
-          Manual sync never deepens. The night's investigation writes or appends
-          pages with new material; this slot is where enrich runs at night, within
-          the weekly allowance above.
-
-Next:     co rem logs
-Back:     co rem --help
-```
-
-## co rem muse
-
-```
-co rem muse — study questions about one page and add new insights.
-
-Read one existing people, projects or orgs page, its cited originals, other
-notebook pages for context, and this page's latest completed enrich and muse
-reports. Use seven model turns: ask twenty questions and pick five, study one per
-turn, then look back. Edit only when there is a new insight. Automatic checks of
-citations, quotes and claims decide whether to save the page, as in co rem investigate.
-If a draft drops an existing quote or source ID, ask the model to restore it.
-After two failed repairs, restore the original line.
-
-Usage:    co rem muse PAGE
-Example:  co rem muse people/avery-lin.md
-
-Inputs:   PAGE is a path from co rem list or co rem search, or a short stem, title
-          or email. Reads saved originals and earlier open leads.
-Output:   Whether the page changed, its size before and after, insights and open questions.
-Effects:  Uses the configured model over seven turns; only the selected page can change.
-
-Next:     co rem show people/avery-lin.md
 Back:     co rem --help
 ```
 

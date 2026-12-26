@@ -830,6 +830,7 @@ const UI = {
     "Unanswered, it is not sent after {when}.": "到 {when} 还没有答复，就不发。",
     "Don't send": "不发", "They agreed": "对方同意了", "They did not agree": "对方不同意", "Not sent": "没有发出",
     "Policies changed": "策略变化", "Who may be told what": "谁可以知道什么",
+    "Learned from your answers. Your agents go by it now; tell yours to take a rule out if it is wrong.": "从你的回答里总结的规则。你的 agent 现在按它做；哪条不对，让你的 agent 删掉就行。",
     "Flows by itself:": "自动流动：", "Waits for you:": "等你决定：", "Waits for someone else:": "等别人同意：",
     "Services your content passes through": "内容会经过的服务", "keeps it {how}": "保留 {how}",
     "You wrote to them by {via}:": "你通过 {via} 写给对方：",
@@ -1479,7 +1480,7 @@ function setInterfaceLanguage(language, draw = render) {
 // 按钮…放到同一个位置»): beside the EN/中 toggle, one quiet line says how far the Chinese pages are and offers to
 // finish or stop them. Page bodies carry no translate button or "not translated yet" line.
 // The sleep curve (#3504): a run's stage in the owner's words, its level, and what it did.
-Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
+Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Learning your answers": "总结你的回答", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
   "Sound sleep": "熟睡", "Unlabelled": "未标注", "{n} min": "{n} 分钟",
   "stopped early": "提前停止", "changed {n} page": "改了 {n} 页", "changed {n} pages": "改了 {n} 页", "nothing came out": "没有产出",
   "Each mark is a run; deeper work sinks lower": "每个点是一次运行，越深的工作沉得越低",

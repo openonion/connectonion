@@ -20,7 +20,7 @@ from connectonion.cli.main import app
 
 runner = CliRunner()
 REM = get_command(app).commands["rem"]
-ROOT_COMMANDS = ["init", "map", "investigate", "deepen", "enrich", "muse", "catchup",
+ROOT_COMMANDS = ["init", "map", "investigate", "catchup",
                  "open", "list", "show", "search", "decisions", "edit", "delete", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
                  "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet", "devices"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "headlines", "privacy-migrate", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
@@ -28,6 +28,8 @@ ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "headlines", "pr
 OLD_NAMES = {"unfinished": "investigate", "people": "list people --aliases", "daily": "sync",
              "subscriptions": "sources", "subscribe": "sources add", "unsubscribe": "sources remove",
              "route": "config set", "usage": "logs --usage",
+             "deepen": "investigate all --deepen", "enrich": "investigate KIND NAME --enrich",
+             "muse": "investigate KIND NAME --insights",
              **{stage: f"catchup --only {stage}" for stage in NIGHT_STAGES}}
 
 
@@ -128,7 +130,8 @@ def test_help_never_runs_the_command(tmp_path, monkeypatch):
     assert not (tmp_path / ".state").exists()
 
 
-@pytest.mark.parametrize("old,new", sorted(OLD_NAMES.items()))
+# enrich and muse name the page they were given: tests/e2e/cli/test_rem_investigate_modes.py.
+@pytest.mark.parametrize("old,new", sorted((old, new) for old, new in OLD_NAMES.items() if old not in ("enrich", "muse")))
 def test_an_old_name_still_works_and_says_its_new_name(tmp_path, old, new):
     args = {"subscribe": ["codex"], "unsubscribe": ["codex"]}.get(old, [])
     result = runner.invoke(app, ["rem", "--root", str(tmp_path), old, *args])
@@ -147,7 +150,6 @@ def test_a_wrapper_sees_its_own_name_in_help(monkeypatch):
 def test_day_stage_groups_are_in_order_and_machinery_is_apart():
     text = help_of([])
     headings = ["Investigate — fill pages from originals",
-                "Deepen — follow leads, add insights",
                 "Run the night's work now", "Background machinery"]
     assert [text.index(heading) for heading in headings] == sorted(text.index(heading) for heading in headings)
     machinery = text.split("Background machinery\n")[1].split("Settings\n")[0]
@@ -158,11 +160,10 @@ def test_day_stage_groups_are_in_order_and_machinery_is_apart():
 
 def test_stage_verbs_are_real_commands_and_decisions_has_no_write():
     text = help_of([])
-    for heading, verb in [('Investigate —', 'investigate'), ('Deepen —', 'deepen'),
+    for heading, verb in [('Investigate —', 'investigate'),
                           ("Run the night's work now", 'catchup')]:
         section = text.split(heading, 1)[1].split('\n', 1)[1]
         assert re.match(rf'  {verb}\s{{2,}}', section)
-    assert 'think' not in next(line for line in text.splitlines() if line.startswith('Deepen —'))
     assert 'co rem decisions write' not in '\n'.join(pages().values())
     assert not getattr(REM.commands['decisions'], 'commands', {})
     assert 'alias' not in help_of(['catchup', '--only', 'abstract'])

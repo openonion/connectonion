@@ -37,14 +37,21 @@ co auth logout    # asks, then removes OPENONION_API_KEY; the keypair stays
 - Any other word (`co auth foo`) exits 2 and lists the valid ones. It used to
   fall through to sign-in.
 
-What `co auth google` does:
-- Requests the supported Gmail, Drive, Calendar and YouTube permissions by default
-- Opens browser for OAuth authorization
-- Saves credentials locally, in `~/.co/keys.env` (or the file `--env-file` selects)
-- Accepts `--scopes youtube.readonly` (or a comma-separated subset) for restricted consent
-- `--tasks` or `--meet` adds that one permission to the login you have, for `co gtasks` or `co meet`
-- Running again will switch to a different Google account
-- See [Google Integration](../integrations/google.md) for details
+### Google consent
+
+Run `co auth google` to open Google's official consent page directly. Choose
+access in the browser. No terminal selection is required. Google controls
+how permissions are grouped and may show an unverified-app warning.
+
+The CLI checks the permissions Google actually grants. Cancelling or granting
+only identity details leaves the current connection unchanged. A successful
+tool grant replaces the local Google login in the selected environment.
+
+Optionally narrow the request before opening the browser with
+`co auth google --scopes gmail.readonly,calendar.readonly`.
+See [Google Integration](../integrations/google.md) for all supported scopes.
+
+Use `co auth google --tasks` or `co auth google --meet` to add one permission to the saved login.
 
 ## Use Managed Models (co/ prefix)
 
