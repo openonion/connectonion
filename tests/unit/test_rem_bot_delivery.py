@@ -129,6 +129,32 @@ def test_failed_turn_does_not_publish_files(run):
         run(lambda folder: (folder / 'draft.txt').write_text('private'), failure=True)
 
 
+def test_a_message_the_engine_failed_on_stays_in_the_chat(tmp_path, monkeypatch):
+    root = tmp_path / 'rem'
+    root.mkdir()
+    bots.provision(root)
+    factory = host_agent_factory(tmp_path, tmp_path, model='codex')
+    storage = SessionStorage(tmp_path / 'sessions.jsonl')
+    storage.bot_root = root
+    routes = dict(rem_root=root, bot_storage=storage, bot_registry={}, trust_agent=Trust())
+    prompts = []
+
+    def say(text, exit_code=0):
+        monkeypatch.setattr(coding_agents, '_run_codex', lambda **kwargs: prompts.append(kwargs['prompt'])
+                            or json.dumps(dict(last_message='Ready', exit_code=exit_code)))
+        input_handler(factory, storage, text, 3600, {'session_id': 'bot-code'},
+                      requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
+
+    say('FIRST')
+    with pytest.raises(RuntimeError):
+        say('SECOND', exit_code=1)
+    view = bot_conversation(routes, 'bots/code')
+    assert view['failed'] and [m['text'] for m in view['messages']] == ['FIRST', 'Ready', 'SECOND']
+    say('THIRD')
+    assert [m['text'] for m in bot_conversation(routes, 'bots/code')['messages']] == [
+        'FIRST', 'Ready', 'SECOND', 'THIRD', 'Ready']
+
+
 def test_no_files_keeps_plain_reply(run):
     routes = run(lambda folder: None)
     view = bot_conversation(routes, 'bots/code')

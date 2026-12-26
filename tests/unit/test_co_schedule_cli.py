@@ -105,3 +105,13 @@ def test_next_run_for_a_weekly_entry_is_the_coming_monday():
     friday = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
     state = {"w": {"last_run": friday.isoformat()}}
     assert sched.next_run(entry, state, friday) == datetime(2026, 9, 28, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("name", ["report [weekly]", "a [/x] b"])
+def test_brackets_in_an_entry_name_stay(project, name):
+    """Rich reads [weekly] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    (project / "schedule.yaml").write_text(f'- name: "{name}"\n  every: 1h\n  run: x\n', encoding="utf-8")
+    sched.record_run(project, name, when=datetime.now(timezone.utc), status="failed", session_id=None, reason=name)
+    for args, times in ((["list"], 2), (["pause", name], 2), (["resume", name], 1), (["run", name], 1),
+                        (["run", "nope"], 1)):
+        assert co(*args).stdout.count(name) == times

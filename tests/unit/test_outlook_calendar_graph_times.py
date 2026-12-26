@@ -66,7 +66,8 @@ def test_listing_a_real_graph_event_shows_it(mock_httpx):
 
 
 @patch("connectonion.useful_tools.microsoft_calendar.httpx")
-def test_free_slots_read_real_graph_events(mock_httpx):
+def test_free_slots_read_real_graph_events(mock_httpx, local_zone):
+    local_zone("UTC")
     _graph_returns(mock_httpx, [_event(start="2026-09-28T10:00:00.0000000",
                                        end="2026-09-28T11:00:00.0000000")])
     with patch.dict(os.environ, ENV, clear=False):

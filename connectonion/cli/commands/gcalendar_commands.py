@@ -17,6 +17,7 @@ gcalendar_app = typer.Typer(
     no_args_is_help=False)
 
 TIME_HELP = "ISO time, e.g. 2026-10-01T10:00:00+10:00 or \"2026-10-01 10:00\"; no offset means UTC"
+END_HELP = TIME_HELP + ". Two dates make an all-day event that stops before the end date"
 EVENT_ID_HELP = "Exact event ID from co gcalendar list"
 ATTENDEES_HELP = "Comma-separated emails; Google emails each one an invitation"
 
@@ -66,7 +67,7 @@ def list_events(days: int = typer.Option(7, "--days", min=1, help="How many days
 
 @gcalendar_app.command("today", epilog="Example:  co gcalendar today")
 def today():
-    """Read today's events. Read-only."""
+    """Read today's events, by this computer's clock. Read-only."""
     _run("get_today_events")
 
 
@@ -83,9 +84,9 @@ def meetings(days: int = typer.Option(7, "--days", min=1, help="How many days ah
 
 
 @gcalendar_app.command("free", epilog="Example:  co gcalendar free 2026-10-01 --minutes 30")
-def free(date: str = typer.Argument(..., help="YYYY-MM-DD; business hours in UTC"),
+def free(date: str = typer.Argument(..., help="YYYY-MM-DD; business hours on this computer's clock"),
          minutes: int = typer.Option(60, "--minutes", min=1, max=480, help="Length of free time to find, in minutes")):
-    """Find primary-calendar free slots between 09:00 and 17:00 UTC. Read-only."""
+    """Find primary-calendar free slots between 09:00 and 17:00 local time. Read-only."""
     _run("find_free_slots", date, duration_minutes=minutes)
 
 
@@ -94,7 +95,7 @@ def free(date: str = typer.Argument(..., help="YYYY-MM-DD; business hours in UTC
     "2026-10-01T10:30:00+10:00 --attendees you@example.com --yes"))
 def create(title: str = typer.Argument(..., help="Event title"),
            start: str = typer.Argument(..., help=TIME_HELP),
-           end: str = typer.Argument(..., help=TIME_HELP),
+           end: str = typer.Argument(..., help=END_HELP),
            description: Optional[str] = typer.Option(None, "--description", help="Event description, plain text"),
            attendees: Optional[str] = typer.Option(None, "--attendees", help=ATTENDEES_HELP),
            location: Optional[str] = typer.Option(None, "--location", help="Location text shown on the event"),
@@ -114,7 +115,7 @@ def create(title: str = typer.Argument(..., help="Event title"),
     "2026-10-01T15:30:00+10:00 --attendees you@example.com --yes"))
 def meet(title: str = typer.Argument(..., help="Meeting title"),
          start: str = typer.Argument(..., help=TIME_HELP),
-         end: str = typer.Argument(..., help=TIME_HELP),
+         end: str = typer.Argument(..., help=END_HELP),
          attendees: str = typer.Option(..., "--attendees", help="Comma-separated emails"),
          description: Optional[str] = typer.Option(None, "--description", help="Event description, plain text"),
          yes: bool = typer.Option(False, "--yes", help="Create event and Meet conference; default previews")):
@@ -132,8 +133,8 @@ def meet(title: str = typer.Argument(..., help="Meeting title"),
     "--start 2026-10-01T11:00:00+10:00 --end 2026-10-01T11:30:00+10:00 --yes"))
 def update(event_id: str = typer.Argument(..., help=EVENT_ID_HELP),
            title: Optional[str] = typer.Option(None, "--title", help="New event title"),
-           start: Optional[str] = typer.Option(None, "--start", help="New start; " + TIME_HELP),
-           end: Optional[str] = typer.Option(None, "--end", help="New end; " + TIME_HELP),
+           start: Optional[str] = typer.Option(None, "--start", help="New start; without --end the event keeps its length. " + TIME_HELP),
+           end: Optional[str] = typer.Option(None, "--end", help="New end; " + END_HELP),
            description: Optional[str] = typer.Option(None, "--description", help="New description, plain text"),
            attendees: Optional[str] = typer.Option(None, "--attendees",
                                                    help="Comma-separated emails; replaces the attendee list, keeping replies of those still on it"),

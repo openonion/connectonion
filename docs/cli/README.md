@@ -857,6 +857,9 @@ Agents on your servers: co server ls
 co reset
 ```
 
+It acts on the identity the other commands use: `~/.co`, or the folder
+`AGENT_CONFIG_PATH` names. The warning prints that folder before you confirm.
+
 **What it does:**
 - Deletes your account data
 - Clears balance and usage history
