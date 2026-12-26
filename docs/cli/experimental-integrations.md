@@ -147,6 +147,52 @@ Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/o
 
 Set `GOOGLE_MAPS_API_KEY` (Places API (New) and Routes API enabled; requests bill to that key's project). `co maps place "1A Depot Close, Singapore"` finds places with address, location, rating and whether they are open now; `co maps route ORIGIN DESTINATION --mode drive|transit|walk|bicycle` gives travel time and distance, with traffic when driving (#2643).
 
+#### Live buses and when to leave
+
+`co maps` also says when the next bus comes and when to leave for an appointment (#4322).
+
+```bash
+co maps stops "Star Ferry" --provider kmb                      # stops with that name, their lines and IDs
+co maps departures C88E34E485B43EFB --provider kmb --line 1    # the next buses there
+co maps stops "Railway Square" --provider nsw
+co maps departures 200060 --provider nsw                       # Central Station, Sydney
+co maps route "UNSW" "Town Hall" --mode transit --provider nsw --arrive 15:00
+```
+
+| `--provider` | Where | Key | Terms |
+|---|---|---|---|
+| `kmb` | Hong Kong: KMB and Long Win buses | none | free to reuse, also commercially, with credit to DATA.GOV.HK and the bus companies |
+| `nsw` | New South Wales: buses, trains, metro, ferries, light rail | `TFNSW_API_KEY`, free | Creative Commons Attribution; 60,000 requests a day, 5 a second |
+| `google` | `route` only, many cities | `GOOGLE_MAPS_API_KEY` | billed to that key's project |
+
+For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://opendata.transport.nsw.gov.au), add an application that includes Trip Planner APIs, and save its key with `co env set TFNSW_API_KEY <key> --secret`.
+
+- **Live or scheduled:** every time says which it is. `live` is an estimate for a vehicle that is being tracked. `scheduled` is only the timetable. Google does not say whether its times are live, so they are all marked `scheduled`.
+- **When to leave:** `leave_at` counts the walk to the stop. With `--arrive` it is the latest departure that can still be caught and is in time. If there is none, the answer says so and gives the first arrival when leaving now.
+- **Whose 15:00:** `nsw` reads `--arrive 15:00` as Sydney time, wherever this computer is. `google` reads it in this computer's time zone. A time that has passed today means tomorrow. `2027-01-05T15:00+08:00` is never misread.
+- **The end of a line:** KMB also lists buses that end at the stop you ask about. `to` is then the stop itself.
+- **Not here yet:** where a bus is on the map, and other cities' live buses.
+
+[KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
+
+### planes
+
+Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
+
+```bash
+co planes overhead --lat 22.308 --lon 113.918   # the plane highest in the sky there, and its likely route
+co planes near --lat -33.87 --lon 151.21 --km 40 # every plane in the air around a place, closest first
+co planes overhead "Bondi Beach"                 # a place name, looked up with co maps
+```
+
+- **Where to look:** `look` is the compass direction and `angle_up` how high, from 0 at the horizon to 90 straight up. The angle counts height from sea level, so on high ground the plane stands a little lower than it says.
+- **Likely route:** a plane sends its flight number, not where it is going. The route is a lookup by that number. It is `null` when adsb.lol does not know it, or when the plane is nowhere near that route.
+- **An empty answer** means no volunteer's receiver heard a plane, not that none is there. Coverage is good around cities such as Sydney and Hong Kong and thin in others: it heard nothing around Shanghai when this was written.
+- **Parked planes** are left out and counted in `on_the_ground`.
+- **Limits and terms:** adsb.lol answers 500 requests a day for each internet address without a key. Each command uses one. A key from adsb.lol raises that: save it as `ADSBLOL_API_KEY`. Its data is free to reuse, also commercially, under the Open Database License, which asks you to credit adsb.lol.
+
+[adsb.lol API](https://www.adsb.lol/docs/open-data/api/), #4304.
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).
@@ -165,10 +211,42 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 
 - `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
-- `co reddit whoami`, `post SUBREDDIT TITLE --text BODY | --url LINK`: a Reddit "script" app's `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, plus `REDDIT_USERNAME` and `REDDIT_PASSWORD`.
-- `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile.
+- `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
+- `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
 
 Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
+
+#### Reddit setup and commands
+
+Under Reddit's [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy), you must request API access and get explicit approval. Commercial use requires Reddit's written approval.
+
+The experimental connector uses your approved script app and an account without 2FA. Save `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` and `REDDIT_PASSWORD` with `co env set NAME VALUE --secret`. Run `co reddit whoami` to check the account.
+
+```bash
+co reddit search "cli tools" --subreddit Python --sort top --time week --limit 5
+co reddit sub Python --sort new
+co reddit read t3_abc123 --comments 20 --depth 3
+co reddit user spez
+co reddit user spez --posts
+co reddit user spez --comments
+co reddit inbox
+co reddit subscriptions
+```
+
+Listings accept `--limit` and `--after CURSOR`. Use the previous response's `data.after` until it is null. For `read`, pass a post ID, a Reddit permalink or a redd.it link. The first JSON listing contains the post and the second contains its comment tree.
+
+These commands preview without contacting Reddit. Check the target, community rules and content before repeating a command with `--yes`.
+
+```bash
+co reddit post test "Hello" --text "First post"
+co reddit post test "Example" --url https://example.org
+co reddit comment t3_abc123 --text "Thanks for sharing"
+co reddit reply t1_def456 --input-file reply.txt
+co reddit subscribe Python
+co reddit unsubscribe Python
+```
+
+Post IDs can omit `t3_` and comment IDs can omit `t1_`. For either comment or reply, use `--text BODY`, `--input-file FILE` for UTF-8 text, or `--input-file -` for stdin.
 
 ## Developer tools
 
@@ -241,13 +319,199 @@ Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` 
 
 Open Anki on this computer with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on. No login. `decks`, `stats DECK`, `search "deck:Japanese is:due"`, `add DECK FRONT BACK [--tag TAG]`, `sync`. The note type defaults to `Basic`; a non-English Anki names it in its own language, so pass `--model`.
 
+### octoprint
+
+Sends a sliced file to a 3D printer through [OctoPrint](https://octoprint.org), prints it, and watches the job. Set `OCTOPRINT_URL`, such as `http://octopi.local`, and `OCTOPRINT_API_KEY`, a key you create under Application Keys in OctoPrint's user settings. OctoPrint is removing its old global key, so do not use that one.
+
+```bash
+co octoprint status                      # state, file, percent done, seconds left
+co octoprint upload bracket.gcode        # send the file; it does not print yet
+co octoprint print bracket.gcode         # preview: what will happen, and how to stop it
+co octoprint print bracket.gcode --yes   # print, and check that the job really started
+co octoprint pause                       # and resume
+co octoprint cancel --yes                # end the job for good
+```
+
+It takes sliced `.gcode` files made for your printer. A 3D model such as an `.stl` must be sliced first. `upload` keeps an existing file of the same name unless you pass `--yes`.
+
+OctoPrint can accept a command that the printer then does not follow. `print`, `pause`, `resume` and `cancel` wait up to 15 seconds for the printer to get there, and fail with the state it reports if it does not.
+
+`OCTOPRINT_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the key is not sent in the clear.
+
+Bambu Lab printers do not go through OctoPrint and are not covered.
+
+[OctoPrint REST API](https://docs.octoprint.org/en/main/api/).
+
 ### ticktick
 
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
-## Official CLI adapter
+## Your phone
+
+`co android` and `co iphone` take the same commands. Reading runs at once. `open`, `tap`, `type`, `swipe`, `back` and `home` preview until `--yes`. All but `home` then print the screen that came of them, so an agent sees what its tap did without a second command.
+
+```bash
+co android devices                                # real phones first, then simulators
+co android open com.android.settings --yes
+co android screen                                 # each item with a ref, such as @e10
+co android tap @e10 --yes                         # or the exact words: tap "Network & internet"
+co android type "拿铁" --into @e7 --enter --yes
+co android screenshot ./now.png                   # for what the text leaves out: photos, maps, games
+co android live                                   # the same screen in a window, for the person watching
+co android close                                  # let go of the phone
+```
+
+A ref is good until the screen changes, so use the ones in the latest output. With several phones connected, add `--device` and the name from `devices`.
+
+**A tap is real.** It can send a message, place an order or delete a photo, as the phone's owner, and `co` cannot take it back.
+
+[agent-device](https://github.com/callstack/agent-device), an open source tool by Callstack, does the reading and tapping. Install it with `npm install -g agent-device` (Node 22.12 or later). `co` passes it only its own `AGENT_DEVICE_` settings, not the keys saved in `co env`.
+
+### android
+
+1. On the phone, turn on USB debugging in Developer options, connect the cable and allow the computer.
+2. Install `adb`: `brew install --cask android-platform-tools`.
+3. For `live`, install [scrcpy](https://github.com/Genymobile/scrcpy): `brew install scrcpy`. Clicks and keys in its window reach the phone too.
+
+Android's own limits: an app can mark a screen as private, such as a bank's, and then the picture is black. Xiaomi phones need a second switch, "USB debugging (Security settings)", before a computer can tap.
+
+### iphone
+
+1. You need a Mac with Xcode. Pair the iPhone in Device Hub, or in Devices and Simulators before Xcode 27.
+2. On the iPhone, turn on Developer Mode in Settings > Privacy & Security.
+3. Give your Apple team ID: `co env set AGENT_DEVICE_IOS_TEAM_ID ABCDE12345`. It signs a small helper app that Apple's test system needs on the phone. The first `open` builds and installs it, which takes a few minutes, so keep the phone unlocked.
+
+On an iPhone, `screen` reads the app you opened with `co iphone open`, so start with that. When a tap leads into another app, open that one the same way.
+
+`live` opens Device Hub, part of Xcode 27, on iOS 27 or later. The iPhone shows which Mac is in control, and its owner can end it there. Apple's limits: apps cannot use the camera or microphone while Device Hub shows the phone, and a call stops the picture.
+
+### watch
+
+`co watch devices`, `co watch screenshot ./watch.png` and `co watch live`, for an Apple Watch paired with a Mac in Device Hub. `live` needs Xcode 27 and watchOS 27. Wake the watch first: asleep, it can take a while to answer. Apple gives no way to tap on a real watch from a command. In the live window, a person can.
+
+[Device Hub](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub).
+
+## Your own voice
+
+`co elevenlabs` and `co minimax` turn text into an mp3, in a voice from the service or in a copy of your own. Both are paid services.
+
+```bash
+co elevenlabs clone "My voice" --sample me.m4a          # preview
+co elevenlabs clone "My voice" --sample me.m4a --yes    # upload, prints voice_id
+co elevenlabs say <voice-id> --input-file script.txt --output voice.mp3 --yes
+```
+
+**Only copy a voice whose owner agreed.** That is your own voice, or a person who said yes to this use. ElevenLabs asks for the owner's [explicit and informed consent](https://elevenlabs.io/use-policy). MiniMax asks for [the right holder's authorization](https://platform.minimax.cn/protocol/user-agreement) (3.18). `clone --yes` uploads the recording to that service. ElevenLabs may ask the owner to verify the voice before use; the command says so when it does.
+
+**A recording opens by saying it is AI-made.** `say` adds one spoken sentence at the start: "以下声音由人工智能合成。" for Chinese text, "The following voice was generated by AI." for any other. `--label "your words"` changes the sentence and `--label none` leaves it out. The JSON result repeats it as `ai_label`. The sentence is part of the text, so it is charged with it.
+
+With or without the sentence, say that the voice is AI-made where you publish it. MiniMax's China terms require a clear label on anything published (1.7), and China's [labelling rules](https://www.news.cn/politics/20250314/a1b951d7fc3145deaa6c0f3410ef5aff/c.html) ask the person posting to declare it, for example with the platform's own AI-content switch. ElevenLabs also puts an [inaudible watermark](https://elevenlabs.io/docs/help-center/legal/audio-detector/what-is-watermarking-and-why-is-eleven-labs-using-it) in its audio, and forbids removing it.
+
+`say` writes a new file and never replaces one. If a request times out it may still have been charged, so look at your account before running it again.
+
+### elevenlabs
+
+Set `ELEVENLABS_API_KEY`. Copying a voice needs a [plan with Instant Voice Cloning](https://elevenlabs.io/pricing), Starter or above. One to two minutes of clear speech is enough, and `--sample` can be given more than once.
+
+`voices [--category cloned]`, `clone NAME --sample FILE [--clean]`, `say VOICE_ID --input-file script.txt --output voice.mp3 [--model eleven_v4]`.
+
+[Create a voice](https://elevenlabs.io/docs/api-reference/voices/ivc/create), [text to speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), [models](https://elevenlabs.io/docs/overview/models).
+
+### minimax
+
+MiniMax runs two platforms with separate accounts and keys. Set `MINIMAX_API_KEY`. For a key from [platform.minimax.cn](https://platform.minimax.cn/docs/api-reference/voice-cloning-clone), also run `co env set MINIMAX_REGION china`. That one asks for identity verification before copying a voice, and its terms (3.16) limit it to use inside mainland China. The default is [platform.minimax.io](https://platform.minimax.io/docs/api-reference/voice-cloning-clone).
+
+`voices [--kind system]`, `clone VOICE_ID --sample FILE [--clean]`, `say VOICE_ID --input-file script.txt --output voice.mp3 [--model speech-2.8-turbo]`. You choose the voice ID when you copy it. The recording is 10 seconds to 5 minutes, 20 MB at most, and one `say` reads fewer than 10,000 characters.
+
+MiniMax charges for the copy the first time `say` uses it, and deletes a copy that `say` has not used within 7 days. `voices` shows a copy only after that first use.
+
+[Text to speech](https://platform.minimax.io/docs/api-reference/speech-t2a-http), [prices](https://platform.minimax.io/docs/guides/pricing-paygo), [prices in China](https://platform.minimax.cn/docs/pricing/overview).
+
+## This computer
+
+### screen
+
+Pictures and video of your Mac's screen, or of one window, with macOS's own `screencapture`. macOS only for now. No login, nothing to install, and nothing is uploaded.
+
+```bash
+co screen windows                                        # what can be captured: id, app, title, size
+co screen shot --window Terminal --output term.png       # one window
+co screen shot                                           # the main display, as screen-<time>.png in this folder
+co screen record --window Terminal --output demo.mp4     # starts, and gives the terminal back
+co screen stop                                           # ends it, saves it, prints the path
+co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and wait for the file
+```
+
+- **Permission:** macOS asks a person once to allow Screen Recording for the app that runs `co`: System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen that app. Until then `co screen` stops and names this setting. Recent versions of macOS ask again from time to time.
+- **What it shows:** a screen can show passwords and private messages. `--window` keeps to one window. It takes an ID from `windows`, or words from the app or title when only one window matches.
+- **A window's video before macOS 26:** the system records the part of the screen where the window was at the start, so keep the window in front and do not move it. From macOS 26 it records the window itself. The command prints which one you get.
+- **Ending:** a recording always ends: at `--seconds`, at `--limit` (10 minutes unless you say otherwise, 2 hours at most) or on `co screen stop`. There is one recording at a time. Stopping one that already ended prints where it was saved.
+- **Files:** `.png` or `.jpg` for pictures, `.mp4` or `.mov` for video. A file that is already there is never replaced.
+- **Sound:** `--mic` records the microphone, which macOS asks about separately. The sound the Mac plays is not recorded. On macOS 15 the video can start a few seconds late with `--mic`, so wait a moment before you begin.
+- **Displays:** `--display 2` captures the second display.
+
+`co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
+
+## Servers in your home
+
+### hass
+
+Home Assistant puts the lights, air conditioning, sensors and locks of a home behind one local API. Set `HASS_URL`, such as `http://homeassistant.local:8123`, and `HASS_TOKEN`, a long-lived access token you create on your Home Assistant profile's Security page.
+
+```bash
+co hass states --domain light                  # every light: ID, on or off, name
+co hass state climate.bedroom                  # one device and its attributes
+co hass call light.turn_off light.study        # preview
+co hass call light.turn_off light.study --yes  # do it, then print the new state
+echo '{"temperature": 21}' | co hass call climate.set_temperature climate.bedroom --input-file - --yes
+```
+
+`states` keeps the ID, state and name of each device, because a whole home with every attribute is too long to read. `state` prints everything about one. `call` names one device and one service. `--input-file` takes the service's fields and refuses anything that would add a second device or a whole room. Home Assistant's Developer tools > Actions page lists each service and its fields.
+
+After a call, `changed` is false when Home Assistant accepted it but reported nothing new: the device was already that way, or it is slow to answer.
+
+**Locks, alarms and garage doors use the same `call`.** `co hass call lock.unlock lock.front_door --yes` opens a real door, so read the preview. The token can do whatever its Home Assistant user can.
+
+`HASS_URL` may use `http` only for an address inside your home network. Anything on the internet needs `https`, so the token is not sent in the clear.
+
+[Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
+
+## Robots
+
+### ros
+
+Any robot or simulator that runs [ROS 2](https://docs.ros.org). `co ros` uses the ROS 2 that is already there; nothing is added to the robot.
+
+```bash
+co ros topics                                       # what the robot tells, and what it listens to
+co ros read /odom --field pose.pose.position        # the next message, as JSON
+co ros look /camera/image_raw --output view.png     # the camera's next picture
+co ros actions                                      # what it can be asked to do, with an empty goal to fill in
+co ros goal /turtle1/rotate_absolute '{theta: 1.57}' --yes
+co ros drive /cmd_vel --seconds 2 --forward 0.2 --yes
+co ros stop
+```
+
+**Setup.** In a shell where `ros2` works, there is none. When ROS 2 lives somewhere else, `ROS_SHELL` is the command that reaches it:
+
+```bash
+co env set ROS_SHELL 'docker exec -i my_container /ros_entrypoint.sh'
+co env set ROS_SHELL 'ssh pi@robot.local source /opt/ros/jazzy/setup.bash &&'
+```
+
+A robot on another domain needs its number there too, such as `docker exec -i -e ROS_DOMAIN_ID=5 …`. `read` and `goal` need the robot's own message types, so load its workspace as well if it has one.
+
+**Moving.** `goal` and `drive` print a preview until `--yes`. The preview holds what the robot's own files say about the goal's fields, such as radians or metres, or how far the speed would take it. With `--yes` the robot moves only while the command runs. The command ends the goal, or sends zero speed, when it is interrupted, killed, or out of touch with the robot for 3 seconds. `goal` also cancels after `--limit` seconds (60 by default), and `drive` always has an end.
+
+**Stopping.** `co ros stop` needs no `--yes`. It cancels every goal and sends zero speed to every `cmd_vel` topic, on every robot this ROS 2 can see. The robot hears it after one to three seconds, because ROS 2 first has to find it. It is not an emergency stop.
+
+**Answers.** One JSON value on stdout. A list longer than 100 items is cut and says how long it was; `--full` prints it. `inf` and `nan` come as strings. `goal` exits with 1 when the goal was not reached. `co ros stop` exits with 1 when something did not confirm.
+
+`ros2` still does the rest: services, parameters, launch files and recordings.
+
+## Official CLI adapters
 
 
 ### dingtalk
@@ -255,6 +519,18 @@ Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Accou
 Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
 
 [dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+
+### wecom
+
+Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
+
+`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+
+[wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
+
+### zapier
+
+Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0.88.0 or later, and sign in with `zapier-sdk login`. `co zapier apps NAME`, `actions APP`, `show APP TYPE ACTION`, `connections APP`, `connect APP`, `run APP TYPE ACTION INPUTS --connection ID`. Unlike the other connectors, it adds one field to a listing: `actions` marks each action `reads` or `acts`. Each successful run uses a Zapier task. See [co zapier](zapier.md).
 
 ## Feedback
 
@@ -264,4 +540,4 @@ Report problems as a [GitHub issue](https://github.com/openonion/connectonion/is
 
 A failed request prints one line: the HTTP status, what that status usually means for your own account, the provider's own short reason when it sent one (with any credential it echoed replaced by `[redacted]`), and `Next: co <name> --help`, where the setup line is. The provider's full response body is never printed. A missing or malformed `--input-file` is one line too. Previews name the item a write would change under `target`.
 
-Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. A Reddit post Reddit refuses (it answers HTTP 200 with reasons in `json.errors`) is reported as an error, not printed as a success.
+Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. Reddit can refuse a post, comment or reply with HTTP 200. The CLI reports the reasons in `json.errors` as a failure.

@@ -2589,15 +2589,29 @@ pinned to that edge: it comes into view with the draft.
   rain, 20° / 12°*), where the strip of dates shows the high only. There are
   eight conditions (clear, partly cloudy, cloudy, fog, rain, showers, snow,
   storm); a day with no forecast shows nothing. The small line under the header
-  says where it is for and from whom: *Weather for Sydney from Open-Meteo, read
+  says where it is for and from whom: *Weather for Sydney from MET Norway, read
   Today · 06:10.* **The reader never asks for it**: the night's calendar step
-  (`weather.py`) reads the next seven days from
-  [Open-Meteo](https://open-meteo.com), which needs no key and no account, and
-  saves `.state/weather.json` (per date a condition word, high, low and chance
-  of rain, with `saved_at`, `read_at`, the place and the source). **What leaves
-  your computer, once a night**: the city's name to Open-Meteo's geocoding the
-  first time (its answer is kept), then that city's coordinates rounded to two
-  decimals to its forecast; never an address, a calendar entry or anything from
+  (`weather.py`) reads the next seven days from the provider you choose and saves
+  `.state/weather.json` (per date a condition word, high, low and rain, with
+  `saved_at`, `read_at`, the place and the source). Neither provider needs a key
+  or an account. Whether its terms fit your use is your decision:
+  - `met-norway` (default): [MET Norway](https://api.met.no/doc/TermsOfService),
+    free for any use, commercial too, with credit
+    ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). It gives a
+    chance of rain only in the Nordic countries; elsewhere the day says how much
+    is expected (*Showers, 4.2 mm of rain or snow*). Its forecast starts at the
+    present hour, so today's high and low are for what is left of today.
+  - `open-meteo`: [Open-Meteo](https://open-meteo.com/en/terms), whose free
+    service is for non-commercial use, under 10,000 calls a day (data CC BY 4.0).
+    It gives a chance of rain everywhere.
+
+  Switch with `co rem config set weather.provider open-meteo`. **What leaves
+  your computer, once a night**: the city's coordinates rounded to two decimals,
+  and with `open-meteo` also the city's name the first time (its answer is
+  kept). With `met-norway` the name is looked up in a list on your computer
+  ([GeoNames](https://www.geonames.org), CC BY 4.0: 34,006 places with more than
+  15,000 people); for a smaller place give its coordinates, `co rem config set
+  weather.place 31.2,121.4`. Never an address, a calendar entry or anything from
   the notebook. The city is `weather.place` (`co rem config set weather.place
   Sydney`); left empty it is the city of the notebook's timezone
   (`Australia/Sydney` → Sydney; a zone with no city, such as `UTC`, asks
@@ -2606,11 +2620,11 @@ pinned to that edge: it comes into view with the draft.
   Fahrenheit (the United States and a few others); there is no units setting.
   A read that fails never stops the night: the earlier forecast is kept and the
   line says when it failed, why, and when the forecast shown is from; a city
-  Open-Meteo does not know is said as *not found*; anything that is not the
+  the provider does not know is said as *not found*; anything that is not the
   provider's failure is a fault in REM, named with its exception and logged with
   its traceback in `co rem logs`. Only the owner's own reader carries the
-  forecast. Open-Meteo's free API is for non-commercial use and its data is
-  CC BY 4.0, which is why the page names it. Today's *Your day* does not show
+  forecast. Both providers ask for credit, which is why the page names the one
+  it used. Today's *Your day* does not show
   the weather yet.
   Events come from
   `.state/calendar.json`, which each background round writes once (scheduled

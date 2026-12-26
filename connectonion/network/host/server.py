@@ -1542,6 +1542,11 @@ def host(
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
+    # The owner's paired phones see and answer what running turns ask (phones.py).
+    from .phones import Phones
+    from .push import wake
+    route_handlers["phones"] = Phones(co_dir, registry, trust_agent, addr_data["address"],
+                                      agent_metadata.get("name") or "agent", push=partial(wake, addr_data))
     # Where files other agents send land (file_inbox.py, `co send`).
     from .file_inbox import files_dir
     route_handlers["files_dir"] = files_dir(co_dir)

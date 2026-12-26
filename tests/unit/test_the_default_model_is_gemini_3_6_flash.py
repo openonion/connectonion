@@ -1,9 +1,10 @@
-"""The product default is Gemini 4 Hydrogen everywhere it can be omitted.
+"""The product default is Gemini 3.6 Flash everywhere it can be omitted.
 
 The managed gateway, direct-Gemini client, Agent, llm_do, transcription, and
 `co ai` must agree. Explicit OpenAI and Gemini 3.8 selections stay untouched:
-3.8 is the selectable rollback model (the default before 2026-11-13), never an
-implicit fallback. 3.7, the default before that, must not come back either.
+3.8 is the selectable rollback model, never an implicit fallback. The earlier
+defaults, 4 Hydrogen (until 2026-12-25), 3.8 and 3.7, must not come back by a
+literal left behind.
 """
 
 import inspect
@@ -27,8 +28,8 @@ import pytest
 pytestmark = pytest.mark.usefixtures("own_project")
 
 
-MANAGED_DEFAULT = "co/gemini-4-hydrogen"
-DIRECT_DEFAULT = "gemini-4-hydrogen"
+MANAGED_DEFAULT = "co/gemini-3.6-flash"
+DIRECT_DEFAULT = "gemini-3.6-flash"
 ROLLBACK = "co/gemini-3.8-flash"
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,7 +38,7 @@ def _model_default(fn):
     return inspect.signature(fn).parameters["model"].default
 
 
-class TestOmittedModelSelectsGemini4Hydrogen:
+class TestOmittedModelSelectsGemini36Flash:
 
     def test_the_shared_constants(self):
         assert DEFAULT_MODEL == MANAGED_DEFAULT
@@ -91,16 +92,19 @@ class TestExplicitModelsStayExplicit:
         assert agent.llm.model == "gemini-3.8-flash"
 
     def test_default_and_rollback_are_advertised(self):
+        # The default is the one free model; the rollback needs a purchase.
+        from connectonion.core.usage import PAID_MANAGED_MODELS
+
         assert MANAGED_DEFAULT in FREE_MANAGED_MODELS
-        assert ROLLBACK in FREE_MANAGED_MODELS
+        assert ROLLBACK in PAID_MANAGED_MODELS
 
 
 class TestNoEarlierDefaultRemains:
     """Guard the supported source/docs surface without rewriting history."""
 
-    def test_no_source_literal_assigns_37_as_a_model_default(self):
+    def test_no_source_literal_assigns_an_earlier_default(self):
         assignment = re.compile(
-            r"model\s*(?::\s*str\s*)?=\s*['\"](?:co/)?gemini-3\.[78]-flash"
+            r"model\s*(?::\s*str\s*)?=\s*['\"](?:co/)?gemini-(?:3\.[78]-flash|4-hydrogen)"
         )
         offenders = []
         for path in (ROOT / "connectonion").rglob("*"):
@@ -120,12 +124,15 @@ class TestNoEarlierDefaultRemains:
             relative = path.relative_to(ROOT)
             if relative.parts[:2] in {("docs", "blog"), ("docs", "releases"), ("docs", "design-decisions")}:
                 continue
+            if relative == Path("docs/releases.md"):  # what earlier releases said
+                continue
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 lower = line.lower()
                 if (
-                    ("gemini-3.7-flash" in lower or "gemini-3.8-flash" in lower)
+                    any(name in lower for name in ("gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-hydrogen"))
                     and "default" in lower
                     and "rollback" not in lower
+                    and "default until" not in lower
                 ):
                     descriptions.append(f"{relative}:{number}: {line.strip()}")
         assert descriptions == []
@@ -136,7 +143,12 @@ class TestFreeModelsAreATipNotTheDefault:
     Free models are what `co status` suggests when the balance is 0."""
 
     def test_the_free_models_stay_selectable(self):
-        assert {"co/llama", "co/gemma"} <= set(FREE_MANAGED_MODELS)
+        # Since 2026-12-21 the backend requires a purchase for llama and gemma
+        # too; they stay advertised, on the paid list, and are never the default.
+        from connectonion.core.usage import PAID_MANAGED_MODELS
+
+        assert {"co/llama", "co/gemma"} <= set(PAID_MANAGED_MODELS)
+        assert MANAGED_DEFAULT not in {"co/llama", "co/gemma"}
 
     def test_active_docs_do_not_call_llama_the_default(self):
         found = []
