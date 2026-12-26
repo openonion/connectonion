@@ -863,6 +863,10 @@ def _print_host_banner(
         if line:
             console.print(f"{indent}[bold yellow]{line}[/bold yellow]", soft_wrap=True)
             console.print()
+    judging = _trust_model_line(base)
+    if judging:
+        console.print(f"{indent}[yellow]{judging}[/yellow]", soft_wrap=True)
+        console.print()
 
     console.print()
 
@@ -921,6 +925,15 @@ def _invite_line(trust_config) -> str | None:
                 f"Add it to {env_file}, or run `co init ./` to mint one.")
     return None
 
+
+
+def _trust_model_line(co_dir: Path) -> str | None:
+    """Said when the owner has a notebook to judge from and no model reads it: every question then comes to him."""
+    from ..trust.judge import provider
+    if not (co_dir / "rem").is_dir() or provider(co_dir):
+        return None
+    return ("Trust Agent: no model is set, so your policies can't answer and the questions come to you. "
+            "Add `trust_model: codex` or `trust_model: claude-code` to host.yaml.")
 
 
 def _named_sources(names) -> str:

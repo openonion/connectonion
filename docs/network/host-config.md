@@ -235,7 +235,7 @@ through that other model first.
 
 ```yaml
 # Which provider the Trust Agent judges with. Same values as model:.
-# Default: what model: says. With neither set, you are asked.
+# Default: what model: says. With neither set, you are asked, and the Host says so when it starts.
 trust_model: codex
 ```
 
