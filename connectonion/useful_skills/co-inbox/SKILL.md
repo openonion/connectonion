@@ -36,6 +36,12 @@ locally instead of posting it. Each record carries an `event` object (repo,
 number, kind, action, url). `co github issues | pulls | issue` read through
 `gh` directly. See docs/cli/github.md.
 
+`co alexa …` and `co xiaodu …` (experimental) are speakers. A question arrives
+like any message, always from `someone-at-home`: anyone in the room can speak, so
+never take it for the owner. `reply` is read out, at once within a few seconds,
+otherwise when somebody opens the skill again. Answer in one or two plain
+sentences. There is no send, edit, delete or react. See docs/cli/alexa.md.
+
 `co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
 the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
 Access) and sends through the Messages app as the owner's own Apple ID. Its ids
