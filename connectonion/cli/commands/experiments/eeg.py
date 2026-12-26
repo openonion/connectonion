@@ -20,7 +20,7 @@ from .api import ExperimentError, emit, group
 eeg_app = group(
     "eeg",
     "Brain-signal headbands: read a Muse or OpenBCI headband and compare it with your own baseline.",
-    "pip install 'connectonion[eeg]', and Bluetooth on. Not a medical device: a level is a number compared with your "
+    "pip install 'connectonion\\[eeg]', and Bluetooth on. Not a medical device: a level is a number compared with your "
     "own quiet minutes and says nothing about health, mood or ability. Everything stays on this computer: the baseline is "
     "kept as averages, and the signal itself only in a file you name with --output. For the wearer's own use",
     "read --board muse-2 --seconds 30",
