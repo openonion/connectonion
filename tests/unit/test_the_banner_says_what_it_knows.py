@@ -158,17 +158,3 @@ class TestAConfigFileThatIsNotThere:
         hint = self._flat(_port_taken_message(8000, tmp_path / ".co"))
 
         assert "Change `port:` in" in hint and "does not exist" not in hint
-
-
-class TestATrustAgentWithoutAModel:
-
-    @pytest.mark.parametrize("config, notebook, said", [
-        ("port: 8000\n", True, True), ("trust_model: codex\n", True, False), ("model: claude-code\n", True, False),
-        ("port: 8000\n", False, False)])
-    def test_it_is_said_when_policies_wait_for_one(self, capsys, tmp_path, config, notebook, said):
-        (tmp_path / "host.yaml").write_text(config, encoding="utf-8")
-        if notebook:
-            (tmp_path / "rem").mkdir()
-        _print_host_banner(port=8000, address=ADDRESS, relay_url=None, trust="careful", trust_config={}, co_dir=tmp_path)
-
-        assert ("trust_model: codex" in capsys.readouterr().out) is said

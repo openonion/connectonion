@@ -96,9 +96,9 @@ How it judges, in this order:
    Decisions closest to the question. It must quote the rule it goes by, and the
    quote is checked against those. The pages of whoever the question names are
    shown as background: other people's words may stand there, so a quote from
-   them is never a rule. The model is `trust_model:` in
-   [host.yaml](../network/host-config.md#trust-agent), else `model:`.
-3. **You.** Also when nothing you decided bears on it, no model is set, or the
+   them is never a rule. This step is off until you write
+   `trust_model:` in [host.yaml](../network/host-config.md#trust-agent).
+3. **You.** Also when nothing you decided bears on it, `trust_model:` isn't set, or the
    model fails or takes longer than 60 seconds. `co trust ask` says what went
    wrong, such as a provider that is not signed in.
 

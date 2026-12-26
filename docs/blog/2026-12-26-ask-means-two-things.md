@@ -12,6 +12,4 @@ The answer was right. A judge that can't work must never turn into a yes, so the
 
 The command now adds the first line of what the provider said, for example that its program was not found and where it looked. The record keeps the same line, with keys taken out.
 
-A Host with no model for the Trust Agent at all had the same silence. It says so when it starts now, with the line to add.
-
 When a system falls back to the safe answer, it should also say that it fell back, and why.
