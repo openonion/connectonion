@@ -137,6 +137,35 @@ Set `FIGMA_TOKEN` with file-content/comments/library read scopes as needed. `rea
 
 [Figma REST API](https://developers.figma.com/docs/rest-api/).
 
+### jianying
+
+Hand a video edit to JianYing (剪映), the editor by the makers of CapCut, on the computer where it is installed. The result is a draft with separate tracks that you can open and change by hand.
+
+Setup: a Mac or a 64-bit Windows PC, JianYing 11.9.1 or later from [jianying.com](https://www.jianying.com/), signed in, and Node.js 18.17 or later. The first command downloads JianYing's own connector with `npx`; `co` does not include it. It does not reach CapCut, which is a different app.
+
+```bash
+co jianying status                                                    # is JianYing here? does not open it
+co jianying edit "去掉停顿和口误，加中文字幕" --file talk.mp4            # preview
+co jianying edit "去掉停顿和口误，加中文字幕" --file talk.mp4 --yes      # start; prints taskId and projectId
+co jianying task <taskId> --wait 600                                  # wait for the end, or for a question
+co jianying edit "字幕大一点" --draft <projectId> --yes                 # change the same draft again
+co jianying export <projectId> --out final.mp4 --resolution 1080P --yes
+co jianying drafts 口播                                               # find a draft made earlier
+co jianying cancel <taskId> --yes
+```
+
+- **Who does the edit:** JianYing's own agent, from your words. Send what the user asked for and leave the method to it. It works in the app, so it goes on after the command returns.
+- **Cost:** edits use JianYing points (积分), and JianYing does not say how many beforehand. If it stops to confirm an amount, `task` shows it. What was used is listed on the points page in JianYing, and points already used are not returned after `cancel`. An export can need a membership when the draft uses paid material.
+- **Questions:** when `task` shows a question, or points to confirm, `co jianying tools respond_interaction` prints the inputs for the answer and `co jianying call respond_interaction '<json>' --yes` sends it. JianYing's rule is that `confirmed: true` means the user agreed to what it showed. The same `call` runs a `resumeAction` from any answer, for example after switching drafts.
+- **No answer:** `edit --yes` and `export --yes` print a request ID before they start. Repeat the same command with `--request-id` and JianYing continues that work instead of starting it twice.
+- **Drafts:** `--draft` changes the draft itself, and JianYing's connector has no command that copies one. To keep the old version, copy it in JianYing first.
+- **Files:** up to 10 for each request, sent as paths on this computer. Drafts that are only in JianYing's cloud have to be downloaded in the app first.
+- **What JianYing receives:** the request, the files it needs, and account and device details. It asks agents to tell the user this before the first task; the preview has its wording under `tell_the_user`. The connector also sends its own error and usage reports to ByteDance.
+- **Terms:** JianYing's user agreement gives a personal, non-commercial licence. Ask JianYing before you offer this to other people as a service.
+- **Same program each time:** JianYing's connector keeps its task list for each app it is started from. Run `task` from the same terminal or agent that ran `edit`.
+
+[JianYing for your agent](https://www.jianying.com/?page=mcp), [setup guide](https://jianying.com/jianying-pc-mcp.md) (Chinese).
+
 ### shopify
 
 Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/order read access. `products`, `orders`, with `--limit` and `--after` from `pageInfo.endCursor` when `hasNextPage` is true. Uses Admin GraphQL `2026-07`. Order history and protected customer data depend on the app's approved access; the query reads IDs and status, without customer fields. Token renewal is manual.
@@ -192,6 +221,45 @@ co planes overhead "Bondi Beach"                 # a place name, looked up with 
 - **Limits and terms:** adsb.lol answers 500 requests a day for each internet address without a key. Each command uses one. A key from adsb.lol raises that: save it as `ADSBLOL_API_KEY`. Its data is free to reuse, also commercially, under the Open Database License, which asks you to credit adsb.lol.
 
 [adsb.lol API](https://www.adsb.lol/docs/open-data/api/), #4304.
+
+### amap
+
+高德地图, for mainland China: places nearby, routes and weather (#4243).
+
+```bash
+co amap place 羽毛球馆 --near 望京SOHO --city 北京
+co amap place 电竞馆 --near 31.2304,121.4737 --radius 2000 -n 5
+co amap route 北京南站 首都机场T3航站楼 --mode transit
+co amap weather 北京朝阳区
+```
+
+**Key.** On [Amap's console](https://console.amap.com), verify your identity, make an application, and add a key whose service platform is **Web服务**. Then run `co env set AMAP_MAPS_API_KEY <value> --secret`. Amap's own MCP server reads the same name. Without identity verification Amap issues no key.
+
+**What Amap allows.** A verified individual gets 5,000 place searches, 5,000 weather calls and 150,000 basic calls (routes and addresses) a month, at 3 calls a second, [for personal study and research](https://lbs.amap.com/pages/terms/). Companies and commercial use need [a licence from Amap](https://lbs.amap.com/faq/advisory/authorization/43168) first. Its terms also forbid storing or caching what it returns and training models on it, so `co` keeps no copy. Past the allowance Amap [charges the account's balance](https://lbs.amap.com/pages/base_service_price) if it holds one; otherwise the command says the allowance is used up. A place name in `--near`, or at either end of a route, costs one extra place search; coordinates cost none, except on a transit route, where each costs one address call.
+
+**Output.** One JSON object, the same for `co amap` and `co baidumap`, built from the provider's answer rather than passed through:
+
+- `place`: each place has `name`, `address`, `district`, `city`, `distance_m`, `type`, `status`, `hours_today`, `hours`, `phone`, `rating`, `price_yuan`, `location` and `id`. A `null` is something the map does not say. Results come in the map's order, 20 a page (`--page`), so sort by `distance_m` for the nearest.
+- `route`: `distance_m`, `duration_min`, `toll_yuan`, `fare_yuan` and `taxi_yuan` for each option, plus `legs` for transit and `steps` with `--steps`. `--mode` is `drive`, `transit`, `walk` or `bicycle`.
+- `weather`: `now`, and `forecast` for the coming days.
+
+`near`, `from` and `to` repeat the place each name was taken to mean, so an agent can see when a common name landed in the wrong city. `--city` narrows it.
+
+**Coordinates** are GCJ-02 in both directions, the system that maps in mainland China use, a few hundred metres off GPS. Either order works, `39.99,116.48` or `116.48,39.99`. For a position read from a GPS device, add `--gps` and it is converted first.
+
+[Places](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch), [routes](https://lbs.amap.com/api/webservice/guide/api/newroute), [weather](https://lbs.amap.com/api/webservice/guide/api/weatherinfo). Report problems to aaron@openonion.ai.
+
+### baidumap
+
+百度地图, with the commands, options and output of [`co amap`](#amap), so either can stand in for the other.
+
+**Key.** On [Baidu's console](https://lbsyun.baidu.com/apiconsole/key), make an application of type **服务端** and give it an IP whitelist, because `co` does not send an SN signature. Then run `co env set BAIDU_MAPS_API_KEY <value> --secret`.
+
+**What Baidu allows.** An individual gets [100 place searches a day](https://lbs.baidu.com/solutions/privilege) and 5,000 address lookups and driving routes, at 3 calls a second, for non-commercial use. Commercial use needs [a licence, sold to companies only](https://lbsyun.baidu.com/cashier/auth). [Its terms](https://lbsyun.baidu.com/index.php?title=open/law) also forbid storing or caching map data. Names in `--near` and in a route use the address allowance, not the place one.
+
+Baidu's own coordinates are BD-09. Every request here asks for GCJ-02 instead, so a `location` from one command works in the other.
+
+[Places](https://lbs.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2Fuse), [transit](https://lbs.baidu.com/docs/webapi?title=directionlite%2Fguide%2Fwebservice-lwrouteplanapi%2Ftransit), [weather](https://lbs.baidu.com/docs/webapi?title=weatherinquiry%2Fweather%2Fbase). Report problems to aaron@openonion.ai.
 
 ### hostaway
 

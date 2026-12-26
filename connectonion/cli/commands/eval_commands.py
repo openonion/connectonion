@@ -23,6 +23,7 @@ from typing import Optional
 import yaml
 from pydantic import BaseModel
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 console = Console()
@@ -147,7 +148,7 @@ def handle_eval(name: Optional[str] = None, agent_file: Optional[str] = None):
     if name:
         eval_files = list(evals_dir.glob(f"{name}.yaml"))
         if not eval_files:
-            console.print(f"[red]Eval not found: {name}[/red]")
+            console.print(f"[red]Eval not found: {escape(name)}[/red]")
             return 1
     else:
         eval_files = list(evals_dir.glob("*.yaml"))
@@ -174,7 +175,7 @@ def handle_eval(name: Optional[str] = None, agent_file: Optional[str] = None):
         return 1
 
     eval_files = authored
-    _run_evals(eval_files, agent_file)
+    not_run = _run_evals(eval_files, agent_file)
 
     # Reload and show status
     if name:
@@ -182,12 +183,13 @@ def handle_eval(name: Optional[str] = None, agent_file: Optional[str] = None):
     else:
         eval_files = list(evals_dir.glob("*.yaml"))
 
-    return _show_eval_status(eval_files)
+    return _show_eval_status(eval_files, not_run)
 
 
-def _run_evals(eval_files: list, agent_override: Optional[str] = None):
-    """Run agents for each eval and capture output."""
+def _run_evals(eval_files: list, agent_override: Optional[str] = None) -> list:
+    """Run agents for each eval and capture output; return the evals that could not run."""
     cwd = os.getcwd()
+    not_run = []
     agents_cache = {}  # Cache agents by file path
 
     for eval_file in eval_files:
@@ -199,6 +201,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
         if not agent_file:
             console.print(f"[red]No agent specified for {eval_file.stem}[/red]")
             console.print("[dim]Add 'agent: agent.py' to the YAML or use --agent flag[/dim]")
+            not_run.append(eval_file)
             continue
 
         # A named agent file that is not there. This used to raise
@@ -207,6 +210,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
         # takes the other evals with it (#682).
         if not (Path(cwd) / agent_file).exists() and not Path(agent_file).exists():
             console.print(f"[red]Agent file not found for {eval_file.stem}: {agent_file}[/red]")
+            not_run.append(eval_file)
             continue
 
         # Load agent (cached)
@@ -218,6 +222,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
         turns = data.get('turns', [])
         if not turns:
             console.print(f"[yellow]No turns found in {eval_file.stem}[/yellow]")
+            not_run.append(eval_file)
             continue
 
         console.print(f"[cyan]Running:[/cyan] {eval_file.stem}")
@@ -233,7 +238,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
 
             # Show input (truncated)
             display_input = input_text[:60] + "..." if len(input_text) > 60 else input_text
-            console.print(f"  [dim]input:[/dim] {display_input}")
+            console.print(f"  [dim]input:[/dim] {escape(display_input)}")
 
             # Run agent and capture result
             result = agent.input(input_text)
@@ -278,11 +283,11 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
                 turn['pass'] = judge.passed
                 turn['analysis'] = judge.analysis
                 status = "[green]✓[/green]" if judge.passed else "[red]✗[/red]"
-                console.print(f"  {status} {judge.analysis[:60]}...")
+                console.print(f"  {status} {escape(judge.analysis[:60])}...")
             else:
                 # Show output (truncated)
                 display_output = result[:60] + "..." if len(result) > 60 else result
-                console.print(f"  [green]output:[/green] {display_output}")
+                console.print(f"  [green]output:[/green] {escape(display_output)}")
 
         if file_modified:
             # Update runs count and save
@@ -295,6 +300,7 @@ def _run_evals(eval_files: list, agent_override: Optional[str] = None):
         console.print()
 
     console.print()
+    return not_run
 
 
 def _judge_with_llm(expected: str, output: str, input_text: str) -> JudgeResult:
@@ -315,10 +321,12 @@ Does the output satisfy the expected criteria? Consider:
     return llm_do(prompt, output=JudgeResult)
 
 
-def _show_eval_status(eval_files: list) -> int:
+def _show_eval_status(eval_files: list, not_run: list) -> int:
     """Show pass/fail status for all evals, and return an exit code.
 
-    Non-zero if anything failed, or if nothing was actually checked. `co eval`
+    Non-zero if anything failed or could not run, or if nothing was actually
+    checked. An eval that could not run still has the result of an earlier run
+    in its file, and that is not this run's answer. `co eval`
     used to return None -- exit 0 -- after a run where eight evals could not
     run and none executed, which anything gating on it in CI reads as "evals
     passed" (#682).
@@ -336,6 +344,10 @@ def _show_eval_status(eval_files: list) -> int:
     for eval_file in sorted(eval_files):
         with open(eval_file, encoding="utf-8") as f:
             data = yaml.safe_load(f)
+
+        if eval_file in not_run:
+            table.add_row(eval_file.stem, "[red]✗ not run[/red]")
+            continue
 
         for turn in data.get('turns', []):
             expected = turn.get('expected', '')
@@ -362,8 +374,8 @@ def _show_eval_status(eval_files: list) -> int:
             table.add_row(
                 eval_file.stem,
                 status,
-                expected_display or "[dim]not set[/dim]",
-                output_display
+                escape(expected_display) or "[dim]not set[/dim]",
+                escape(output_display)
             )
 
     console.print(table)
@@ -372,13 +384,15 @@ def _show_eval_status(eval_files: list) -> int:
     # Summary
     if failed > 0:
         console.print(f"[bold red]✗ {failed} failed[/bold red], ", end="")
+    if not_run:
+        console.print(f"[bold red]✗ {len(not_run)} not run[/bold red], ", end="")
     if passed > 0:
         console.print(f"[bold green]✓ {passed} passed[/bold green], ", end="")
     if no_expected > 0:
         console.print(f"[dim]{no_expected} no expected[/dim]", end="")
     console.print()
 
-    if failed:
+    if failed or not_run:
         return 1
     if not passed:
         # Nothing was checked. Saying so is the point: a suite that judged
