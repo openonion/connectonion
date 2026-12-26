@@ -38,7 +38,7 @@ def test_search_the_whole_history_says_what_it_can_and_cannot_reach():
 
 
 def test_mark_a_contact_not_a_person():
-    assert lists(page("rem", "advanced"), "person")
+    assert lists(page("rem"), "person")
     person = page("rem", "person")
     assert "--not-person" in person and "--reset" in person and "WeChat" in person
 

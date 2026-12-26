@@ -210,7 +210,7 @@ async def handle_rem_http(scope, receive, send, routes):
         from ...rem.connections import connections
         await _reply(send, 200, json.dumps(await asyncio.to_thread(connections, root)), "application/json")
     elif scope["method"] == "GET" and scope["path"] == "/rem/models":
-        # Settings → Models (#3496 PR 2): the same document as `co rem models --json`, so the
+        # Settings → Models (#3496 PR 2): the same document as `co rem config models --json`, so the
         # sheet reads one shape and the CLI cannot drift from it. Asking every provider is a
         # few hundred milliseconds locally, so it is asked on demand, never during a page build.
         from ...rem.config import read_config

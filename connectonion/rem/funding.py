@@ -1,6 +1,6 @@
 """Who pays for a model (#3496 PR3).
 
-`co rem models` could say which provider a level runs on and whether it answers;
+`co rem config models` could say which provider a level runs on and whether it answers;
 it could not say whose money that model spends or how much of it is left. That is
 the question in front of every switch: a local Ollama model costs nothing, a
 `:cloud` one bills an Ollama plan, `co/` spends OpenOnion credits, and an

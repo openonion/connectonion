@@ -934,7 +934,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem start` | Print the source/model/schedule summary (a diff after changes), then proceed in a terminal. First approval runs a bounded sync and installs upkeep; after `stop`, resume without a batch. Use `co rem sync` for an update now. Noninteractive runs ask nothing; new consent needs `--yes`. |
 | `co rem start --yes` | Explicit noninteractive consent for start. |
 | `co rem stop` | Remove that notebook's background job; preserve pages and progress. |
-| `co rem models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
+| `co rem config models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
 | `co rem catchup --only collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
@@ -1720,7 +1720,7 @@ mapping, which used to be reachable only through `co rem config set`: a runner
 row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
 ("Runs its own model catalogue; a local model cannot run here.") — then one row
 per level showing `provider · model at effort` and a picker built from
-`GET /rem/models` (the same document as `co rem models --json`, asked when
+`GET /rem/models` (the same document as `co rem config models --json`, asked when
 Advanced opens, never during a page build). A stage can be given its own model
 (`route.<stage>`) from the row it belongs to, and the row then says
 "translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
@@ -3076,7 +3076,7 @@ co rem configuration.
 
 ### Which providers REM can reach
 
-`co rem models` asks every provider once — Ollama's `/api/tags`, `/models` for
+`co rem config models` asks every provider once — Ollama's `/api/tags`, `/models` for
 the OpenAI-compatible ones — and prints the endpoint each answers on, the models
 it holds, and, for one that does not answer, the single command that connects
 it:
@@ -3092,7 +3092,7 @@ Provider         endpoint
 
 Every row also says **whose money it spends**, because that is the question in
 front of a switch. `ollama` runs on this Mac — except a model named `:cloud`,
-which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem models
+which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem config models
 --json` carries the balance when it can be read; every other provider bills the
 key you gave it. OpenAI, Anthropic, Google, Groq, OpenRouter, xAI and Mistral
 publish no remaining balance for a project key, so the row names the key and does
