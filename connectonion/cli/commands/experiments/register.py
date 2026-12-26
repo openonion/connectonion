@@ -17,6 +17,7 @@ from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .minecraft import minecraft_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
@@ -46,6 +47,7 @@ APPS = {
     "watch": watch_app,
     "screen": screen_app,
     "hass": hass_app,
+    "minecraft": minecraft_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
