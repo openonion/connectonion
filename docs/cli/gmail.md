@@ -245,8 +245,8 @@ Search results use the same full-ID and `--listing` rules as the inbox.
 
 ### `co gmail contact` — Google contacts (experimental)
 
-Experimental: not yet tested against a real Google account. Please report
-problems as a [GitHub issue](https://github.com/openonion/connectonion/issues).
+Experimental. For problems, write to aaron@openonion.ai or open a
+[GitHub issue](https://github.com/openonion/connectonion/issues).
 The same three verbs as `co outlook contact`:
 
 ```bash

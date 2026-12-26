@@ -1,6 +1,6 @@
 # co github — GitHub activity as a read-only inbox
 
-> **Experimental.** Not yet tested against a real account; report problems at
+> **Experimental.** For problems, write to aaron@openonion.ai or open
 > https://github.com/openonion/connectonion/issues. Nothing in `co github`
 > writes to GitHub.
 
