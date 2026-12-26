@@ -163,7 +163,8 @@ account owns a Drive file with the same name, size and md5; `shared_copy` when
 the same bytes are only in somebody else's file, which disappears if they
 delete it, so it is not a backup; `differs` when a file of that name has other
 bytes; `missing` otherwise. It reads only, and exits 0 only when every file is
-`on_drive`.
+`on_drive`. Nobody owns a file in a shared drive, so one counts as `on_drive`
+only when `--in` names the shared drive folder it is in.
 
 ```bash
 co gdrive verify ~/video-work/*.mp4 --json
