@@ -102,6 +102,17 @@ def test_no_balance_opens_chrome_and_says_why(machine, capsys):
     assert engine.price_line() not in said, "nothing was charged, so no price"
 
 
+def test_without_a_balance_no_download_is_announced_as_under_way(machine, capsys):
+    """This line comes back on every open until the WTF Browser can start once."""
+    machine.ready, machine.opened = "system", CHROME
+    for _ in range(2):
+        machine.open_now = None
+        browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
+        said = capsys.readouterr().err
+        assert "one-time download" not in said
+        assert "Checking whether the WTF Browser can start" in said
+
+
 def test_no_account_neither_installs_nor_prepares(machine, monkeypatch):
     monkeypatch.delenv("OPENONION_API_KEY")
     monkeypatch.setattr(browser_commands, "_ensure_paid_client", lambda: pytest.fail("installed"))
