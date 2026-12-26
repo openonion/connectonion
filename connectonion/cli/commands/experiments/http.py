@@ -76,7 +76,9 @@ def _load(name: str, form: str) -> _Key:
         raise ExperimentError(f"{name} holds a line break or is under 4 characters. Next: co env set {name} <value> --secret")
     for part in filter(None, (value, password)):
         in_json = json.dumps(part)[1:-1]
-        found |= {part, quote(part, safe=""), quote(part), quote_plus(part), html.escape(part), in_json,
+        in_url = quote(part, safe="")
+        found |= {part, in_url, re.sub("%..", lambda one: one[0].lower(), in_url), quote(part), quote_plus(part),
+                  html.escape(part), in_json,
                   in_json.replace("/", "\\/"), in_json.replace("&", "\\u0026"),  # PHP and Go write JSON this way
                   *(base64.b64encode(raw.encode()).decode().rstrip("=") for raw in (part, part + ":"))}
     return _Key(name, form, value, tuple(sorted(found, key=len, reverse=True)))
@@ -104,8 +106,8 @@ def _headers(given: List[str]) -> dict:
     headers = {}
     for one in given:
         match = re.fullmatch(r"([A-Za-z0-9_-]+): *([ -~]+)", one)
-        if not match or match[1].lower() in ("authorization", "cookie"):
-            raise ExperimentError('--header takes "Name: value", never a key. Next: co http allow <KEY_NAME> <host>')
+        if not match or match[1].lower() in ("authorization", "cookie", "host"):  # Host can lead a key to another site
+            raise ExperimentError('--header takes "Name: value", never a key or a host. Next: co http allow <KEY_NAME> <host>')
         headers[match[1]] = match[2]
     return headers
 
@@ -155,7 +157,10 @@ def _refusal(response, said: str, host: str, sent: _Key, moved) -> ExperimentErr
 
 def _answer(response, host: str, sent: _Key, moved) -> dict:
     raw = _read(response, sent)
-    text = raw.decode(response.encoding, "replace")
+    try:
+        text = raw.decode(response.encoding, "replace")
+    except LookupError:  # a made-up charset
+        text = raw.decode("utf-8", "replace")
     if not response.is_success:
         raise _refusal(response, " ".join(text[:2000].split())[:1000], host, sent, moved)
     kind = response.headers.get("content-type", "").partition(";")[0].strip()
@@ -169,7 +174,7 @@ def _answer(response, host: str, sent: _Key, moved) -> dict:
         return {**answer, "saved": str(path), "bytes": len(raw), **({"begins": text[:500]} if readable else {})}
     try:
         return {**answer, "body": json.loads(text)}
-    except ValueError:
+    except (ValueError, RecursionError):
         return {**answer, "body": text}
 
 
@@ -186,7 +191,8 @@ def _call(method: str, address: str, given: List[str], body=None) -> None:
         warning = "" if method == "GET" else "The write may still have been done, so look before you repeat it. "
         said = f"No complete answer from {_origin(url)}: {type(error).__name__} {error}\n{warning}Next: check the address"
         raise ExperimentError(sent.hide(said)) from None
-    print(sent.hide(json.dumps(answer, ensure_ascii=False)))
+    said = json.dumps(answer, ensure_ascii=False).encode("utf-8", "replace").decode()  # half an emoji cannot be printed
+    print(sent.hide(said))
 
 
 @http_app.command("allow", epilog="Example: co http allow ACME_API_KEY api.acme.com --as bearer")

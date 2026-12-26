@@ -27,7 +27,7 @@ The API's documentation says which form it takes:
 | `header:X-API-Key` | a header with that name |
 | `query:api_key` | `?api_key=<key>` at the end of the address |
 
-`--header "Notion-Version: 2022-06-28"` adds any other header, and can be repeated. It refuses `Authorization` and `Cookie`.
+`--header "Notion-Version: 2022-06-28"` adds any other header, and can be repeated. It refuses `Authorization`, `Cookie` and `Host`.
 
 ## One key, one host
 

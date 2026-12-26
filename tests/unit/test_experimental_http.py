@@ -23,7 +23,8 @@ OTHER = "https://files.other.test"
 
 def written(key):
     """The ways in which a server may write a key back."""
-    return [key, quote(key, safe=""), quote_plus(key), html.escape(key), json.dumps(key)[1:-1],
+    lower = key.replace("/", "%2f").replace('"', "%22").replace("&", "%26").replace("+", "%2b")
+    return [key, lower, quote(key, safe=""), quote_plus(key), html.escape(key), json.dumps(key)[1:-1],
             json.dumps(key)[1:-1].replace("/", "\\/"), base64.b64encode(key.encode()).decode().rstrip("="),
             base64.b64encode(f"{key}:".encode()).decode().rstrip("=")]
 
@@ -218,7 +219,16 @@ def test_what_the_answer_is_counts_and_not_what_it_claims_to_be(web):
     assert [run("get", address)["body"] for address in web.answers] == ["<p>Log in</p>", {"ok": True}, "café"]
 
 
-@pytest.mark.parametrize("header", ["Authorization: Bearer x", "cookie: a=b", "X-Team", "X-Team: 7\r\nHost: b"])
+@pytest.mark.parametrize("header", ["Authorization: Bearer x", "cookie: a=b", "Host: files.other.test", "X-Team", "X-Team: 7\r\nHost: b"])
 def test_a_header_that_holds_a_key_or_is_broken_is_refused_before_anything_is_sent(web, header):
     assert "co http allow" in failure("get", f"{HOST}/orders", "--header", header)
     assert not web.seen
+
+
+def test_a_strange_answer_is_shown_and_not_a_crash(web):
+    run("allow", "ACME_API_KEY", "api.acme.test")
+    web.answers = {
+        f"{HOST}/charset": httpx.Response(200, content=b"fine", headers={"content-type": "text/plain; charset=hex"}),
+        f"{HOST}/nested": httpx.Response(200, text="[" * 15000),
+        f"{HOST}/half": httpx.Response(200, text='{"name": "\\ud83d"}')}
+    assert [run("get", address)["body"] for address in web.answers] == ["fine", "[" * 15000, {"name": "?"}]
