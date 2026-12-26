@@ -10,7 +10,7 @@ So a pull request now runs the tests that belong to the files it changes. We fir
 
 We replayed the rule over 74 of those failures. In 64 it picks every test file that had failed. The other ten had nothing to do with their pull request: six were one handoff test that broke for everybody on the same two days.
 
-We tried it on two small changes. A line in the Google Drive command started 14 jobs, a line in REM started 8, and both answered in under 4 minutes. Most of that wait was one test file, which checks that every tip `co` prints names a real command. It has 2,723 cases, and each one built the whole command tree again to look up a single name. It now builds the tree once, and the file went from 172 seconds to 15.
+We tried it on two small changes. A line in the Google Drive command started 14 jobs, a line in REM started 8, and both answered in under 4 minutes. The longest job in the first was one test file, which checks that every tip `co` prints names a real command. It has 2,723 cases, and each one built the whole command tree again to look up a single name. It now builds the tree once, and the file went from about ten minutes of machine time to 15 seconds.
 
 The full suite still runs on `main` after every merge, on all three Pythons and all three systems, and a release still refuses a commit without it. A mistake the short run lets through is found one merge later, before anything ships.
 
