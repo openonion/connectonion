@@ -282,7 +282,7 @@ def hosted(name: str, suffix: str) -> str:
 
 
 def at_home(host: str) -> bool:
-    """Whether a host name or address is this computer or a home network, going by how it is written."""
+    """Whether an address is inside a home network, where an unencrypted connection stays."""
     import ipaddress
 
     try:
