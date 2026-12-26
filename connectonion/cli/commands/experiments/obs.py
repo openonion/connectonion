@@ -48,6 +48,7 @@ class Refused(ExperimentError):
 
 
 def _digest(text: str) -> str:
+    """The hash OBS's sign-in is built on. OBS fixes it: another algorithm is refused. Nothing hashed here is stored."""
     return base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
 
 

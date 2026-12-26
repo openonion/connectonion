@@ -3,7 +3,6 @@ codes that OBS 30.0.2 gave when it was asked the same things.
 """
 
 import base64
-import hashlib
 import json
 import threading
 from types import SimpleNamespace
@@ -19,12 +18,11 @@ from connectonion.cli.main import app
 from connectonion.useful_plugins.image_result_formatter import _is_base64_image
 
 runner = CliRunner()
-PASSWORD = "fake-secret"
+# The password, salt and challenge of the example in OBS's protocol guide, and the one answer OBS takes for them.
+PASSWORD = "supersecretpassword"
+ASKED = {"salt": "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "challenge": "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="}
+ANSWER = "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 2_000_000 + b"IEND\xaeB`\x82"  # over the 1 MiB a WebSocket client accepts by default
-
-
-def digest(text):
-    return base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
 
 
 class FakeOBS:
@@ -36,9 +34,9 @@ class FakeOBS:
         self.pending, self.asked, self.not_ready = {}, [], False
 
     def talk(self, connection):
-        connection.send(json.dumps({"op": 0, "d": {"rpcVersion": 1, "authentication": {"challenge": "c", "salt": "s"}}}))
+        connection.send(json.dumps({"op": 0, "d": {"rpcVersion": 1, "authentication": ASKED}}))
         said = json.loads(connection.recv())["d"]
-        if said.get("authentication") != digest(digest(PASSWORD + "s") + "c"):
+        if said.get("authentication") != ANSWER:
             return connection.close(4009, "Authentication failed.")
         connection.send(json.dumps({"op": 2, "d": {"negotiatedRpcVersion": 1}}))
         for message in connection:
