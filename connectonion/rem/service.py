@@ -1831,10 +1831,16 @@ def _safe_read_error(name: str, error: str, *, code: str = "", next_command: str
 
 
 def _collection_failure(name: str, error: Exception) -> dict:
-    """Only structured recovery or the exception class may reach the notebook."""
+    """Only structured recovery, an HTTP status or the exception class may reach the notebook."""
+    from .mail import error_status
+    status = error_status(error)
+    # `provider_unavailable` with a status is the mail server's own answer (Graph 429, 500),
+    # not the sign-in service failing: `co status` has nothing to say about it (#2876).
     if isinstance(error, ProviderCredentialError) and error.code in CREDENTIAL_FAILURES:
-        return _credential_failure(name, error.code, scoped=True)
-    return {"source": name, "error": f"{name.title()} read failed: {type(error).__name__}"}
+        if error.code != "provider_unavailable" or error.status is None:
+            return _credential_failure(name, error.code, scoped=True)
+    detail = f"HTTP {status} {_http_reason(status)}" if status is not None else type(error).__name__
+    return {"source": name, "error": f"{name.title()} read failed: {detail}"}
 
 
 def _record_source_read(root: Path, name: str, error: str = "", *, dropped_missing: int = 0, failure: dict | None = None) -> None:
