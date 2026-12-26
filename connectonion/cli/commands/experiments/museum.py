@@ -82,6 +82,16 @@ def _artwork(number: int) -> dict:
     }
 
 
+def _listed(number: int) -> Optional[dict]:
+    """A search result, or None when the search still lists an object that the collection no longer has."""
+    try:
+        return _artwork(number)
+    except ExperimentError as error:
+        if error.status != 404:
+            raise
+        return None
+
+
 def _object(identifier: str) -> dict:
     code = identifier.removeprefix("3d_package:").lower()
     if code.isdecimal():
@@ -119,7 +129,7 @@ def search(
         objects += found[:limit]
     if source != "smithsonian" and not models:
         found = _ask("The Met", f"{MET}/v1.1/search", hasImages="true", q=words, limit=limit)
-        objects += [_artwork(number) for number in found["objectIDs"] or []]  # null when nothing matches
+        objects += [one for one in map(_listed, found["objectIDs"] or []) if one]  # null when nothing matches
         more = more or found["total"] > limit
     for one in objects:
         one["formats"] = sorted({file["format"] for file in one.pop("files")}, reverse=True)

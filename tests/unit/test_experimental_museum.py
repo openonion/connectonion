@@ -123,6 +123,11 @@ def test_a_painting_without_an_open_picture_says_so_in_the_search(museums):
     assert answer["more"] is True
 
 
+def test_a_result_the_met_no_longer_has_does_not_spoil_the_search(museums):
+    del museums.paintings["480725"]
+    assert [one["maker"] for one in museum("search", "sunflowers", "--from", "met")["objects"]] == ["Vincent van Gogh"]
+
+
 def test_nothing_found_is_an_empty_list(museums):
     assert museum("search", "zzzz") == {"objects": [], "more": False}
 
