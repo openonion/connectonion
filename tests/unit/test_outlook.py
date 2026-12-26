@@ -617,6 +617,29 @@ class TestOutlookRetriesOnlyWhatIsSafeToRepeat:
 
         assert mock_httpx.request.call_count == 2
 
+    @patch('connectonion.useful_tools.outlook.time.sleep')
+    @patch('connectonion.useful_tools.outlook.httpx')
+    def test_a_slow_send_is_waited_for_on_every_try(self, mock_httpx, _sleep):
+        """httpx gives up after 5 s, and the mail it gave up on may still go out."""
+        import httpx
+        self._responses(mock_httpx, 429, 202)
+        with patch.dict(os.environ, self.ENV, clear=False):
+            from connectonion.useful_tools.outlook import Outlook
+            Outlook().send(to="r@example.com", subject="s", body="b")
+
+        waits = [httpx.Timeout(call.kwargs["timeout"]) for call in mock_httpx.request.call_args_list]
+        assert [wait.read for wait in waits] == [60, 60]
+        assert waits[0].connect <= 15  # a listener with no network must not hang
+
+    @patch('connectonion.useful_tools.outlook.httpx')
+    def test_a_caller_can_ask_for_its_own_timeout(self, mock_httpx):
+        self._responses(mock_httpx, 200)
+        with patch.dict(os.environ, self.ENV, clear=False):
+            from connectonion.useful_tools.outlook import Outlook
+            Outlook()._request("GET", "/me/messages", timeout=120)
+
+        assert mock_httpx.request.call_args.kwargs["timeout"] == 120
+
 
 class TestOutlookSendOperations:
     """Test Outlook send operations with mocked API."""

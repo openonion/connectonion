@@ -230,6 +230,22 @@ class TestMicrosoftCalendarCreateOperations:
             assert "New Meeting" in result
 
     @patch('connectonion.useful_tools.microsoft_calendar.httpx')
+    def test_a_slow_create_is_waited_for(self, mock_httpx):
+        """httpx gives up after 5 s, and the event it gave up on may still be created."""
+        import httpx
+        mock_httpx.request.return_value = MagicMock(status_code=201)
+
+        with patch.dict(os.environ, {
+            "MICROSOFT_SCOPES": "Calendars.ReadWrite",
+            "MICROSOFT_ACCESS_TOKEN": "test-token",
+            "MICROSOFT_TOKEN_EXPIRES_AT": "2099-12-31T23:59:59Z"
+        }, clear=False):
+            from connectonion.useful_tools.microsoft_calendar import MicrosoftCalendar
+            MicrosoftCalendar().create_event("New Meeting", "2024-01-15 14:00", "2024-01-15 15:00")
+
+        assert httpx.Timeout(mock_httpx.request.call_args.kwargs["timeout"]).read == 60
+
+    @patch('connectonion.useful_tools.microsoft_calendar.httpx')
     def test_create_teams_meeting(self, mock_httpx):
         """Test creating a Teams meeting."""
         mock_response = MagicMock()
