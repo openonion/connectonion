@@ -36,8 +36,7 @@ Start the hosted agent (`python agent.py` when it calls `host(...)`, or
 |---|---|
 | `name` | How the entry is shown and addressed (`co schedule run <name>`). Defaults to the `run` or `exec` text. Must be unique. |
 | `run` | A prompt. It runs as an agent turn through the same path as a message sent to the agent, and lands in `.co/session_results.jsonl` like any other session. |
-| `exec` | A shell command, run in the project directory. Recorded by exit code, with the end of stderr kept on failure. Use it for deterministic work: a model's "I ran the script" is not evidence the script ran (#709). Limited to 10 minutes unless `timeout` says otherwise; on timeout the command and everything it started are killed and the run is recorded `failed`. |
-| `timeout` | How long an `exec` command may run, e.g. `45m` or `2h`. Defaults to `10m`. Not allowed with `run`. |
+| `exec` | A shell command, run in the project directory. Recorded by exit code, with the end of stderr kept on failure. Use it for deterministic work: a model's "I ran the script" is not evidence the script ran (#709). Limited to 10 minutes; on timeout the command and everything it started are killed and the run is recorded `failed`. |
 | `every` | An interval: `30s`, `15m`, `2h`, `1d`. Must be greater than zero. |
 | `at` | A time: `"09:00"` (daily) or `"Mon 09:00"` (weekly). |
 | `tz` | IANA timezone for `at`, e.g. `Australia/Sydney`. Defaults to UTC. |
@@ -54,9 +53,8 @@ Each entry needs exactly one of `run` or `exec`, and one of `every` or `at`.
   skipped, and the log says so. An entry that overruns every time is
   configured with the wrong interval.
 - **Catch-up, once.** A run missed while the agent was down fires on the next
-  tick, once, however many were missed. A new `at` entry does not back-fill:
-  added at 12:31 with `at: "08:59"`, it first runs tomorrow at 08:59. To run
-  it today as well, use `co schedule run <name>`.
+  tick, once, however many were missed. A new `at` entry does not back-fill
+  earlier occurrences from before it existed.
 - **One scheduler per cluster.** Under `--workers N`, one worker claims each
   tick, so an entry is not started N times.
 - **Edits apply live.** The file is re-read every tick. An entry the agent
@@ -87,7 +85,7 @@ running, paused, when it last ran, and why a run failed.
 
 | file | holds |
 |---|---|
-| `.co/schedule-state.json` | per entry: when an `at` entry was first seen, last run, status (`running`, `done`, `failed`), failure reason, session id, `paused` |
+| `.co/schedule-state.json` | per entry: last run, status (`running`, `done`, `failed`), failure reason, session id, `paused` |
 | `.co/session_results.jsonl` | the full session of each `run` entry: prompt, transcript, result, duration. Over HTTP, `GET /sessions` shows these to the agent's admins only: nobody signed for them, so they belong to the agent. |
 
 `done` means the turn returned, not that the work succeeded: a model that
