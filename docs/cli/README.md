@@ -60,6 +60,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
+- **Games:** `co minecraft` (build on your own [Minecraft](minecraft.md) server, and undo it)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
