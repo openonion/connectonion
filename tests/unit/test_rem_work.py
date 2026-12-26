@@ -80,3 +80,22 @@ def test_failed_handoff_not_resent(tmp_path):
     assert not work.command(tmp_path, request, lambda *_: False)["sent"]
     assert not work.command(tmp_path, request, lambda *_: pytest.fail())["sent"]
     assert not work.rows(tmp_path)[0]["sent"]
+
+
+def test_short_maintenance_does_not_lose_task(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from connectonion.rem.files import maintenance_lock
+    prepare(tmp_path)
+    started = Event()
+
+    def create():
+        started.set()
+        return work.command(tmp_path, dict(action="create", key="c" * 32, title="Check"))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with maintenance_lock(tmp_path):
+            result = pool.submit(create)
+            assert started.wait(2)
+            assert not result.done()
+        assert result.result(timeout=5)["title"] == "Check"
