@@ -295,7 +295,7 @@ sendMessage({
   type: 'APPROVAL_RESPONSE',
   approved: boolean,
   scope: 'once' | 'session',
-  mode?,      // 'reject_soft' | 'reject_hard' | 'reject_explain'
+  mode?,      // 'reject_soft' | 'reject_hard' | 'reject_one' | 'reject_explain'
   feedback?,  // User explanation for rejection
 })
   │

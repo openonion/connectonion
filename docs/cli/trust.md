@@ -119,6 +119,9 @@ answer counts, wherever it is given.
   chip, which uses it only after your face or finger. The Host checks it against
   the exact text the phone was sent, so it is worth nothing for a changed text or
   a later question. A no needs no signature.
+- **A no is about that one call.** The agent leaves it out, goes on with the rest
+  and tells you at the end what it didn't do. To stop the whole turn, use Stop in
+  the chat.
 - **The text is what it looks like.** Letters a screen hides or turns around are
   written out, like `⟨U+202E⟩`, so a command can't pass for another one.
 - **A phone is not an admin.** It sees and answers your open questions, and

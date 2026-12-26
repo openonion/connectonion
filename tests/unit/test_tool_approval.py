@@ -434,6 +434,26 @@ class TestRejection:
         assert agent.current_session['stop_signal'] == 'Interrupted by user'
 
 
+class TestRejectOne:
+    """A "no" on the owner's phone: this call is left out, and nobody is asked again."""
+
+    def test_the_turn_goes_on_and_no_question_follows(self):
+        agent = FakeAgent(io=FakeIO(responses=[{'approved': False, 'mode': 'reject_one'}]))
+        agent.current_session['pending_tool'] = {
+            'name': 'bash',
+            'arguments': {'command': 'npm install', 'description': 'Install dependencies'},
+            'id': 'call_1',
+        }
+
+        with pytest.raises(ValueError) as refused:
+            check_approval(agent)
+
+        said = str(refused.value)
+        assert "User rejected tool 'bash'" in said and 'do not ask about it again' in said
+        assert 'Call ask_user' not in said
+        assert 'stop_signal' not in agent.current_session
+
+
 class TestRejectSoft:
     """Test reject_soft mode (skip tool, loop continues)."""
 
