@@ -104,7 +104,8 @@ being online:
   uncommitted changes …"), the credential check covers their text (it cannot read a binary
   file), and the approved bundle records their digest. Without a remote, accept rebuilds the repository
   in the current folder and says "The code is in …"; with one, it saves the
-  patches and says how to apply them to a clone. Over 50 MB, files included, it
+  patches and says how to apply them to a clone. On a computer without git, accept saves
+  the patches and says how to rebuild the repository once git is there. Over 50 MB, files included, it
   does not go; the preview names its largest file and says to push, or to send
   the files that matter with `--file`. A file that is not UTF-8 (an old Latin-1 or GBK
   file, say) goes as its exact bytes: send does not stop on it, and after
