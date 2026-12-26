@@ -281,8 +281,7 @@ def _decrypt_microsoft_handoff(private_key: PrivateKey, ciphertext: str, provide
         "scopes", f"{provider}_email",
     }
     if not required.issubset(credentials) or not all(
-        isinstance(credentials[name], str)
-        and (credentials[name] or (provider == "google" and name == "scopes"))
+        isinstance(credentials[name], str) and credentials[name]
         for name in required
     ):
         raise ValueError("Microsoft OAuth handoff is incomplete")
@@ -350,10 +349,6 @@ def _microsoft_callback_server(provider: str = "Microsoft"):
             if "error" in fields:
                 status = 400
                 message = f"{provider} authorization was cancelled. You may close this tab.".encode()
-            elif provider == "Google":
-                # Only the CLI can decrypt and validate which permissions were granted.
-                status = 200
-                message = b"Google response received. Return to the terminal to check granted access."
             else:
                 status = 200
                 message = f"{provider} authorization complete. You may close this tab.".encode()
