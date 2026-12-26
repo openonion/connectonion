@@ -24,6 +24,7 @@ class Robot:
         self.head = {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}
         self.antennas, self.body, self.motors = [-0.1745, 0.1745], 0.0, "enabled"
         self.running, self.ends, self.media, self.stopped_at = [], 0.0, True, None
+        self.coming = []  # what a play in another terminal sends after a stop
 
     def sleep(self, seconds):
         self.clock += seconds
@@ -45,6 +46,8 @@ class Robot:
         self.calls.append((method, url, kwargs))
         if path == "move/goto":
             return self.goto(kwargs["json"])
+        if path == "move/stop":
+            self.running = self.coming.pop(0) if self.coming else []
         if path == "motors/set_mode/enabled":
             self.motors = "enabled"
         return {"move/running": self.moving(), "motors/status": {"mode": self.motors},
@@ -149,6 +152,29 @@ def test_stop_ends_every_move_and_the_sound_without_asking(robot):
     robot.running, robot.ends = [{"uuid": "one"}], 99
     assert co("stop")["stopped_moves"] == 1
     assert robot.sent("move/stop") == [{"uuid": "one"}] and len(robot.sent("media/stop_sound")) == 1
+
+
+def test_stop_also_ends_the_step_that_a_play_sends_right_after_the_one_it_stopped(robot):
+    robot.running, robot.ends, robot.coming = [{"uuid": "this step"}], 99, [[{"uuid": "next step"}]]
+    assert co("stop")["stopped_moves"] == 2
+    assert robot.sent("move/stop") == [{"uuid": "this step"}, {"uuid": "next step"}]
+
+
+def test_a_move_that_ends_by_itself_does_not_keep_stop_from_the_sound(robot, monkeypatch):
+    robot.running, robot.ends = [{"uuid": "one"}], 0.05
+
+    def answer(method, url, **kwargs):
+        return httpx.Response(500 if url.endswith("move/stop") else 200, json=robot.answer(method, url, **kwargs))
+
+    monkeypatch.setattr(httpx, "request", answer)
+    co("stop")
+    assert len(robot.sent("media/stop_sound")) == 1
+
+
+def test_stop_says_so_when_another_program_keeps_moving_the_robot(robot, monkeypatch):
+    monkeypatch.setattr(robot, "moving", lambda: [{"uuid": "again"}])
+    assert "another program" in failure("stop")
+    assert len(robot.sent("media/stop_sound")) == 1
 
 
 def test_say_uploads_the_file_and_plays_it_by_name(robot, tmp_path):

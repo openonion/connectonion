@@ -201,13 +201,33 @@ def say(path: Path = typer.Argument(..., help="A sound file: wav, mp3, ogg, opus
         emit({"playing": path.name, "stop": "co reachy stop"})
 
 
+def _stop_moves() -> int:
+    """End every move until none has come for 0.3 seconds: a play whose step was nearly over still sends its next one."""
+    stopped, quiet, end = 0, 0, time.monotonic() + 5
+    while quiet < 3 and time.monotonic() < end:
+        moves = _robot("move/running")
+        for move in moves:
+            try:
+                _robot("move/stop", method="POST", body=move)
+            except ExperimentError as error:
+                if error.status != 500:  # its answer for a move that ended by itself just before
+                    raise
+        stopped, quiet = stopped + len(moves), 0 if moves else quiet + 1
+        time.sleep(0.1)
+    if quiet < 3:
+        raise ExperimentError("New moves kept coming for 5 seconds, so another program is moving the robot. "
+                              "Next: end that program, or switch the robot off")
+    return stopped
+
+
 @reachy_app.command("stop", epilog="Example: co reachy stop")
 def stop():
     """Stops the move, the rest of a play, and the sound, at once. The head stays about where it is, motors on."""
-    for move in (moves := _robot("move/running")):
-        _robot("move/stop", method="POST", body=move)
-    _robot("media/stop_sound", method="POST")
-    emit({"stopped_moves": len(moves), "now": _state()})
+    try:
+        stopped = _stop_moves()
+    finally:
+        _robot("media/stop_sound", method="POST")
+    emit({"stopped_moves": stopped, "now": _state()})
 
 
 def _frame():
