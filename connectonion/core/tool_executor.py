@@ -402,7 +402,8 @@ def execute_single_tool(
             'name': tool_name,
             'arguments': tool_args,
             'id': tool_id,
-            'description': getattr(tool_func, 'description', '')
+            'description': getattr(tool_func, 'description', ''),
+            'summary': summary,
         }
         pending = agent.current_session['pending_tool']
 

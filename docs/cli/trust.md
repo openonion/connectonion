@@ -119,6 +119,8 @@ answer counts, wherever it is given.
   chip, which uses it only after your face or finger. The Host checks it against
   the exact text the phone was sent, so it is worth nothing for a changed text or
   a later question. A no needs no signature.
+- **It says what the call is for,** in the agent's own words, above the command or
+  the arguments. Those are what runs.
 - **The text is what it looks like.** Letters a screen hides or turns around are
   written out, like `⟨U+202E⟩`, so a command can't pass for another one.
 - **A phone is not an admin.** It sees and answers your open questions, and
