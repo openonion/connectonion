@@ -156,6 +156,10 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# Bitcraze's own library behind `co drone`. An extra because it brings scipy and a USB library.
+drone = [
+    "cflib>=0.1.34,<0.2",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -165,6 +169,8 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The drone extra, so the test of what the drone stores uses the real library.
+    "cflib>=0.1.34,<0.2",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
