@@ -150,7 +150,7 @@ def test_the_hosts_own_agent_never_approves_itself(co_dir, monkeypatch):
     monkeypatch.setattr(trust, 'is_admin', lambda who: True)
     for who in (None, STRANGER, STRANGER.upper().replace('0X', '0x')):
         said = trust.answer('May I read the calendar?', YES_NO, who=who)
-        assert (said.outcome, said.basis) == ('ask', 'no policy says anything about it')
+        assert (said.outcome, said.basis) == ('ask', "no policy, principle or decision of the owner's bears on it")
 
 
 def test_a_native_provider_runs_read_only_in_an_empty_folder(monkeypatch):

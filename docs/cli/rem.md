@@ -4724,6 +4724,10 @@ close. It takes up to `limits.policies_per_round` (default 24) counterparts whos
 their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
 per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
 
+After it, the `answers` stage takes one level-2 turn when the owner answered an agent's question since the
+last one, and writes the lasting answers as rules into `policy.md`
+([what your answers teach it](../rem-policy.md#what-your-answers-teach-it)).
+
 ## Native round: next and submit
 
 A Codex exec or desktop Scheduled session can do the model work itself. The `rem` skill

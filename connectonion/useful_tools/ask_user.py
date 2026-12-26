@@ -38,7 +38,7 @@ def ask_user(
         verdict = trust.answer(question, options)
         if verdict.outcome != 'ask':
             _keep(agent, trust, question, verdict.answer or 'no', f'Trust Agent, {verdict.basis}',
-                  done=verdict.outcome == 'answered')
+                  by='trust-agent', done=verdict.outcome == 'answered')
             return _settled(verdict)
 
     if not agent.io:
@@ -96,7 +96,8 @@ def _settled(verdict) -> str:
     return f"{verdict.answer}\n\nAnswered by the Trust Agent, not by the owner. It goes by {verdict.basis}"
 
 
-def _keep(agent, trust, question: str, answer: str, reason: str, *, done: bool = True) -> None:
+def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'owner',
+          done: bool = True) -> None:
     """One line in the record: the question, the answer, and who or what gave it."""
     from .. import approvals
     from ..network.trust.judge import asks_for_a_secret
@@ -111,5 +112,6 @@ def _keep(agent, trust, question: str, answer: str, reason: str, *, done: bool =
         "args": approvals.short(question),
         "decision": "done" if done else "declined",
         "answer": approvals.short(str(answer)),
+        "by": by,
         "reason": approvals.short(f"{answer}: {reason}"),
     })
