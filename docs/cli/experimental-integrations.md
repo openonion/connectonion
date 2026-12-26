@@ -212,7 +212,7 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 - `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
 - `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
-- `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile.
+- `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
 
 Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
 
