@@ -51,6 +51,8 @@ Optionally narrow the request before opening the browser with
 `co auth google --scopes gmail.readonly,calendar.readonly`.
 See [Google Integration](../integrations/google.md) for all supported scopes.
 
+Use `co auth google --tasks` or `co auth google --meet` to add one permission to the saved login.
+
 ## Use Managed Models (co/ prefix)
 
 ```python
