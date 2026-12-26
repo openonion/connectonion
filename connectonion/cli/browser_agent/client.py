@@ -542,6 +542,9 @@ def _caller_account() -> str:
     return str((data or {}).get("address") or "")
 
 
+# What `co vault fill` sends (vault_fill.VERB; spelled out here so a direct verb
+# never imports the daemon's side of it).
+VAULT_VERB = "vault-fill"
 # Verbs that never launch Chrome: no point provisioning a browser for them.
 PAGELESS_VERBS = {
     "status", "engine_status", "tab", "help", "use", "switch", "close", "closetab",
@@ -554,7 +557,7 @@ READ_VERBS = {
     "cookies", "take_screenshot", "save_page_context", "get_focused_element",
     "extract_items_by_selector", "extract_data", "get_links_from_page",
     "count_elements_by_selector", "get_element_text_by_selector",
-    "run_page_script", "run_frame_script",
+    "run_page_script", "run_frame_script", VAULT_VERB,
 }
 
 # The Host adapters still return OIP 0.1 text to their remote caller. Returning
@@ -571,6 +574,8 @@ def _remote_artifact_unavailable(line: str) -> tuple | None:
         verb = shlex.split(line)[:1]
     except ValueError:
         return None
+    if verb and verb[0] == VAULT_VERB:
+        return 7, "co vault fill works for the owner's own agents on this computer only."
     if verb and verb[0] in _REMOTE_ARTIFACT_VERBS:
         return 7, (
             "REMOTE_BROWSER_ARTIFACT_STREAM_UNAVAILABLE: this Host will not return "

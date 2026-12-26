@@ -297,6 +297,28 @@ def handle_trust_level(address: str, co_dir=None):
     print_tip(tip)
 
 
+def handle_trust_ask(question: str, options=None, who: str = None, json_output: bool = False, co_dir=None) -> None:
+    """Print the Trust Agent's verdict on one question. Exit 0 yes, 1 no, 3 the owner decides."""
+    import json
+    from dataclasses import asdict
+
+    from ...network.host.config import load_host_config
+    from ...network.trust import TrustAgent
+    resolved = _resolved(co_dir)
+    if who:
+        who = _resolve(who, co_dir)
+        _require_address(who)
+    trust = TrustAgent(str(load_host_config(resolved).get("trust") or "careful"), co_dir=resolved)
+    verdict = trust.answer(question, options or ["Yes", "No"], who=who)
+    word = "ask" if verdict.outcome == "ask" else "no" if verdict.outcome == "refused" else verdict.answer
+    word = word.lower() if not options else word
+    if json_output:
+        print(json.dumps({"says": word, **asdict(verdict)}, ensure_ascii=False))
+    else:
+        console.print(f"{word}  {verdict.basis}", markup=False, soft_wrap=True)
+    raise typer.Exit(3 if word == "ask" else 1 if word == "no" else 0)
+
+
 def handle_trust_add(address: str, whitelist: bool = False, co_dir=None):
     """Add address to contacts or whitelist."""
     address = _resolve(address, co_dir)

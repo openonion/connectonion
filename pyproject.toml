@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.9a8"
+version = "1.9.9a10"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -122,7 +122,8 @@ asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # demand too, so this is for anyone who would rather pin it in their own
 # requirements than have a command reach for pip.
 wtf = [
-    "onionwright>=0.0.18",
+    "onionwright>=0.0.19; sys_platform == 'darwin'",
+    "onionwright>=0.0.18; sys_platform != 'darwin'",
 ]
 synology = [
     "keyring>=25,<26",
@@ -149,6 +150,12 @@ whatsapp = [
 rem = [
     "openpyxl>=3.1.0",
 ]
+# The physics simulator behind `co mujoco`. An extra because it is about 110 MB with numpy,
+# and only people who work on robots want it. Tried with 3.3.0, 3.5.0, 4.0.0 and 4.2.0.
+mujoco = [
+    "mujoco>=3.3,<5",
+    "numpy>=1.26",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -156,6 +163,8 @@ wiki = [
 dev = [
     # The rem extra, so the spreadsheet tests run rather than skip.
     "openpyxl>=3.1.0",
+    # The mujoco extra, for the same reason.
+    "mujoco>=3.3,<5",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",

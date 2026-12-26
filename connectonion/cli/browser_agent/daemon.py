@@ -53,7 +53,7 @@ from connectonion.network.oip.framing import (
 from connectonion._version import __version__ as DAEMON_CO_VERSION
 
 from connectonion import _browser_preparation as preparation
-from . import transport
+from . import transport, vault_fill
 from .artifacts import ArtifactStager, StagedArtifact
 
 
@@ -1037,7 +1037,9 @@ class BrowserDaemon:
             return 2, (
                 'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
-        if not _is_verb(self.browser, verb):
+        if verb == vault_fill.VERB and self._remote_egress:
+            return False, vault_fill.OWN_BROWSER_ONLY
+        if verb != vault_fill.VERB and not _is_verb(self.browser, verb):
             return False, (
                 f"unknown command: {verb}\n"
                 f"Run 'co browser help' to list functions, or "
@@ -1073,6 +1075,8 @@ class BrowserDaemon:
             }
             self.last_command = {"line": line, "at": time.time()}
         try:
+            if verb == vault_fill.VERB:
+                return await vault_fill.run(self.browser, tokens[1:], meta)
             ok, payload = await self._call_verb_async(
                 verb,
                 tokens[1:],
@@ -1488,13 +1492,12 @@ class BrowserDaemon:
         else:
             lines.append(f"Browser binary: ✓ {binary}" if binary else
                          "Browser binary: ✗ none installed — run: patchright install chromium")
-        # The runtime above is the copy co launches. The one a person double-clicks
-        # is a second copy in /Applications, and until #2932 nothing kept it current.
-        if sys.platform == "darwin":
-            for folder in browser_engine.app_directories(browser_engine.APPLICATIONS, Path.home()):
-                app_line = browser_engine.applications_app_line(engine.get("executable"), folder)
-                if app_line:
-                    lines.append(app_line)
+        app_line = browser_engine.applications_app_line(
+            engine.get("executable"), browser_engine.APPLICATIONS,
+            running=alive is True and not preparing,
+        )
+        if app_line:
+            lines.append(app_line)
         # "Last command" alone cannot say whether that command is still running,
         # which is the question a caller choosing between waiting and restarting has.
         running = [f'"{_short_line(request["line"])}" on tab {_tab_label(key)}, '

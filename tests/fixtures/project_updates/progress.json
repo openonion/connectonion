@@ -1,0 +1,25 @@
+{
+  "project": "projects/harbour-search.md",
+  "at": "2026-12-21T16:30:00Z",
+  "who": "claude-code",
+  "text": "New titles are live. Docs moved from 18 to 9.",
+  "source": ["claude-code:session-b"],
+  "set": {"summary": "Docs reached the first page. The main site has not."},
+  "tasks": [
+    {"id": "t-01KD0000000000000000000001", "status": "done"},
+    {"id": "t-01KD0000000000000000000002", "blocked": "Fernhill's admin has to approve it"},
+    {"title": "Write one guide for the main site", "status": "doing", "owner": "people/mara.md"},
+    {"title": "Offer the guide in Spanish", "status": "idea"}
+  ],
+  "readings": [
+    {"item": "Main site", "metric": "Search position", "value": 31, "day": "2026-12-21"},
+    {"item": "Docs", "metric": "Search position", "value": 9, "day": "2026-12-21"}
+  ],
+  "decisions": [
+    {"title": "Where the guides go: main site or a separate blog", "text": "On the main site. \"Put the guides where we need the help.\"", "why": "It is the one still off the first page."}
+  ],
+  "principles": [
+    {"title": "Name the reader's problem in the title, not the product", "text": "Page titles start from what the reader is trying to do.", "why": "Docs moved from 18 to 9 after the change."},
+    {"page": "principles/promise-only-what-works-today.md"}
+  ]
+}

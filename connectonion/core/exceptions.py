@@ -233,9 +233,9 @@ class PaidModelRequiredError(LLMProviderError):
     """Raised when a free account asks for a model behind a paid provider (403).
 
     Not the same as InsufficientCreditsError. That one means the money ran out;
-    this one means the money is there and does not cover this provider. A new
-    account has $5 of free credits that work with Google-routed models, so this
-    is the most likely first failure anyone has — and until now the only one of
+    this one means the money is there and does not cover this model. Free
+    credits cover one model (FREE_MANAGED_MODELS), so this is the most likely
+    first failure anyone has — and until now the only one of
     the three without a formatted message, so it reached the user as a raw
     openai.PermissionDeniedError with the response JSON printed twice.
 
@@ -270,7 +270,7 @@ class PaidModelRequiredError(LLMProviderError):
             f"❌ '{self.model_requested}' needs purchased credits\n"
             f"{'='*70}\n"
             f"\n"
-            f"Free credits cover Google-routed models. These work now:\n"
+            f"Free credits cover only these models:\n"
             f"{offered}\n"
             f"\n"
             f"{free_tip}"
@@ -280,6 +280,46 @@ class PaidModelRequiredError(LLMProviderError):
             f"\n"
             f"{'='*70}\n"
         )
+
+
+class ModelRetiredError(LLMProviderError):
+    """Raised when the backend has retired the requested model (410 model_retired).
+
+    Gemini 4 (carbon, hydrogen, argon) was retired for every account in Dec
+    2026. Before this, the 410 reached the user as a raw openai.APIStatusError
+    with the response JSON, and nothing said which model to use instead.
+
+    Attributes:
+        model_requested (str): The model the caller asked for
+        replacement (str): The model to use instead (DEFAULT_MODEL)
+        event_id (str | None): The backend's id for this refusal, for support
+    """
+
+    def __init__(self, original_error, model: str = "unknown"):
+        from .usage import DEFAULT_MODEL
+
+        body = getattr(original_error, 'body', {}) or {}
+        detail = body.get('detail', {}) if isinstance(body, dict) else {}
+        detail = detail if isinstance(detail, dict) else {}
+
+        self.model_requested = model
+        self.replacement = DEFAULT_MODEL
+        self.event_id = detail.get('event_id')
+        self.original_message = detail.get('message', '')
+
+        reason = f" {self.original_message}" if self.original_message else ""
+        support = f"\n   Reference: {self.event_id}" if self.event_id else ""
+        super().__init__(
+            f"\n{'='*70}\n"
+            f"❌ '{self.model_requested}' is no longer available.{reason}\n"
+            f"{'='*70}\n"
+            f"\n"
+            f"💡 Use {self.replacement} instead: pass model=\"{self.replacement}\",\n"
+            f"   or change the model named in your agent.py or .env.{support}\n"
+            f"\n"
+            f"{'='*70}\n"
+        )
+        self.__cause__ = original_error
 
 
 class ProviderServiceError(LLMProviderError):
