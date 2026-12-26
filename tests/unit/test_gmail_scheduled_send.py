@@ -9,7 +9,9 @@ import json
 import os
 import time
 
+import httplib2
 import pytest
+from googleapiclient.errors import HttpError
 
 from connectonion.useful_tools import gmail_scheduled as gs
 
@@ -19,11 +21,18 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "co"))
 
 
+def _answer(status):
+    return HttpError(httplib2.Response({"status": status}), b"{}")
+
+
 class FakeGmail:
     def __init__(self, account="me@example.com", fail=0):
         self.account, self.fail, self.sent = account, fail, []
+        self.offline, self.lost_answer = False, None
 
     def get_account_email(self):
+        if self.offline:
+            raise OSError("network is unreachable")
         return self.account
 
     def compose_raw(self, to, subject, body, cc=None, bcc=None, attachments=None):
@@ -32,8 +41,10 @@ class FakeGmail:
     def send_raw(self, raw):
         if self.fail:
             self.fail -= 1
-            raise ConnectionError("network down")
+            raise _answer(429)
         self.sent.append(raw)
+        if self.lost_answer:
+            raise self.lost_answer
         return f"msg{len(self.sent)}"
 
 
@@ -112,7 +123,7 @@ def test_a_failed_send_is_retried_then_given_up():
     gmail = FakeGmail(fail=1)
     gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
     [first] = gs.send_due(gmail, now=now + 61)
-    assert first["state"] == "pending" and "network down" in gs.jobs()[0]["error"]
+    assert first["state"] == "pending" and "429" in gs.jobs()[0]["error"]
     assert gs.send_due(gmail, now=now + 62) == []          # waiting for its retry time
     [second] = gs.send_due(gmail, now=now + 61 + 61)
     assert second["state"] == "sent" and len(gmail.sent) == 1
@@ -136,6 +147,40 @@ def test_a_send_interrupted_midway_is_reported_not_repeated():
     os.utime(claimed, (old, old))
     assert gs.jobs()[0]["state"] == "stuck"
     assert gs.send_due(gmail, now=now + 61) == [] and gmail.sent == []
+
+
+def test_mail_due_while_offline_waits_and_goes_out_when_the_network_is_back():
+    now = time.time()
+    gmail = FakeGmail()
+    gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    gs.schedule(gmail, "bob@example.com", "Hi", "x", _due(60, now))
+    gmail.offline = True
+    moment = now + 61
+    for _ in range(gs.MAX_TRIES * 2):  # offline is not a failed try: no number of them gives up
+        assert [result["state"] for result in gs.send_due(gmail, now=moment)] == ["pending", "pending"]
+        moment += 61
+    assert "unreachable" in gs.jobs()[0]["error"]
+
+    gmail.offline = False
+    assert [result["state"] for result in gs.send_due(gmail, now=moment)] == ["sent", "sent"]
+    assert len(gmail.sent) == 2
+
+
+@pytest.mark.parametrize("lost", [TimeoutError("read timed out"), ConnectionResetError("reset"), _answer(503)])
+def test_a_send_whose_answer_was_lost_is_reported_not_repeated(lost):
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    gs.schedule(gmail, "bob@example.com", "Hi", "x", _due(90, now))
+    gmail.lost_answer = lost
+    assert gs.send_due(gmail, now=now + 91)[0]["state"] == "stuck"
+    assert [listed["state"] for listed in gs.jobs()] == ["stuck", "pending"]
+    with pytest.raises(RuntimeError, match="was sent"):
+        gs.cancel(job["id"])
+
+    gmail.lost_answer = None
+    [other] = gs.send_due(gmail, now=now + 7200)  # the next mail still goes, the first is not repeated
+    assert (other["to"], other["state"], len(gmail.sent)) == ("bob@example.com", "sent", 2)
 
 
 def test_the_sender_exits_when_nothing_is_left():

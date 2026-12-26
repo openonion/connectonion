@@ -1,9 +1,12 @@
 """Tests for co skills command handlers."""
 
+import importlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from rich.console import Console
 
 from connectonion.cli.commands import skills_commands as skills
 
@@ -123,3 +126,17 @@ def test_manifest_stdout_is_json_even_when_a_description_is_missing(isolated_ski
     output = capsys.readouterr()
     assert json.loads(output.out) == [{"name": "alpha", "description": "", "publish": False}]
     assert "alpha has no description" in output.err
+
+
+@pytest.mark.parametrize("text", ["clips [final]", "a [/x] b"])
+def test_brackets_in_a_skill_stay(monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    plugin = importlib.import_module("connectonion.useful_plugins.skills")
+    monkeypatch.setattr(skills, "console", Console(color_system=None, width=160))
+    monkeypatch.setattr(plugin, "_discover_all_skills", lambda: [
+        SimpleNamespace(name=text, location="user", description=text)])
+    monkeypatch.setattr(plugin, "find_skill_problems", lambda: [("user", text, text)])
+
+    skills.handle_skills_list()
+
+    assert capsys.readouterr().out.count(text) == 4

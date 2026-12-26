@@ -1,0 +1,135 @@
+# What a release passes and a pull request does not wait for: the exact wheel, installed
+# as people install it, doing whole jobs on Linux, macOS and Windows, and the REM pages in a real Chrome.
+# release.yml calls this between building the wheel and publishing it. No account, no key, no model.
+name: Release end to end
+
+on:
+  workflow_call:
+    inputs:
+      wheel:
+        description: "Artifact of this run that holds the wheel to test"
+        required: true
+        type: string
+  # Without a release: builds its own wheel, publishes nothing.
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/release-e2e.yml"
+      - ".github/workflows/release.yml"
+      - "tests/e2e/release/**"
+
+concurrency:
+  group: release-e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    if: ${{ !inputs.wheel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.6.16"
+          enable-cache: false
+
+      - name: Build the wheel
+        run: uv build --wheel
+
+      - name: Hand it to the jobs below
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  journeys:
+    needs: wheel
+    if: ${{ !cancelled() && needs.wheel.result != 'failure' }}
+    name: journeys (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.6.16"
+          enable-cache: false
+
+      - name: Get the wheel
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.wheel || 'wheel' }}
+          path: dist
+
+      - name: Install co as install.sh does, and the test tools beside it
+        run: |
+          uv tool install dist/*.whl
+          uv pip install --system -e ".[dev]"
+
+      - name: Hand off, schedule, browse and use Drive with the installed co
+        run: |
+          RELEASE_CO="$(uv tool dir --bin)/co" RELEASE_WHEEL="$(ls "$PWD"/dist/*.whl)" \
+            pytest tests/e2e/release tests/e2e/test_the_wheel_works_when_installed.py -m slow -n logical --dist loadfile --tb=short
+
+  # What Tests leaves out: the tests that open REM in Chrome, and the ones marked slow.
+  # rem_pages_behind.txt names the REM files written for an earlier page. Fix or delete one, then drop its line.
+  left-out-of-tests:
+    name: left out of Tests ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.6.16"
+          enable-cache: false
+
+      - name: Install dependencies
+        run: uv pip install --system -e ".[dev]"
+
+      # A process per file: two files that each hold a browser open cannot share one.
+      # Exit code 5 is a file whose tests all need the network or a real account.
+      - name: Run this shard's files, four at a time
+        env:
+          CO_REM_BROWSER_TEST: "1"
+        run: |
+          grep -rlE 'CO_REM_BROWSER_TEST|mark\.slow' tests --include='test_*.py' \
+            | grep -vE 'e2e/release/|test_the_wheel_works|test_cli_help_contract' \
+            | grep -vxFf tests/e2e/cli/rem_pages_behind.txt \
+            | sort | awk 'NR % 2 == ${{ matrix.shard }} % 2' \
+            | xargs -P 4 -I{} sh -c 'pytest {} -m "not real_api and not network" -q --tb=short || [ $? -eq 5 ]'
