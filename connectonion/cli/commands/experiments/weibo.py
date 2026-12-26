@@ -17,7 +17,7 @@ from .api import ExperimentError, emit, group, json_file, mutation
 INSTALL = "npm install -g @weibo-ai/weibo-cli"
 weibo_app = group(
     "weibo",
-    "Weibo (微博): search, read the comments you got, and post, through Weibo's own command line.",
+    "Weibo (微博), through its own command line: search, read the comments you got, and post.",
     f"{INSTALL} (Node 18+; a package called only weibo-cli is somebody else's), then weibo-cli auth login with your own "
     "account. Weibo sells its calls in packs and counts reads too: see https://open.weibo.com/cli/plan",
     'search "AI agent"',
