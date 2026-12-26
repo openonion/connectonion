@@ -25,6 +25,7 @@ from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
 from .page_runs import added_counts
+from .trigger import run_trigger
 from .service import mail_client, notebook_today, notebook_zone, now, run_logs, run_sync, status, subscriptions
 
 # At most this many calls for the first run's portion. It was "everything but
@@ -116,7 +117,8 @@ def _reserve(root: Path, phase: str, attempts: int, meter: dict, *, moment=None)
               'outcome': 'running', 'runner_attempts': attempts, 'usage': None,
               'sources': [], 'items': 0, 'changed': [], 'added_lines': {}, 'phase': phase,
               'harness': config['runner'], 'model': config['model'], 'speed': config['speed'],
-              'effort': worker_effort(config), 'quota': {'before': meter}, **running_marker(), **identity(root)}
+              'effort': worker_effort(config), 'quota': {'before': meter}, 'trigger': run_trigger(root),
+              **running_marker(), **identity(root)}
     path = state_path(root, f"runs/{record['id']}.json")
     write_json(path, record)
     return record, path

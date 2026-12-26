@@ -22,6 +22,7 @@ from .project_material import REDACTED, page_folders, page_for, retain_cited_ses
 from .project_pages import CODE_CHURN_DAYS
 from .page_review import _plain, _quoted_in
 from .tags import PRIVATE
+from .trigger import run_trigger
 
 AGENTS = {"codex": "Codex", "claude-code": "Claude Code"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+\b")
@@ -1068,7 +1069,7 @@ def _summary_run(root: Path, settings: dict) -> tuple[dict, Path]:
               "outcome": "running", "runner_attempts": 0, "usage": None, "sources": [], "items": 0,
               "changed": [], "phase": "sessions-summary", "harness": settings["runner"],
               "model": settings["model"], "speed": settings["speed"], "effort": runner.worker_effort(settings),
-              **service.running_marker()}
+              "trigger": run_trigger(root), **service.running_marker()}
     path = state_path(root, f"runs/{record['id']}.json")
     write_json(path, record)
     return record, path

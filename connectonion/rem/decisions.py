@@ -6,6 +6,7 @@ from . import captured_decisions, runner
 from .config import read_config
 from .files import Notebook, WRITE_WAIT_SECONDS, maintenance_lock, state_path, write_json
 from .service import now
+from .trigger import run_trigger
 
 
 def status(root):
@@ -43,6 +44,7 @@ def _round(notebook, items, config):
     run_id = "run_" + uuid4().hex
     write_json(state_path(notebook.root, f"runs/{run_id}.json"), {
         **row, "id": run_id, "phase": "abstract", "stage": "abstract", "manual": True,
+        "trigger": run_trigger(notebook.root),
         "started_at": started, "finished_at": now().isoformat(), "items": len(items),
         "outcome": "completed" if row["progress"] and not row["reason"] else "failed",
         "harness": config["runner"], "model": config["model"], "runner_attempts": 0})

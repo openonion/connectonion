@@ -807,7 +807,10 @@ WeChat skill. The check reads the rules separately from chat content.
 A mixed-source page can have a missing email as well as a verified chat message. A missing
 original means the claim could not be checked. An unsupported claim means
 the reviewer disputed it. An inconclusive review is separate from a pass.
-Use `co rem logs` for individual runs. A parked draft stays out of the
+Use `co rem logs` for individual runs. Each run's `trigger` says what started it:
+`kind` is `schedule`, `reader`, `cli`, `host-remote` or `agent`; `via` is the command
+or the reader's request; `by` is the owner, a caller's address or the agent's name.
+Runs saved by older versions have no trigger. A parked draft stays out of the
 notebook until a later attempt passes review.
 
 The review uses the messages already supplied to the task. For a cited
