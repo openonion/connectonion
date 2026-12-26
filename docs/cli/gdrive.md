@@ -186,9 +186,20 @@ co gdrive access <folder-id>
 ```bash
 co gdrive put report.pdf
 co gdrive put ./out/report.pdf --name "Q3 Report.pdf"
+co gdrive put interview.mov --quiet      # no progress lines
 ```
 
 Uploads to the root of your Drive and prints the link.
+
+A large file goes up in 8 MB chunks through one Drive upload session. While it
+runs, a progress line (bytes, rate, time left) goes to stderr, so stdout holds
+only the result. When the connection drops or Drive answers with a server
+error, `put` asks Drive how much it already has and continues from there. After
+5 retries in a row with no new bytes it stops with exit code 1.
+
+The session lasts as long as the command. If you stop it and run it again, the
+upload starts from the beginning. This differs from `get`, which can resume
+from its `.part` file.
 
 ### `co gdrive rm <#>` — Trash
 
@@ -250,6 +261,7 @@ drive.upload("report.pdf")
 | 1, missing permission | `co auth google` |
 | 1, unknown row or unreadable cache | `co gdrive list` |
 | 1, missing upload file | `co gdrive put <path to an existing file>` |
+| 1, upload stuck after 5 retries | `co gdrive search <name>`, to see whether it arrived |
 | 1, provider, connection, or local I/O failure | `co gdrive list` |
 | 2, missing download argument | `co gdrive get --help` |
 
