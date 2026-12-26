@@ -37,6 +37,8 @@ def _name(packet: bytes, at: int) -> tuple:
                 raise ValueError("a name that points into itself")
             after, at, start = after or at + 2, back, back
             continue
+        if packet[at] > 63:
+            raise ValueError("a label holds at most 63 bytes")
         size = packet[at] + 1
         labels.append(packet[at + 1:at + size].decode("utf-8", "replace"))
         at += size

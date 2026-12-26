@@ -162,6 +162,8 @@ def test_a_device_that_says_goodbye_is_not_listed(home):
     b"", b"hello", struct.pack("!6H", 0, 0, 0, 9, 0, 0) + b"\5ab",
     struct.pack("!6H", 0, 0, 0, 1, 0, 0) + b"\1a\xc0\x0c" + b"\0" * 10,  # a name that contains itself
     struct.pack("!6H", 0, 0, 0, 1, 0, 0) + b"\0" + struct.pack("!HHIH", 12, 1, 9, 1) + b"\0",
+    # a label longer than DNS allows, which could not be asked about afterwards
+    packet(record(mdns.EVERY_TYPE, mdns.PTR, bytes([190]) + b"\xff" * 190 + b"\0")),
 ])
 def test_one_broken_packet_does_not_hide_the_others(home, broken):
     home.packets.insert(0, ("192.168.1.99", broken))
