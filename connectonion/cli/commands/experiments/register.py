@@ -31,6 +31,7 @@ from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
+from .weibo import weibo_app
 from .zapier import zapier_app
 
 APPS = {
@@ -75,6 +76,7 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "weibo": weibo_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
