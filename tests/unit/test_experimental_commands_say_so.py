@@ -19,8 +19,10 @@ def listing():
     result = CliRunner().invoke(cli_main.app, ["--help"], env={"COLUMNS": "200"})
     rows = {}
     for line in result.output.splitlines():
-        words = re.sub(r"\x1b\[[0-9;]*m", "", line).replace("│", " ").split()
-        if len(words) > 1:
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        words = plain.replace("│", " ").split()
+        # A long description wraps, and its second line can start with a command's name, such as watch.
+        if len(words) > 1 and not re.match(r"│ {3,}", plain):
             rows.setdefault(words[0], line)
     return rows
 
@@ -70,4 +72,6 @@ def test_every_experimental_integration_says_so_and_where_to_report():
     for name in APPS:
         assert "Experimental:" in commands[name], name
         page = CliRunner().invoke(cli_main.app, [name, "--help"], env={"COLUMNS": "400"}).output
-        assert "github.com/openonion/connectonion/issues" in re.sub(r"\s+", "", re.sub(r"\x1b\[[0-9;]*m", "", page).replace("│", "")), name
+        words = re.sub(r"\s+", "", re.sub(r"\x1b\[[0-9;]*m", "", page).replace("│", ""))
+        assert "github.com/openonion/connectonion/issues" in words and "aaron@openonion.ai" in words, name
+        assert "real account" not in page, name  # a dated claim nobody can keep current

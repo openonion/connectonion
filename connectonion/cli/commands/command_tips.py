@@ -117,6 +117,13 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co ros topics": "co ros read <topic>",
+    "co ros read": HANDLER,           # the message is the answer
+    "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
+    "co ros actions": "co ros goal <action> '<goal>'",
+    "co ros goal": HANDLER,           # the preview names --yes; a goal that failed names what to read or stop
+    "co ros drive": HANDLER,
+    "co ros stop": HANDLER,           # what was stopped is the answer
     "co screen windows": "co screen shot --window <id>",
     "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
     "co screen record": HANDLER,      # in the background it names co screen stop
@@ -402,6 +409,7 @@ NEXT = {
     "co project show": "Record what you did:  co project update --help",
     "co project find": "Read a whole project:  co project show <name>",
     "co project update": HANDLER,  # `attention` in its reply is the next step
+    "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",
