@@ -156,6 +156,10 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# The headbands behind `co eeg`. An extra because the wheel is 31 MB with its libraries for every system.
+eeg = [
+    "brainflow>=5.24,<6",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -165,6 +169,8 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The eeg extra, for its synthetic board.
+    "brainflow>=5.24,<6",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
