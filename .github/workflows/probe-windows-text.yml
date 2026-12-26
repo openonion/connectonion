@@ -1,0 +1,16 @@
+name: Windows text probe
+on:
+  push:
+    branches: [claude/probe-windows-text]
+permissions:
+  contents: read
+jobs:
+  before-the-fix:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12"}
+      - run: pip install -q uv; uv pip install -q --system -e ".[dev]"
+      - run: pytest tests/unit/test_text_survives_the_windows_code_page.py tests/unit/test_windows_compat.py --tb=short -q
