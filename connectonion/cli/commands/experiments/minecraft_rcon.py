@@ -9,6 +9,9 @@ import typer
 from .api import ExperimentError, at_home, key
 
 
+GONE = "The Minecraft server closed the connection or stopped answering. Next: co minecraft status"
+
+
 class Rcon:
     """One RCON connection: little-endian length, id and type, then the text and two zero bytes."""
 
@@ -33,7 +36,10 @@ class Rcon:
                                   "Next: co env set MINECRAFT_RCON_PASSWORD <password> --secret")
 
     def _send(self, number: int, kind: int, text: str) -> None:
-        self.socket.sendall(struct.pack("<iii", len(text.encode()) + 10, number, kind) + text.encode() + b"\0\0")
+        try:
+            self.socket.sendall(struct.pack("<iii", len(text.encode()) + 10, number, kind) + text.encode() + b"\0\0")
+        except OSError:
+            raise ExperimentError(GONE) from None
 
     def _read(self) -> tuple:
         try:
@@ -42,7 +48,7 @@ class Rcon:
         except OSError:
             body = b""
         if len(body) < 10:
-            raise ExperimentError("The Minecraft server closed the connection or stopped answering. Next: co minecraft status")
+            raise ExperimentError(GONE)
         return struct.unpack("<i", body[:4])[0], body[8:-2].decode("utf-8", "replace")
 
     def ask(self, command: str) -> str:

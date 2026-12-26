@@ -50,7 +50,7 @@ x is east, y is up and z is south. `--at` says where `0 0 0` goes in the overwor
 ## What build and undo do
 
 1. The server checks every block name, before anything changes.
-2. The server copies the place, and one block more on every side, into an empty corner of the End, at 480, 0, 0. It moves the blocks without waking them, so sand does not fall and water does not run.
+2. The server copies the place, and one block more on every side, into the empty space of the End, from 480, 0, 0 on, as far as the build is large. Anything your players put there is replaced. It moves the blocks without waking them, so sand does not fall and water does not run.
 3. It places the blocks in parts of at most 16x16x16, so the game keeps running for the players.
 
 `undo` copies the old blocks back, with what was in the chests. It knows the latest build only, once. It first counts the blocks kept in the End and stops if the number has changed. Players' own changes inside the box since the build go away too.

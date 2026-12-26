@@ -36,6 +36,7 @@ class Server:
         self.blocks = {WORLD: {(x, 63, z): "grass_block" for x in range(-3, 30) for z in range(-3, 30)}, END: {}}
         self.loaded, self.commands, self.answers = True, [], {}
         self.password, self.fills_left = "fake-secret", None  # a number: the connection is lost after so many fills
+        self.lost_at = None  # the server is gone from the first command that starts so
 
     def answer(self, line):
         self.commands.append(line)
@@ -79,7 +80,7 @@ class Pipe(io.RawIOBase):
     """The client's end of the connection: packets go in through sendall and come out through makefile."""
 
     def __init__(self, server):
-        self.server, self.waiting = server, b""
+        self.server, self.waiting, self.gone = server, b"", False
 
     def makefile(self, mode):
         return self
@@ -94,6 +95,11 @@ class Pipe(io.RawIOBase):
         text = data[12:-2].decode()
         if kind == 3:
             self.packet(number if text == self.server.password else -1, "", 2)
+            return
+        if self.gone:
+            raise BrokenPipeError
+        self.gone = bool(self.server.lost_at) and text.startswith(self.server.lost_at)
+        if self.gone:
             return
         if self.server.fills_left is not None and " run fill " in text:
             self.server.fills_left -= 1
@@ -238,6 +244,13 @@ def test_a_server_that_stops_halfway_leaves_a_build_that_undo_knows(server, hous
     assert server.blocks[WORLD] != before
     server.fills_left = None
     go("undo", "--yes")
+    assert server.blocks[WORLD] == before
+
+
+def test_a_server_that_dies_while_it_copies_is_named_and_nothing_was_built(server, house):
+    before = dict(server.blocks[WORLD])
+    server.lost_at = "clone"
+    assert "closed the connection" in failure("build", house, "--at", "10,64,10", "--yes")
     assert server.blocks[WORLD] == before
 
 
