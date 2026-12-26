@@ -371,6 +371,16 @@ jobs:
           CO_SCREEN_E2E: "1"
         run: python -m pytest tests/unit/test_experimental_screen.py tests/e2e/cli/test_screen_journey.py -q -rs --tb=short
 
+      # No Mac here wears AirPods, so this builds the app behind co nod, opens it, and stops where they would start.
+      # The script is the one a maintainer signs with; "-" signs for this Mac only and sends nothing to Apple.
+      - name: Build and open the AirPods app of co nod
+        if: ${{ !cancelled() && runner.os == 'macOS' && matrix.python-version == '3.12' }}
+        env:
+          CO_NOD_E2E: "1"
+        run: |
+          python -m pytest tests/unit/test_nod_gesture.py tests/unit/test_experimental_nod.py tests/e2e/cli/test_nod_journey.py -q -rs --tb=short
+          IDENTITY=- scripts/sign_nod_helper.sh
+
       # Here because this job already has a Mac and a Windows machine with the dev
       # extra. Neither can draw 3D on GitHub, so the picture tests skip here and
       # run in mujoco-pictures.

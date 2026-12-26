@@ -106,6 +106,7 @@ SKILLS = {
     "co-browser": "co-browser",
     "co-discord": "co-discord",
     "co-mail-and-drive": "co-mail-and-drive",
+    "co-nod": "co-nod",
     "co-obsidian": "co-obsidian",
     "co-synology": "co-synology",
     "commit": "commit",

@@ -290,6 +290,7 @@ include = [
     "connectonion/**/*.js",
     "connectonion/useful_tools/browser_tools/tab_groups_extension/manifest.json",
     "connectonion/cli/templates/**/Dockerfile",
+    "connectonion/cli/commands/experiments/nod_helper/*",
 ]
 
 [tool.ruff]
