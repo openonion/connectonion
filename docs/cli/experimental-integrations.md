@@ -567,6 +567,22 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
+### meituan
+
+Search 美团 for hotels, sights, trains, flights and holiday packages in China.
+
+1. Install Meituan's own CLI: `npm install -g @meituan-travel/ht-ai-open@0.0.4` (Node.js 18 or later).
+2. On [developer.meituan.com](https://developer.meituan.com/), open the console, choose personal developer, and create a token. It is shown once. Meituan's individual developer agreement asks for an ID check and limits the account to mainland Chinese citizens aged 18 or over.
+3. Save it with `co env set MEITUAN_HT_TOKEN <token> --secret`.
+
+`co meituan search "外滩附近的酒店" --city 上海` prints Meituan's answer as JSON. It can take two minutes. It books and pays for nothing.
+
+It does not find restaurants, sports venues, gaming places or group deals.
+
+If something goes wrong, open an issue or write to aaron@openonion.ai.
+
+[Package on npm](https://www.npmjs.com/package/@meituan-travel/ht-ai-open).
+
 ### zapier
 
 Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0.88.0 or later, and sign in with `zapier-sdk login`. `co zapier apps NAME`, `actions APP`, `show APP TYPE ACTION`, `connections APP`, `connect APP`, `run APP TYPE ACTION INPUTS --connection ID`. Unlike the other connectors, it adds one field to a listing: `actions` marks each action `reads` or `acts`. Each successful run uses a Zapier task. See [co zapier](zapier.md).

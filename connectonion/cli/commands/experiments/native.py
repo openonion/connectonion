@@ -16,11 +16,15 @@ dingtalk_app = group(
 )
 
 
-def run(program: str, args: list[str]):
+def run(program: str, args: list[str], *, timeout: int = 30, env: Optional[dict] = None):
+    """env replaces the child's whole environment; omitted, it inherits co's."""
     executable = shutil.which(program)
     if not executable:
         raise ExperimentError(f"Install the official {program} CLI before using this experiment.")
-    result = subprocess.run([executable, *args], timeout=30)
+    try:
+        result = subprocess.run([executable, *args], timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise ExperimentError(f"{program} gave no answer in {timeout} seconds. Try again, or ask for less.") from None
     if result.returncode:
         raise typer.Exit(result.returncode)
 

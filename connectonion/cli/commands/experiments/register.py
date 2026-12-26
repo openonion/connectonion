@@ -15,6 +15,7 @@ from .hass import hass_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
+from .meituan import meituan_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
@@ -38,6 +39,7 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "meituan": meituan_app,
     "amap": amap_app,
     "baidumap": baidumap_app,
     "android": android_app,
