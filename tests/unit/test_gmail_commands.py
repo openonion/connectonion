@@ -356,7 +356,7 @@ class TestHandleGmailRead:
             with pytest.raises(typer.Exit):
                 handle_gmail_read("4")
 
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
         gmail.get_email_body.assert_not_called()
 
     def test_prints_header_and_body(self, capsys):
@@ -452,7 +452,7 @@ class TestHandleGmailReply:
                 handle_gmail_reply("9", "Sounds good")
 
         gmail.reply.assert_not_called()
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
 
 
     def test_cc_files_and_everyone_reach_the_reply(self, tmp_path, monkeypatch):
@@ -859,7 +859,7 @@ class TestGmailDraftCommands:
             with pytest.raises(typer.Exit):
                 handle_gmail_draft_preview("9")
 
-        assert "co gmail draft list" in plain(capsys.readouterr().out)
+        assert "co gmail draft list" in plain(capsys.readouterr().err)
 
     def test_provider_permission_error_is_sanitized(self, capsys):
         from googleapiclient.errors import HttpError

@@ -408,8 +408,11 @@ gmail.get_draft(draft["id"])
 | 1, uncertain draft send | `co gmail sent --json` |
 | 2, missing read argument | `co gmail read --help` |
 
-Read the printed cause and next command even when piping output. Provider error
-bodies are omitted. A connection failure after sending can mean the response
+Read the printed cause and next command even when piping output: a failed
+Google request says both on stderr. Provider error bodies are omitted. A limit
+Google applied, full storage, a service that is switched off and an item this
+account may not open are each named, since signing in again fixes none of them.
+A connection failure after sending can mean the response
 was lost after delivery: inspect sent mail before repeating the send or reply.
 
 - **"Google account not connected"** → run `co auth google`.
