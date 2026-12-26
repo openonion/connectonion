@@ -1800,6 +1800,19 @@ def trust_ask(
     handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("request", epilog=f'Example:  co trust request {EXAMPLE_ADDRESS} "May I send Mira the demo schedule?"  |  co trust request {EXAMPLE_ADDRESS} "Which report?" --option Short --option Long --wait 600')
+def trust_request(
+    host: str = typer.Argument(..., help="The full 0x address of the owner's agent"),
+    question: str = typer.Argument(..., help="The question, with everything needed to decide it: what, to whom, when"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    wait: int = typer.Option(120, "--wait", help="Seconds to wait for the answer"),
+    json_output: bool = typer.Option(False, "--json", help="Print answer and by as JSON; an empty answer is no answer yet"),
+):
+    """From another computer, ask the owner's Trust Agent whether you may do something, and wait. Only a rule of the owner's or the owner answers. Sends one encrypted message; the same question asked again before it is answered sends nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for no answer, which is not a yes."""
+    from .commands.trust_commands import handle_trust_request
+    handle_trust_request(host, question, options=option, wait=wait, json_output=json_output)
+
+
 @trust_app.command("steps", epilog="Example:  co trust steps --global  |  co trust steps --stop --global")
 def trust_steps(
     stop: bool = typer.Option(False, "--stop", help="Take them all back. What has run already is not undone"),

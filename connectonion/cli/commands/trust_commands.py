@@ -321,6 +321,31 @@ def handle_trust_ask(question: str, options=None, who: str = None, json_output: 
     raise typer.Exit(3 if word == "ask" else 1 if word == "no" else 0)
 
 
+def handle_trust_request(host: str, question: str, options=None, wait: int = 120, json_output: bool = False) -> None:
+    """Put a question to the Trust Agent of an agent on another computer. Exit 0 yes, 1 no, 3 no answer."""
+    import json
+
+    from ...handoff import transport
+    from ...network.trust import elsewhere
+    if not ADDRESS.match(host):
+        console.print(f"\n[red]✗ {host!r} is not an agent address.[/red] It is 0x followed by 64 hex digits; "
+                      "the owner finds it with co status.\n")
+        raise typer.Exit(2)
+    said = elsewhere.request(host.lower(), question, options or ["Yes", "No"], wait) or {"answer": "", "by": "waiting"}
+    answer, by = str(said.get("answer") or ""), said.get("by")
+    if json_output:
+        print(json.dumps({"answer": answer, "by": by}, ensure_ascii=False))
+    else:
+        me = transport.my_address()
+        why = {"rule": "a rule of the owner's settles it", "owner": "the owner answered",
+               "list": f"this agent may not ask there. The owner can allow it: co trust add {me} --whitelist (for co ai, add --global)",
+               "nobody": "the owner didn't answer. That is not a yes",
+               "waiting": "no answer yet, and that is not a yes. The same command again, later, picks it up. If none "
+                          f"comes: the owner's agent has to run, with {me} on its whitelist"}.get(by, "")
+        console.print(f"{answer or 'none'}  {why}", markup=False, soft_wrap=True)
+    raise typer.Exit(3 if not answer else 1 if answer == "No" else 0)
+
+
 def handle_trust_add(address: str, whitelist: bool = False, co_dir=None):
     """Add address to contacts or whitelist."""
     address = _resolve(address, co_dir)

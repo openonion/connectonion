@@ -8,6 +8,7 @@ import pytest
 from connectonion import Agent, address
 from connectonion.handoff import watch
 from connectonion.network.host import server
+from connectonion.network.trust import elsewhere
 
 
 @pytest.fixture
@@ -45,6 +46,20 @@ def test_matching_configuration_keeps_start_and_shutdown(directories, monkeypatc
     assert stop.is_set()
 
 
+def test_the_same_host_takes_questions_from_elsewhere(directories, monkeypatch):
+    global_dir, _ = directories
+    monkeypatch.setattr(watch, 'start', Mock(return_value=threading.Event()))
+    stop, trust = threading.Event(), object()
+    start = Mock(return_value=stop)
+    monkeypatch.setattr(elsewhere, 'start', start)
+    startup, shutdown = server._create_handoff_lifespan(global_dir, trust)
+
+    asyncio.run(startup())
+    start.assert_called_once_with(trust)
+    asyncio.run(shutdown())
+    assert stop.is_set()
+
+
 def test_normalized_directory_has_the_same_ownership(directories, monkeypatch):
     global_dir, project = directories
     alias = project.parent / '..' / global_dir.name
@@ -69,7 +84,8 @@ def test_host_passes_its_configuration_to_watcher_ownership(directories, monkeyp
     server.host(Agent('owned-host', model='co/gemini-3.7-flash', api_key='fixture-key', log=False),
                 port=18766, co_dir=project, relay_url=None, listen=[], trust='strict')
 
-    lifespan.assert_called_once_with(project)
+    [(directory, trust)] = [call.args for call in lifespan.call_args_list]
+    assert directory == project and trust.trust == 'strict'
 
 
 def test_the_host_co_init_leaves_running_watches_the_handoffs_its_identity_sent(directories, monkeypatch):

@@ -1022,8 +1022,9 @@ def _create_cleanup_lifespan(registry):
 
     return on_startup, on_shutdown
 
-def _create_handoff_lifespan(identity_dir: Path):
-    """Only the Host that answers as the configured identity, which sent the handoffs, watches them.
+def _create_handoff_lifespan(identity_dir: Path, trust_agent=None):
+    """Only the Host that answers as the configured identity, which sent the handoffs, watches them, and takes the
+    questions agents elsewhere send to that identity's inbox.
 
     By identity and not by co_dir: the Host co init leaves running keeps its own .co under ~/.co/runtime
     and speaks with the key in ~/.co, so by co_dir it never watched and no question was mailed (#2470).
@@ -1032,10 +1033,13 @@ def _create_handoff_lifespan(identity_dir: Path):
     if Path(identity_dir).resolve() != global_config_dir():
         return None, None
     from ...handoff import watch
+    from ..trust import elsewhere
     stop = []
 
     async def on_startup():
         stop.append(watch.start())
+        if trust_agent is not None:
+            stop.append(elsewhere.start(trust_agent))
 
     async def on_shutdown():
         for event in stop:
@@ -1640,7 +1644,7 @@ def host(
     on_startup = _both(on_startup, cleanup_startup)
     on_shutdown = _both(cleanup_shutdown, on_shutdown)
     # Handoffs this agent sent get their questions answered whichever command started the host (#2453).
-    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir))
+    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir), trust_agent)
     on_startup = _both(on_startup, handoff_startup)
     on_shutdown = _both(handoff_shutdown, on_shutdown)
     rem_startup, rem_shutdown = _create_rem_upgrade_lifespan(route_handlers.get("rem_root"))

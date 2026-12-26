@@ -25,6 +25,7 @@ Replace `<address>` with the full `0x` address shown by `list`.
 | `list` | Show admins, whitelist, handoffs, contacts and blocked addresses | `co trust list --global` |
 | `level <address>` | Show current trust and file paths | `co trust level <address> --global` |
 | `ask "<question>"` | Test what the Trust Agent answers: yes, no or ask. Changes nothing | `co trust ask "May I send Mira the demo schedule?" --global` |
+| `request <address> "<question>"` | From another computer, ask the owner's Trust Agent and wait | `co trust request <address> "May I send Mira the demo schedule?"` |
 | `add <address>` | Add a contact | `co trust add <address> --global` |
 | `add <address> -w` | Add to the whitelist | `co trust add <address> -w --global` |
 | `remove <address>` | Remove contact and whitelist membership | `co trust remove <address> --global` |
@@ -133,6 +134,44 @@ How it judges, in this order:
 What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`
 ([how](../rem-policy.md#what-your-answers-teach-it)).
+
+## Ask from another computer: `co trust request`
+
+An agent that runs somewhere else, such as a personal agent in its own cloud,
+can ask your Trust Agent before it does something in your name. It needs `co`
+installed there, and no model of its own.
+
+```console
+$ co trust request 0x<your agent> "May I send Mira the demo schedule?"
+Yes  a rule of the owner's settles it
+```
+
+`--option` gives other answers to choose from, `--wait` the seconds to wait
+(120), and `--json` is for scripts. The exit code is 0 for yes or a chosen
+option, 1 for no and 3 for no answer. **No answer is not a yes.** The same
+command again, later, picks the answer up without asking twice.
+
+You allow it once, on your side:
+
+```sh
+co trust add <its address> --whitelist --global
+```
+
+- **Who may ask.** Only the whitelist and other admins. Anyone else is told no,
+  and a blocked address hears nothing. Another admin gets the admin's yes, so
+  don't make a remote agent one.
+- **Who answers.** The same rules as in [`co trust ask --who`](#test-a-decision-co-trust-ask):
+  a rule has to say that this agent, or everyone on the whitelist, may do it.
+  Without one the question waits in your To Do for a day. Money, permanent
+  deletion, passwords and changes of trust always do.
+- **What it learns.** The answer, and whether a rule or you gave it. The rule
+  itself is only in your record (`co approvals`).
+- **How it travels.** Through the agent inbox, encrypted from end to end, so
+  neither side has to be online at that moment. Your Host looks once a minute,
+  and only while somebody is on the whitelist. It has to be the Host that runs
+  as your own agent, such as `co ai`.
+- **A yes is only an answer.** Nothing runs on your computer because of it, and
+  your accounts and keys stay there.
 
 ## What one yes still covers: `co trust steps`
 
