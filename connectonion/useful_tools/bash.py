@@ -30,8 +30,12 @@ import shutil
 import signal
 import subprocess
 import time
+from contextvars import ContextVar
 
 from ..core.interrupt import UserInterrupt
+
+# The authenticated address behind a remote EXEC; the Host sets it for that one call.
+REMOTE_CALLER = ContextVar("remote_caller", default="")
 
 # Output cap for one command. The tool's own lines (stderr and the exit code)
 # are kept inside it instead of being truncated away with the command output.
@@ -70,10 +74,11 @@ def bash(
     cancelled = getattr(getattr(agent, "io", None), "is_cancelled", None)
     try:
         if callable(cancelled):
-            result = _run_cancellable(command, cwd, timeout, cancelled)
+            result = _run_cancellable(command, cwd, timeout, cancelled, _environment(agent))
         else:
             result = subprocess.run(
                 _argv(command),
+                env=_environment(agent),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -108,6 +113,16 @@ def bash(
     return output or "(no output)"
 
 
+def _environment(agent) -> dict:
+    """Ours, plus who is asking, so what the command starts can say so (#3412)."""
+    environment = {key: value for key, value in os.environ.items() if key != "CO_REMOTE_CALLER"}
+    if REMOTE_CALLER.get():
+        environment["CO_REMOTE_CALLER"] = REMOTE_CALLER.get()
+    elif name := getattr(agent, "name", None):
+        environment["CO_AGENT"] = str(name)
+    return environment
+
+
 def _fit(text: str, budget: int, label: str) -> str:
     """Cut ``text`` to ``budget`` characters, keeping a note of what was dropped."""
     if len(text) <= budget:
@@ -139,9 +154,10 @@ def _windows_bash():
     return found if found and "system32" not in found.lower() else None
 
 
-def _run_cancellable(command, cwd, timeout, cancelled):
+def _run_cancellable(command, cwd, timeout, cancelled, env):
     process = subprocess.Popen(
         _argv(command),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

@@ -138,8 +138,13 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
                     "error": f"forbidden: exec requires a contact or admin, "
                              f"you are {level}"}
 
-        return exec_handler(create_agent, exec_permissions, tool_name, args,
-                            owner=(level == "admin"))
+        from ...useful_tools.bash import REMOTE_CALLER
+        asking = REMOTE_CALLER.set(requester_address)
+        try:
+            return exec_handler(create_agent, exec_permissions, tool_name, args,
+                                owner=(level == "admin"))
+        finally:
+            REMOTE_CALLER.reset(asking)
 
     return handle_ws_exec
 

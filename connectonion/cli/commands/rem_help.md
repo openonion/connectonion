@@ -1070,6 +1070,7 @@ Usage:    co rem logs [RUN] [--usage [--days N]]
 Example:  co rem logs --usage --days 7
 Inputs:   Run co rem logs without arguments to list runs.
           RUN is a run ID copied from that listing. It shows one run in full.
+          trigger says what started it: schedule, reader, cli, host-remote or agent.
           --usage totals tokens by stage, model and source.
 Next:     co rem logs RUN
 Back:     co rem --help

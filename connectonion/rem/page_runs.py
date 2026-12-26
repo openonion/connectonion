@@ -78,8 +78,10 @@ def start(root, record: str, mode: str = "full") -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     from .runner import child_env
     worker = [sys.executable, "-m", "connectonion.rem.page_runs", "--root", str(root), "--record", record, "--mode", mode]
+    from .trigger import HANDED_DOWN, run_trigger
+    environment = {**child_env(), HANDED_DOWN: json.dumps(run_trigger(root))}
     with open(receipt["log"], "ab") as output:
-        process = subprocess.Popen(worker, cwd=str(root), env=child_env(), stdin=subprocess.DEVNULL,
+        process = subprocess.Popen(worker, cwd=str(root), env=environment, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
     receipt.update(pid=process.pid, command=" ".join(worker[1:]))
     write_json(path, receipt)

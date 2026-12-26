@@ -30,6 +30,7 @@ from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, rea
 from .mail import AUTOMATED_SENDER, _address, collect_mail
 from .mail_archive import archive_state, resume_stalled
 from .chat import CHAT_KINDS, chat_home, collect_chat
+from .trigger import run_trigger
 from .source import KINDS, collect, pending_metadata, timestamp
 
 MAIL_KINDS = ("gmail", "outlook")
@@ -2003,7 +2004,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
         feedback.synchronize(updated, selected_feedback)
     from .runner import worker_effort
     record = {"id": "run_" + uuid.uuid4().hex, "started_at": started.isoformat(),
-              "harness": config["runner"], "model": config["model"], "speed": config["speed"],
+              "trigger": run_trigger(root), "harness": config["runner"], "model": config["model"], "speed": config["speed"],
               "effort": worker_effort(config), "phase": "sync", "sources": list(selected), "items": len(items),
               "runner_attempts": 0, "outcome": "no_change", "usage": None, "changed": [], "refused": 0,
               "extracted": not selected_feedback and len(items) > limits["items_per_batch"],
