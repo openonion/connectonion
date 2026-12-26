@@ -31,6 +31,7 @@ class DriveStandIn(ThreadingHTTPServer):
         self.redirect.mkdir()
         (self.redirect / "sitecustomize.py").write_text(REDIRECT.format(host=HOST, port=self.server_port), encoding="utf-8")
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(self.certificate)
         self.socket = tls.wrap_socket(self.socket, server_side=True)
         threading.Thread(target=self.serve_forever, daemon=True).start()
