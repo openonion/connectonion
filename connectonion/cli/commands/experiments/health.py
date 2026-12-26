@@ -59,7 +59,7 @@ TO_KCAL = {"kcal": 1, "Cal": 1, "kJ": 1 / 4.184}
 CHUNK = 1 << 20
 SAME_SLEEP = 3 * 3600  # a shorter gap is a waking in the same night, a longer one starts a new sleep
 # iOS 16.0 wrote a workout statistic's end date as a second startDate, which is not XML.
-TWO_STARTS = re.compile(rb'(<WorkoutStatistics [^>]*?startDate="[^"]*") startDate=')
+TWO_STARTS = re.compile(rb'(<WorkoutStatistics [^<>]*?startDate="[^"<>]*") startDate=')
 TABLES = """
 CREATE TABLE IF NOT EXISTS records (kind TEXT, begins INTEGER, ends INTEGER, source TEXT, value REAL, detail TEXT,
     PRIMARY KEY (kind, begins, ends, source, value, detail)) WITHOUT ROWID;
@@ -425,7 +425,9 @@ def import_(
         try:
             with database:
                 offset = _fill(database, path, kinds, zone)
-        except (expat.ExpatError, zipfile.BadZipFile, zlib.error, EOFError) as error:
+        except ExperimentError:
+            raise
+        except (expat.ExpatError, zipfile.BadZipFile, zlib.error, EOFError, KeyError, ValueError) as error:
             raise ExperimentError(f"{path} is damaged or was cut short ({error}). Nothing was changed. Next: copy the "
                                   "file from the iPhone again, or export again") from None
         after = _counts(database)

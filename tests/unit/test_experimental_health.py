@@ -217,6 +217,19 @@ def test_a_file_cut_short_leaves_the_earlier_import_alone(folder):
     assert co("summary")["steps"]["total"] == 1000
 
 
+@pytest.mark.parametrize("broken", [("endDate=", "end="), ('value="1000"', 'value="many"')])
+def test_a_record_without_a_date_or_a_number_leaves_the_earlier_import_alone(folder, broken):
+    load(folder, WALK)
+    assert "Nothing was changed. Next:" in co("import", export(folder, WALK.replace(*broken)), ok=False)
+    assert co("summary")["steps"]["total"] == 1000
+
+
+def test_many_unclosed_statistics_are_refused_and_do_not_hang(folder):
+    path = folder / "export.xml"
+    path.write_text(document('<WorkoutStatistics startDate="x" ' * 30000), encoding="utf-8")
+    assert "Nothing was changed" in co("import", path, ok=False)
+
+
 @pytest.mark.parametrize("name", ["missing.zip", "other.zip", "other.xml"])
 def test_what_is_not_an_export_is_refused_before_anything_is_stored(folder, name):
     if name == "other.zip":
