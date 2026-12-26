@@ -177,6 +177,65 @@ class TestUnset:
         assert "Next: co auth google" in result.output
 
 
+class TestEncrypted:
+    """`--secret` puts the value in a second place, which every subcommand has to know."""
+
+    @pytest.fixture(autouse=True)
+    def agent_key(self, home):
+        from connectonion import address
+        address.save(address.generate(), home / ".co")
+
+    def test_a_plain_copy_does_not_outlive_the_secret_one(self, home, keys_env):
+        keys_env.write_text("# mine\nDEMO_KEY=old\nMODEL=m\n")
+
+        result = run(["env", "set", "DEMO_KEY", "new", "--secret"], home)
+
+        assert result.exit_code == 0, result.output
+        assert keys_env.read_text() == "# mine\nMODEL=m\n"
+        assert "plain-text DEMO_KEY" in result.output and "old" not in result.output
+        assert run(["env", "get", "DEMO_KEY"], home).output.strip() == "new"
+
+    def test_it_is_listed_and_stays_closed(self, home, keys_env):
+        run(["env", "set", "DEMO_KEY", "shh-1234", "--secret"], home)
+
+        for args in (["env"], ["env", "show", "--reveal"], ["env", "--json"]):
+            output = run(args, home).output
+            assert "DEMO_KEY" in output and "encrypted" in output, output
+            assert "shh-1234" not in output
+
+    def test_unset_removes_it_from_both_places(self, home, keys_env):
+        run(["env", "set", "DEMO_KEY", "new", "--secret"], home)
+        run(["env", "set", "DEMO_KEY", "plain"], home)
+
+        result = run(["env", "unset", "DEMO_KEY"], home)
+
+        assert result.exit_code == 0, result.output
+        assert run(["env", "get", "DEMO_KEY"], home).exit_code == 1
+
+    def test_unset_works_with_no_env_file_at_all(self, home):
+        run(["env", "set", "DEMO_KEY", "new", "--secret"], home)
+
+        assert run(["env", "unset", "DEMO_KEY"], home).exit_code == 0
+        assert run(["env", "unset", "DEMO_KEY"], home).exit_code == 1
+
+    def test_unset_in_a_project_file_leaves_the_global_secret(self, home, keys_env, tmp_path):
+        project = tmp_path / "project.env"
+        project.write_text("DEMO_KEY=theirs\n")
+        run(["env", "set", "DEMO_KEY", "mine", "--secret"], home)
+
+        assert run(["env", "unset", "DEMO_KEY"], home, env_file=project).exit_code == 0
+
+        assert run(["env", "get", "DEMO_KEY"], home).output.strip() == "mine"
+
+    def test_an_account_field_is_not_taken_out_of_its_record(self, home, keys_env):
+        keys_env.write_text("GOOGLE_ACCESS_TOKEN=a\nGOOGLE_EMAIL=me@example.com\n")
+
+        result = run(["env", "set", "GOOGLE_ACCESS_TOKEN", "b", "--secret"], home)
+
+        assert result.exit_code == 2 and "co auth google" in result.output
+        assert "GOOGLE_ACCESS_TOKEN=a" in keys_env.read_text()
+
+
 class TestExplicitFile:
     def test_missing_selected_file_env_names_set(self, home, tmp_path):
         target = tmp_path / "project.env"

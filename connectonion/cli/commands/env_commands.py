@@ -2,8 +2,8 @@
 Purpose: `co env` — show, read, set and remove settings in the selected env file, and explain a broken one
 LLM-Note:
   Dependencies: imports from [re, pathlib, typer, rich, environment, env_file, command_tips] | imported by [cli/main.py via handle_env_*] | tested by [tests/unit/test_co_env.py]
-  Data flow: handle_env_show() → selected_env_file() + read_env_file() → one row per setting with a masked value and its source (file / process override / ignored provider record) | handle_env_get(key) → whole provider record, or process value then file for other keys, printed bare for $(...) | handle_env_set(key, value) → name/record checks → env_file.upsert_env() (lock, atomic replace, 0600) | handle_env_unset(key) → upsert_env(remove=...) — a provider record field removes the whole record
-  State/Effects: reads and writes only the selected env file (global ~/.co/keys.env unless --env-file was given) | never rewrites a file that fails to parse | overview hides all values unless --reveal; get explicitly prints one effective value | never touches os.environ
+  Data flow: handle_env_show() → selected_env_file() + read_env_file() → one row per setting with a masked value and its source (file / process override / ignored provider record) | handle_env_get(key) → whole provider record, or process value then file for other keys, printed bare for $(...) | handle_env_set(key, value) → name/record checks → env_file.upsert_env() (lock, atomic replace, 0600) | handle_env_unset(key) → upsert_env(remove=...) and secret_store.drop() — a provider record field removes the whole record
+  State/Effects: reads and writes the selected env file (global ~/.co/keys.env unless --env-file was given) and, for --secret, .co/keys/secrets/ | never rewrites a file that fails to parse | overview hides all values unless --reveal; get explicitly prints one effective value | never touches os.environ
   Integration: the one command that still runs when the selected file is broken — every other command exits 2 and names it | tips keep the --env-file selector through command_tips.print_tip
   Performance: one file read per command; no network
   Errors: exit 2 for a bad name, a protected key (AGENT_CONFIG_PATH, provider record fields), a missing explicitly selected file, or a file that does not parse | exit 1 when `get`/`unset` names a setting that is not there | every failure names the next command
@@ -100,12 +100,14 @@ def environment_overview() -> dict:
     blocked = {key for provider in environment.PROVIDER_PREFIXES
                if any(key in process for key in environment.provider_keys(provider))
                for key in environment.provider_keys(provider)}
-    names = set(values) | {key for key in process
-                           if key.startswith(_PROCESS_PREFIXES) or key == 'AGENT_CONFIG_PATH'}
+    from ...secret_store import stored_names
+    encrypted = {name.upper() for name in stored_names(environment.global_config_dir())}
+    names = set(values) | encrypted | {key for key in process
+                                       if key.startswith(_PROCESS_PREFIXES) or key == 'AGENT_CONFIG_PATH'}
     rows = []
     for key in sorted(names):
         source = ('process' if key in process else 'ignored: process provider record'
-                  if key in blocked else 'file')
+                  if key in blocked else 'file' if key in values else 'encrypted')
         rows.append({'name':key, 'source':source, 'value':'[redacted]',
                      'overrides_file':key in process and key in values})
     return {'schema_version':1, 'mode':'explicit' if environment.explicit_env_file() else 'global',
@@ -147,7 +149,7 @@ def handle_env_show(reveal: bool = False, json_output: bool = False) -> None:
     for row in overview['variables']:
         key = row['name']
         source = row['source'] + (' (overrides file)' if row['overrides_file'] else '')
-        value = inherited[key] if row['source'] == 'process' else values.get(key, '')
+        value = inherited[key] if row['source'] == 'process' else values.get(key, '[encrypted]')
         table.add_row(Text(key), Text(value if reveal else '[redacted]'), Text(source))
     if overview['variables']:
         console.print(table)
@@ -246,6 +248,7 @@ def _set_encrypted(key: str, value: str, *, from_console: bool) -> None:
     has to say where it came from. Encrypting it does not make a value pasted
     from the wrong place any more checkable.
     """
+    from ...env_file import upsert_env
     from ...environment import global_config_dir
     from ...secret_store import MissingAgentKey, put
 
@@ -257,6 +260,7 @@ def _set_encrypted(key: str, value: str, *, from_console: bool) -> None:
               f"  co env set {key} <value> --from-console --secret\n"
               f"Next: {auth}", 2)
 
+    env_file = _writable_file()
     co_dir = global_config_dir()
     try:
         path = put(co_dir, key, value)
@@ -266,6 +270,10 @@ def _set_encrypted(key: str, value: str, *, from_console: bool) -> None:
     print(f"✓ {key} encrypted to {display_path(path)}")
     print("  The key is derived from this agent's own key and is not stored "
           "anywhere; your recovery phrase reaches it on any machine.")
+    if key in read_env_file(env_file):
+        # The file is read before the store: a plain line left there keeps winning.
+        upsert_env(env_file, {}, remove={key})
+        print(f"✓ Removed the plain-text {key} from {display_path(env_file)}")
     inherited = process_environment()
     if key in inherited:
         print(f"! Your shell exports {key}, and process values win over stored ones. "
@@ -277,6 +285,11 @@ def handle_env_set(key: str, value: str, *, from_console: bool = False,
                    secret: bool = False) -> None:
     """Save one setting to the selected file, preserving everything else in it."""
     _valid_name(key)
+    provider = _provider_of(key)
+    if provider is not None:
+        auth = _PROVIDER_AUTH[provider]
+        _fail(f"{provider}_* account fields are written only by {auth}, as one record, so a single "
+              f"field can never describe a different account than the rest. Next: {auth}", 2)
     if secret:
         _set_encrypted(key, value, from_console=from_console)
         return
@@ -313,11 +326,6 @@ def handle_env_set(key: str, value: str, *, from_console: bool = False,
               f"from:\n"
               f"  co env set {key} <value> --from-console\n\n"
               f"Next: {auth}", 2)
-    provider = _provider_of(key)
-    if provider is not None:
-        auth = _PROVIDER_AUTH[provider]
-        _fail(f"{provider}_* account fields are written only by {auth}, as one record, so a single "
-              f"field can never describe a different account than the rest. Next: {auth}", 2)
     path = _writable_file()
     from ...env_file import upsert_env
     try:
@@ -337,8 +345,6 @@ def handle_env_unset(key: str) -> None:
     """Remove one setting; a provider account field removes its whole record."""
     _valid_name(key)
     path = _writable_file()
-    if not path.exists():
-        _fail(f"{display_path(path)} does not exist, so there is nothing to remove. Next: co env", 1)
     values = read_env_file(path)
     from ...env_file import upsert_env
     provider = _provider_of(key)
@@ -353,10 +359,16 @@ def handle_env_unset(key: str) -> None:
                       "the rest to be mixed with another account.", markup=False)
         print_tip(f"Next: {auth}")
         return
-    if key not in values:
+    # The store is global, so a file chosen with --env-file never reaches into it.
+    from ...secret_store import drop
+    dropped = explicit_env_file() is None and drop(environment.global_config_dir(), key)
+    if key not in values and not dropped:
         _fail(f"{key} is not in {display_path(path)}. Next: co env", 1)
-    upsert_env(path, {}, remove={key})
-    print(f"✓ {key} removed from {display_path(path)}")
+    if key in values:
+        upsert_env(path, {}, remove={key})
+        print(f"✓ {key} removed from {display_path(path)}")
+    if dropped:
+        print(f"✓ {key} removed from the encrypted store")
     # "Next: co env" alone measured as `cat ~/.co/keys.env` in the tip test;
     # the tip must say why the command beats cat.
     print_tip("Next: co env (lists what the file holds now, secrets masked)")

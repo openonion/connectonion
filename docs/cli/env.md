@@ -31,7 +31,9 @@ Next: co env set <KEY> <value>
 - **SOURCE** says whether a setting wins. `process overrides file` means your
   shell exports the same name with a different value, and process values win.
   `ignored` marks a provider record the file holds while the shell supplies
-  another one; records are used whole, never merged (see #1444).
+  another one; records are used whole, never merged (see #1444). `encrypted`
+  is a value saved with `co env set KEY VALUE --secret`; `show --reveal` leaves it
+  closed, and `co env get KEY` opens it.
 - Every value is `[redacted]` by default, including custom names, passwords and
   URLs that contain credentials. `show --reveal` explicitly displays full values.
 - `co env --json` and `co env show --json` expose redacted provenance, including
@@ -47,6 +49,11 @@ Next: co env set <KEY> <value>
 refresh uses, keeps every comment and unrelated line, quotes values with
 spaces, and leaves the file owner-only (`0600`) on Unix. Existing keys are
 replaced in place; new ones are appended.
+
+`co env set KEY VALUE --secret` encrypts the value into `~/.co/keys/secrets/`. If the
+file still holds a plain-text `KEY`, that line is removed, because the file is read
+before the encrypted store. `co env unset KEY` removes both. With `--env-file` it
+removes from that file only.
 
 Three names are refused, each with the command to use instead:
 
