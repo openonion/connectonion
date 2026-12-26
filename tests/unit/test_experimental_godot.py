@@ -218,4 +218,4 @@ def test_a_folder_without_a_project_and_a_scene_that_is_not_there(program, yard,
 def test_no_godot_says_where_to_get_it(program, yard, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(godot, "MAC", str(yard / "nothing"))
-    assert "godotengine.org" in failure("check", yard)
+    assert "install Godot 4 from" in failure("check", yard)
