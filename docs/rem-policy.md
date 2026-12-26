@@ -195,7 +195,7 @@ with that rule on its card. Otherwise it is your question, as before.
 
 These are always yours: a topic marked ask-first or never, a red line, a sensitive fact, someone else's matter, a
 recipient nobody knows, a reply with a file, and anything about money, permanent deletion, passwords or trust.
-With no `trust_model:` or `model:` in the `host.yaml` beside the notebook, nothing changes.
+With no `trust_model:` in the `host.yaml` beside the notebook, nothing changes.
 
 ## What your answers teach it
 
