@@ -281,11 +281,19 @@ def hosted(name: str, suffix: str) -> str:
     return value
 
 
+def at_home(host: str) -> bool:
+    """Whether an address is inside a home network, where an unencrypted connection stays."""
+    import ipaddress
+
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
+
+
 def own_server(name: str) -> str:
     """The address of a server the user runs. Plain http only inside a home network, so a key never crosses
     the internet unencrypted."""
-    import ipaddress
-
     value = key(name).rstrip("/")
     parsed = urlparse(value)
     host = parsed.hostname or ""
@@ -293,11 +301,7 @@ def own_server(name: str) -> str:
             or parsed.fragment:
         raise ExperimentError(f"{name} must be an address such as http://192.168.1.20:8123, without a login or query. "
                               f"Next: co env set {name} <address>")
-    try:
-        at_home = not ipaddress.ip_address(host).is_global
-    except ValueError:
-        at_home = "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa"))
-    if parsed.scheme == "http" and not at_home:
+    if parsed.scheme == "http" and not at_home(host):
         raise ExperimentError(f"{name} is a public address, so it must start with https://. "
                               f"Next: co env set {name} https://<address>")
     return value
