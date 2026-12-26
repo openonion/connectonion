@@ -19,7 +19,7 @@ from rich.console import Console
 console = Console()
 
 
-def doors_that_open(onboard: dict, self_address) -> dict | None:
+def doors_that_open(onboard: dict, self_address, co_dir=None) -> dict | None:
     """Which onboarding methods a stranger could actually complete, or None.
 
     One rule, so that every place which tells a stranger how to get in reaches
@@ -31,9 +31,10 @@ def doors_that_open(onboard: dict, self_address) -> dict | None:
     fourth.
     """
     from .fast_rules import _resolve_codes, _resolve_payment
+    from .invites import any_open
 
     result = {"methods": []}
-    if _resolve_codes(onboard.get("invite_code", [])):
+    if _resolve_codes(onboard.get("invite_code", [])) or any_open(co_dir):
         result["methods"].append("invite_code")
 
     # A payment with nowhere to send it is not a way in: the client would be
@@ -56,10 +57,12 @@ def get_onboard_requirements(trust_agent) -> dict | None:
     Not what the policy mentions — what a stranger can complete. An agent with
     no way in says so, rather than offering a menu whose every item fails.
     """
-    onboard = trust_agent.config.get("onboard", {})
-    if not onboard:
+    from .invites import any_open
+
+    onboard, co_dir = trust_agent.config.get("onboard") or {}, getattr(trust_agent, "_co_dir", None)
+    if not onboard and not any_open(co_dir):
         return None
-    return doors_that_open(onboard, trust_agent.get_self_address())
+    return doors_that_open(onboard, trust_agent.get_self_address(), co_dir)
 
 
 def wrong_recipient(data, route_handlers) -> bool:

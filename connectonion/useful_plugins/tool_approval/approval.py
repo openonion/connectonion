@@ -829,7 +829,7 @@ def load_permission_patterns(co_dir=None) -> dict:
 # The same goes for the paired phones, which answer for the owner, and for the
 # one-time codes that make a phone or a browser the owner's.
 CONTROL_FILES = ("host.yaml", "schedule.yaml", "admins.txt", "approvals.jsonl",
-                 "contacts.txt", "whitelist.txt", "blocklist.txt", "phones.json", "owner_questions.db")
+                 "contacts.txt", "whitelist.txt", "blocklist.txt", "phones.json", "owner_questions.db", "invites.db")
 CONTROL_DIRS = ("keys", "phones", "own-browser")
 
 

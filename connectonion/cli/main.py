@@ -1918,6 +1918,51 @@ def phone_remove(
     handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
 
 
+# Invite subcommand group. `co trust invite` (no args) makes one.
+invite_app = _typer_app(help="Invite one person, at a level you choose. Bare 'co trust invite' makes a one-time code.",
+                        epilog='Example:  co trust invite --global  |  co trust invite --level whitelist --name "Mira" --global  |  co trust invite list  |  co trust invite remove 1')
+trust_app.add_typer(invite_app, name="invite")
+
+
+@invite_app.callback(invoke_without_command=True)
+def invite_callback(
+    ctx: typer.Context,
+    level: str = typer.Option("contact", "--level", help="contact: may use this agent in their own chat. whitelist: may also have it act in your accounts, such as your mail"),
+    name: str = typer.Option("", "--name", help="Whom it is for; the record of who came in says so"),
+    days: int = typer.Option(7, "--days", help="Days until an unused code stops working"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Make a code that lets one person in, once, at a level. Prints the code on the first line. Writes .co/invites.db."""
+    if ctx.invoked_subcommand is None:
+        from .commands.invite_commands import handle_invite
+        from .commands.trust_commands import trust_target
+        handle_invite(level, name, days, co_dir=trust_target(co_dir, global_))
+
+
+@invite_app.command("list", epilog="Example:  co trust invite list  |  co trust invite list --global")
+def invite_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the invites nobody has used yet. Read-only."""
+    from .commands.invite_commands import handle_invite_list
+    from .commands.trust_commands import trust_target
+    handle_invite_list(co_dir=trust_target(co_dir, global_))
+
+
+@invite_app.command("remove", epilog="Example:  co trust invite remove 1  |  co trust invite remove 1 --global")
+def invite_remove(
+    row: int = typer.Argument(..., help="Row number from 'co trust invite list'"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Take back an invite nobody has used yet. Whoever came in already is removed with 'co trust remove'. Writes .co/invites.db."""
+    from .commands.invite_commands import handle_invite_remove
+    from .commands.trust_commands import trust_target
+    handle_invite_remove(row, co_dir=trust_target(co_dir, global_))
+
+
 # SMS command group. `co sms` (no args) shows the inbox without changing state.
 sms_app = _typer_app(
     help="Pair an Android phone and read the text messages it forwards to this Agent, encrypted. "
