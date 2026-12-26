@@ -54,8 +54,9 @@ Returns answer to agent
 ## On a Host: the Trust Agent first
 
 When the agent runs on a Host, in the owner's own session, a question with
-options goes to the Host's Trust Agent before it reaches the owner. When one of
-the owner's rules settles it, the answer comes back with that rule:
+options goes to the Host's Trust Agent before it reaches the owner. With
+[`trust_model:`](../network/host-config.md#trust-agent) in `host.yaml` a model reads
+the owner's rules. When one of them settles it, the answer comes back with that rule:
 
 ```
 Yes
