@@ -2340,6 +2340,29 @@ def test_superseded_names_exact_line_in_its_section_and_keeps_privacy():
         merge_patch(before, patch.replace("## Terms", "## History"))
 
 
+def test_superseded_fact_field_name_accepted_with_cited_replacement():
+    from connectonion.rem.page_review import retention_errors
+    before = "# Alice\n\n## Facts\n- First contact: 2026-10-08 [1]\n"
+    after = (
+        "# Alice\n\n## Facts\n"
+        "- First contact: 2026-09-28 (earliest supplied mail) [6]\n"
+        "- Superseded: First contact — 2026-10-08 was the date of the group invitation; an earlier one replaces it [8][6].\n"
+    )
+    assert retention_errors(before, after) == []
+
+    # Without a cited replacement for that field, it must still be rejected.
+    uncited = (
+        "# Alice\n\n## Facts\n"
+        "- First contact: 2026-09-28\n"
+        "- Superseded: First contact — 2026-10-08 was the date of the group invitation [8].\n"
+    )
+    assert any("First contact: 2026-10-08" in err for err in retention_errors(before, uncited))
+
+    # Privacy marks must still be preserved on the Superseded entry.
+    private_before = "# Alice\n\n## Facts\n- First contact: 2026-10-08 [1] [sensitive]\n"
+    assert any("Preserve privacy marks" in err for err in retention_errors(private_before, after))
+
+
 def test_patch_preserves_code_examples_spacing_and_existing_source_numbers():
     from connectonion.rem.page_review import merge_patch
     before = "# Test\n\n## Notes\n```\n## History\n```\n\n## Sources\n- [1] gmail:old\n"
