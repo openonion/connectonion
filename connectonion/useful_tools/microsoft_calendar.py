@@ -46,7 +46,7 @@ import os
 import re
 import shlex
 from urllib.parse import urlsplit
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -64,8 +64,43 @@ def _graph_datetime(value: str) -> datetime:
     """Parse a Graph (or ISO) time on every supported Python: fraction to six digits."""
     value = value.replace("Z", "+00:00")
     return datetime.fromisoformat(_FRACTION.sub(lambda m: "." + (m.group(1) + "000000")[:6], value, count=1))
+
+
+def _all_day_date(value: str) -> date:
+    """The day an all-day event's midnight stands for, in UTC or shifted from the zone it was made in.
+
+    Thirteen hours after midnight it is that date for any zone from Hawaii to Auckland.
+    """
+    return (_graph_datetime(value) + timedelta(hours=13)).date()
+
 from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
+
+
+def _to_utc(local: datetime) -> datetime:
+    """A wall-clock time on this computer as the naive UTC that every time here is kept in."""
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _to_local(utc: datetime) -> datetime:
+    """The same moment on this computer's clock, with its offset."""
+    return utc.replace(tzinfo=timezone.utc).astimezone()
+
+
+def _utc_times(event: dict) -> list[datetime]:
+    """An event's start and end; an all-day event runs from midnight to midnight on this computer."""
+    values = [event[side]['dateTime'] for side in ('start', 'end')]
+    if event.get('isAllDay'):
+        return [_to_utc(datetime.combine(_all_day_date(value), datetime.min.time())) for value in values]
+    return [_graph_datetime(value).replace(tzinfo=None) for value in values]
+
+
+def _only_dates(*typed: str) -> bool:
+    """Whether every time given is a date without a time of day, which is how an all-day event is written."""
+    try:
+        return all(date.fromisoformat(value) for value in typed if value)
+    except ValueError:
+        return False
 
 
 class MicrosoftCalendar:
@@ -155,13 +190,15 @@ class MicrosoftCalendar:
             return {}
         return response.json()
 
-    def _confirmed_time(self, typed: str, converted: datetime) -> str:
+    def _confirmed_time(self, typed: str, converted: datetime, all_day: bool = False) -> str:
         """The time as the caller wrote it, when they said which zone they meant.
 
         Same contract as GoogleCalendar (#1755): an input with an offset is
         confirmed in that offset, so the line can be checked against what was
         typed; a naive input was sent to Graph as UTC and is confirmed as UTC.
         """
+        if all_day:
+            return f"{converted.date()} (all day)"
         try:
             original = _graph_datetime(str(typed))
         except ValueError:
@@ -185,6 +222,13 @@ class MicrosoftCalendar:
             return f"{shown} UTC"
         offset = dt.strftime('%z')
         return f"{shown} {offset[:3]}:{offset[3:]}"
+
+    def _event_time(self, event: dict, side: str = 'start') -> str:
+        """When an event starts or ends: a time with its zone, or a date when it takes whole days."""
+        value = event.get(side, {}).get('dateTime', '')
+        if not event.get('isAllDay'):
+            return self._format_datetime(value)
+        return f"{_all_day_date(value)} ({'all day' if side == 'start' else 'not included'})"
 
     def _parse_time(self, time_str: str) -> datetime:
         """Parse a time as naive UTC: offsets are converted, naive means UTC.
@@ -210,6 +254,28 @@ class MicrosoftCalendar:
 
         raise ValueError(f"Cannot parse time: {time_str}. Use format: YYYY-MM-DD HH:MM or ISO format")
 
+    def _calendar_view(self, start: datetime, end: datetime, select: str) -> list[dict]:
+        """Every event between two UTC times. Graph sends ten unless asked for more, and names the next page."""
+        endpoint, params = "/me/calendar/calendarView", {
+            "startDateTime": start.isoformat() + 'Z',
+            "endDateTime": end.isoformat() + 'Z',
+            "$top": 250,
+            "$orderby": "start/dateTime",
+            "$select": select
+        }
+        events = []
+        while endpoint:
+            page = self._request("GET", endpoint, params=params)
+            events += page.get('value', [])
+            # The next page is a whole URL with its query already in it.
+            endpoint, params = page.get('@odata.nextLink', '').removeprefix(self.GRAPH_API_URL), None
+        return events
+
+    def _busy_events(self, start: datetime, end: datetime) -> list[dict]:
+        """The events that take time: not one shown as free (a holiday, a birthday), nor a cancelled one."""
+        return [event for event in self._calendar_view(start, end, "subject,start,end,isAllDay,showAs,isCancelled")
+                if event.get('showAs') != 'free' and not event.get('isCancelled')]
+
     # === Reading Events ===
 
     def list_events(self, days_ahead: int = 7, max_results: int = 20) -> str:
@@ -231,7 +297,7 @@ class MicrosoftCalendar:
             "endDateTime": end.isoformat() + 'Z',
             "$top": max_results,
             "$orderby": "start/dateTime",
-            "$select": "id,subject,start,end,attendees,onlineMeeting,onlineMeetingUrl"
+            "$select": "id,subject,start,end,isAllDay,attendees,onlineMeeting,onlineMeetingUrl"
         }
 
         result = self._request("GET", endpoint, params=params)
@@ -242,7 +308,6 @@ class MicrosoftCalendar:
 
         output = [f"Upcoming events (next {days_ahead} days):\n"]
         for event in events:
-            start = event.get('start', {}).get('dateTime', '')
             subject = event.get('subject', 'No title')
             event_id = event['id']
 
@@ -256,45 +321,40 @@ class MicrosoftCalendar:
             meeting_url = event.get('onlineMeetingUrl', '')
             meeting_str = f"\n   Meeting: {meeting_url}" if meeting_url else ""
 
-            output.append(f"- {self._format_datetime(start)}: {subject}")
+            output.append(f"- {self._event_time(event)}: {subject}")
             output.append(f"   ID: {event_id}{attendee_str}{meeting_str}\n")
 
         return "\n".join(output)
 
     def get_today_events(self) -> str:
-        """Get today's calendar events.
+        """Get today's calendar events, from midnight to midnight on this computer's clock.
 
         Returns:
             Formatted string with today's events
         """
-        now = datetime.utcnow()
-        start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=999999)
+        now = datetime.now()
+        start_of_day = _to_utc(now.replace(hour=0, minute=0, second=0, microsecond=0))
+        end_of_day = _to_utc(now.replace(hour=23, minute=59, second=59, microsecond=999999))
 
-        endpoint = "/me/calendar/calendarView"
-        params = {
-            "startDateTime": start_of_day.isoformat() + 'Z',
-            "endDateTime": end_of_day.isoformat() + 'Z',
-            "$orderby": "start/dateTime",
-            "$select": "id,subject,start,end,onlineMeetingUrl"
-        }
+        events = self._calendar_view(start_of_day, end_of_day, "id,subject,start,end,isAllDay,onlineMeetingUrl")
 
-        result = self._request("GET", endpoint, params=params)
-        events = result.get('value', [])
-
-        if not events:
-            return "No events scheduled for today."
-
-        output = ["Today's events:\n"]
+        output = []
         for event in events:
-            start = event.get('start', {}).get('dateTime', '')
+            start, end = _utc_times(event)
+            if event.get('isAllDay') and not start <= start_of_day < end:
+                continue  # yesterday's or tomorrow's, reaching into the UTC hours of today
+
             subject = event.get('subject', 'No title')
             meeting_url = event.get('onlineMeetingUrl', '')
             meeting_str = f" [Meeting: {meeting_url}]" if meeting_url else ""
 
-            output.append(f"- {self._format_datetime(start)}: {subject}{meeting_str}")
+            shown = self._event_time(event) if event.get('isAllDay') else self._format_datetime(_to_local(start).isoformat())
+            output.append(f"- {shown}: {subject}{meeting_str}")
 
-        return "\n".join(output)
+        if not output:
+            return "No events scheduled for today."
+
+        return "\n".join(["Today's events:\n", *output])
 
     def get_event(self, event_id: str) -> str:
         """Get detailed information about a specific event.
@@ -307,14 +367,12 @@ class MicrosoftCalendar:
         """
         endpoint = f"/me/calendar/events/{event_id}"
         params = {
-            "$select": "subject,start,end,body,location,attendees,onlineMeeting,onlineMeetingUrl"
+            "$select": "subject,start,end,isAllDay,body,location,attendees,onlineMeeting,onlineMeetingUrl"
         }
 
         event = self._request("GET", endpoint, params=params)
 
         subject = event.get('subject', 'No title')
-        start = event.get('start', {}).get('dateTime', '')
-        end = event.get('end', {}).get('dateTime', '')
         body = event.get('body', {}).get('content', 'No description')
         location = event.get('location', {}).get('displayName', 'No location')
 
@@ -329,8 +387,8 @@ class MicrosoftCalendar:
 
         output = [
             f"Event: {subject}",
-            f"Start: {self._format_datetime(start)}",
-            f"End: {self._format_datetime(end)}",
+            f"Start: {self._event_time(event)}",
+            f"End: {self._event_time(event, 'end')}",
             f"Description: {body}",
             f"Location: {location}",
             f"Meeting: {meeting_url}",
@@ -350,8 +408,8 @@ class MicrosoftCalendar:
 
         Args:
             title: Event title
-            start_time: Start time (ISO format or "YYYY-MM-DD HH:MM")
-            end_time: End time (ISO format or "YYYY-MM-DD HH:MM")
+            start_time: Start time (ISO format or "YYYY-MM-DD HH:MM"; two dates make an all-day event)
+            end_time: End time (ISO format or "YYYY-MM-DD HH:MM"; for an all-day event, the day after its last)
             description: Optional event description
             attendees: Optional comma-separated email addresses
             location: Optional location
@@ -361,6 +419,7 @@ class MicrosoftCalendar:
         """
         start_dt = self._parse_time(start_time)
         end_dt = self._parse_time(end_time)
+        all_day = _only_dates(start_time, end_time)
 
         event = {
             "subject": title,
@@ -371,7 +430,8 @@ class MicrosoftCalendar:
             "end": {
                 "dateTime": end_dt.isoformat(),
                 "timeZone": "UTC"
-            }
+            },
+            "isAllDay": all_day
         }
 
         if description:
@@ -394,7 +454,7 @@ class MicrosoftCalendar:
 
         created_event = self._request("POST", "/me/calendar/events", json=event)
 
-        return f"Event created: {title}\nStart: {self._confirmed_time(start_time, start_dt)}\nEvent ID: {created_event['id']}\nLink: {created_event.get('webLink', '')}"
+        return f"Event created: {title}\nStart: {self._confirmed_time(start_time, start_dt, all_day)}\nEvent ID: {created_event['id']}\nLink: {created_event.get('webLink', '')}"
 
     def create_teams_meeting(self, title: str, start_time: str, end_time: str,
                              attendees: str, description: str = None) -> str:
@@ -402,8 +462,8 @@ class MicrosoftCalendar:
 
         Args:
             title: Meeting title
-            start_time: Start time (ISO format or "YYYY-MM-DD HH:MM")
-            end_time: End time (ISO format or "YYYY-MM-DD HH:MM")
+            start_time: Start time (ISO format or "YYYY-MM-DD HH:MM"; two dates make an all-day event)
+            end_time: End time (ISO format or "YYYY-MM-DD HH:MM"; for an all-day event, the day after its last)
             attendees: Comma-separated email addresses
             description: Optional meeting description
 
@@ -412,6 +472,7 @@ class MicrosoftCalendar:
         """
         start_dt = self._parse_time(start_time)
         end_dt = self._parse_time(end_time)
+        all_day = _only_dates(start_time, end_time)
         self._require_teams_provider()
 
         event = {
@@ -424,6 +485,7 @@ class MicrosoftCalendar:
                 "dateTime": end_dt.isoformat(),
                 "timeZone": "UTC"
             },
+            "isAllDay": all_day,
             "attendees": [
                 {
                     "emailAddress": {"address": email.strip()},
@@ -456,7 +518,7 @@ class MicrosoftCalendar:
                 'Microsoft accepted the request but returned no confirmed Teams link or usable event ID. '
                 'Inspect the calendar before retrying creation.', 'co outlook calendar list')
 
-        return f"Teams meeting created: {title}\nStart: {self._confirmed_time(start_time, start_dt)}\nTeams link: {meeting_url}\nEvent ID: {created_event['id']}"
+        return f"Teams meeting created: {title}\nStart: {self._confirmed_time(start_time, start_dt, all_day)}\nTeams link: {meeting_url}\nEvent ID: {created_event['id']}"
 
     def _require_teams_provider(self) -> None:
         """Refuse before the POST when this calendar cannot host Teams (#1719).
@@ -505,7 +567,7 @@ class MicrosoftCalendar:
         Args:
             event_id: Calendar event ID
             title: Optional new title
-            start_time: Optional new start time
+            start_time: Optional new start time; without end_time the event keeps its length
             end_time: Optional new end time
             description: Optional new description
             attendees: Optional new comma-separated attendees
@@ -514,6 +576,7 @@ class MicrosoftCalendar:
         Returns:
             Confirmation message
         """
+        endpoint = f"/me/calendar/events/{event_id}"
         updates = {}
 
         if title:
@@ -522,19 +585,25 @@ class MicrosoftCalendar:
             updates["body"] = {"contentType": "Text", "content": description}
         if location:
             updates["location"] = {"displayName": location}
-        if start_time:
-            start_dt = self._parse_time(start_time)
-            updates["start"] = {"dateTime": start_dt.isoformat(), "timeZone": "UTC"}
-        if end_time:
-            end_dt = self._parse_time(end_time)
-            updates["end"] = {"dateTime": end_dt.isoformat(), "timeZone": "UTC"}
+        if start_time or end_time:
+            event = self._request("GET", endpoint, params={"$select": "start,end,isAllDay"})
+            was_all_day = event.get('isAllDay', False)
+            all_day = _only_dates(start_time, end_time) and (was_all_day or bool(start_time and end_time))
+            old_start, old_end = (self._parse_time(str(_all_day_date(event[side]['dateTime'])) if was_all_day else event[side]['dateTime'])
+                                  for side in ('start', 'end'))
+            start = self._parse_time(start_time) if start_time else old_start
+            # A new start alone moves the event: the old end may lie before it.
+            end = self._parse_time(end_time) if end_time else start + (old_end - old_start)
+            if start_time or was_all_day:  # Graph wants both midnights of an all-day event in one zone
+                updates["start"] = {"dateTime": start.isoformat(), "timeZone": "UTC"}
+            updates["end"] = {"dateTime": end.isoformat(), "timeZone": "UTC"}
+            updates["isAllDay"] = all_day
         if attendees:
             updates["attendees"] = [
                 {"emailAddress": {"address": email.strip()}, "type": "required"}
                 for email in attendees.split(',')
             ]
 
-        endpoint = f"/me/calendar/events/{event_id}"
         updated_event = self._request("PATCH", endpoint, json=updates)
 
         return f"Event updated: {updated_event.get('subject', 'Unknown')}\nEvent ID: {event_id}"
@@ -567,16 +636,7 @@ class MicrosoftCalendar:
         now = datetime.utcnow()
         end = now + timedelta(days=days_ahead)
 
-        endpoint = "/me/calendar/calendarView"
-        params = {
-            "startDateTime": now.isoformat() + 'Z',
-            "endDateTime": end.isoformat() + 'Z',
-            "$orderby": "start/dateTime",
-            "$select": "id,subject,start,attendees,onlineMeetingUrl"
-        }
-
-        result = self._request("GET", endpoint, params=params)
-        events = result.get('value', [])
+        events = self._calendar_view(now, end, "id,subject,start,isAllDay,attendees,onlineMeetingUrl")
 
         meetings = [e for e in events if e.get('attendees')]
 
@@ -585,13 +645,12 @@ class MicrosoftCalendar:
 
         output = [f"Upcoming meetings (next {days_ahead} days):\n"]
         for meeting in meetings:
-            start = meeting.get('start', {}).get('dateTime', '')
             subject = meeting.get('subject', 'No title')
             attendees = meeting.get('attendees', [])
             attendee_emails = [a.get('emailAddress', {}).get('address', '') for a in attendees]
             meeting_url = meeting.get('onlineMeetingUrl', '')
 
-            output.append(f"- {self._format_datetime(start)}: {subject}")
+            output.append(f"- {self._event_time(meeting)}: {subject}")
             output.append(f"   Attendees: {', '.join(attendee_emails)}")
             if meeting_url:
                 output.append(f"   Meeting: {meeting_url}")
@@ -600,7 +659,7 @@ class MicrosoftCalendar:
         return "\n".join(output)
 
     def find_free_slots(self, date: str, duration_minutes: int = 60) -> str:
-        """Find free time slots on a specific date.
+        """Find free time slots between 09:00 and 17:00 on a specific date, on this computer's clock.
 
         Args:
             date: Date to check (YYYY-MM-DD format)
@@ -610,46 +669,31 @@ class MicrosoftCalendar:
             List of available time slots
         """
         target_date = datetime.strptime(date, '%Y-%m-%d')
-        start_of_day = target_date.replace(hour=9, minute=0, second=0)
-        end_of_day = target_date.replace(hour=17, minute=0, second=0)
+        start_of_day = _to_utc(target_date.replace(hour=9))
+        end_of_day = _to_utc(target_date.replace(hour=17))
 
-        endpoint = "/me/calendar/calendarView"
-        params = {
-            "startDateTime": start_of_day.isoformat() + 'Z',
-            "endDateTime": end_of_day.isoformat() + 'Z',
-            "$orderby": "start/dateTime",
-            "$select": "start,end"
-        }
-
-        result = self._request("GET", endpoint, params=params)
-        events = result.get('value', [])
+        events = self._busy_events(start_of_day, end_of_day)
 
         free_slots = []
         current_time = start_of_day
 
         for event in events:
-            event_start_str = event.get('start', {}).get('dateTime', '')
-            event_end_str = event.get('end', {}).get('dateTime', '')
-
-            if not event_start_str or not event_end_str:
-                continue
-
-            event_start = _graph_datetime(event_start_str).replace(tzinfo=None)
-            event_end = _graph_datetime(event_end_str).replace(tzinfo=None)
+            event_start, event_end = _utc_times(event)
 
             if (event_start - current_time).total_seconds() >= duration_minutes * 60:
-                free_slots.append(f"{current_time.strftime('%I:%M %p')} - {event_start.strftime('%I:%M %p')}")
+                free_slots.append((current_time, event_start))
 
             current_time = max(current_time, event_end)
 
         if (end_of_day - current_time).total_seconds() >= duration_minutes * 60:
-            free_slots.append(f"{current_time.strftime('%I:%M %p')} - {end_of_day.strftime('%I:%M %p')}")
+            free_slots.append((current_time, end_of_day))
 
         if not free_slots:
             return f"No free slots available on {date} for {duration_minutes} minute meetings."
 
-        # The day is searched 09:00-17:00 UTC and the slots are UTC wall times.
-        return f"Free slots on {date} ({duration_minutes}+ minutes, times in UTC):\n" + "\n".join(f"  - {slot}" for slot in free_slots)
+        zone = timezone(_to_local(start_of_day).utcoffset())
+        shown = [[_to_local(time).strftime('%I:%M %p') for time in slot] for slot in free_slots]
+        return f"Free slots on {date} ({duration_minutes}+ minutes, times in {zone}):\n" + "\n".join(f"  - {start} - {end}" for start, end in shown)
 
     def check_availability(self, datetime_str: str) -> str:
         """Check if a specific time is free.
@@ -663,15 +707,7 @@ class MicrosoftCalendar:
         target_time = self._parse_time(datetime_str)
         check_end = target_time + timedelta(hours=1)
 
-        endpoint = "/me/calendar/calendarView"
-        params = {
-            "startDateTime": target_time.isoformat() + 'Z',
-            "endDateTime": check_end.isoformat() + 'Z',
-            "$select": "subject,start,end"
-        }
-
-        result = self._request("GET", endpoint, params=params)
-        events = result.get('value', [])
+        events = self._busy_events(target_time, check_end)
 
         if not events:
             return f"Time slot {self._format_datetime(target_time.isoformat())} is FREE"
@@ -679,7 +715,6 @@ class MicrosoftCalendar:
         conflicts = []
         for event in events:
             subject = event.get('subject', 'Untitled')
-            start = event.get('start', {}).get('dateTime', '')
-            conflicts.append(f"- {subject} at {self._format_datetime(start)}")
+            conflicts.append(f"- {subject} at {self._event_time(event)}")
 
         return f"Time slot {self._format_datetime(target_time.isoformat())} is BUSY:\n" + "\n".join(conflicts)

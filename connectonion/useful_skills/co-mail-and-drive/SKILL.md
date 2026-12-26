@@ -325,14 +325,15 @@ co outlook calendar list --days 14 -n 50
 co outlook calendar today
 co outlook calendar read <event-id>               # ID from the listing
 co outlook calendar meetings --days 7             # events that have attendees
-co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 UTC, your calendar only
+co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 local time, your calendar only
 co outlook calendar create "Standup" 2026-09-10T09:00:00+10:00 2026-09-10T09:15:00+10:00 --attendees a@x.com
 co outlook calendar teams "Design review" 2026-09-10T10:00:00Z 2026-09-10T11:00:00Z --attendees a@x.com,b@x.com
 co outlook calendar update <event-id> --title "Moved" --start 2026-09-11T10:00:00Z
 co outlook calendar delete <event-id>
 ```
 
-Times: an ISO offset is converted to UTC; a naive time means UTC. `update`
+Times: an ISO offset is converted to UTC; a naive time means UTC, so give
+`create` the offset that `free` prints. `update`
 preserves omitted fields. `free` reads only this calendar, not attendees'.
 The preview shows arguments, not proof of account access: after an uncertain
 write, run `co outlook calendar list` before retrying.
