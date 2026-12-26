@@ -60,7 +60,7 @@ In the password, write `@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F` an
 
 Each query runs in a read-only transaction, and the server is asked to open it as a cursor. A cursor takes exactly one statement that returns rows. `insert`, `commit`, and two statements in one are refused.
 
-That guards against a mistake. It is not a wall: a function such as `dblink_exec` opens a second connection of its own and can write there. The login that can only read is what stops that, so use one.
+That guards against a mistake. It is not a wall: a function such as `dblink_exec` opens a second connection of its own and can write there, and with an administrator's login `pg_terminate_backend` or `pg_reload_conf` acts on the server itself. The login that can only read is what stops these, so use one.
 
 Not included: changing data (use `psql`), and more than one saved database. For a second one, put another `POSTGRES_URL` in its own file and add `co --env-file <file> postgres ...`.
 

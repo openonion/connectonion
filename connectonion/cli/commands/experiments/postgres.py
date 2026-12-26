@@ -84,6 +84,7 @@ def _script(sql: str, fetch: str, seconds: int, count: bool) -> str:
     a query holding COMMIT would end the read-only transaction and could then write."""
     opened = f"declare c refcursor := 'co'; begin open c for execute {_quoted(sql)}; end"
     lines = ["\\set VERBOSITY verbose", "begin read only;", f"set local statement_timeout = '{seconds}s';",
+             "set local client_min_messages = error;",  # a notice from a function would be read as the error
              f"do {_quoted(opened)};", f"fetch {fetch} from co;"]
     return "\n".join(lines + ["move forward all from co;", "\\echo :ROW_COUNT"] * count) + "\n"
 

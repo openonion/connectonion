@@ -117,6 +117,12 @@ def test_everything_runs_in_a_read_only_transaction_with_a_time_limit(db):
     assert script.index("begin read only;") < script.index("statement_timeout = '7s'") < script.index("select 1")
 
 
+def test_a_notice_from_a_function_cannot_hide_the_error(db):
+    ask("query", "select noisy()")
+    script = db.calls[0].script
+    assert script.index("client_min_messages = error") < script.index("select noisy()")
+
+
 @pytest.mark.parametrize("words", [
     "42P11: cannot open multi-query plan as cursor", "42P11: cannot open DELETE query as cursor",
     "25006: cannot execute DELETE in a read-only transaction",
