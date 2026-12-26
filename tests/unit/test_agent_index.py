@@ -94,7 +94,7 @@ class TestGenerated:
 
     def test_size_stays_small(self):
         block = agent_index.block(agent_index.generate(app))
-        assert len(block.splitlines()) <= 79  # one line per top-level command; obsidian and asana made 66, onedrive and gsheet 71, the experimental integrations' shared line 73, github 74, imessage 75, vault 76, project 77, mujoco 78, agent 79
+        assert len(block.splitlines()) <= 80  # one line per top-level command; obsidian and asana made 66, onedrive and gsheet 71, the experimental integrations' shared line 73, github 74, imessage 75, vault 76, project 77, mujoco 78, report 79, agent 80
         assert len(block) <= 12_000          # ~3k tokens at 4 chars a token
 
 

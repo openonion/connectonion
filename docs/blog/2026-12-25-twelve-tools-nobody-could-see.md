@@ -6,6 +6,8 @@ The wall was complete on December 20, with 90 tiles. New connections kept arrivi
 
 We found them by comparing two lists: the output of `co commands`, and the command named in each tile's tooltip. That comparison also turned up one name we left out. `co tiktok` checks a video file and a caption on your own computer, then stops. Its other command only checks a browser tab you already have open. Neither can post to TikTok, so a logo there would promise something the command does not do. It can have a tile on the day it posts.
 
-Each new tile follows the existing pattern: an 88x88 file in `assets/logos/`, the product's own mark, its name underneath. They sit beside related tools, so Salesforce is next to HubSpot and GitLab is next to GitHub. They carry no label saying they are experimental. The guide that the experimental ones open says that none has been tried on a real account yet, and so does their help.
+Each new tile follows the existing pattern: an 88x88 file in `assets/logos/`, the product's own mark, its name underneath. They sit beside related tools, so Salesforce is next to HubSpot and GitLab is next to GitHub. They carry no label saying they are experimental; the guide and the help that they open say so.
 
 The wall now has 102 tiles. It will fall behind again unless adding the tile is part of adding the connection.
+
+Then someone looked for LinkedIn, Reddit, Bluesky and Mastodon on that wall and could not find them. All four were there, in the seventh group of ten. A visitor scans the top for a name they know and stops. So the groups stayed, and the order changed: mail, chat and social come first, the pieces that are ours alone come last, and inside each group the names most people know lead.
