@@ -23,7 +23,9 @@ from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
+from .printer import print_app
 from .ros import ros_app
+from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
@@ -45,6 +47,8 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "print": print_app,
+    "scan": scan_app,
     "hass": hass_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
