@@ -665,6 +665,28 @@ class TestEmailContent:
 
         assert result == "Hello world code! Next line"
 
+    @pytest.mark.parametrize("written, expected", [
+        (["plain"], "written"), (["html"], "written"), (["alternative"], "written"),
+        ([], "attached"),  # nothing else to show: a mail forwarded with no words of its own
+    ])
+    @pytest.mark.parametrize("attached_first", [False, True])
+    def test_the_senders_words_win_over_an_attached_mail(self, gmail_with_mock, written, expected, attached_first):
+        import base64
+        gmail, _ = gmail_with_mock
+
+        def text(kind, words):
+            return {'mimeType': f'text/{kind}', 'body': {'data': base64.urlsafe_b64encode(words.encode()).decode()}}
+
+        parts = {'plain': text('plain', 'written'), 'html': text('html', '<p>written</p>'),
+                 'alternative': {'mimeType': 'multipart/alternative', 'body': {'size': 0},
+                                 'parts': [text('plain', 'written'), text('html', '<p>written</p>')]}}
+        attached = {'mimeType': 'message/rfc822', 'filename': 'original.eml',
+                    'body': {'attachmentId': 'att1', 'size': 900}, 'parts': [text('plain', 'attached')]}
+        parts = [parts[name] for name in written]
+
+        assert gmail._extract_body({'mimeType': 'multipart/mixed', 'body': {'size': 0},
+                                    'parts': [attached, *parts] if attached_first else [*parts, attached]}) == expected
+
     def test_get_email_attachments(self, gmail_with_mock):
         """Test get_email_attachments lists attachments."""
         gmail, mock_service = gmail_with_mock

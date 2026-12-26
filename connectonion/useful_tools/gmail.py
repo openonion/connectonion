@@ -418,6 +418,7 @@ class Gmail(GmailMailbox):
         if 'parts' in payload:
             plain_body = None
             html_body = None
+            attached_body = ''
             for part in payload['parts']:
                 mime = part.get('mimeType', '')
                 if mime == 'text/plain' and part['body'].get('data'):
@@ -426,12 +427,15 @@ class Gmail(GmailMailbox):
                     html_body = base64.urlsafe_b64decode(part['body']['data']).decode('utf-8', errors='replace')
                 elif 'parts' in part:
                     nested = self._extract_body(part)
-                    if nested:
+                    if mime.startswith('message/'):  # an attached mail is not what the sender wrote
+                        attached_body = attached_body or nested
+                    elif nested:
                         return nested
             if plain_body:
                 return plain_body
             if html_body:
                 return strip_html(html_body)
+            return attached_body
         return ''
 
     def get_email_body(self, email_id: str) -> str:
