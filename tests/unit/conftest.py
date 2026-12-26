@@ -68,6 +68,15 @@ def _calendars_are_never_read(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _doctor_never_asks_the_router(request, monkeypatch):
+    """On a Mac co doctor opens a connection to the router; test_doctor_local_network brings a fake one."""
+    if request.module.__name__.endswith("test_doctor_local_network"):
+        return
+    from connectonion.cli.commands import doctor_commands
+    monkeypatch.setattr(doctor_commands, "local_network_allowed", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _task_workers_never_start(request, monkeypatch):
     """No unit test starts a detached Codex worker; only test_rem_tasks, which brings a
     fake Codex, does. REM's task runner is POSIX-only (fcntl), so Windows has nothing to stub."""

@@ -903,6 +903,7 @@ co doctor
   - Python version and path
   - Virtual environment status
   - Command location (`co` in PATH)
+  - Local network access, on a Mac: whether macOS lets `co` reach devices such as a NAS
   - Package installation path
 
 - **Configuration**
