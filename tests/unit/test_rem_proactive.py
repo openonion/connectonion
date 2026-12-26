@@ -1084,6 +1084,31 @@ def test_night_hash_citation_fetches_latest_native_id(notebook, monkeypatch, pro
     assert snapshot(notebook, local=True)['night_outcomes'][0]['kind'] == 'prepared'
 
 
+@pytest.mark.parametrize('provider', ['gmail', 'outlook'])
+def test_night_prepares_a_reply_to_a_mail_the_collect_cited_by_digest(notebook, monkeypatch, provider):
+    """#3684: the collect cites a new mail by its digest and keeps only its headers, in the ledger."""
+    from connectonion.rem import night
+    from connectonion.rem.mail import collect_mail
+    from connectonion.rem.mail_archive import record_headers
+    row = {'id': 'native-id', 'from': 'fern@example.test', 'to': ['owner@example.test'], 'thread_id': 'pilot',
+           'date': (service.now() - timedelta(hours=1)).isoformat(), 'subject': 'Pilot review'}
+    client = Mock(spec=['my_addresses', 'list_between', 'get_email_body'],
+                  my_addresses=Mock(return_value=['owner@example.test']), list_between=Mock(return_value=[row]),
+                  get_email_body=Mock(return_value='Please review the pilot.'))
+    since = (service.now() - timedelta(days=1)).isoformat()
+    batch = collect_mail({'kind': provider, 'enabled': True, 'consented': True, 'since': since}, {}, 5, 20_000, client)
+    record_headers(notebook, provider, batch.listed, *batch.listed_window)
+    Notebook(notebook).write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern a pilot review. [1]\n\n'
+                             f"## Sources\n- [1] {batch.items[0]['source']}\n")
+    write_json(state_path(notebook, 'map.json'), {'owner': {'record': 'people/me.md', 'addresses': ['owner@example.test']}})
+    write_json(state_path(notebook, 'subscriptions.json'), {provider: {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(service, 'mail_client', lambda kind: client)
+    seen = fake_night_writer(monkeypatch)
+    daily._draft_replies(notebook, read_config(notebook), {})
+    assert [(item['kind'], item['reason']) for item in night.listing(notebook)] == [('prepared', '')]
+    assert seen == [provider + ':native-id']
+
+
 @pytest.mark.parametrize('body', ['I have not sent the pilot review yet.', "I haven't finished the review.",
                                   'Which pilot should I review?', '我还没发反馈。'])
 def test_night_does_not_call_unfinished_owner_message_already_handled(notebook, monkeypatch, body):
