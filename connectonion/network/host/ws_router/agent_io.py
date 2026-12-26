@@ -104,6 +104,8 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # A failed run is finished too. Leaving it marked "running" routes the
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
+        if isinstance(io, BotApprovalIO) and io.internal_reply is not None:
+            io.finish_consultation(result_holder[0])
         io.mark_agent_done()
 
 
@@ -320,10 +322,30 @@ class BotApprovalIO(WebSocketIO):
     def __init__(self, root, session_id):
         super().__init__()
         self.root, self.session_id = root, session_id
+        self.internal_reply = self.mail = self.consulting = None
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
         self._phase = "working"
+
+    def finish_consultation(self, result):
+        reply = self.internal_reply
+
+        def deliver():
+            if not reply.done():
+                reply.set_result(result)
+
+        try:
+            reply.get_loop().call_soon_threadsafe(deliver)
+        except RuntimeError:
+            # A late answer can outlive the Host loop. Still finish the session.
+            if not reply.get_loop().is_closed():
+                raise
+
+    def push_runtime_input(self, msg):
+        if self.internal_reply is not None:
+            return False
+        return super().push_runtime_input(msg)
 
     def set_bot_phase(self, phase: str) -> None:
         if phase in ("connecting", "working", "tool"):
@@ -331,8 +353,11 @@ class BotApprovalIO(WebSocketIO):
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.
-        return {"phase": "approval" if self.approval else self._phase,
-                "elapsed_seconds": int(time.monotonic() - self._started)}
+        progress = {"phase": "approval" if self.approval else self._phase,
+                    "elapsed_seconds": int(time.monotonic() - self._started)}
+        if not self.approval and (consulting := self.consulting):
+            progress.update(phase=consulting[0], target=consulting[1])
+        return progress
 
     def send(self, event):
         if event.get("type") == "approval_needed":
@@ -363,11 +388,22 @@ class BotApprovalIO(WebSocketIO):
 
 
 def launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address, *,
-                        images=None, files=None, origin=None):
+                        images=None, files=None, origin=None, internal_reply=None, consultation=None):
     session_id = session["session_id"]
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
+    if isinstance(io, BotApprovalIO):
+        io.internal_reply = internal_reply
+        io.consultation = consultation
+        if internal_reply is None and route_handlers.get("trust_agent"):
+            from .bot_mail import BotMail
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                pass  # Standalone synchronous callers have no Host dispatcher.
+            else:
+                io.mail = BotMail(loop, route_handlers, storage, registry, session_id, agent_address)
     result_holder = [None]
     phones = route_handlers.get("phones")
     if phones is not None:
@@ -410,7 +446,7 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
     if running and running.status == "running":
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
-        if isinstance(running.io, BotApprovalIO) and running.io.approval:
+        if isinstance(running.io, BotApprovalIO) and (running.io.approval or running.io.internal_reply is not None):
             return False
         return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),
                                               "prompt": prompt}) is not False

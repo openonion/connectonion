@@ -668,3 +668,120 @@ def test_handoff_queues_during_maintenance_then_delivers_once(root, monkeypatch)
     tasks.retry_bot_queue(root, send)
     tasks.retry_bot_queue(root, send)
     assert len(turns) == 1 and turns[0][1].startswith("Task t-")
+
+
+@pytest.mark.asyncio
+async def test_internal_consultation_returns_to_manager_without_answering_owner_question(root, monkeypatch):
+    import asyncio
+    import re
+    from pathlib import Path
+    import json
+    from types import SimpleNamespace
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.host.session.active import ActiveSessionRegistry
+    from connectonion.network.host.session.mode import HostPermissionPolicy
+    from connectonion.network.host.session.storage import SessionStorage
+    from connectonion.network.host.session.turn import input_handler
+    from connectonion.network.host.ws_router.agent_io import bot_turn
+    from connectonion.plugins import coding_agents
+    from connectonion.rem import task_questions
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, owner='fern', storage=storage)
+    registry = ActiveSessionRegistry()
+    factory = host_agent_factory(root.parent, root.parent, model='codex')
+    factory.rem_root = root
+    prompts = []
+
+    def provider(**kw):
+        prompt = kw['prompt']
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            folder = Path(json.loads(re.search(r'REM output folder: (.+)', prompt)[1]))
+            (folder / '.rem-consult.json').write_text(json.dumps({'to': 'code', 'text': 'Check the patch'}))
+            answer = 'Consulting'
+        elif len(prompts) == 2:
+            assert kw['sandbox'] == 'read-only' and kw['approval'] == 'deny'
+            answer = 'Patch reviewed'
+        else:
+            answer = 'Review complete'
+        return json.dumps({'session_id': 'native-1', 'last_message': answer})
+
+    monkeypatch.setattr(coding_agents, '_run_codex', provider)
+
+    def ws_input(store, prompt, io, session, images, files, *, requester_address):
+        if session['session_id'] == 'bot-code':
+            progress = registry.get('bot-context-manager').io.bot_progress()
+            assert progress['phase'] == 'consulting' and progress['target'] == 'code'
+        return input_handler(factory, store, prompt, 60, session, io, requester={'address': requester_address,
+                             'level': 'admin'}, is_admin=True, mode_policy=HostPermissionPolicy())
+
+    routes = {'trust_agent': SimpleNamespace(is_admin=lambda who: who == 'fern'), 'ws_input': ws_input}
+    routes['rem_root'] = root
+    task = task_records.create(root, 'Review')['id']
+    task_records.ask(root, task, 'bots/code', 'Approve?', from_='bot-code')
+    before = task_questions.pending(root)
+    assert before
+    from functools import partial
+    from connectonion.network.host.rem_http import local_bot_sender
+
+    routes['bot_turn'] = partial(bot_turn, routes, storage, registry)
+    response = await asyncio.to_thread(task_questions.say, root, 'bot-context-manager', 'Consult code',
+                                       local_bot_sender(routes))
+    assert response == {'sent': True}
+    sender = registry.get('bot-context-manager')
+    await asyncio.to_thread(sender.thread.join, 10)
+    assert not sender.thread.is_alive()
+    assert len(prompts) == 3
+    assert 'REM internal message from bot-context-manager' in prompts[1]
+    assert '.rem-consult.json' not in prompts[1]
+    assert 'Patch reviewed' in prompts[2]
+    assert storage.get('bot-context-manager').result == 'Review complete'
+    assert storage.get('bot-code').result == 'Patch reviewed'
+    assert task_questions.pending(root) == before
+    receipt = await asyncio.to_thread(sender.io.mail.send, to='code', text='Check the patch')
+    assert receipt['status'] == 'answered' and receipt['id'] in prompts[1]
+    assert len(prompts) == 3
+    outgoing = bots.session_view(storage.get('bot-context-manager'))['messages'][-1]
+    assert outgoing['consultation'] == {'id': receipt['id'], 'to': 'code', 'status': 'answered'}
+    incoming = bots.session_view(storage.get('bot-code'))['messages'][-2]
+    assert incoming['from_bot'] == 'bot-context-manager' and incoming['message_id'] == receipt['id']
+    assert incoming['role'] != 'user' and 'Check the patch' in incoming['text']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('scenario', ['self', 'missing', 'foreign', 'busy', 'disabled', 'spoof'])
+async def test_consultation_refuses_unsafe_delivery(root, scenario):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.bot_mail import BotMail
+    from connectonion.network.host.session import SessionStorage
+
+    store = SessionStorage(root.parent / 'consult.jsonl')
+    bots.provision(root, owner='fern', storage=store)
+    source = SimpleNamespace(status='running', io=SimpleNamespace(approval=None))
+    active = {'bot-context-manager': source}
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda address: True))
+    mail = BotMail(asyncio.get_running_loop(), routes, store, active, 'bot-context-manager', 'fern')
+    source.io.mail = mail
+    if scenario == 'busy':
+        active['bot-code'] = SimpleNamespace(status='running')
+    if scenario == 'disabled':
+        edit(root, 'code', status='disabled')
+    if scenario == 'spoof':
+        source.io.mail = None
+    if scenario == 'foreign':
+        store.atomic_update('bot-code', lambda record: record.model_copy(
+            update={'session': {**record.session, 'owner': 'other'}}))
+    target = {'self': 'context-manager', 'missing': 'missing'}.get(scenario, 'code')
+    result = await asyncio.to_thread(mail.send, to=target, text='Review')
+    assert result['status'] == ('busy' if scenario == 'busy' else 'unavailable')
+    assert (await asyncio.to_thread(mail.send, to='product', text='Retry'))['status'] == 'limit'
+
+
+def test_only_a_control_file_can_request_consultation(tmp_path):
+    from connectonion.rem.bot_files import consultation
+    assert consultation(tmp_path, None) is None
+    for body in ('{}', 'bad json', '{"from":"owner","to":"code","text":"yes"}'):
+        (tmp_path / '.rem-consult.json').write_text(body)
+        assert consultation(tmp_path, None) == {'status': 'invalid'}
+        assert not list(tmp_path.iterdir())
