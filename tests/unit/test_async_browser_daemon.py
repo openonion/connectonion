@@ -101,6 +101,24 @@ async def test_same_tab_operations_are_serialized(daemon):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("command, shown", [
+    ("fill_text_by_selector '#pw' made-up-secret", "fill_text_by_selector '#pw' (text left out)"),
+    ("type_text_by_selector '#pw' made-up-secret --human", "type_text_by_selector '#pw' (text left out)"),
+    ("type_text_by_selector --text=made-up-secret '#pw'", "type_text_by_selector (text left out)"),
+    ("keyboard_type made-up-secret", "keyboard_type (text left out)"),
+])
+async def test_the_tab_list_and_status_leave_out_typed_text(daemon, command, shown):
+    await open_tab(daemon, "login", "agent")
+    await daemon.dispatch_async(envelope(command, caller="agent", tab="login"))
+
+    _, tabs = await daemon.dispatch_async(envelope("tab ls", caller="other"))
+    _, status = await daemon.dispatch_async(envelope("status", caller="other"))
+
+    assert shown in tabs and shown in status
+    assert "made-up-secret" not in tabs + status
+
+
+@pytest.mark.asyncio
 async def test_two_callers_racing_for_a_lapsed_tab_have_one_auditable_winner(daemon):
     # Every page command names its tab (#2297), so the race is for a named tab
     # whose opener's claim has lapsed: exactly one of two named agents takes it.
