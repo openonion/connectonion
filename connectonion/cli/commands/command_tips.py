@@ -138,6 +138,9 @@ NEXT = {
     "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
     "co screen record": HANDLER,      # in the background it names co screen stop
     "co screen stop": HANDLER,        # the video is the answer
+    "co blender inspect": HANDLER,    # names the same file
+    "co blender run": HANDLER,        # names the saved file, or says that nothing was kept
+    "co blender render": HANDLER,     # the path stands alone: with a tip under it co ai would not look at the picture
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
