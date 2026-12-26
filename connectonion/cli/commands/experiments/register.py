@@ -30,6 +30,7 @@ from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
+from .volvo import volvo_app
 from .wecom import wecom_app
 from .zapier import zapier_app
 
@@ -50,6 +51,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "volvo": volvo_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
