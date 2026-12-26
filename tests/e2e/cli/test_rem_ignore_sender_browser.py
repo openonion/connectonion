@@ -51,8 +51,8 @@ def reader(tmp_path, monkeypatch):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"], states=data["threads"], as_of=frozen.date())
         return data

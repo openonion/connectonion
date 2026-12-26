@@ -168,6 +168,8 @@ dev = [
     # `pytest -n auto` runs the offline suite in under a minute instead of four.
     "pytest-xdist>=3.6.0",
     "psutil>=5.9.0",
+    # The packaging tests build the wheel they look into.
+    "build>=1.2",
 ]
 
 [project.urls]

@@ -224,8 +224,8 @@ def reader(tmp_path, monkeypatch):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         from connectonion.rem.today import queue
         data['today_queue'] = queue(root, records=data['records'], contexts=data['source_context'], states=data['threads'], as_of=frozen.date())
@@ -2668,7 +2668,7 @@ def session_reader(tmp_path, monkeypatch):
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     original = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
         data = original(root, local)
         data["as_of"] = "2026-10-15T14:30:00+00:00"  # Already Friday in the notebook.
         data["status"]["timezone"] = "Australia/Sydney"
@@ -4048,8 +4048,8 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
     monkeypatch.setattr('connectonion.rem.languages.owner_languages', lambda root: {'languages': ['zh', 'en'], 'from': 'detected'})
     snapshot = rem_reader.snapshot
 
-    def frozen_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def frozen_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = now.isoformat()
         data['shared'] = True  # Default hidden-labelled mode, without a local storage override.
         return data
@@ -5807,8 +5807,8 @@ def org_reader(tmp_path, monkeypatch):
     now = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = now.isoformat()
         data['today_queue'] = queue(root, records=data['records'], contexts=data['source_context'], states=data['threads'], as_of=now.date())
         return data

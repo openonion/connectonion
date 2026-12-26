@@ -51,8 +51,8 @@ def _open(tmp_path, monkeypatch, full=True, extra=()):
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        return {**snapshot(root, local, today=today), "as_of": FROZEN.isoformat()}
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        return {**snapshot(root, local, today=today, **kwargs), "as_of": FROZEN.isoformat()}
 
     monkeypatch.setattr(rem_reader, "snapshot", fixed_snapshot)
     path = tmp_path / "reader.html"

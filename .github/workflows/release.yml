@@ -154,7 +154,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python -m pip install --upgrade pip build twine ".[dev]"
+          python -m pip install --upgrade pip build twine
           rm -rf dist
           python -m build
           wheel="dist/connectonion-${VERSION}-py3-none-any.whl"
@@ -163,9 +163,6 @@ jobs:
           test -f "$sdist"
           test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" = "2"
           python -m twine check "$wheel" "$sdist"
-
-      - name: Exercise the built wheel like an installed package
-        run: pytest tests/e2e/test_the_wheel_works_when_installed.py -m slow -v --tb=short
 
       # The gate proves the code; this proves the artifact. It installs the exact
       # wheel that will be uploaded (not a rebuild) into a clean venv and runs it
@@ -205,15 +202,26 @@ jobs:
             dist/connectonion-${{ steps.version.outputs.version }}.tar.gz
           if-no-files-found: error
 
+  # The gate proves the code on every system; this proves the wheel, doing whole
+  # jobs the way a person does, on Linux, macOS and Windows.
+  end-to-end:
+    needs: build
+    uses: ./.github/workflows/release-e2e.yml
+    with:
+      wheel: connectonion-${{ needs.build.outputs.version }}
+    permissions:
+      contents: read
+
   publish:
-    # Build runs beside the gate. Publication needs a green build and either
-    # the gate's green run for this SHA or the full matrix it fell back to; a
-    # skipped tests job counts only when the gate itself said "tested".
-    needs: [gate, tests, build]
+    # Build and the end-to-end run go beside the gate. Publication needs both green,
+    # and either the gate's green run for this SHA or the full matrix it fell back
+    # to; a skipped tests job counts only when the gate itself said "tested".
+    needs: [gate, tests, build, end-to-end]
     if: >-
       ${{ !cancelled()
       && needs.gate.result == 'success'
       && needs.build.result == 'success'
+      && needs.end-to-end.result == 'success'
       && (needs.gate.outputs.tested == 'true' || needs.tests.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
