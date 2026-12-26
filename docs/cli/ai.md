@@ -41,11 +41,11 @@ The session watch service runs in the `co ai` process and stores its state in
 `~/.co/session-watches.sqlite3`. It requires a running process to check sources
 or wake a session. Pending events and recurring schedules survive a restart;
 if an old background process ended without a recorded exit status, its result
-is reported as unknown. An unattended watch turn starts in Read only mode.
+is reported as unknown. An unattended watch turn starts in Ask first mode.
 The conversation shows a **Watch observation** separately from the Agent's
 answer. During an active turn, the Agent checks for new observations at each
 iteration boundary. A Full Access user turn defers watch data to a separate
-Read only turn.
+Ask first turn.
 
 On its first web-server start, `co ai` creates a private owner invite in
 `~/.co/keys.env`. When you run `co ai` in your own terminal, it shows the
@@ -258,13 +258,14 @@ review the diff yourself. Continue the same Codex session for any fixes.
 
 The Codex CLI must be installed and authenticated. `co ai` passes an explicit
 working directory and returns a structured result containing the resumable
-session ID. Read only starts Codex read-only and asks when it requests more
-permission. Auto permits workspace changes but still asks about untrusted
-commands, while Full access runs without prompts using Codex's
-`danger-full-access` sandbox. The policy is reapplied when a Codex session is
-resumed. Every authenticated participant receives the same selected session
-mode. Control-plane administrator authority remains separate from provider
-policy.
+session ID. Ask first (protocol ID `read-only`) starts Codex in its
+read-only sandbox and asks the operator when it requests more permission.
+A non-admin requester or no approval UI gets declined. Hosted Auto uses the
+`workspace-write` sandbox with no approval prompts. Full access uses the
+`danger-full-access` sandbox without routine prompts. The policy is reapplied
+when a Codex session is resumed. A `blocked` result or declined actions must
+be reported with the actions and reasons; it does not prove work completed.
+Control-plane administrator authority remains separate from provider policy.
 
 An explicit request such as “run Codex”, “open Codex”, or `/codex …` always
 uses the native `codex()` adapter. Raw launches through `bash`, `shell`,
@@ -325,13 +326,15 @@ Ask Claude Code to implement the parser in /path/to/repo and run the focused
 tests. Review its diff, then continue the same session for any fixes.
 ```
 
-The Claude Code CLI must be installed and authenticated. `co ai` still makes
+The Claude Code CLI must be installed and authenticated. Discovery checks
+`$CLAUDE_CODE_CMD`, then `PATH`, then the official installer location
+`~/.local/bin/claude`; a missing-CLI result names the searched locations. `co ai` still makes
 one ordinary `claude_code` tool call, but the web UI now shows inner activity
 such as `Claude Code › Read`, `Claude Code › Edit`, and `Claude Code › Bash` as
 it happens. The enclosing ConnectOnion agent keeps ownership of the final
 answer and reviews Claude's result.
 
-Read only maps to Claude's manual permission mode; Auto and Full access map to
+Ask first maps to Claude's manual permission mode; Auto and Full access map to
 Claude Auto mode unless the Work Room picks a narrower Claude option such as
 Accept edits. Bypass permissions needs the separately confirmed Full access
 ceiling, and the selected mode is supplied again when a session resumes.
@@ -348,7 +351,7 @@ of being reloaded as provider-side filesystem configuration.
 
 Claude Code runs in headless `stream-json` mode. Its inner tool activity is
 visible, but it still cannot display an unmatched Claude permission prompt in
-the `co ai` UI: Read only can run actions allowed by its bound provider mode,
+the `co ai` UI: Ask first can run actions allowed by its bound provider mode,
 while other protected actions fail closed. In Auto, Claude's own Auto-mode
 reviewer decides which in-scope edits and shell commands run; anything it still
 routes to a prompt fails closed. A denied action can be described in a successful provider
@@ -382,6 +385,49 @@ When a hosted turn is interrupted, both built-in coding adapters cooperatively
 stop their launch process group and discard late session state and UI events.
 This bounds future provider work; filesystem or external effects completed
 before the interrupt are not rolled back.
+
+### Run a whole task on Antigravity
+
+`--harness antigravity` hands a one-shot prompt or a `/skill` to Google's
+Antigravity CLI (`agy`), on your own Antigravity plan. No ConnectOnion model
+call is made.
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy login                     # Google sign-in; agy login --no-browser prints a URL instead
+co ai --harness antigravity -m gemini-4-hydrogen --effort high "/my-skill do the thing"
+```
+
+agy's model names carry an effort: `gemini-4-hydrogen-low`, `-medium`, `-high`
+and `-xhigh` are one model at four efforts. `-m gemini-4-hydrogen-high` alone
+works too; when `--effort` is also given, `--effort` wins.
+
+The turn runs in the current directory with `agy --mode auto`, so it can run
+shell commands without asking: nobody is there to answer in print mode.
+`--permission-mode` takes the same words as for Claude Code: `plan` (agy's
+`plan`, read and propose only), `acceptEdits` (agy's `accept-edits`, edits but
+no commands) or `bypassPermissions` (agy's `auto`). `--timeout` ends the turn
+and reports `timeout`, even when agy's own print timeout does not (agy gets 10
+more seconds to answer before it is stopped); Ctrl+C or the Work Room's Stop
+ends it too. `agy models` lists the model names;
+`--resume <session_id>` continues the same conversation. Set `$AGY_CMD` to use
+another `agy` binary.
+
+`--effort low|medium|high|xhigh|max` is agy's own `--effort` for this turn;
+which levels a model takes is the model's (most take low to high). Without it
+agy uses the effort saved in its settings.
+
+Each step shows while agy works. In the Work Room, and in a REM task handed to
+Antigravity, every tool step agy takes (a command, a file change, a search)
+appears as it starts and as it ends, as for Codex and Claude Code. agy reports
+them in its `--output-format stream-json`, which ConnectOnion reads line by line
+whenever someone is watching; the answer is the stream's closing `result`
+line, the same object a plain `--output-format json` turn prints.
+
+Antigravity is also a token provider, as Claude Code is: `model: antigravity`
+in a Host's `host.yaml` answers every message through agy
+([Host configuration](../network/host-config.md#model)), and
+`co rem config set runner antigravity` runs REM on it ([REM](rem.md#choose-a-harness)).
 
 **Skills**
 - Load and run user-defined skills from `~/.claude/skills/`
@@ -425,6 +471,15 @@ This is loaded every session, so the agent always follows your rules.
 - Resumable one-shot sessions saved privately under `~/.co/ai/sessions/`
 - Same address across all `co ai` sessions
 
+Startup checks whether another Host on this machine is serving that address.
+If an older Host answers `/info` on its recorded local port with the same address,
+startup exits with its PID, working folder, name and port. Stop it with the shown
+`kill <pid>` command and start again. The probe uses a one-second timeout for each network
+phase, not a one-second total deadline. Unverified `~/.co/served_by.json` records
+are replaced, even if the PID is alive. If the same address was last served from
+a different working folder, a short notice names the old and current folders
+without blocking startup. Your identity key stays the same.
+
 Task scoring is separate from session recording. It is off by default; pass
 `--eval` when debugging to generate an expected outcome and score completion.
 
@@ -455,3 +510,19 @@ co ai --port 9000
 | Best for | Extended coding sessions | Quick tasks, scripting |
 | Output | Web UI | Printed to stdout |
 | Server | Runs on localhost | Not started |
+
+
+Each turn includes an internal reminder of its current permission mode. Intent
+cards use a neutral task label rather than promising an outcome. The
+ConnectOnion agent-building workflow is loaded only for requests to build or
+modify a ConnectOnion agent, not for general coding tasks.
+
+A user Stop returns “Stopped by you after step 3 of 6.” when the tool batch
+provides a total, or “Stopped by you after step 3.” when no total is known. The terminal `turn_result` has reason
+`interrupted` and an `interruption` object: `stopped_by`, `stopped_at` (including
+step and the recorded interrupted tool/model), `completed` (IDs and names of
+successful tools), and `not_run` (IDs and names of requested calls that never
+executed). Unrequested
+future work is not invented. An interrupted tool can have partial side effects;
+Stop does not claim rollback. Host replay retains the same structured data for
+the frontend to render.

@@ -1,10 +1,8 @@
 # Slack CLI (`co slack`)
 
-> **Experimental.** `co slack` was tested against fakes, not yet a live
-> workspace. Edit, delete and react are not implemented and say so. It is in
-> 1.8.9 so people can try listen and reply on a workspace of their own; tell us
-> what breaks. The read verbs (`channels`, `history`, `thread`, `search`) and
-> `co auth slack` are newer still and equally untested on a live workspace.
+> **Experimental.** Edit, delete and react are not implemented and say so. If
+> something breaks on your workspace, write to aaron@openonion.ai or open a
+> [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 Turn a Slack app you own into a directory of files. Every message your bot can
 see becomes one line in a log and one file in a queue; anything that can read a
@@ -162,7 +160,8 @@ equivalent). If a reply times out after Slack accepted it, retrying it posts it
 a second time; look at the thread first.
 
 `co slack edit`, `delete` and `react` exist so the verbs match every other
-provider, and say plainly that they are not wired up for Slack yet.
+provider; they check support before requiring credentials, exit `1` with
+`co slack <verb> is not implemented. WhatsApp is the only provider with it so far; ... Next: co slack send`.
 
 ## Reading the workspace
 

@@ -187,6 +187,28 @@ def make_daemon(sock_path, stub=None):
     return daemon
 
 
+@pytest.fixture(autouse=True)
+def no_ambient_identity(monkeypatch):
+    """An agent running these tests may export CO_WHO; client requests here are anonymous
+    unless a test names itself, so they act for the tab's opener (#2297)."""
+    monkeypatch.delenv("CO_WHO", raising=False)
+
+
+def _env(line, caller="", tab=None, account=""):
+    """Build the v1 wire envelope the way client.send does."""
+    return _json.dumps({
+        "v": 1, "caller": caller, "account": account, "tab": tab, "line": line
+    })
+
+
+def _open_tab(daemon, name="t", who="tester", caller=""):
+    """Open a named tab the way every agent must before a page command (#2297)."""
+    ok, opened = daemon.dispatch(_env(f"tab open {name} --who {who} --for test", caller=caller))
+    assert ok is True, opened
+    assert opened == name
+    return name
+
+
 # ---- pure helpers --------------------------------------------------------
 
 def test_coerce_types():
@@ -213,7 +235,8 @@ def test_stringify_list_is_one_per_line():
 
 def test_dispatch_matched_verb_executes(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, payload = daemon.dispatch("go_to x.com")
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch(_env("go_to x.com", tab="t"))
     assert ok is True
     assert payload == "Navigated to x.com"
     assert daemon.browser.calls == [("go_to", "x.com")]
@@ -221,20 +244,22 @@ def test_dispatch_matched_verb_executes(tmp_path):
 
 def test_dispatch_coerces_bool_flag(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, payload = daemon.dispatch("take_screenshot --full-page")
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch(_env("take_screenshot --full-page", tab="t"))
     assert ok is True
     assert payload == "shot path=None full=True"
 
 
 def test_dispatch_exposes_focus_json_and_destructive_shortcut_override(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
+    _open_tab(daemon)
 
-    ok, payload = daemon.dispatch("get_focused_element --value-preview-chars=42")
+    ok, payload = daemon.dispatch(_env("get_focused_element --value-preview-chars=42", tab="t"))
     assert ok is True
     assert payload == '{"tag":"input","is_editable":true}'
     assert daemon.browser.calls[-1] == ("get_focused_element", 42)
 
-    ok, payload = daemon.dispatch("keyboard_press Meta+a --allow-non-editable")
+    ok, payload = daemon.dispatch(_env("keyboard_press Meta+a --allow-non-editable", tab="t"))
     assert ok is True
     assert payload == "Pressed Meta+a allow_non_editable=True"
     assert daemon.browser.calls[-1] == ("keyboard_press", "Meta+a", True)
@@ -251,7 +276,8 @@ def test_dispatch_image_payload_shows_path_not_base64(tmp_path):
             return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
 
     daemon = make_daemon(str(tmp_path / "s.sock"), stub=ImageBrowser())
-    ok, payload = daemon.dispatch("take_screenshot")
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch(_env("take_screenshot", tab="t"))
     assert ok is True
     assert payload == "Screenshot saved to: .tmp/screenshots/step_x.png"
     assert "base64" not in payload
@@ -268,8 +294,9 @@ def test_agent_image_payload_stays_raw_for_vision(tmp_path):
             return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
 
     daemon = make_daemon(str(tmp_path / "s.sock"), stub=ImageBrowser())
+    _open_tab(daemon, who="agent", caller="agent")
     raw = _json.dumps({
-        "v": 1, "caller": "agent", "account": "0xcaller", "tab": None,
+        "v": 1, "caller": "agent", "account": "0xcaller", "tab": "t",
         "line": "take_screenshot", "raw": True,
     })
 
@@ -281,7 +308,8 @@ def test_agent_image_payload_stays_raw_for_vision(tmp_path):
 
 def test_dispatch_list_result(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, payload = daemon.dispatch("get_links_from_page")
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch(_env("get_links_from_page", tab="t"))
     assert ok is True
     assert payload == "https://a.com\nhttps://b.com"
 
@@ -293,17 +321,33 @@ def test_dispatch_unknown_command(tmp_path):
     assert payload.startswith("unknown command: frobnicate")
     # agent-friendly next steps
     assert "co browser help" in payload
-    assert 'co browser "<instruction>"' in payload
+    assert 'co browser -t <tab> "<instruction>"' in payload
 
 
 def test_dispatch_wrong_args_shows_signature(tmp_path):
     """Wrong args are a usage error (exit 2) that shows the function's signature."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, payload = daemon.dispatch("go_to")  # missing required `url`
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch(_env("go_to", tab="t"))  # missing required `url`
     assert ok == 2
     assert "TypeError" not in payload
     assert "missing a required argument: 'url'" in payload
     assert "usage: co browser go_to(url" in payload
+
+
+def test_old_plain_line_client_is_told_to_upgrade(tmp_path):
+    """A plain line (pre-envelope client) cannot name a tab, so its page commands stop
+    with the upgrade command; browser-wide commands still answer it."""
+    daemon = make_daemon(str(tmp_path / "s.sock"))
+    _open_tab(daemon)
+    ok, payload = daemon.dispatch("go_to x.com")
+    assert ok == 2
+    assert "too old to name a tab" in payload
+    assert "pip install -U connectonion" in payload
+    assert daemon.browser.calls == []
+    assert daemon.last_command is None or daemon.last_command.get("line") != "go_to x.com"
+    ok, payload = daemon.dispatch("status")
+    assert ok is True and "Browser: open" in payload
 
 
 def test_dispatch_empty(tmp_path):
@@ -336,14 +380,16 @@ def test_ago_formats_durations():
 def test_status_reports_last_command_and_tabs(tmp_path):
     """`status` shows browser state, the active tab, the last command, and tabs (with who/purpose)."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch('go_to x.com --purpose=launch --who=aaron')
+    _open_tab(daemon)
+    daemon.dispatch(_env('go_to x.com --purpose=launch --who=ellis', tab="t"))
 
     ok, payload = daemon.dispatch("status")
     assert ok is True
     assert "Browser: open" in payload
     assert "targeting is per-command" in payload
+    assert "bare = main" not in payload  # a page command without -t is refused (#2297)
     assert "go_to x.com" in payload
-    assert "who=aaron" in payload
+    assert "who=ellis" in payload
     assert "launch" in payload
     assert "Tabs (1):" in payload
 
@@ -361,7 +407,7 @@ def test_newtab_allocates_incrementing_tab_ids(tmp_path):
     """Each `newtab` occupies a fresh tab id and makes it active."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
 
-    ok, payload = daemon.dispatch('newtab a.com --purpose=work --who=aaron')
+    ok, payload = daemon.dispatch('newtab a.com --purpose=work --who=ellis')
     assert ok is True
     assert payload.startswith("[tab 1]")
 
@@ -425,7 +471,8 @@ def test_closetab_releases_page_and_registration(tmp_path):
 def test_status_does_not_become_the_last_command(tmp_path):
     """Running `status` must not overwrite the recorded last command."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch("go_to x.com")
+    _open_tab(daemon)
+    daemon.dispatch(_env("go_to x.com", tab="t"))
     daemon.dispatch("status")
     assert daemon.last_command["line"] == "go_to x.com"
 
@@ -524,6 +571,7 @@ def test_tip_shown_on_success_tty(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(bc, "send", lambda *a, **k: 0)
     monkeypatch.setattr(bc.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(bc.sys.stderr, "isatty", lambda: True)
 
     code = bc.handle_browser(["go_to", "x.com"])
     captured = capsys.readouterr()
@@ -532,12 +580,27 @@ def test_tip_shown_on_success_tty(tmp_path, monkeypatch, capsys):
     assert "💡" not in captured.out
 
 
+def test_tip_not_on_captured_stderr_on_windows(tmp_path, monkeypatch, capsys):
+    """#3113: PowerShell 5.1 shows every captured stderr line as a red NativeCommandError."""
+    import pathlib
+
+    from connectonion.cli.commands import browser_commands as bc
+
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(bc, "send", lambda *a, **k: 0)
+    monkeypatch.setattr(bc.sys, "platform", "win32")
+    monkeypatch.setattr(bc.sys.stderr, "isatty", lambda: False)
+
+    assert bc.handle_browser(["go_to", "x.com"]) == 0
+    assert capsys.readouterr().err == ""
+
+
 def test_handle_browser_no_args_is_usage_error(capsys):
     from connectonion.cli.commands.browser_commands import handle_browser
     code = handle_browser([])
     err = capsys.readouterr().err
     assert code == 2                     # usage error, matching the documented exit-code contract
-    assert "co browser [-t TAB] <function>" in err
+    assert "co browser -t TAB <function>" in err
 
 
 def test_type_text_can_read_secret_from_stdin_without_argv(monkeypatch):
@@ -587,12 +650,13 @@ def test_socket_round_trip(short_sock, monkeypatch, capsys):
     monkeypatch.setenv("CO_BROWSER_SOCK", sock_path)
 
     daemon = make_daemon(sock_path)
+    _open_tab(daemon)
     t = threading.Thread(target=daemon.serve, daemon=True)
     t.start()
 
     _wait_until_listening(sock_path)
 
-    code = c.send("go_to example.com", headless=True)
+    code = c.send("go_to example.com", headless=True, tab="t")
     out = capsys.readouterr().out.strip()
     assert code == 0
     assert out == "Navigated to example.com"
@@ -616,11 +680,12 @@ def test_socket_screenshot_streams_to_caller_without_base64_or_daemon_path(
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     browser = ScreenshotBrowser()
     daemon = make_daemon(short_sock, stub=browser)
+    _open_tab(daemon)
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
 
-    code, payload = c._request("take_screenshot", headless=True, raw_result=True)
+    code, payload = c._request("take_screenshot", headless=True, raw_result=True, tab="t")
 
     assert code == 0, payload
     assert payload.startswith("Screenshot saved to: ")
@@ -736,21 +801,22 @@ def test_navigation_timeout_keeps_daemon_available_for_recovery(short_sock, monk
     monkeypatch.setenv("CO_BROWSER_SOCK", sock_path)
     browser = TimedOutNavigationBrowser()
     daemon = make_daemon(sock_path, stub=browser)
+    _open_tab(daemon)
     threading.Thread(target=daemon.serve, daemon=True).start()
     _wait_until_listening(sock_path)
 
-    assert c.send("go_to http://127.0.0.1:3100", headless=True) == 1
+    assert c.send("go_to http://127.0.0.1:3100", headless=True, tab="t") == 1
     err = capsys.readouterr().err
     assert "go_to timed out: Timeout 30000ms exceeded." in err
     assert "TimeoutError" not in err and "Page.goto" not in err
     assert browser.liveness_calls == 0
 
-    assert c.send("keyboard_press Escape", headless=True) == 0
+    assert c.send("keyboard_press Escape", headless=True, tab="t") == 0
     assert capsys.readouterr().out.strip() == "Pressed Escape"
     assert browser.recovered is True
     assert browser.liveness_calls == 0
 
-    assert c.send("get_current_url", headless=True) == 0
+    assert c.send("get_current_url", headless=True, tab="t") == 0
     assert capsys.readouterr().out.strip() == "http://127.0.0.1:3100"
     assert browser.liveness_calls == 0
 
@@ -780,11 +846,12 @@ def test_launch_failure_makes_daemon_exit(short_sock, monkeypatch, capsys):
     monkeypatch.setenv("CO_BROWSER_SOCK", sock_path)
 
     daemon = make_daemon(sock_path, stub=LaunchFailBrowser())
+    _open_tab(daemon)
     t = threading.Thread(target=daemon.serve, daemon=True)
     t.start()
     _wait_until_listening(sock_path)
 
-    code = c.send("go_to example.com", headless=True)
+    code = c.send("go_to example.com", headless=True, tab="t")
     assert code == 1
     t.join(timeout=2)
     assert not t.is_alive()  # serve loop broke out → daemon is exiting
@@ -797,10 +864,11 @@ def test_launch_failure_message_is_actionable(short_sock, monkeypatch, capsys):
     monkeypatch.setenv("CO_BROWSER_SOCK", sock_path)
 
     daemon = make_daemon(sock_path, stub=LaunchFailBrowser())
+    _open_tab(daemon)
     threading.Thread(target=daemon.serve, daemon=True).start()
     _wait_until_listening(sock_path)
 
-    code = c.send("go_to example.com", headless=True)
+    code = c.send("go_to example.com", headless=True, tab="t")
     err = capsys.readouterr().err
     assert code == 1
     assert "Chrome failed to start" in err
@@ -811,18 +879,12 @@ def test_launch_failure_message_is_actionable(short_sock, monkeypatch, capsys):
 # --- the -t / tab noun grammar (one task = one tab) ---
 
 
-def _env(line, caller="", tab=None, account=""):
-    """Build the v1 wire envelope the way client.send does."""
-    return _json.dumps({
-        "v": 1, "caller": caller, "account": account, "tab": tab, "line": line
-    })
-
-
 def test_page_commands_remain_shared_across_billing_accounts(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
+    _open_tab(daemon, who="agent", caller="agent")
 
     ok, _ = daemon.dispatch(
-        _env("go_to example.com", caller="agent", account="0xcaller-account")
+        _env("go_to example.com", caller="agent", tab="t", account="0xcaller-account")
     )
 
     assert ok is True
@@ -844,7 +906,7 @@ def test_do_thinks_in_the_client_without_opening_a_daemon_request(monkeypatch, c
     monkeypatch.setattr(agent_module, "resolve_api_key", lambda: "key")
     monkeypatch.setattr(agent_module, "build_browser_agent", lambda browser, key: FakeAgent())
 
-    assert c.send('"send the form"') == 0
+    assert c.send('"send the form"', tab="t") == 0
     assert captured["command"] == "send the form"
     assert capsys.readouterr().out.strip() == "done"
 
@@ -898,7 +960,7 @@ def test_client_refuses_do_when_it_cannot_name_the_payer(monkeypatch, capsys):
     monkeypatch.setattr(c, "_caller_account", lambda: "")
     monkeypatch.setattr(c, "_connect", Mock(side_effect=AssertionError("no socket")))
 
-    assert c.send('"submit the form"') == 5
+    assert c.send('"submit the form"', tab="t") == 5
     assert "cannot determine" in capsys.readouterr().err
 
 
@@ -911,23 +973,40 @@ def test_tab_open_prints_only_the_name(tmp_path):
     assert daemon.browser._tab_meta["pr-142"]["purpose"] == "review PR"
 
 
-def test_tab_open_autogenerates_name_and_defaults_who_to_caller(tmp_path):
+def test_tab_open_requires_who_and_for_and_autogenerates_a_name(tmp_path):
+    """--who and --for are required (#2297); the guard identity is the CO_WHO the
+    opener sent, else its --who; a name is generated when none is given."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, name = daemon.dispatch(_env("tab open", caller="codex-b"))
+    for line in ("tab open", "tab open --for test", "tab open job --who tester"):
+        ok, payload = daemon.dispatch(_env(line, caller="codex-b"))
+        assert ok == 2, line
+        assert "--who" in payload and "--for" in payload
+    assert daemon.browser._tab_meta == {}
+
+    ok, name = daemon.dispatch(_env("tab open --who tester --for test", caller="codex-b"))
     assert ok is True
-    assert daemon.browser._tab_meta[name]["who"] == "codex-b"
+    meta = daemon.browser._tab_meta[name]
+    assert meta["who"] == "tester"            # what the board shows
+    assert meta["opened_by"] == "codex-b"     # CO_WHO is the guard identity when sent
+
+    ok, solo = daemon.dispatch(_env("tab open --who solo --for test"))
+    assert ok is True and solo != name
+    assert daemon.browser._tab_meta[solo]["opened_by"] == "solo"  # no CO_WHO: --who
 
 
 def test_tab_open_collision_is_exit_4_naming_the_owner(tmp_path):
     """A second agent taking an existing name must NOT silently share the page."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open task --who claude-a", caller="claude-a"))
-    ok, payload = daemon.dispatch(_env("tab open task --who codex-b", caller="codex-b"))
+    daemon.dispatch(_env("tab open task --who claude-a --for test", caller="claude-a"))
+    ok, payload = daemon.dispatch(_env("tab open task --who codex-b --for test", caller="codex-b"))
     assert ok == 4
     assert "in use by claude-a" in payload
-    assert "different name" in payload
+    # the refusal hands over a ready command for a free name of its own
+    assert "co browser tab open task-codex-b --who codex-b --for test" in payload
+    assert "co browser -t task-codex-b <verb>" in payload
+    assert daemon.browser._tab_meta["task"]["opened_by"] == "claude-a"
     # re-opening your OWN tab is idempotent
-    ok, payload = daemon.dispatch(_env("tab open task", caller="claude-a"))
+    ok, payload = daemon.dispatch(_env("tab open task --who tester --for test", caller="claude-a"))
     assert (ok, payload) == (True, "task")
 
 
@@ -949,65 +1028,86 @@ def test_targeting_registered_tab_binds_its_session(tmp_path):
     assert daemon.browser._session == "mytask"
 
 
-def test_main_alias_needs_no_registration(tmp_path):
+def test_main_is_no_escape_from_naming_a_tab(tmp_path):
+    """-t main is the old unnamed tab: a page command there is refused like no -t at all,
+    and `tab open main` is refused too, so every agent works in a tab it named."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, _ = daemon.dispatch(_env("go_to x.com", tab="main"))
-    assert ok is True
-    assert daemon.browser._session is None
+    ok, payload = daemon.dispatch(_env("go_to x.com", tab="main"))
+    assert ok == 2
+    assert "Name your tab first" in payload
+    assert daemon.browser.calls == []
+    ok, payload = daemon.dispatch(_env("tab open main --who a --for test", caller="a"))
+    assert ok == 2
+    assert "'main' is not a tab you can open" in payload
+    assert None not in daemon.browser._tab_meta
 
 
-def test_second_agent_on_main_is_exit_4_and_taught_to_open_a_tab(tmp_path):
+def test_page_command_without_a_tab_is_exit_2_and_taught_to_open_one(tmp_path):
+    """No agent drives an unnamed tab any more (#2297): a bare page command, named
+    caller or not, is refused before it claims or touches anything, and the refusal
+    is the command that opens a tab plus the retry."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, _ = daemon.dispatch(_env("go_to x.com", caller="agent-a"))
-    assert ok is True
-    ok, payload = daemon.dispatch(_env("go_to y.com", caller="agent-b"))
-    assert ok == 4
-    assert "in use by agent-a" in payload
-    assert "tab open" in payload
-    ok, _ = daemon.dispatch(_env("go_to z.com", caller="agent-a"))  # the owner keeps working
+    for caller in ("agent-a", ""):
+        ok, payload = daemon.dispatch(_env("go_to y.com", caller=caller))
+        assert ok == 2
+        assert 'co browser tab open my-tab --who <your-name> --for "<what you are doing>"' in payload
+        assert "co browser -t my-tab go_to y.com" in payload
+    assert daemon.browser.calls == []
+    assert daemon.browser._tab_meta == {}  # nothing claimed
+    assert daemon.last_command is None
+    _open_tab(daemon, name="a", who="agent-a", caller="agent-a")
+    ok, _ = daemon.dispatch(_env("go_to z.com", caller="agent-a", tab="a"))  # named, it works
     assert ok is True
 
 
 def test_named_tabs_are_guarded_too(tmp_path):
-    """The claim guard covers EVERY tab, not just main."""
+    """The claim guard covers EVERY tab, and the tab ls holder is the opener's --who."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open jobx", caller="agent-a"))
+    daemon.dispatch(_env("tab open jobx --who agent-a --for test", caller="agent-a"))
     daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
     ok, payload = daemon.dispatch(_env("go_to y.com", caller="agent-b", tab="jobx"))
     assert ok == 4
     assert "in use by agent-a" in payload
+    assert "tab open" in payload  # taught to open its own
+    assert daemon.browser.calls == [("go_to", "x.com")]
 
 
 def test_tab_close_by_other_agent_is_refused(tmp_path):
     """Destroying someone's mid-task tab gets the same guard as driving it."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))          # agent-a mid-task on main
-    ok, payload = daemon.dispatch(_env("tab close main", caller="agent-b"))
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))  # agent-a mid-task
+    ok, payload = daemon.dispatch(_env("tab close jobx", caller="agent-b"))
     assert ok == 4
     assert "in use by agent-a" in payload
-    ok, _ = daemon.dispatch(_env("tab close main", caller="agent-a"))  # the owner may release
+    assert "jobx" in daemon.browser._tab_meta
+    ok, _ = daemon.dispatch(_env("tab close jobx", caller="agent-a"))  # the owner may release
     assert ok is True
+    assert "jobx" not in daemon.browser._tab_meta
 
 
 def test_close_released_tab_clears_the_claim(tmp_path):
-    """After the owner releases main, another agent takes it immediately — no stale busy."""
+    """After the owner releases its tab, another agent takes the name immediately — no stale busy."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))
-    daemon.dispatch(_env("tab close main", caller="agent-a"))
-    ok, _ = daemon.dispatch(_env("go_to y.com", caller="agent-b"))
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
+    daemon.dispatch(_env("tab close jobx", caller="agent-a"))
+    _open_tab(daemon, name="jobx", who="agent-b", caller="agent-b")
+    ok, _ = daemon.dispatch(_env("go_to y.com", caller="agent-b", tab="jobx"))
     assert ok is True
-    assert daemon.browser._tab_meta[None]["who"] == "agent-b"  # board shows the new occupant
+    assert daemon.browser._tab_meta["jobx"]["who"] == "agent-b"  # board shows the new occupant
 
 
 def test_quotes_in_caller_and_tab_are_harmless(tmp_path):
     """The JSON envelope means names with quotes/spaces can never break shlex."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, _ = daemon.dispatch(_env("go_to x.com", caller="O'Brien's mac"))
-    assert ok is True
     import shlex as _shlex
-    line = _shlex.join(["tab", "open", "my task", "--who", "O'Brien"])  # what client.send builds
-    ok, name = daemon.dispatch(_env(line, caller="O'Brien"))
+    line = _shlex.join(["tab", "open", "my task", "--who", "O'Brien", "--for", "it's a test"])  # what client.send builds
+    ok, name = daemon.dispatch(_env(line, caller="O'Brien's mac"))
+    assert (ok, name) == (True, "my task")
+    ok, _ = daemon.dispatch(_env("go_to x.com", caller="O'Brien's mac", tab="my task"))
     assert ok is True
+    assert daemon.browser._tab_meta["my task"]["who"] == "O'Brien"
 
 
 def test_unparseable_line_is_a_usage_error_not_a_crash(tmp_path):
@@ -1018,15 +1118,31 @@ def test_unparseable_line_is_a_usage_error_not_a_crash(tmp_path):
     assert "unparseable" in payload
 
 
-def test_same_agent_keeps_main_and_status_is_never_blocked(tmp_path):
+def test_same_agent_keeps_its_tab_and_status_is_never_blocked(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))
-    ok, _ = daemon.dispatch(_env("take_screenshot", caller="agent-a"))
+    _open_tab(daemon, name="a", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="a"))
+    ok, _ = daemon.dispatch(_env("take_screenshot", caller="agent-a", tab="a"))
     assert ok is True
-    ok, _ = daemon.dispatch(_env("status", caller="agent-b"))  # read-only: always allowed
+    ok, _ = daemon.dispatch(_env("status", caller="agent-b"))  # browser-wide, read-only: always allowed
     assert ok is True
     ok, _ = daemon.dispatch(_env("tab ls", caller="agent-b"))
     assert ok is True
+
+
+def test_browser_wide_commands_need_no_tab_and_claim_none(tmp_path):
+    """list_pages acts on the browser, not a page: it needs no -t, and one agent's
+    call does not lock the next agent out with a 'main is in use' exit 4."""
+    class PagesBrowser(StubBrowser):
+        def list_pages(self) -> str:
+            return "0: about:blank"
+
+    daemon = make_daemon(str(tmp_path / "s.sock"), stub=PagesBrowser())
+    assert daemon.dispatch(_env("list_pages", caller="agent-a")) == (True, "0: about:blank")
+    assert daemon.dispatch(_env("list_pages", caller="agent-b")) == (True, "0: about:blank")
+    assert "caller" not in daemon.browser._tab_meta.get(None, {})
+    # and from an old plain-line client too
+    assert daemon.dispatch("list_pages") == (True, "0: about:blank")
 
 
 def test_tab_ls_json(tmp_path):
@@ -1043,29 +1159,50 @@ def test_tab_ls_json(tmp_path):
 # ============ regression tests for the deep-review fixes ============
 
 def test_anonymous_caller_cannot_stomp_a_named_claim(tmp_path):
-    """Fix: the guard predicate dropped its leading `caller and`, so an anonymous
-    request (caller="") can no longer take over a tab a NAMED agent is mid-task on."""
+    """An anonymous request (caller="") with no tab cannot reach a tab a NAMED agent
+    is mid-task on: with no -t it is refused (#2297) and the claim is untouched."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))            # agent-a claims main
-    ok, payload = daemon.dispatch(_env("go_to y.com", caller=""))     # anonymous bare command
-    assert ok == 4
-    assert "in use by agent-a" in payload
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))  # agent-a claims jobx
+    ok, payload = daemon.dispatch(_env("go_to y.com", caller=""))       # anonymous bare command
+    assert ok == 2
+    assert "Name your tab first" in payload
+    meta = daemon.browser._tab_meta["jobx"]
+    assert meta["caller"] == "agent-a"
+    assert meta["last_line"] == "go_to x.com"
+    assert daemon.browser.calls == [("go_to", "x.com")]
 
 
 def test_anonymous_caller_cannot_close_a_named_claim(tmp_path):
+    """A bare `tab close main` from an anonymous caller releases nothing of agent-a's;
+    a closer that names itself as someone else is refused."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
     ok, payload = daemon.dispatch(_env("tab close main", caller=""))
+    assert ok is True and "jobx" not in payload
+    assert "jobx" in daemon.browser._tab_meta
+    ok, payload = daemon.dispatch(_env("tab close jobx", caller="agent-b"))
     assert ok == 4
     assert "in use by agent-a" in payload
+    assert "jobx" in daemon.browser._tab_meta
 
 
-def test_two_anonymous_callers_share_main(tmp_path):
-    """Anonymous requests are indistinguishable, so they are NOT guarded against each
-    other — a solo human with no CO_WHO keeps working across commands."""
+def test_anonymous_commands_on_a_named_tab_act_for_its_opener(tmp_path):
+    """Each `co browser` call is its own process; with no CO_WHO it carries no name, so
+    -t X acts for X's opener (#2297): a solo agent keeps working command after command
+    and the claim stays its own, never an anonymous ""."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    assert daemon.dispatch(_env("go_to x.com", caller=""))[0] is True
-    assert daemon.dispatch(_env("go_to y.com", caller=""))[0] is True
+    _open_tab(daemon, name="solo-tab", who="solo")
+    assert daemon.dispatch(_env("go_to x.com", caller="", tab="solo-tab"))[0] is True
+    assert daemon.dispatch(_env("go_to y.com", caller="", tab="solo-tab"))[0] is True
+    meta = daemon.browser._tab_meta["solo-tab"]
+    assert meta["caller"] == "solo"
+    # the opener's own CO_WHO works too; a different CO_WHO is refused
+    assert daemon.dispatch(_env("go_to z.com", caller="solo", tab="solo-tab"))[0] is True
+    ok, payload = daemon.dispatch(_env("go_to w.com", caller="intruder", tab="solo-tab"))
+    assert ok == 4 and "in use by solo" in payload
+    assert [url for _, url in daemon.browser.calls] == ["x.com", "y.com", "z.com"]
 
 
 def test_named_takeover_after_claim_expiry(tmp_path):
@@ -1073,27 +1210,28 @@ def test_named_takeover_after_claim_expiry(tmp_path):
     and the board shows the new occupant."""
     import connectonion.cli.browser_agent.daemon as d
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("go_to x.com", caller="agent-a"))
-    daemon.browser._tab_meta[None]["claim_at"] = time.time() - d.GUARD_WINDOW - 1  # expire it
-    ok, _ = daemon.dispatch(_env("go_to y.com", caller="agent-b"))
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
+    daemon.browser._tab_meta["jobx"]["claim_at"] = time.time() - d.GUARD_WINDOW - 1  # expire it
+    ok, _ = daemon.dispatch(_env("go_to y.com", caller="agent-b", tab="jobx"))
     assert ok is True
-    assert daemon.browser._tab_meta[None]["who"] == "agent-b"
-    assert daemon.browser._tab_meta[None]["caller"] == "agent-b"
+    assert daemon.browser._tab_meta["jobx"]["who"] == "agent-b"
+    assert daemon.browser._tab_meta["jobx"]["caller"] == "agent-b"
 
 
 def test_tab_open_reclaims_name_after_owner_claim_expires(tmp_path):
     import connectonion.cli.browser_agent.daemon as d
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open scan --who a", caller="agent-a"))
+    daemon.dispatch(_env("tab open scan --who a --for test", caller="agent-a"))
     daemon.browser._tab_meta["scan"]["claim_at"] = time.time() - d.GUARD_WINDOW - 1
-    ok, name = daemon.dispatch(_env("tab open scan --who b", caller="agent-b"))
+    ok, name = daemon.dispatch(_env("tab open scan --who b --for test", caller="agent-b"))
     assert ok is True and name == "scan"
     assert daemon.browser._tab_meta["scan"]["caller"] == "agent-b"
 
 
 def test_targeted_close_of_own_tab_is_allowed_bare_close_is_whole_browser(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open jobx", caller="agent-a"))
+    daemon.dispatch(_env("tab open jobx --who tester --for test", caller="agent-a"))
     daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
     ok, _ = daemon.dispatch(_env("tab close jobx", caller="agent-a"))   # owner closes own tab
     assert ok is True
@@ -1119,7 +1257,7 @@ def test_do_instruction_is_not_quote_mangled(monkeypatch):
     monkeypatch.setattr(agent_module, "resolve_api_key", lambda: "key")
     monkeypatch.setattr(agent_module, "build_browser_agent", lambda browser, key: FakeAgent())
     line = _shlex.join(["log in and download my invoices"])   # what client.send builds
-    assert c.send(line) == 0
+    assert c.send(line, tab="t") == 0
     assert captured["cmd"] == "log in and download my invoices"
 
 
@@ -1127,7 +1265,7 @@ def test_old_do_form_is_rejected_without_running_a_model(monkeypatch, capsys):
     monkeypatch.setattr(c, "_caller_account", lambda: (_ for _ in ()).throw(
         AssertionError("model path must not run")))
     assert c.send('do "submit the form"') == 2
-    assert 'co browser "<instruction>"' in capsys.readouterr().err
+    assert 'co browser -t <tab> "<instruction>"' in capsys.readouterr().err
 
 
 def test_quoted_browser_task_reaches_client_as_one_argument(monkeypatch):
@@ -1171,19 +1309,22 @@ def test_socket_round_trip_structured_exit_codes(short_sock, monkeypatch, capsys
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setenv("CO_WHO", "agent-a")
     daemon = make_daemon(short_sock)
+    _open_tab(daemon, name="work", who="agent-a", caller="agent-a")
     t = threading.Thread(target=daemon.serve, daemon=True)
     t.start()
     _wait_until_listening(short_sock)
 
-    assert c.send("go_to example.com", headless=True) == 0      # agent-a claims main
+    assert c.send("go_to example.com", headless=True, tab="work") == 0  # agent-a in its tab
     capsys.readouterr()
     monkeypatch.setenv("CO_WHO", "agent-b")
-    assert c.send("go_to other.com", headless=True) == 4        # busy → exit 4
+    assert c.send("go_to other.com", headless=True, tab="work") == 4    # busy → exit 4
     capsys.readouterr()
     assert c.send("go_to x.com", headless=True, tab="nope") == 3  # unknown tab → exit 3
     capsys.readouterr()
+    assert c.send("go_to x.com", headless=True) == 2              # no tab → exit 2
+    assert "Name your tab first" in capsys.readouterr().err
     # an unparseable command line → exit 2
-    assert c.send('go_to "unclosed', headless=True) == 2
+    assert c.send('go_to "unclosed', headless=True, tab="work") == 2
 
 
 # ---- _bind: busy daemon vs stale socket ----------------------------------
@@ -1251,14 +1392,18 @@ def test_newtab_skips_ids_taken_by_named_tabs(tmp_path):
 
 
 def test_unknown_verb_does_not_claim_the_tab(tmp_path):
-    """A typo executes nothing, so it must acquire nothing: agent-b works on main
-    immediately — agent-a's failed 'clck' never held a claim."""
+    """A typo executes nothing, so it must acquire nothing: once agent-a's claim has
+    lapsed, its failed 'clck' does not renew it, and agent-b takes the tab at once."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, payload = daemon.dispatch(_env("clck #btn", caller="agent-a"))
+    _open_tab(daemon, name="jobx", who="agent-a", caller="agent-a")
+    meta = daemon.browser._tab_meta["jobx"]
+    meta["claim_at"] = lapsed = time.time() - d.GUARD_WINDOW - 1
+    ok, payload = daemon.dispatch(_env("clck #btn", caller="agent-a", tab="jobx"))
     assert ok is False and "unknown command" in payload
-    ok, _ = daemon.dispatch(_env("go_to x.com", caller="agent-b"))
+    assert meta["claim_at"] == lapsed and "last_line" not in meta
+    ok, _ = daemon.dispatch(_env("go_to x.com", caller="agent-b", tab="jobx"))
     assert ok is True
-    assert daemon.browser._tab_meta[None]["who"] == "agent-b"
+    assert daemon.browser._tab_meta["jobx"]["who"] == "agent-b"
 
 
 def test_close_main_before_any_command_is_a_clean_noop(tmp_path):
@@ -1277,6 +1422,7 @@ def test_tab_usage_errors_exit_2(tmp_path):
     assert daemon.dispatch("tab")[0] == 2
     assert daemon.dispatch("tab frobnicate")[0] == 2
     assert daemon.dispatch("tab open main")[0] == 2
+    assert daemon.dispatch("tab open main --who a --for test")[0] == 2  # main is never opened
 
 
 def test_close_reserved_tab_before_browser_launch_forgets_it(tmp_path):
@@ -1284,7 +1430,7 @@ def test_close_reserved_tab_before_browser_launch_forgets_it(tmp_path):
     must drop the registration and its claim — 'closed' must never leave a phantom
     on the board locking the name for GUARD_WINDOW."""
     daemon = d.BrowserDaemon(str(tmp_path / "s.sock"), headless=True)  # REAL browser, never launched
-    ok, _ = daemon.dispatch(_env("tab open research", caller="agent-a"))
+    ok, _ = daemon.dispatch(_env("tab open research --who tester --for test", caller="agent-a"))
     assert ok is True
 
     ok, payload = daemon.dispatch(_env("tab close research", caller="agent-a"))
@@ -1292,7 +1438,7 @@ def test_close_reserved_tab_before_browser_launch_forgets_it(tmp_path):
     assert "failed" not in payload                          # a page-less close is a clean no-op
     assert "research" not in daemon.browser._tab_meta      # no ghost registration
 
-    ok, _ = daemon.dispatch(_env("tab open research", caller="agent-b"))
+    ok, _ = daemon.dispatch(_env("tab open research --who tester --for test", caller="agent-b"))
     assert ok is True                                       # name free immediately
     # The 1.8 daemon owns the asyncio core directly; there is deliberately no
     # synchronous one-worker executor left to shut down in this no-launch test.
@@ -1331,18 +1477,20 @@ def test_bind_holds_an_exclusive_lock_for_life(short_sock):
 # ---- concurrency: many clients, one asyncio-owned daemon ------------------
 
 def test_concurrent_clients_are_all_served(short_sock, monkeypatch):
-    """8 clients firing at once against the asyncio daemon: every request
-    must be served (bounded, not dropped or deadlocked) and every reply delivered.
+    """8 clients firing at once against the asyncio daemon, each in its own tab: every
+    request must be served (bounded, not dropped or deadlocked) and every reply delivered.
     On Windows this drives real named-pipe contention (mpc PIPE_BUSY waits); on
     POSIX the AF_UNIX accept backlog. This is the multi-agent daily reality."""
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     daemon = make_daemon(short_sock)
+    for i in range(8):
+        _open_tab(daemon, name=f"t{i}", who=f"agent-{i}")
     threading.Thread(target=daemon.serve, daemon=True).start()
     _wait_until_listening(short_sock)
 
     codes = []
     def one_client(i):
-        codes.append(c.send(f"go_to site{i}.com", headless=True))
+        codes.append(c.send(f"go_to site{i}.com", headless=True, tab=f"t{i}"))
 
     workers = [threading.Thread(target=one_client, args=(i,)) for i in range(8)]
     for w in workers:
@@ -1379,8 +1527,8 @@ def test_independent_tabs_overlap_through_the_native_transport(short_sock, monke
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setattr(c, "_caller", lambda: threading.current_thread().name)
     daemon = make_daemon(short_sock, stub=AsyncSocketBrowser())
-    assert daemon.dispatch(_env("tab open left", caller="left-agent"))[0] is True
-    assert daemon.dispatch(_env("tab open right", caller="right-agent"))[0] is True
+    assert daemon.dispatch(_env("tab open left --who tester --for test", caller="left-agent"))[0] is True
+    assert daemon.dispatch(_env("tab open right --who tester --for test", caller="right-agent"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1413,7 +1561,7 @@ def test_same_tab_stays_ordered_through_the_native_transport(short_sock, monkeyp
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setattr(c, "_caller", lambda: "owner")
     daemon = make_daemon(short_sock, stub=AsyncSocketBrowser())
-    assert daemon.dispatch(_env("tab open work", caller="owner"))[0] is True
+    assert daemon.dispatch(_env("tab open work --who tester --for test", caller="owner"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1440,9 +1588,12 @@ def test_same_tab_stays_ordered_through_the_native_transport(short_sock, monkeyp
 
 
 def test_claim_race_through_native_transport_has_one_winner(short_sock, monkeypatch):
+    """Two named agents race for a tab whose claim has lapsed: exactly one wins."""
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setattr(c, "_caller", lambda: threading.current_thread().name)
     daemon = make_daemon(short_sock, stub=AsyncSocketBrowser())
+    _open_tab(daemon, name="work", who="gone", caller="gone")
+    daemon.browser._tab_meta["work"]["claim_at"] = time.time() - d.GUARD_WINDOW - 1
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1451,7 +1602,7 @@ def test_claim_race_through_native_transport_has_one_winner(short_sock, monkeypa
 
     def contend():
         gate.wait(timeout=2)
-        replies.append(c._request("slow 0.05", headless=True))
+        replies.append(c._request("slow 0.05", headless=True, tab="work"))
 
     workers = [
         threading.Thread(target=contend, name="agent-a"),
@@ -1465,8 +1616,8 @@ def test_claim_race_through_native_transport_has_one_winner(short_sock, monkeypa
 
     assert sorted(code for code, _ in replies) == [0, 4]
     assert len(daemon.browser.intervals) == 1
-    assert daemon.browser._tab_meta[None]["caller"] in {"agent-a", "agent-b"}
-    assert "active_requests" not in daemon.browser._tab_meta[None]
+    assert daemon.browser._tab_meta["work"]["caller"] in {"agent-a", "agent-b"}
+    assert "active_requests" not in daemon.browser._tab_meta["work"]
     daemon._cleanup()
     server.join(timeout=2)
 
@@ -1475,7 +1626,7 @@ def test_disconnect_does_not_orphan_the_active_request_lease(short_sock, monkeyp
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     browser = AsyncSocketBrowser()
     daemon = make_daemon(short_sock, stub=browser)
-    assert daemon.dispatch(_env("tab open work", caller="owner"))[0] is True
+    assert daemon.dispatch(_env("tab open work --who tester --for test", caller="owner"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1508,6 +1659,7 @@ def test_second_daemon_yields_at_the_singleton_lock(short_sock, monkeypatch):
     Windows counterpart of the POSIX-only flock tests above."""
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     winner = make_daemon(short_sock)
+    _open_tab(winner)
     winner_thread = threading.Thread(target=winner.serve, daemon=True)
     winner_thread.start()
     _wait_until_listening(short_sock)
@@ -1517,7 +1669,7 @@ def test_second_daemon_yields_at_the_singleton_lock(short_sock, monkeypatch):
         rival._bind()  # loses the lifetime lock and yields
 
     # The winner is unharmed: a client round-trip still works.
-    code = c.send("go_to survivor.com", headless=True)
+    code = c.send("go_to survivor.com", headless=True, tab="t")
     assert code == 0
     assert ("go_to", "survivor.com") in winner.browser.calls
 
@@ -1533,6 +1685,7 @@ def test_permission_error_never_unlinks_a_live_socket(short_sock, monkeypatch):
     """
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     daemon = make_daemon(short_sock)
+    _open_tab(daemon)
     thread = threading.Thread(target=daemon.serve, daemon=True)
     thread.start()
     _wait_until_listening(short_sock)
@@ -1543,13 +1696,49 @@ def test_permission_error_never_unlinks_a_live_socket(short_sock, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(socket.socket, "connect", denied)
-    assert c._connect_posix(short_sock) is None
+    # A live owner plus EACCES means a sandbox, not a dead daemon: say so
+    # instead of returning None, which would start a second daemon (#3790).
+    with pytest.raises(RuntimeError, match="may not connect to its socket"):
+        c._connect_posix(short_sock)
     monkeypatch.setattr(socket.socket, "connect", real_connect)
 
     # The live daemon keeps its socket, and a normal client still reaches it.
     assert os.path.exists(short_sock), "live daemon's socket was unlinked"
-    assert c.send("go_to survivor.com", headless=True) == 0
+    assert c.send("go_to survivor.com", headless=True, tab="t") == 0
     assert ("go_to", "survivor.com") in daemon.browser.calls
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX socket path")
+def test_a_client_never_reads_a_half_written_pid_file(short_sock):
+    """The pid file is absent or whole, never empty, while a daemon binds.
+
+    A client that read it empty took the live daemon for a dead one and unlinked
+    its socket (the test above failed main that way, run 43215710328). Two
+    hundred binds against a reader that never stops looking: before the pid was
+    published by rename, a few of them were caught empty on every run.
+    """
+    pid_file = tp.pid_path(short_sock)
+    seen, binding = set(), threading.Event()
+    binding.set()
+
+    def read_while_binding():
+        while binding.is_set():
+            with contextlib.suppress(FileNotFoundError):
+                seen.add(Path(pid_file).read_text(encoding="utf-8"))
+
+    reader = threading.Thread(target=read_while_binding, daemon=True)
+    reader.start()
+    try:
+        for _ in range(200):
+            daemon = d.BrowserDaemon(short_sock, headless=True)
+            daemon._bind_posix()
+            daemon._srv.close()
+            os.unlink(short_sock)
+            os.unlink(pid_file)
+    finally:
+        binding.clear()
+        reader.join(timeout=5)
+    assert seen <= {str(os.getpid())}, f"a client read the pid file as {sorted(seen - {str(os.getpid())})!r}"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX socket path")
@@ -1583,7 +1772,7 @@ class TestDeclaredOccupancy:
 
     def test_declared_window_protects_the_tab_from_others(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         code, msg = daemon.dispatch(_env("tab close research", caller="other-agent"))
 
@@ -1594,7 +1783,7 @@ class TestDeclaredOccupancy:
     def test_others_may_clean_up_once_the_declaration_elapses(self, short_sock):
         """The cooperative part: an elapsed declaration means the owner is gone."""
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 30s", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 30s --for test", caller="scraper"))
         meta = daemon.browser._tab_meta["research"]
         meta["needs_until"] = time.time() - 1      # declaration has passed
         meta["claim_at"] = time.time() - GUARD - 1  # and no fresh activity
@@ -1606,7 +1795,7 @@ class TestDeclaredOccupancy:
 
     def test_the_owner_can_always_close_its_own_tab(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         ok, _ = daemon.dispatch(_env("tab close research", caller="scraper"))
 
@@ -1618,7 +1807,7 @@ class TestDeclaredOccupancy:
         Without a declaration the tab would be free to take after GUARD_WINDOW.
         """
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open slow --who scraper --needs 2h", caller="scraper"))
+        daemon.dispatch(_env("tab open slow --who scraper --needs 2h --for test", caller="scraper"))
         daemon.browser._tab_meta["slow"]["claim_at"] = time.time() - GUARD - 1
 
         code, msg = daemon.dispatch(_env("tab close slow", caller="other-agent"))
@@ -1629,7 +1818,7 @@ class TestDeclaredOccupancy:
     def test_undeclared_tabs_keep_the_old_claim_behaviour(self, short_sock):
         """No declaration -> the existing 120s claim window still governs."""
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open quick --who scraper", caller="scraper"))
+        daemon.dispatch(_env("tab open quick --who scraper --for test", caller="scraper"))
         daemon.browser._tab_meta["quick"]["claim_at"] = time.time() - GUARD - 1
 
         ok, _ = daemon.dispatch(_env("tab close quick", caller="other-agent"))
@@ -1638,7 +1827,7 @@ class TestDeclaredOccupancy:
 
     def test_ls_shows_what_was_declared(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         meta = daemon.browser._tab_meta["research"]
         assert meta["needs_until"] > time.time()

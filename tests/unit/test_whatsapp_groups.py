@@ -119,7 +119,11 @@ def test_the_fields_used_are_the_sdks():
         "from neonize.utils.enum import ParticipantChange\n"
         "names = lambda t: {f.name for f in t.DESCRIPTOR.fields}\n"
         "assert {'JID', 'PhoneNumber', 'Error', 'IsSuperAdmin'} <= names(GroupParticipant)\n"
-        "assert {'JID', 'Participants'} <= names(GroupInfo)\n"
+        "assert {'JID', 'Participants', 'GroupName'} <= names(GroupInfo)\n"
+        "from neonize.proto.Neonize_pb2 import GroupName\n"
+        "assert 'Name' in names(GroupName)\n"
+        "from neonize.client import NewClient\n"
+        "assert callable(NewClient.get_joined_groups)\n"
         "assert {'Query', 'IsIn', 'JID'} <= names(IsOnWhatsAppResponse)\n"
         "assert ParticipantChange.ADD\n"
     )
@@ -178,3 +182,115 @@ def test_anyone_left_out_exits_1_with_the_invite_link(run, capsys):
     assert code == 1
     assert "✗ +61422222222  not added: their privacy settings" in out
     assert "invite_link: https://chat.whatsapp.com/X" in out
+
+
+# ---- which groups this account is in, and sending by a group's name (#3419) --
+
+def joined(user, name, members):
+    return SimpleNamespace(JID=jid(user, "g.us"), GroupName=SimpleNamespace(Name=name),
+                           Participants=[participant(jid(str(i))) for i in range(members)])
+
+
+class JoinedClient:
+    def get_joined_groups(self):
+        return [joined("120363002", "Acme onboarding", 4), joined("120363001", "acme ops", 2),
+                joined("120363003", "Family", 6)]
+
+
+def test_the_listener_lists_joined_groups_by_name_with_member_counts():
+    box = provider_with(JoinedClient())
+
+    groups = box._perform({"kind": "groups"})["groups"]
+
+    assert groups == [{"chat": "120363002@g.us", "name": "Acme onboarding", "members": 4},
+                      {"chat": "120363001@g.us", "name": "acme ops", "members": 2},
+                      {"chat": "120363003@g.us", "name": "Family", "members": 6}]
+
+
+GROUPS = [{"chat": "120363002@g.us", "name": "Acme onboarding", "members": 4},
+          {"chat": "120363001@g.us", "name": "acme ops", "members": 2},
+          {"chat": "120363003@g.us", "name": "Family", "members": 6}]
+
+
+def test_an_exact_or_unique_name_picks_one_group():
+    assert wa.pick_group(GROUPS, "family") == "120363003@g.us"
+    assert wa.pick_group(GROUPS, "Acme Ops") == "120363001@g.us"
+    assert wa.pick_group(GROUPS, "onboard") == "120363002@g.us"
+
+
+def test_an_ambiguous_name_refuses_and_lists_the_candidates_rather_than_guessing():
+    with pytest.raises(ValueError) as refused:
+        wa.pick_group(GROUPS, "acme")
+    assert "matches 2 groups" in str(refused.value)
+    assert "120363001@g.us" in str(refused.value) and "120363002@g.us" in str(refused.value)
+
+
+def test_a_group_this_account_is_not_in_is_said_plainly():
+    with pytest.raises(ValueError, match="no contact and no group named 'Book club'"):
+        wa.pick_group(GROUPS, "Book club")
+
+
+def test_send_falls_back_to_a_group_name_after_contacts(monkeypatch, tmp_path):
+    monkeypatch.setenv("CO_INBOX_HOME", str(tmp_path / "inbox"))
+    box = provider_with(None)
+    monkeypatch.setattr(box, "groups", lambda: GROUPS)
+
+    assert box.resolve_chat("Family") == ("120363003@g.us", "")
+    assert box.resolve_chat("120363009@g.us") == ("120363009@g.us", "")
+
+
+def test_without_a_listener_the_contact_error_stands(monkeypatch, tmp_path):
+    monkeypatch.setenv("CO_INBOX_HOME", str(tmp_path / "inbox"))
+    box = provider_with(None)
+
+    def no_listener():
+        raise RuntimeError("No listener answered")
+    monkeypatch.setattr(box, "groups", no_listener)
+
+    with pytest.raises(ValueError, match="contacts ls"):
+        box.resolve_chat("Family")
+
+
+def test_group_ls_prints_one_line_per_group_and_filters(monkeypatch, capsys):
+    from connectonion.cli.commands import whatsapp_commands
+
+    class Lister:
+        def missing(self):
+            return []
+
+        def groups(self):
+            return GROUPS
+
+    monkeypatch.setattr(listen_commands, "provider", lambda name: Lister())
+
+    whatsapp_commands.handle_group_ls(search="ACME")
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == ["120363002@g.us\t4\tAcme onboarding", "120363001@g.us\t2\tacme ops"]
+    assert not any("Family" in line for line in out)
+
+
+def test_group_ls_json_is_only_json_and_names_the_next_step_once(monkeypatch, capsys):
+    """--json stdout is parsed line by line, so no Next line goes there; and the
+    plain listing names its next step once, not once per table and handler."""
+    import json
+
+    from typer.testing import CliRunner
+
+    from connectonion.cli.main import app
+
+    class Lister:
+        def missing(self):
+            return []
+
+        def groups(self):
+            return GROUPS
+
+    monkeypatch.setattr(listen_commands, "provider", lambda name: Lister())
+
+    as_json = CliRunner().invoke(app, ["whatsapp", "group", "ls", "--json"])
+    assert as_json.exit_code == 0, as_json.output
+    assert [json.loads(line)["chat"] for line in as_json.stdout.splitlines()] == [g["chat"] for g in GROUPS]
+
+    plain = CliRunner().invoke(app, ["whatsapp", "group", "ls"])
+    assert plain.exit_code == 0, plain.output
+    assert (plain.stdout + plain.stderr).count("Next:") == 1

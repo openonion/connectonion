@@ -82,6 +82,12 @@ class InterruptibleIO:
         """Let cooperative blocking tools stop their own external work."""
         return self._cancelled.is_set()
 
+    def pop_runtime_inputs(self) -> list:
+        """The owner's mid-turn messages, for a tool that steers a live native turn (a Bot's Codex, #3726).
+        A transport without runtime input, or a cancelled view, has none."""
+        pop = getattr(self.__io, "pop_runtime_inputs", None)
+        return [] if self._cancelled.is_set() or pop is None else pop()
+
     def is_provider_cancelled(self, invocation_id: str) -> bool:
         """Consume a scoped provider stop without revoking the enclosing turn."""
         if self._cancelled.is_set() or not isinstance(invocation_id, str) or not invocation_id:
@@ -127,6 +133,13 @@ class InterruptibleIO:
         with self._gate:
             if not self._cancelled.is_set():
                 self._deferred.append((True, copy.deepcopy(event)))
+
+    def set_bot_phase(self, phase: str) -> None:
+        """Forward a transient Bot stage only while this tool still owns its IO."""
+        with self._gate:
+            report = getattr(type(self.__io), "set_bot_phase", None)
+            if report and not self._cancelled.is_set():
+                report(self.__io, phase)
 
     def send_live_trace(self, event: dict[str, Any]) -> bool:
         """Show one provider event now without committing its copied trace.
@@ -282,3 +295,32 @@ def run_interruptible(
     if "error" in box:
         raise box["error"]
     return box["result"], False
+
+
+def user_stop_outcome(trace: list[dict], messages: list[dict]) -> dict:
+    """Return recorded progress only; interrupted side effects may be partial."""
+    results = [entry for entry in trace if entry.get("type") == "tool_result"]
+    steps = [entry for entry in trace if entry.get("type") in ("tool_result", "llm_result")
+             and not entry.get("source")]
+    boundary = {"type": "iteration_boundary", "iteration": next(
+        (entry["iteration"] for entry in reversed(steps) if "iteration" in entry), 0)}
+    stopped = next((entry for entry in reversed(steps)
+                    if entry.get("status") == "interrupted"), boundary)
+    tool_id = stopped.get("tool_id")
+    requested = next((message["tool_calls"] for message in reversed(messages)
+                      if tool_id and any(call.get("id") == tool_id
+                                         for call in message.get("tool_calls", []))), [])
+    recorded = {entry.get("tool_id") for entry in results}
+    not_run = [call for call in requested if call.get("id") not in recorded]
+    location_keys = ("tool_id", "name") if tool_id else ("type",)
+    return {
+        **({"total_steps": len(results) + len(not_run)} if requested else {}),
+        "stopped_by": "user",
+        "stopped_at": {**{key: stopped[key] for key in location_keys if key in stopped},
+                       "iteration": stopped.get("iteration", boundary["iteration"]),
+                       "step": len(results) if tool_id else len(results) + 1},
+        "completed": [{"tool_id": entry.get("tool_id"), "name": entry.get("name")}
+                      for entry in results if entry.get("status") == "success"],
+        "not_run": [{"tool_id": call.get("id"), "name": call["function"]["name"]}
+                    for call in not_run],
+    }

@@ -160,6 +160,7 @@ def test_cli_help_json_and_error(audio, monkeypatch):
     from rich.text import Text
     help_text = Text.from_ansi(result.output).plain
     assert result.exit_code == 0 and '--provider' in help_text and 'Codex' in help_text
+    assert 'Uploads audio' in help_text and 'Local providers keep audio' in help_text
     monkeypatch.setattr(module(), 'asr', lambda *args, **kwargs: {'provider': 'codex', 'text': '你好'})
     result = runner.invoke(app, [str(audio), '--json'])
     assert result.exit_code == 0 and json.loads(result.stdout)['text'] == '你好'
@@ -333,3 +334,114 @@ def test_real_local_audio_inspection_and_split(tmp_path, monkeypatch):
         assert wave_file.getnchannels() == 1 and wave_file.getframerate() == 16000
         assert abs(wave_file.getnframes()/16000 - 482) < .1
     assert target.stat().st_size < module().MAX_AUDIO_BYTES
+
+
+@pytest.mark.parametrize('provider', ['paraformer', 'paraformer-small', 'moonshine', 'moonshine-tiny-en', 'zipformer'])
+def test_local_provider_no_fallback(audio, provider, monkeypatch):
+    monkeypatch.setenv('ASR_PROVIDER', provider)
+    monkeypatch.setattr(module(), '_codex', lambda *a: pytest.fail('upload'))
+    monkeypatch.setattr(module(), '_connectonion', lambda *a: pytest.fail('upload'))
+    assert module().selected_provider() == provider
+    with pytest.raises(module().ASRError, match='co asr install'):
+        module().asr(audio)
+
+
+def test_local_cli_models_and_alias(audio):
+    app = typer.Typer()
+    app.command()(importlib.import_module(PREFIX+'.cli.commands.asr_commands').transcribe_audio)
+    runner = CliRunner()
+    result = runner.invoke(app, ['models', '--json'])
+    assert result.exit_code == 0, result.output
+    assert {it['provider'] for it in json.loads(result.stdout)['models']} >= {'paraformer', 'zipformer', 'moonshine'}
+    assert module().selected_provider('local') == 'paraformer'
+
+
+def test_local_resume_pins_model(long_audio, monkeypatch):
+    audio, _, jobs = long_audio
+    local = importlib.import_module(PREFIX+'.asr_local')
+    monkeypatch.setattr(local, 'recognize', lambda clip, provider: provider)
+    result = module().asr(audio, provider='local')
+    assert result['text'] == 'paraformer\nparaformer\nparaformer'
+    assert jobs.load(result['job_id'])['model'] == local.MODELS['paraformer'].archive
+    monkeypatch.setenv('ASR_PROVIDER', 'codex')
+    assert module().asr(audio, resume=result['job_id']) == result
+    with pytest.raises(module().ASRError, match='original provider'):
+        module().asr(audio, provider='moonshine', resume=result['job_id'])
+
+
+def test_correction_explicit_and_preserves_raw(audio, monkeypatch):
+    local = importlib.import_module(PREFIX+'.asr_local')
+    correct = importlib.import_module(PREFIX+'.asr_correct')
+    monkeypatch.setattr(local, 'recognize', lambda *a: 'soft mix')
+    calls = []
+    monkeypatch.setattr(correct, 'correct_text', lambda text: calls.append(text) or 'softmax')
+    assert module().asr(audio, provider='local')['text'] == 'soft mix'
+    assert not calls
+    result = module().asr(audio, provider='local', correct='codex')
+    assert calls == ['soft mix'] and result['text'] == 'softmax' and result['raw_text'] == 'soft mix'
+
+    def offline(text):
+        raise module().ASRError('offline')
+
+    monkeypatch.setattr(correct, 'correct_text', offline)
+    result = module().asr(audio, provider='local', correct='codex')
+    assert result['text'] == result['raw_text'] == 'soft mix'
+    assert result['correction_error'] == 'offline'
+
+
+def test_install_verified_files_only(audio, monkeypatch):
+    import hashlib
+    import io
+    import tarfile
+    models = importlib.import_module(PREFIX+'.asr_models')
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w:bz2') as archive:
+        for f in ['tokens.txt', 'model.int8.onnx', '../unexpected', 'unused.onnx']:
+            entry = tarfile.TarInfo('sherpa-onnx-test/'+f)
+            entry.size = 1
+            archive.addfile(entry, io.BytesIO(b'a'))
+    data = out.getvalue()
+    spec = models.MODELS['paraformer']._replace(archive='test', size=len(data))
+    monkeypatch.setitem(models.MODELS, 'paraformer', spec)
+    real_client = httpx.Client
+    with real_client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=data))) as client:
+        monkeypatch.setattr(httpx, 'stream', client.stream)
+        with pytest.raises(module().ASRError, match='SHA-256'):
+            models.install('paraformer')
+        assert not models.location('paraformer').exists()
+        monkeypatch.setitem(models.MODELS, 'paraformer', spec._replace(digest=hashlib.sha256(data).hexdigest()))
+        target = models.install('paraformer')
+        assert sorted(f.name for f in target.iterdir()) == ['model.int8.onnx', 'tokens.txt']
+        monkeypatch.setattr(httpx, 'stream', lambda *a, **k: pytest.fail('redownload'))
+        assert models.install('paraformer') == target
+
+
+def test_cli_install_and_select_one_call(audio, monkeypatch):
+    app = typer.Typer()
+    app.command()(importlib.import_module(PREFIX+'.cli.commands.asr_commands').transcribe_audio)
+    models = importlib.import_module(PREFIX+'.asr_models')
+    local = importlib.import_module(PREFIX+'.asr_local')
+    runner = CliRunner()
+    seen = []
+    monkeypatch.setattr(models, 'install', lambda name: seen.append(name) or models.location(name))
+    assert runner.invoke(app, ['install']).exit_code == 0
+    assert runner.invoke(app, ['install', 'zipformer']).exit_code == 0
+    assert seen == ['paraformer', 'zipformer']
+    monkeypatch.setenv('ASR_PROVIDER', 'moonshine')
+    monkeypatch.setattr(local, 'recognize', lambda path, name, duration: name)
+    result = runner.invoke(app, [str(audio), '--provider', 'paraformer-small', '--json'])
+    assert json.loads(result.stdout) == {'ok': True, 'provider': 'paraformer-small', 'text': 'paraformer-small'}
+    assert module().selected_provider() == 'moonshine'
+
+
+def test_corrector_uses_stdin_and_handles_invalid_output(audio, monkeypatch):
+    correction = importlib.import_module(PREFIX+'.asr_correct')
+
+    def run(args, **kwargs):
+        assert '--ephemeral' in args and 'read-only' in args
+        assert 'private' not in str(args) and b'private' in kwargs['input']
+        Path(args[args.index('-o') + 1]).write_text('{"text":""}')
+
+    monkeypatch.setattr(correction.subprocess, 'run', run)
+    with pytest.raises(module().ASRError, match='Returning raw text'):
+        correction.correct_text('private')

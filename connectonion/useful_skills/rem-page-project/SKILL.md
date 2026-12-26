@@ -63,10 +63,16 @@ Keep this order for those shown:
 `Started`, `Last activity`, and no other label. Several values `; ` between, each
 `value (qualifier) [n]`; dates `YYYY-MM-DD`; every value cited.
 - `Repository`: the checkout's `Remote origin`, cited to the checkout state.
+- `Organisation`: `[[orgs/<page>]] [n]` when evidence names the organisation;
+  link its existing page. Otherwise `Unknown`; never infer from a repo owner.
 - `Status`: a phrase the evidence earns: `active — commits weekly on
   origin/main`, `quiet since 2026-08-10`, `exploring, nothing chosen`;
   never a licence, language or README topic, and never `Unknown` while
-  commits or messages are dated.
+  commits or messages are dated. Work the evidence shows finished (an event
+  held, the scope delivered and accepted) with nothing left open leads with
+  the finished verb and its day: `done — handed over 2026-10-02`,
+  `delivered 2026-11-17`, `held on 2026-08-20`. That lead word is what moves
+  the project to Done on the board; never lead with it while work remains.
 - `Last activity`: the newer of the latest commit on the current line and
   the latest message that names this project, with what it was:
   `2026-10-15 — Gemini 4 Argon made selectable (commit e25df6e) [n]`.
@@ -78,7 +84,7 @@ Keep this order for those shown:
   commits name working on it; `Unknown` only with neither.
 
 **Insight**: 2–4 cited bullets of at most 30 words, starting `Now:`,
-`Changed:`, `At stake:` or `Pattern:`: what changes a teammate's next
+`Changed:`, `At stake:`, `Pattern:` or `Inference:`: what changes a teammate's next
 decision. Compare the owner's words with the repository first: a requirement
 the code contradicts or has not caught up with (the owner says 8% of net, the
 PDF says gross), a reversed choice, a requirement that moved, what keeps
@@ -169,3 +175,8 @@ verify those from the repository or a reported run. On an older page, reorder
 to this shape, keeping supported content. Never reuse the architecture
 diagram as the overview. Leave the `Investigation:` line unchanged. Keep the
 mapped `Sessions`, `First seen` and `Last seen` fields in `Paths` exactly.
+
+Labelled `Inference: … because … [n][m]` is welcome in `Insight` when cited
+evidence supports the reasoning; it need not be a literal statement in a source.
+Outside research may answer identity or state in the lead/Insight. Keep exact
+quotes exact; never leave an answered research question in `Uncertainties`.

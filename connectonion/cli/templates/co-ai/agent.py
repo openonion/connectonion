@@ -8,9 +8,9 @@ has files, shell, browser, todos, and sub-agents. What makes it
     role=...                     what kind of agent it is
 
 Run it:
-    co host             serve it: HTTP/WS + relay, REM, and the channels in .co/host.yaml
+    co host --agent agent.py   serve it: HTTP/WS + relay, REM, and the channels in .co/host.yaml
     python agent.py     the same, with a python that has connectonion installed
-    co deploy           ship it
+    co deploy --to prod ship it to your own server (co server add prod first)
 
 Roles ship with the SDK in connectonion/cli/co_ai/prompts/roles/. Pass
 role=None for an agent with no domain at all. Everything else — how it plans,

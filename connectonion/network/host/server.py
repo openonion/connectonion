@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [network/asgi/, network/host/ws_router/ (run_ws_session), network/trust/, network/host/session/, network/host/auth.py, network/host/http_router.py, network/announce.py, network/relay.py] | imported by [network/__init__.py as host()] | tested by [tests/e2e/test_host.py]
   Data flow: host(create_agent, port, trust) → _create_route_handlers() wraps all routes → asgi_create_app() creates FastAPI/Starlette app → uvicorn.run() starts server → each request calls create_agent() for fresh instance → executes via input_handler()/ws_input() → returns result + session | trust enforcement via extract_and_authenticate() at request boundary
   State/Effects: starts HTTP server on specified port | creates .co/logs/ directory | stores sessions in SessionStorage (in-memory with TTL) | refreshes managed-key balance metadata every minute | optionally announces a display profile to the relay (alias/tools/model + project-level skills only — user/builtin skills stay private) | each request gets fresh agent instance (no state bleeding)
-  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or Agent (custom verifier)
+  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or a TrustAgent (subclass it for custom checks); anything else raises TypeError at start
   Performance: factory pattern creates fresh agent per request (thread-safe) | SessionStorage auto-expires old results via TTL | WebSocket supports real-time bidirectional I/O | relay connection runs in background thread
   Errors: trust errors return 401/403 via extract_and_authenticate() | missing sessions return None (404) | raises if port already in use
 Host an agent over HTTP/WebSocket.
@@ -27,6 +27,7 @@ don't interfere between concurrent requests.
 
 import asyncio
 import json
+import logging
 import os
 import random
 import threading
@@ -34,6 +35,7 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, Optional, Union
 
+import httpx
 import uvicorn
 from rich.console import Console
 
@@ -72,6 +74,7 @@ from .http_router import (
 from .provider_workroom import prepare_provider_workroom_turn
 from .remote_browser import RemoteBrowserService
 from .replay import MemoryReplayStore, SignatureReplayStore
+from .revocation import current_trust_level, stop_turn_when_revoked
 from .inbox import create_inbox_lifespan
 from .schedule import create_schedule_lifespan
 from .session import ActiveSessionRegistry, SessionStorage, SessionViewers, start_cleanup_job
@@ -125,8 +128,11 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
             return {"status": "error",
                     "error": "forbidden: exec requires an authenticated caller"}
 
-        level = ('admin' if trust_agent.is_admin(requester_address)
-                 else trust_agent.get_level(requester_address))
+        # Blocked first, then admin: one function says a caller's level for the
+        # three gates in this file and for revocation. Each used to ask
+        # is_admin before the level, so an address in admins.txt that was also
+        # blocked ran as admin here while revocation called it blocked (#3563).
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {"status": "error",
                     "error": f"forbidden: exec requires a contact or admin, "
@@ -170,11 +176,7 @@ def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
                 "warnings": [],
                 "next_actions": [],
             }
-        level = (
-            "admin"
-            if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {
                 "schema_version": "1",
@@ -252,6 +254,33 @@ def _parse_trust_config(trust: Union[str, "Agent"]) -> dict | None:
     return None
 
 
+def _trust_level(trust) -> str:
+    """A level or policy path for TrustAgent; anything else is refused at start (#3564).
+
+    A custom trust Agent used to become "careful" without a word, so the operator's own checks never ran.
+    """
+    if trust is None:
+        return "careful"
+    if isinstance(trust, (str, Path)):
+        return str(trust)
+    raise TypeError(
+        "trust must be a level (open, careful, strict), a path to a policy file, or a TrustAgent; "
+        f"got {type(trust).__name__}. Subclass TrustAgent to bring your own checks."
+    )
+
+
+def _trust_label(trust) -> str:
+    """Published trust label: preserve TrustAgent's level instead of calling it 'custom'."""
+    value = trust.trust if isinstance(trust, TrustAgent) else trust
+    return value if isinstance(value, str) else "custom"
+
+
+def _model_name(llm) -> str:
+    """provider/model, as host.yaml writes it; OpenOnionLLM keeps co/ off the name it sends."""
+    from ...core.llm import OpenOnionLLM
+    return f"co/{llm.model}" if isinstance(llm, OpenOnionLLM) else llm.model
+
+
 def _extract_agent_metadata(create_agent: Callable,
                             name: Optional[str] = None) -> tuple[dict, object]:
     """Extract metadata from a sample agent instance.
@@ -270,10 +299,16 @@ def _extract_agent_metadata(create_agent: Callable,
         # deploy already uses for the directory, the unit and the hostname.
         "name": name or sample.name,
         "tools": sample.tools.names(),
-        "model": sample.llm.model,
+        "model": _model_name(sample.llm),
         "skills": [{"name": s.name, "description": s.description, "location": s.location}
                    for s in raw_skills],
     }
+    # A `restricted:` Host publishes no skill, and its Home said "None published"
+    # beside the skills host.yaml lets it run (#3263).
+    from ...useful_tools.claude_code import ClaudeRestriction
+    restriction = getattr(sample, "restriction", None)
+    if isinstance(restriction, ClaudeRestriction) and restriction.skills:
+        metadata["restricted_skills"] = list(restriction.skills)
     # Managed-key (co/*) agents have an OpenOnion account balance; publish it so
     # chat clients can show the agent's balance. Clients can't fetch it themselves
     # — it's gated by the agent's private key — so the agent is the only party that
@@ -286,6 +321,25 @@ def _extract_agent_metadata(create_agent: Callable,
         if balance is not None:
             metadata["balance_usd"] = balance
     return metadata, sample
+
+
+def _refuse_silent_outer_model(configured, reported: str) -> None:
+    """host.yaml naming codex or claude-code must not mean another model sees every message first.
+
+    An agent.py whose Agent kept the co/ default, served under `model:
+    claude-code/<model>`, answered through co/gemini on every message and
+    reported it in /info. Its own model cannot become Claude Code, so say so.
+    """
+    from ...cli.co_ai.native_host import NATIVE_MODELS
+    provider = configured.partition("/")[0] if isinstance(configured, str) else ""
+    if provider not in NATIVE_MODELS or reported.split("/")[0].split(" ")[0] in NATIVE_MODELS:
+        return
+    raise SystemExit(
+        f"host.yaml says model: {configured}, but this agent runs on {reported}: every message "
+        f"would go through {reported} before {provider}. Next: serve host.yaml alone with "
+        "`co host --serve` (a restricted: block limits what it may do), or give the agent "
+        "the model you want and remove model: from host.yaml."
+    )
 
 
 DIRECTORY_SETTINGS = ("listed", "unlisted")
@@ -311,7 +365,7 @@ def _build_agent_profile(agent_metadata: dict, directory: str | None = None) -> 
     # and a listing shows the card (alias, bio, address), never the skills.
     if directory == "listed":
         profile["listed"] = True
-    from .ws_router.dashboard import first_sentence
+    from .ws_router.control_center import first_sentence
     bio = first_sentence(agent_metadata.get("tagline"), limit=140)
     if bio:
         profile["bio"] = bio
@@ -328,8 +382,8 @@ def _build_agent_profile(agent_metadata: dict, directory: str | None = None) -> 
     # claude-project (.claude/skills). user (~/.co/skills), claude-user (~/.claude/skills)
     # are the operator's personal toolboxes and builtin is framework noise; none may leak
     # into the public directory. Allowlist, so an unknown future category stays private.
-    # Every client-facing skill list (this profile, the starter dashboard) draws from it,
-    # so a dashboard button can't name a skill the client will refuse to run.
+    # Every client-facing skill list (this profile, the starter Control Center) draws from it,
+    # so a Control Center button can't name a skill the client will refuse to run.
     from ...useful_plugins.skills import PUBLISHED_SKILL_LOCATIONS
     profile["skills"] = [
         {"name": s["name"], "description": s.get("description", "")}
@@ -374,13 +428,35 @@ def _create_route_handlers(
         from .auth import signature_already_used
         replay_check = signature_already_used
 
+    from .session.turn import session_agent
     controller = None
     if config.get('control_center'):
         from .control_center.controller import controller_from_config
         base_factory = create_agent
         controller = controller_from_config(config['control_center'],
             project_dir or project_root(), agent_metadata['address'], base_factory)
-        create_agent = lambda: controller.attach(base_factory())
+        def create_agent(session_id=None):
+            return controller.attach(session_agent(base_factory, session_id))
+        create_agent.per_session = getattr(base_factory, "per_session", False) is True
+
+    agent_factory = create_agent
+
+    stop_if_revoked = stop_turn_when_revoked(trust_agent)
+
+    def create_agent(session_id=None):
+        agent = session_agent(agent_factory, session_id)
+        agent._host_trust_dir = trust_agent._co_dir
+        # ask_user puts its question to this first, and to the owner when no rule settles it.
+        agent._host_trust = trust_agent
+        # A requester who disconnected sends no frame for the socket check to
+        # catch, so every tool or model step of their turn re-checks trust.
+        # host(agent) hands back the same Agent for every turn: install once.
+        for event in ('before_llm', 'before_each_tool'):
+            if stop_if_revoked not in agent.events[event]:
+                agent.events[event].append(stop_if_revoked)
+        return agent
+
+    create_agent.per_session = getattr(agent_factory, "per_session", False) is True
 
     def notify_result(result, prompt):
         if controller is not None:
@@ -393,10 +469,7 @@ def _create_route_handlers(
     def requester_for(requester_address):
         if not requester_address:
             return None
-        level = (
-            "admin" if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         requester = {'address': requester_address, 'level': level}
         return requester
 
@@ -426,7 +499,10 @@ def _create_route_handlers(
                              mode_policy=mode_policy,
                              is_admin=bool(requester and requester["level"] == "admin")), prompt)
 
-    record_dir = Path(project_dir) / ".co" if project_dir else project_co_dir()
+    record_dir = (
+        getattr(trust_agent, "_co_dir", None)
+        or (Path(project_dir) / ".co" if project_dir else project_co_dir())
+    )
     handle_ws_exec = _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir)
     handle_remote_browser = _make_remote_browser(remote_browser_service, trust_agent, record_dir)
 
@@ -507,6 +583,14 @@ def _create_route_handlers(
     }
 
 
+def _configure_admin_home(trust_agent, sample) -> None:
+    """Give the Control Center's admin section its trust agent and log (#3263)."""
+    from .ws_router import admin_home
+    logger = getattr(sample, "logger", None)
+    log_path = logger.log_file_path if getattr(logger, "enable_file", False) else None
+    admin_home.configure(trust_agent, log_path)
+
+
 def _host_mode_policy(sample) -> HostPermissionPolicy:
     """Capture only an explicitly configured positive Full access ceiling."""
     turns = getattr(sample, "_full_access_turns", None)
@@ -559,70 +643,61 @@ def resolve_agent_identity(co_dir: Path) -> dict:
 SERVED_BY_FILE = "served_by.json"
 
 
-def claim_identity(co_dir: Path, identity: dict, name: str) -> Optional[str]:
-    """Record that this agent serves under this key, or say who already does.
+def _answers_as(port: int, address: str) -> bool:
+    """Verify a local Host; a failed probe cannot establish a live owner."""
+    try:
+        response = httpx.get(f"http://127.0.0.1:{port}/info",
+                             timeout=httpx.Timeout(1.0), trust_env=False)
+        info = response.json() if response.status_code == 200 else {}
+    except (json.JSONDecodeError, httpx.RequestError, httpx.InvalidURL):
+        return False
+    return isinstance(info, dict) and info.get("address") == address
 
-    One address, one agent. #642 caught two of them sharing `0x10e68f6d…` —
-    `oo` on this laptop with bash and write, and `naturewill` on the deployed
-    box with the contract-ledger tools — because every 1.5.x `co init` wrote
-    `AGENT_CONFIG_PATH=~/.co` and a project with no key of its own inherits the
-    global one on purpose. Since #643 a client resolves an endpoint directly
-    and picks by proximity, so a call meant for the deployed agent reaches the
-    local coding agent instead. `/info` verification cannot catch that: the
-    address genuinely matches.
 
-    The record goes beside the key rather than in the project, because the
-    whole problem is several projects sharing one identity directory.
+def _read_identity_claim(record: Path) -> dict:
+    """Missing or corrupt records cannot establish a previous owner."""
+    if not record.exists():
+        return {}
+    try:
+        existing = json.loads(record.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return existing if isinstance(existing, dict) else {}
 
-    Returns a warning, not a refusal. The agent whose address this is may be
-    the one restarting, and an operator who cannot start their agent because of
-    a stale claim is worse off than one who is told the truth. `co deploy` is
-    where refusing belongs — that is the moment a second permanent copy is
-    made.
+
+def claim_identity(co_dir: Path, identity: dict, name: str, port: int = 8000) -> Optional[str]:
+    """Record who serves this key, or return a verified duplicate's details.
+
+    Projects sharing the global key need a cross-folder notice (#642), and
+    verified live duplicates must stop to avoid splitting sessions (oo-api #283).
+    PIDs are only for the message. The folder is cwd, since co ai's co_dir is
+    global ~/.co. Unverified records allow restarts without changing the key.
     """
     source = Path(identity.get("source") or co_dir)
     if not source.is_dir():
-        # A freshly generated identity is saved into a directory that may not
-        # exist yet, and a hint about who is serving is not worth failing a
-        # start over. No directory, no claim, no warning.
+        # No identity directory means there is nowhere to record a claim.
         return None
     record = source / SERVED_BY_FILE
-    mine = {"name": name, "project": str(co_dir.parent), "address": identity["address"]}
+    mine = {"name": name, "project": str(Path.cwd()), "address": identity["address"],
+            "pid": os.getpid(), "port": port}
 
-    existing = None
-    if record.exists():
-        try:
-            existing = json.loads(record.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            # A warning aid, not a gate. An unreadable record costs a warning,
-            # not a start.
-            existing = None
+    existing = _read_identity_claim(record)
+    if existing.get("address") == mine["address"]:
+        if existing.get("port") and _answers_as(existing["port"], mine["address"]):
+            return (
+                f"{identity['address']} is already served by '{existing.get('name')}' "
+                f"(PID {existing.get('pid')}) in {existing.get('project')} "
+                f"on port {existing['port']}. "
+                f"Stop it with `kill {existing.get('pid')}`, then start this Host again."
+            )
+        if existing.get("project") and existing["project"] != mine["project"]:
+            print(f"[host] This address was last served from {existing['project']} "
+                  f"(no matching Host verified now); serving it from {mine['project']}.")
 
+    # Check-then-write is not atomic: simultaneous starts can both pass. This
+    # best-effort repeat-start guard accepts that race to avoid stale-lock recovery.
     record.write_text(json.dumps(mine, indent=2), encoding="utf-8")
-
-    if not existing or existing.get("project") == mine["project"]:
-        return None       # nobody else, or the same project restarting/renamed
-
-    # Only advice that works. Saying "point AGENT_CONFIG_PATH at this project's
-    # .co" would be wrong for the case that produces this warning: the project
-    # has no key there, which is why it inherited one. Nothing today mints a
-    # local identity for a project that already exists — that gap is what makes
-    # this a warning rather than a refusal, and it is filed separately.
-    return (
-        f"{identity['address'][:10]}… is already served by "
-        f"'{existing.get('name')}' in {existing.get('project')}, using the same "
-        f"key from {source}. Two agents on one address means whichever is "
-        f"nearest answers the call, and the tools they answer with differ. "
-        # This said a project made by `co create` gets its own identity. It
-        # does not: `co create` writes no key, so every such project inherits
-        # ~/.co's and lands here. A key in the project's own .co/keys/ wins
-        # over ~/.co (resolve_agent_identity), so that is the advice that works.
-        f"`co create` does not give a project its own key; they all use "
-        f"~/.co's. To give this one its own address, run in {co_dir.parent}: "
-        f"python -c \"from pathlib import Path; from connectonion import address; "
-        f"address.save(address.generate(), Path('.co'))\" -- the key in "
-        f".co/keys/ then wins over ~/.co. Clients must use the new address."
-    )
+    return None
 
 
 def usable_uvicorn_options(workers, reload) -> tuple:
@@ -663,15 +738,18 @@ def usable_uvicorn_options(workers, reload) -> tuple:
 def _port_in_use(port: int) -> bool:
     """Whether uvicorn's bind on 0.0.0.0:<port> would fail.
 
-    Binds the way uvicorn does (SO_REUSEADDR, all interfaces) and lets go, so a
-    port in TIME_WAIT from the last run is not reported as taken. There is a
-    window between this and uvicorn's bind; losing that race still ends in
-    uvicorn's own error, which is what happened every time before.
+    Binds the way uvicorn's asyncio server does (all interfaces, SO_REUSEADDR
+    only on POSIX) and lets go, so a port in TIME_WAIT from the last run is not
+    reported as taken. On Windows SO_REUSEADDR binds over a live listener, so
+    setting it there reported a held port as free and uvicorn failed after the
+    banner. There is a window between this and uvicorn's bind; losing that race
+    still ends in uvicorn's own error.
     """
     import socket
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name == "posix":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
         except OSError:
@@ -692,15 +770,22 @@ def _config_whereabouts(config_file: Path) -> str:
     return (f"none (defaults) — create {config_file} to change them")
 
 
-def _port_taken_message(port: int, co_dir: Path) -> str:
-    """Name the port and both ways to move it: host.yaml for good, AGENT_PORT for once."""
+def _port_taken_message(port: int, co_dir: Path, command: str = "co host") -> str:
+    """Name the port and how to move it: host.yaml for good, a flag for once.
+
+    `co ai` passes its own port, so host.yaml cannot move that one; it gets the flag.
+    """
+    if command == "co ai":
+        return (f"[host] Port {port} is already in use — an earlier `co ai` still running, "
+                f"or another program?\n"
+                f"       Close it, or use another port: co ai --port {port + 1}")
     config_file = co_dir / "host.yaml"
     where = (f"Change `port:` in {config_file}" if config_file.exists()
              else f"Put `port: {port + 1}` in {config_file} (it does not exist yet: create it)")
     return (f"[host] Port {port} is already in use — another agent, or an earlier "
             f"`co host` still running?\n"
             f"       {where}, "
-            f"or for one run: co host --port {port + 1}")
+            f"or for one run: co host --serve --port {port + 1}")
 
 
 def _print_host_banner(
@@ -710,6 +795,7 @@ def _print_host_banner(
     trust: str,
     trust_config: dict | None,
     co_dir: Path = None,
+    model_key: str | None = None,
 ):
     """Print clean host startup banner focused on server info.
 
@@ -766,13 +852,16 @@ def _print_host_banner(
     console.print(f"{indent}[dim]config:[/dim] {_config_whereabouts(config_file)}",
                   soft_wrap=True)
     console.print(f"{indent}[dim]logs:[/dim] {logs_dir}", soft_wrap=True)
+    if model_key:
+        console.print(f"{indent}[dim]model key:[/dim] {model_key}", soft_wrap=True)
     console.print()
 
     # Trust/Invite (belongs to host layer)
-    if trust_config and isinstance(trust, str) and trust.lower() in TRUST_LEVELS:
+    trust_label = _trust_label(trust)
+    if trust_config and trust_label.lower() in TRUST_LEVELS:
         line = _invite_line(trust_config)
         if line:
-            console.print(f"{indent}[bold yellow]{line}[/bold yellow]")
+            console.print(f"{indent}[bold yellow]{line}[/bold yellow]", soft_wrap=True)
             console.print()
 
     console.print()
@@ -816,14 +905,11 @@ def _invite_line(trust_config) -> str | None:
         # Say *where* the code is, not just that there is one. Telling an
         # operator whose code is a literal in trust.md to "get it from .env"
         # sends them looking for something that is not there.
-        resolved_from_env = [n for n in from_env if os.environ.get(n, "").strip()]
+        resolved_from_env = _named_sources(from_env)
         if resolved_from_env and literals:
-            where = (
-                f"{', '.join(resolved_from_env)} in {env_file}, "
-                "and one in the trust policy"
-            )
+            where = f"{resolved_from_env}, and one in the trust policy"
         elif resolved_from_env:
-            where = f"{', '.join(resolved_from_env)} in {env_file}"
+            where = resolved_from_env
         else:
             where = "in the trust policy"
         dead = [n for n in from_env if not os.environ.get(n, "").strip()]
@@ -835,6 +921,65 @@ def _invite_line(trust_config) -> str | None:
                 f"Add it to {env_file}, or run `co init ./` to mint one.")
     return None
 
+
+
+def _named_sources(names) -> str:
+    """"CO_INVITE_CODE in ~/shop/.env (set by the project)" for each name that is set."""
+    from ...environment import setting_source
+    return ", ".join(f"{name} in {setting_source(name)}" for name in names
+                     if os.environ.get(name, "").strip())
+
+
+def _model_key_source(llm) -> str | None:
+    """Which variable, from which file, holds the key this agent's model calls are billed to.
+
+    None for an agent with no key of its own (Codex, Claude Code, a local model).
+    The agent's own key is compared, not assumed: an instance built before
+    host() ran, or with api_key= in code, may not be using the variable at all.
+    """
+    from ...core import llm as providers
+    from ...environment import display_path, read_env_file, selected_env_file
+
+    names = {
+        providers.OpenOnionLLM: ("OPENONION_API_KEY",),
+        providers.OpenAILLM: ("OPENAI_API_KEY",),
+        providers.AnthropicLLM: ("ANTHROPIC_API_KEY",),
+        providers.GeminiLLM: ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        providers.GroqLLM: ("GROQ_API_KEY",),
+        providers.GrokLLM: ("XAI_API_KEY",),
+        providers.OpenRouterLLM: ("OPENROUTER_API_KEY",),
+        providers.MistralLLM: ("MISTRAL_API_KEY",),
+    }.get(type(llm))
+    key = getattr(llm, "auth_token", None) or getattr(llm, "api_key", None)
+    if not names or not key:
+        return None
+    for name in names:
+        if os.environ.get(name) == key:
+            return _named_sources([name])
+    chosen = read_env_file(selected_env_file())
+    for name in names:
+        if chosen.get(name) == key:
+            return (f"{name} in {display_path(selected_env_file())} (global settings; this agent was "
+                    "built before the project's .env was read. Start it with co host --agent agent.py)")
+    return "set in the agent's own code"
+
+
+def _record_setting_sources(co_dir: Path, identity: dict, settings: dict) -> None:
+    """Beside "who serves this address", say where it got its settings, for `co status`."""
+    record = Path(identity.get("source") or co_dir) / SERVED_BY_FILE
+    claim = _read_identity_claim(record)
+    if claim.get("pid") == os.getpid():
+        record.write_text(json.dumps({**claim, "settings": settings}, indent=2), encoding="utf-8")
+
+
+def running_host(identity: dict) -> dict | None:
+    """The live Host serving this identity on this machine, as it recorded itself."""
+    if not identity.get("source"):
+        return None
+    claim = _read_identity_claim(Path(identity["source"]) / SERVED_BY_FILE)
+    if claim.get("address") != identity["address"] or not claim.get("port"):
+        return None
+    return claim if _answers_as(claim["port"], identity["address"]) else None
 
 
 def _create_cleanup_lifespan(registry):
@@ -871,6 +1016,37 @@ def _create_handoff_lifespan(co_dir: Path):
     async def on_shutdown():
         for event in stop:
             event.set()
+
+    return on_startup, on_shutdown
+
+
+def _create_rem_upgrade_lifespan(rem_root):
+    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112),
+    and starts the owner's remote page (REMOTE_PAGE) at once so the first remote open finds it (#3573)."""
+    if rem_root is None:
+        return None, None
+    from ...rem import live_host
+    stop = threading.Event()
+
+    def watch():
+        kicked = {}
+        while not stop.wait(live_host.UPGRADE_CHECK):
+            # A half-written upgrade raises on import or read: looked at again on the next tick.
+            try:
+                live_host.notice_upgrade(rem_root, kicked)
+            except (OSError, SyntaxError, ImportError, ValueError) as error:
+                logging.getLogger(__name__).info("REM upgrade check: %s", error)
+
+    async def on_startup():
+        threading.Thread(target=watch, name="rem-upgrade-watch", daemon=True).start()
+        # The remote reader's page is started now, not on the first WIKI_READ: the cache sits in the
+        # OS temp folder, which macOS clears, and a missing page answered "preparing" (#3573).
+        if rem_root.is_dir():
+            from ...rem.reader import REMOTE_PAGE, cached_page
+            threading.Thread(target=cached_page, args=(rem_root, REMOTE_PAGE), name="rem-remote-prewarm", daemon=True).start()
+
+    async def on_shutdown():
+        stop.set()
 
     return on_startup, on_shutdown
 
@@ -1010,7 +1186,6 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
 
     async def on_startup():
         nonlocal relay_task
-        endpoints = announce.get_endpoints(port)
 
         async def relay_loop():
             # Long-lived supervisor: keep the agent registered on the relay across ANY
@@ -1032,6 +1207,7 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
                     # CLOSE-WAIT per reconnect (#548). The announce message is
                     # built by callback, after the connection, because it is
                     # signed and has to be fresh for the socket it announces on.
+                    endpoints = await asyncio.to_thread(announce.get_endpoints, port)
                     await relay.serve_once(
                         relay_url,
                         lambda: announce.create_announce_message(
@@ -1131,6 +1307,8 @@ def host(
 
     Passing an Agent instance is the simple path and shares that instance.
     Passing a factory creates a fresh Agent for each request.
+    Startup exits non-zero if another live process claims this address, naming
+    its PID, working folder and port, with the command to stop it.
 
     State Control:
         # Simple/default: share one configured agent and expensive tool setup:
@@ -1153,10 +1331,10 @@ def host(
                       a fresh Agent per request. A factory isolates state but also
                       pays the full construction cost on every request.
         port: HTTP port (default: 8000 or from .co/host.yaml)
-        trust: Trust level, policy, or Agent (default: from .co/host.yaml or "careful")
+        trust: Trust level, policy, or TrustAgent (default: from .co/host.yaml or "careful")
             - Level: "open", "careful", "strict"
             - Policy: Natural language or file path
-            - Agent: Custom trust agent
+            - TrustAgent: subclass it for custom checks; any other object raises TypeError
         result_ttl: How long to keep results in seconds (default: 86400 or from config)
         workers: Number of worker processes (default: 1 or from config)
         reload: Auto-reload on code changes (default: False or from config)
@@ -1245,22 +1423,28 @@ def host(
     summary = config.get('summary')
     examples = config.get('examples')
 
-    # Before anything is printed: a banner announcing http://localhost:<port>
-    # followed by uvicorn's raw "[Errno 48] address already in use" told the
-    # user their agent was up at an address it would never serve.
     # After `pip install -U` nobody re-runs co init, but the agent starts
     # again: refresh the command index for co that Codex and Claude Code read (#2113).
     # Silent when current or when neither ~/.codex nor ~/.claude exists,
-    # which is every server with no human on it.
+    # which is every server with no human on it. It runs even when the port
+    # turns out to be taken: the upgrade happened either way.
     from ...cli.commands.agent_index import refresh
     for path, old, new in refresh():
         print(f"Refreshed the command index for co in {path} ({old or 'none'} → {new})")
 
+    # Before the banner and before the agent is built: a banner announcing
+    # http://localhost:<port> followed by uvicorn's raw "[Errno 48] address
+    # already in use" told the user their agent was up at an address it would
+    # never serve.
     if _port_in_use(port):
-        raise SystemExit(_port_taken_message(port, co_dir))
+        raise SystemExit(_port_taken_message(port, co_dir, getattr(create_agent, 'started_by', 'co host')))
+
+    if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
+        create_agent.rem_root = _rem_root(rem_root, config)
 
     # Extract metadata once at startup
     agent_metadata, sample = _extract_agent_metadata(create_agent, config.get("name"))
+    _refuse_silent_outer_model(config.get("model"), agent_metadata["model"])
 
     # Auto-generate summary from system_prompt if not set
     # An operator-written summary is the only thing worth putting on the Home page
@@ -1286,20 +1470,20 @@ def host(
 
     # Said before the banner, where the address is about to be printed as if it
     # belonged to this agent alone.
-    collision = claim_identity(co_dir, addr_data, agent_metadata["name"])
+    collision = claim_identity(co_dir, addr_data, agent_metadata["name"], port)
     if collision:
-        print(f"[host] {collision}")
+        raise SystemExit(f"[host] {collision}")
 
     agent_metadata["address"] = addr_data['address']
-    agent_metadata["trust"] = trust if isinstance(trust, str) else "custom"
+    agent_metadata["trust"] = _trust_label(trust)
     if provider_station is not None:
         agent_metadata["provider_station"] = "claude_code"
 
     # Rendered here and not earlier: the Home shows the address and the trust
     # level, and neither exists until this point. Called above, it rendered a
     # page missing both and nothing said so.
-    from .ws_router.dashboard import ensure_dashboard
-    ensure_dashboard(agent_metadata)
+    from .ws_router.control_center import ensure_control_center
+    ensure_control_center(agent_metadata)
 
     # co_dir, not the default: host(co_dir=...) must put the sessions there too.
     storage = provider_station.storage if provider_station is not None else SessionStorage(co_dir / "session_results.jsonl")
@@ -1311,7 +1495,7 @@ def host(
         storage.reconcile_interrupted()
     # And drop what no reader can see: superseded records, and sessions past
     # their TTL that are not running. The file is append-only otherwise, and a
-    # live agent was at 17 MB for 222 sessions — every dashboard open reparses
+    # live agent was at 17 MB for 222 sessions — every Control Center open reparses
     # all of it.
     storage.compact()
 
@@ -1324,10 +1508,7 @@ def host(
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=co_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=co_dir,)
 
     # Load the permission whitelist that gates direct execution (WS EXEC).
     # Same list the LLM approval flow reads: template safe defaults + this
@@ -1351,11 +1532,24 @@ def host(
         project_dir=co_dir.parent,
         provider_station=provider_station,
     )
+    _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
+        from .rem_http import configure_bot_sessions
+        route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
+        configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
+    # The owner's paired phones see and answer what running turns ask (phones.py).
+    from .phones import Phones
+    from .push import wake
+    route_handlers["phones"] = Phones(co_dir, registry, trust_agent, addr_data["address"],
+                                      agent_metadata.get("name") or "agent", push=partial(wake, addr_data))
+    # Where files other agents send land (file_inbox.py, `co send`).
+    from .file_inbox import files_dir
+    route_handlers["files_dir"] = files_dir(co_dir)
 
     # Parse trust config for /info onboard info
     trust_config = _parse_trust_config(trust)
@@ -1398,9 +1592,11 @@ def host(
     # localhost still has recurring work to do, and tying its clock to whether
     # it happens to be announced would make "it stopped running at night" a
     # networking question.
+    from .rem_http import approval_tick
     sched_startup, sched_shutdown = create_schedule_lifespan(
         co_dir, create_agent, storage, result_ttl, console=Console(),
-        extra_tick=(route_handlers['control_center'].tick if route_handlers['control_center'] else None),
+        extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
+                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
     on_startup = _both(on_startup, sched_startup)
     on_shutdown = _both(sched_shutdown, on_shutdown)   # stop the clock first
@@ -1420,6 +1616,9 @@ def host(
     handoff_startup, handoff_shutdown = _create_handoff_lifespan(co_dir)
     on_startup = _both(on_startup, handoff_startup)
     on_shutdown = _both(handoff_shutdown, on_shutdown)
+    rem_startup, rem_shutdown = _create_rem_upgrade_lifespan(route_handlers.get("rem_root"))
+    on_startup = _both(on_startup, rem_startup)
+    on_shutdown = _both(rem_shutdown, on_shutdown)
     on_startup = _both(on_startup, on_agent_startup)
     on_shutdown = _both(on_agent_shutdown, on_shutdown)
 
@@ -1436,6 +1635,12 @@ def host(
         http=http,
     )
 
+    model_key = _model_key_source(sample.llm)
+    invite = _invite_line(trust_config) if _trust_label(trust).lower() in TRUST_LEVELS else None
+    _record_setting_sources(co_dir, addr_data, {
+        name: value for name, value in (("Invite code", invite and invite.removeprefix("Invite: ")),
+                                        ("Model key", model_key)) if value})
+
     # Display host startup banner (agent info shown separately by Agent class)
     _print_host_banner(
         port=port,
@@ -1444,6 +1649,7 @@ def host(
         trust=trust,
         trust_config=trust_config,
         co_dir=co_dir,
+        model_key=model_key,
     )
 
     workers, reload = usable_uvicorn_options(workers, reload)
@@ -1486,11 +1692,11 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     # Agent's own name stands as before.
     agent_metadata, sample = _extract_agent_metadata(create_agent, name)
     agent_metadata["address"] = get_agent_address(sample)
-    agent_metadata["trust"] = trust if isinstance(trust, str) else "custom"
+    agent_metadata["trust"] = _trust_label(trust)
 
-    # Give the agent a polished Home on day zero (no-op if dashboard.html exists).
-    from .ws_router.dashboard import ensure_dashboard
-    ensure_dashboard(agent_metadata)
+    # Give the agent a polished Home on day zero (no-op if control_center.html exists).
+    from .ws_router.control_center import ensure_control_center
+    ensure_control_center(agent_metadata)
 
     # The storage directory is the project boundary available to create_app().
     # Resolve it before trust construction so authorization and replay state
@@ -1502,10 +1708,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=replay_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=replay_dir,)
 
     from ...useful_plugins.tool_approval.approval import load_permission_patterns
     replay_store = SignatureReplayStore(replay_dir / "replay.sqlite3")
@@ -1520,6 +1723,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
         remote_browser_service=remote_browser_service,
         project_dir=replay_dir.parent,
     )
+    _configure_admin_home(trust_agent, sample)
     balance_startup, balance_shutdown = _create_balance_lifespan(
         sample, agent_metadata
     )

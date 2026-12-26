@@ -80,13 +80,20 @@ browser key, so it proves ownership through the file system:
 
 `.state/translations/<language>/<record>`, for example
 `.state/translations/zh/people/alice-chen.md`. The first line is
-`<!-- co rem translation of people/alice-chen.md sha256:<hash of the page> -->`.
+`<!-- co rem translation of people/alice-chen.md sha256:<hash of the index and translated text> -->`.
 
 - **Canonical page untouched.** The Markdown page is still the record. Upkeep,
   investigation and search never read translations.
-- **Stale = hash mismatch.** When the page changes, its translation stops
-  matching. The reader stops offering it as cached, and the next request makes
-  it again. Nothing has to watch for changes.
+- **Section reuse.** A second header records the original prose hash for the
+  lead and each Markdown section. When one bullet changes, the next request
+  translates that section and keeps the translated text of every matching
+  section. Source lists, tags, masking numbers and investigation stamps come
+  directly from the current page. A cache with the older whole-page hash gains
+  a section index before REM first edits its page. Reading a matching older cache still works.
+  On a disposable notebook copy, 754 of 978 Chinese translations were current
+  under both formats. After one new bullet in a 12-section page, the translation
+  task contained one section. A fixture reply for that section brought the count
+  back to 754.
 - **Made by co ai on the notebook's runner.** One `co ai --json --harness <runner>`
   turn (`runner.run_task`, stage `abstract`, Codex `workspace-write`) in a
   private `.state/tasks/translate-*` folder, from `page.md` to `translation.md`.
@@ -141,3 +148,39 @@ The map computes the list after it builds the index, and the daily round refresh
 kept on `map.json`'s owner and fills the owner page's `Language:` fact when that is empty or
 `Unknown`. `co rem config` shows it under "your languages", saying whether it was set or
 detected (with shares).
+
+
+## Interface choice and nightly translations
+
+Choosing 中文 in the live reader also requests Chinese translations for nightly
+upkeep. The reader sends one `POST /rem/language {language: "zh"}`; the Host
+appends the tag to `config.yaml`'s `languages` through validated config handling.
+Existing language choices and limits stay in place. File snapshots send nothing.
+The endpoint uses the same owner cookie, loopback and JSON gates as other reader
+actions, and waits for an in-progress notebook write before saving the choice.
+
+You can also request a language with `co rem config set languages zh` (use a
+comma-separated list to keep several, such as `zh,ja`). Detected languages are
+menu suggestions; background translation requires a saved choice or an explicit
+page translation request. Changing `language` or `languages` preserves prepared
+page tasks, including tasks saved by rc59; their supplied material stays fixed.
+
+Both scheduled translation paths use the same order: pages with active threads
+waiting on you first, then the most recently modified pages. Done, skipped and
+quiet threads receive no priority. Current translations are skipped. There is no
+daily translation count (D-104): after every 8 investigation turns the night
+gives translation a share sized from what is waiting (a fiftieth of the pages,
+at least 4), and only the weekly quota floor stops it. Requests and changes
+from the current round break ties between pages with identical modification times.
+
+`co rem status` shows, for example:
+
+```text
+zh  32 of 1034 pages translated · 100 queued for tonight
+```
+
+The queue forecast uses the budget available on the next scheduled run's local
+date. With no requested language it says `not requested` and shows the config
+command. With upkeep disabled it says `schedule off` and shows `co rem start`.
+Actual completion still depends on the runner succeeding within its allowance;
+repair attempts also consume that allowance.

@@ -2,7 +2,7 @@
 Purpose: Outlook integration tool for email and contact management via Microsoft Graph API
 LLM-Note:
   Dependencies: imports from [os, html, httpx] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth microsoft' | tested by [tests/unit/test_outlook.py]
-  Data flow: Agent calls Outlook methods → _get_access_token() uses a cached Microsoft access token while its expiry is valid or unknown, preemptively refreshing near expiry via oo-api and refreshing after a Graph 401 → HTTP calls to Graph API (https://graph.microsoft.com/v1.0) → returns email/contact data or confirmations | download_attachments() decodes Graph fileAttachment bytes into a caller-selected project directory without overwriting existing paths | send()/reply() with attachments share _encoded_attachments() (validate, size-check, base64) and place fileAttachments on the sent message — reply() puts them on the reply action's message so Graph still threads it | send()/reply() with send_at never use the one-shot sendMail / reply actions (they delivered at once, #1198): send() creates a draft carrying PidTagDeferredSendTime (SystemTime 0x3FEF) and PidTagDeferredDeliveryTime (0x000F) and submits it; reply() does createReply → POST attachments → PATCH the same two properties → send, so Exchange holds the exact draft until then (needs Mail.ReadWrite) | reply() escapes bodies (html.escape) and converts to HTML <p> paragraphs (blank-line splits, \n → <br>) since Graph renders the comment as HTML | get_scheduled() and contacts page through Graph collections
+  Data flow: Agent calls Outlook methods → _get_access_token() uses a cached Microsoft access token while its expiry is valid or unknown, preemptively refreshing near expiry via oo-api and refreshing after a Graph 401 → HTTP calls to Graph API (https://graph.microsoft.com/v1.0) → returns email/contact data or confirmations | download_attachments() decodes Graph fileAttachment bytes into a caller-selected project directory without overwriting existing paths | send()/reply() with attachments share _encoded_attachments() (validate, size-check, base64) and place fileAttachments on the sent message — reply() puts them on the reply action's message so Graph still threads it | send()/reply() with send_at never use the one-shot sendMail / reply actions (they delivered at once, #1198): send() creates a draft carrying PidTagDeferredSendTime (SystemTime 0x3FEF) and PidTagDeferredDeliveryTime (0x000F) and submits it; reply() does createReply → POST attachments → PATCH the same two properties → send, so Exchange holds the exact draft until then (needs Mail.ReadWrite) | reply() escapes bodies (html.escape) and converts to HTML <p> paragraphs (blank-line splits, \n → <br>) since Graph renders the comment as HTML | send(draft=True)/reply(draft=True) only create the message in Drafts (createReply keeps the thread) and return its webLink; get_drafts() lists Drafts minus deferred sends; send_draft() sends one now or PATCHes the deferred-send time first; delete_draft() and send_draft() read isDraft first and refuse any received or sent message (#2729) | get_scheduled(), get_drafts() and contacts page through Graph collections
   State/Effects: reads MICROSOFT_* env vars for OAuth tokens/scopes | makes HTTP calls to Microsoft Graph API | can modify mailbox state (mark read, archive, send emails), create contacts, and write downloaded attachments inside the project boundary | token refresh atomically saves the selected credential record
   Integration: exposes Outlook class with email methods plus add_contact(), list_contacts(), search_contacts() | structured list methods feed cli/commands/outlook_commands.py | used as agent tool via Agent(tools=[Outlook()]) | reply(email_id, body, send_at, *, attachments, cc, bcc) keeps send_at third positional for pre-attachment callers, so attachments/cc/bcc are keyword-only; cc/bcc are set on the reply action's message (or PATCHed onto the deferred reply draft) so a copied third person still gets a threaded reply (#1247)
   Performance: network I/O per API call | batch fetching for list operations | email body fetched separately
@@ -46,6 +46,7 @@ Example:
 
 import html
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -57,6 +58,10 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
+from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
+
+# Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
+_INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
 OUTLOOK_ATTACHMENT_LIMIT = 3_000_000
 
@@ -168,14 +173,20 @@ class Outlook:
 
     def _refresh_via_backend(self, refresh_token: str) -> str:
         from ..provider_credentials import ProviderCredentialError
-        api_key = require_ambient_api_key()
+        api_key = "" if self._credentials.get("PUBLIC_CLIENT_ID") else require_ambient_api_key()
         if refresh_token and refresh_token != self._credentials.get("REFRESH_TOKEN"):
             raise ProviderCredentialError("record_changed", "Refresh token differs from the selected account.", "co status")
         return refresh_credentials(self._credentials, backend=backend_url(),
                                    api_key=api_key, post=httpx.post)
 
-    def _request(self, method: str, endpoint: str, **kwargs) -> dict:
+    def _request(self, method: str, endpoint: str, **kwargs) -> dict | bytes:
         """Make authenticated request to Microsoft Graph API."""
+        if method not in ("GET", "HEAD"):
+            scopes = self._credentials.scopes
+            if self._credentials.get("MAIL_READER") or (
+                "Mail.Read" in scopes and not scopes & {"Mail.Send", "Mail.ReadWrite", "Contacts.ReadWrite"}
+            ):
+                raise ValueError("Read-only Microsoft sign-in. Run co auth microsoft for write or send access.")
         token = self._get_access_token()
         headers = {
             "Authorization": f"Bearer {token}",
@@ -224,20 +235,30 @@ class Outlook:
                 f"Microsoft Graph API error (HTTP {response.status_code}).", "co outlook inbox",
                 status=response.status_code)
 
+        if endpoint.endswith("/$value"):
+            return response.content
         # 202 (sendMail) and 204 come back with an empty body
         if response.status_code == 204 or not response.text:
             return {}
         return response.json()
 
+    @staticmethod
+    def _visible(text: str) -> str:
+        """The preview a person can read. Marketing mail pads its preheader with
+        invisible characters so a client shows only the subject; printed as-is
+        they make a preview line of nothing (#3860)."""
+        return " ".join(_INVISIBLE.sub("", text or "").split())
+
     def _email_dicts(self, messages: list) -> list:
         """Convert raw Graph messages into plain email dicts."""
         return [{
             'id': msg['id'],
+            **{key: msg[key] for key in METADATA.split(",") if key in msg},
             'from': msg.get('from', {}).get('emailAddress', {}).get('address', 'Unknown'),
             'from_name': msg.get('from', {}).get('emailAddress', {}).get('name', ''),
             'subject': msg.get('subject', 'No Subject'),
             'date': msg.get('receivedDateTime', 'Unknown'),
-            'snippet': msg.get('bodyPreview', '')[:100],
+            'snippet': self._visible(msg.get('bodyPreview', ''))[:100],
             'unread': not msg.get('isRead', True)
         } for msg in messages]
 
@@ -253,7 +274,8 @@ class Outlook:
             output.append(f"{i}. {status} From: {from_display}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
-            output.append(f"   Preview: {email['snippet']}...")
+            if email['snippet']:
+                output.append(f"   Preview: {email['snippet']}...")
             output.append(f"   ID: {email['id']}\n")
 
         return "\n".join(output)
@@ -265,6 +287,10 @@ class Outlook:
         return self._format_dicts(self._email_dicts(messages[:max_results]))
 
     # === Reading ===
+
+    def list_folders(self, *, mailbox: str | None = None) -> list[dict]:
+        """List Outlook folder paths, including subfolders, in a delegated mailbox or your own."""
+        return list(Mailbox(self, mailbox).folders())
 
     def list_inbox(self, last: int = 10, unread: bool = False) -> list:
         """Fetch inbox emails as dicts (id, from, from_name, subject, date, snippet, unread).
@@ -282,7 +308,7 @@ class Outlook:
         params = {
             "$top": last,
             "$orderby": "receivedDateTime desc",
-            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead"
+            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead," + METADATA
         }
 
         if unread:
@@ -352,7 +378,7 @@ class Outlook:
             # The query is itself quoted, so a phrase inside it must be escaped:
             # unescaped, Graph answered 400 to every quoted lead REM sent.
             "$search": '"' + query.replace('"', '\\"') + '"',
-            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead"
+            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead," + METADATA
         }
 
         result = self._request("GET", endpoint, params=params)
@@ -445,7 +471,13 @@ class Outlook:
 
     # === Content ===
 
-    def get_email_body(self, email_id: str) -> str:
+    def get_message(self, email_id: str, *, mailbox: str | None = None) -> dict:
+        """Read the Graph message with immutable ID, body, recipients and Outlook link."""
+        endpoint = Mailbox(self, mailbox).message_path(email_id)
+        fields = "id,from,toRecipients,ccRecipients,subject,receivedDateTime,isRead,body," + METADATA
+        return self._request("GET", endpoint, params={"$select": fields}, headers=IMMUTABLE)
+
+    def get_email_body(self, email_id: str, *, mailbox: str | None = None) -> str:
         """Get full email body.
 
         Args:
@@ -454,12 +486,7 @@ class Outlook:
         Returns:
             Full email content with headers
         """
-        endpoint = f"/me/messages/{email_id}"
-        params = {
-            "$select": "from,toRecipients,subject,receivedDateTime,body"
-        }
-
-        message = self._request("GET", endpoint, params=params, headers={"Prefer": 'IdType="ImmutableId"'})
+        message = self.get_message(email_id, mailbox=mailbox)
 
         from_email = message.get('from', {}).get('emailAddress', {})
         from_addr = f"{from_email.get('name', '')} <{from_email.get('address', '')}>"
@@ -485,7 +512,10 @@ class Outlook:
                 # twice reads as two different links.
                 if not text or unescape(text) == unescape(url):
                     return url
-                return f"{text} <{url}>"
+                # Written as entities, not as `<url>`: the tag stripper below
+                # only knows how to spare a `scheme://` address, so a mailto:,
+                # a tel: or a relative link would be eaten back out again.
+                return f"{text} &lt;{url}&gt;"
 
             body_content = re.sub(
                 r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
@@ -521,9 +551,23 @@ class Outlook:
 
         return "\n".join(output)
 
+    def list_attachments(self, email_id: str) -> list[dict]:
+        """List attachment names, MIME types and byte sizes without fetching file content."""
+        endpoint = f"/me/messages/{email_id}/attachments"
+        params = {"$select": "id,name,contentType,size"}
+        rows = []
+        while endpoint:
+            result = self._request("GET", endpoint, params=params)
+            rows.extend({"id": row["id"], "filename": row.get("name", ""),
+                         "mime_type": row.get("contentType", "application/octet-stream"),
+                         "size": row.get("size")} for row in result.get("value", []))
+            endpoint = result.get("@odata.nextLink", "").replace(self.GRAPH_API_URL, "")
+            params = None
+        return rows
+
     def download_attachments(self, email_id: str, out_dir: str = ".",
-                             include_inline: bool = False) -> list[str]:
-        """Save an email's file attachments to disk.
+                             include_inline: bool = False, *, mailbox: str | None = None) -> list[str]:
+        """Save files and attached emails to disk.
 
         Args:
             email_id: Outlook message ID
@@ -546,20 +590,24 @@ class Outlook:
                 raise PermissionError(f"Download directory is outside the project: {out_dir}") from None
         destination.mkdir(parents=True, exist_ok=True)
 
-        attachments = self._request("GET", f"/me/messages/{email_id}/attachments").get("value", [])
+        reader = Mailbox(self, mailbox)
+        path = reader.message_path(email_id) + "/attachments"
+        attachments = reader.pages(path)
 
         saved = []
         for attachment in attachments:
             content = attachment.get("contentBytes")
-            if not content:
-                # itemAttachment and referenceAttachment carry no bytes to write.
-                continue
             if attachment.get("isInline") and not include_inline:
                 # Embedded signature images and logos, not documents (#924).
                 continue
+            raw_name = str(attachment.get("name", ""))
+            if attachment.get("@odata.type") == "#microsoft.graph.itemAttachment":
+                # An attached email is named by its subject, and "RE:" or "FW:" is
+                # in most of them: a colon Windows refuses in a file name.
+                raw_name = re.sub(r'[:*?"<>|]', "_", raw_name)
             # The name is sender-controlled: keep the last path segment only, so
             # "../../.ssh/authorized_keys" cannot escape the chosen directory.
-            name = os.path.basename(str(attachment.get("name", "")).replace("\\", "/"))
+            name = os.path.basename(raw_name.replace("\\", "/"))
             # Control characters can forge CLI output (including ANSI escapes).
             name = "".join(
                 "_" if ord(character) < 32 or ord(character) == 127 else character
@@ -567,7 +615,17 @@ class Outlook:
             )
             if name in {"", ".", ".."}:
                 name = "attachment"
-            data = base64.b64decode(content, validate=True)
+            if attachment.get("@odata.type") == "#microsoft.graph.itemAttachment":
+                data = self._request("GET", f"{path}/{segment(attachment['id'])}/$value", headers=IMMUTABLE)
+                if data.startswith((b"BEGIN:VCARD", b"BEGIN:VCALENDAR")):
+                    continue
+                if name.lower().endswith((".msg", ".eml")):
+                    name = name[:-4]
+                name = (name or "message") + ".eml"
+            elif content:
+                data = base64.b64decode(content, validate=True)
+            else:
+                continue
             flags = (
                 os.O_WRONLY
                 | os.O_CREAT
@@ -683,8 +741,10 @@ class Outlook:
         return f" with attachment(s): {names}"
 
     def send(self, to: str, subject: str, body: str, cc: str = None, bcc: str = None,
-             attachments: list = None, send_at: str = None, html: str = None) -> str:
-        """Send email via Microsoft Graph API, immediately or at a scheduled time.
+             attachments: list = None, send_at: str = None, html: str = None,
+             draft: bool = False) -> str:
+        """Send email via Microsoft Graph API, immediately or at a scheduled time,
+        or save it to Drafts for the owner to finish and send.
 
         Args:
             to: Recipient email address
@@ -697,10 +757,14 @@ class Outlook:
             send_at: Optional UTC ISO time (e.g. "2026-07-06T15:30:00Z") to
                 schedule delivery — Exchange holds the email until then
             html: Optional HTML body, sent instead of the plain one (Graph takes one body)
+            draft: Save the message in the Drafts folder instead of sending it,
+                and return a link that opens it in Outlook (needs Mail.ReadWrite)
 
         Returns:
             Confirmation message
         """
+        if draft and send_at:
+            raise ValueError("A draft is not sent, so it cannot be scheduled: pass draft or send_at, not both")
         message = {
             "subject": subject,
             "body": {"contentType": "HTML", "content": html} if html else {
@@ -730,14 +794,19 @@ class Outlook:
 
         suffix = self._attachment_suffix(attachments)
 
+        if draft:
+            self._require_scope("Mail.ReadWrite")
+            # Graph leaves From empty on a created message until it is sent, and
+            # Outlook lists such a draft as "(No sender)".
+            message["from"] = {"emailAddress": {"address": self.get_my_email().split(":", 1)[-1].strip()}}
+            saved = self._request("POST", "/me/messages", json=message)
+            return f"Draft saved for {to}{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
+
         if send_at:
             self._require_scope("Mail.ReadWrite")
             # PidTagDeferredSendTime — Exchange holds delivery until this time.
             # Draft creation requires Mail.ReadWrite; see the scope check above.
-            message["singleValueExtendedProperties"] = [
-                {"id": "SystemTime 0x3FEF", "value": send_at},
-                {"id": "SystemTime 0x000F", "value": send_at},
-            ]
+            message["singleValueExtendedProperties"] = self._deferred(send_at)
 
         if send_at:
             # A deferred-send property belongs on a draft.  Calling sendMail
@@ -765,8 +834,10 @@ class Outlook:
 
     def reply(self, email_id: str, body: str, send_at: str = None, *,
               attachments: list = None, cc: str = None, bcc: str = None,
-              reply_all: bool = False) -> str:
-        """Reply to an email, immediately or at a scheduled time.
+              reply_all: bool = False, draft: bool = False, return_receipt: bool = False,
+              to: str = None, subject: str = None) -> str | dict:
+        """Reply to an email, immediately or at a scheduled time, or save the
+        reply to Drafts in the same thread for the owner to finish and send.
 
         send_at stays third positional — callers written before attachments
         existed pass reply(email_id, body, "2026-07-06T15:30:00Z"), and a
@@ -788,10 +859,15 @@ class Outlook:
             reply_all: Keep every original To and Cc recipient. A plain reply
                 reaches only the sender, so on a group thread the others were
                 dropped, or answered through a fresh `send` in a new thread (#1834).
+            draft: Save the reply in Drafts, threaded with To and Cc filled in,
+                instead of sending it (needs Mail.ReadWrite)
+            return_receipt: With send_at, return the scheduled message id for cancellation
 
         Returns:
             Confirmation message
         """
+        if draft and send_at:
+            raise ValueError("A draft is not sent, so it cannot be scheduled: pass draft or send_at, not both")
         # Graph renders the comment as HTML, so plain-text newlines collapse
         # into one blob — escape and convert paragraphs to <p>/<br>.
         paragraphs = [html.escape(p.strip()).replace("\n", "<br>") for p in body.split("\n\n") if p.strip()]
@@ -807,14 +883,25 @@ class Outlook:
         # collection replaces it, so the original Cc is read and kept first.
         action = "replyAll" if reply_all else "reply"
         extra = {}
+        if to:
+            extra["toRecipients"] = self._recipients(to)
+        if subject:
+            extra["subject"] = subject
         if cc:
             kept = self._original_cc_without_me(email_id) if reply_all else []
             extra["ccRecipients"] = kept + self._recipients(cc)
         if bcc:
             extra["bccRecipients"] = self._recipients(bcc)
 
+        if draft:
+            self._require_scope("Mail.ReadWrite")
+            saved = self._reply_draft(email_id, body, encoded, extra, action=action)
+            return f"Reply draft saved{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
+
         if send_at:
-            self._scheduled_reply(email_id, body, encoded, send_at, extra, action=action)
+            message_id = self._scheduled_reply(email_id, body, encoded, send_at, extra, action=action)
+            if return_receipt:
+                return {"id": message_id, "send_at": send_at}
             return f"Reply scheduled for {send_at}{suffix}"
 
         # The reply action takes writable message properties beside the
@@ -854,25 +941,88 @@ class Outlook:
         draft.  Returns the draft id.
         """
         self._require_scope("Mail.ReadWrite")
+        # Recipients and the deferred-send time go on the same PATCH, so the
+        # draft is never submitted with one and not the other.
+        draft_id = self._reply_draft(email_id, body, encoded, {
+            **(recipients or {}),
+            "singleValueExtendedProperties": self._deferred(send_at)
+        }, action=action)["id"]
+        self._request("POST", f"/me/messages/{draft_id}/send")
+        return draft_id
+
+    def _reply_draft(self, email_id: str, body: str, encoded: list, changes: dict,
+                     action: str = "reply") -> dict:
+        """A threaded reply draft with its attachments and changes applied; nothing is sent."""
         create = "createReplyAll" if action == "replyAll" else "createReply"
-        draft = self._request("POST", f"/me/messages/{email_id}/{create}", json={"comment": body})
+        # The ordinary Graph id changes when a scheduled reply moves to Sent Items.
+        options = {"headers": {"Prefer": 'IdType="ImmutableId"'}} if "singleValueExtendedProperties" in changes else {}
+        draft = self._request("POST", f"/me/messages/{email_id}/{create}", json={"comment": body}, **options)
         draft_id = draft.get("id")
         if not draft_id:
             raise ValueError("Microsoft Graph createReply response did not include an id")
         for attachment in encoded:
             # PATCH does not take attachments; the attachments collection does.
             self._request("POST", f"/me/messages/{draft_id}/attachments", json=attachment)
-        # Recipients and the deferred-send time go on the same PATCH, so the
-        # draft is never submitted with one and not the other.
-        self._request("PATCH", f"/me/messages/{draft_id}", json={
-            **(recipients or {}),
-            "singleValueExtendedProperties": [
-                {"id": "SystemTime 0x3FEF", "value": send_at},
-                {"id": "SystemTime 0x000F", "value": send_at},
-            ]
-        })
+        if changes:
+            self._request("PATCH", f"/me/messages/{draft_id}", json=changes)
+        return draft
+
+    @staticmethod
+    def _deferred(send_at: str) -> list:
+        """PidTagDeferredSendTime and PidTagDeferredDeliveryTime: Exchange holds the draft until send_at."""
+        return [
+            {"id": "SystemTime 0x3FEF", "value": send_at},
+            {"id": "SystemTime 0x000F", "value": send_at},
+        ]
+
+    def send_draft(self, draft_id: str, send_at: str = None) -> str:
+        """Send a draft from the Drafts folder as it is now, or schedule it.
+
+        Args:
+            draft_id: Message ID from get_drafts()
+            send_at: Optional UTC ISO time (e.g. "2026-07-06T15:30:00Z"); Exchange
+                holds the draft until then and it shows in get_scheduled()
+
+        Returns:
+            Confirmation message
+        """
+        self._require_scope("Mail.ReadWrite")
+        draft = self._the_draft(draft_id)
+        if send_at:
+            self._request("PATCH", f"/me/messages/{draft_id}",
+                          json={"singleValueExtendedProperties": self._deferred(send_at)})
         self._request("POST", f"/me/messages/{draft_id}/send")
-        return draft_id
+        when = f"scheduled for {send_at}" if send_at else "sent"
+        return f"Draft \"{draft['subject']}\" {when} to {draft['to']}"
+
+    def delete_draft(self, draft_id: str) -> str:
+        """Delete a draft. Refuses any message that is not a draft.
+
+        Args:
+            draft_id: Message ID from get_drafts()
+
+        Returns:
+            Confirmation message
+        """
+        self._require_scope("Mail.ReadWrite")
+        draft = self._the_draft(draft_id)
+        self._request("DELETE", f"/me/messages/{draft_id}")
+        return f"Deleted draft \"{draft['subject']}\" to {draft['to']}"
+
+    def _the_draft(self, message_id: str) -> dict:
+        """The draft's subject and recipients; raises if the id names a message that was received or sent."""
+        message = self._request("GET", f"/me/messages/{message_id}?$select=id,isDraft,subject,toRecipients")
+        if not message.get("isDraft"):
+            raise ValueError(f"Message {message_id} is not a draft; only drafts can be sent or deleted this way")
+        return self._draft_dict(message)
+
+    def scheduled_send_result(self, message_id: str) -> dict | None:
+        """Read the sent copy by immutable id. A deferred draft cannot establish a send."""
+        message = self._request("GET", f"/me/messages/{message_id}?$select=id,isDraft,sentDateTime",
+                                headers={"Prefer": 'IdType="ImmutableId"'})
+        if message.get("id") == message_id and message.get("isDraft") is False and message.get("sentDateTime"):
+            return {"id": message_id, "sent_at": message["sentDateTime"]}
+        return None
 
     def get_scheduled(self, max_results: int = 25) -> list:
         """List emails waiting for scheduled delivery (deferred-send drafts).
@@ -887,31 +1037,63 @@ class Outlook:
         Returns:
             List of dicts: id, subject, to, send_at (UTC ISO)
         """
+        scheduled = []
+        for message in self._drafts_folder():
+            props = message.get("singleValueExtendedProperties")
+            if props:
+                scheduled.append({**self._draft_dict(message), "send_at": props[0]["value"]})
+            if len(scheduled) >= max_results:
+                break
+        return scheduled
+
+    def get_drafts(self, max_results: int = 25) -> list:
+        """List unsent drafts the owner still has to finish, newest first.
+
+        Scheduled sends live in the same folder and are left out: Exchange
+        sends those by itself (see get_scheduled).
+
+        Args:
+            max_results: How many drafts to return
+
+        Returns:
+            List of dicts: id, subject, to, saved_at (UTC ISO), link (opens it in Outlook)
+        """
+        drafts = []
+        for message in self._drafts_folder():
+            if not message.get("singleValueExtendedProperties"):
+                drafts.append({**self._draft_dict(message),
+                               "saved_at": message.get("lastModifiedDateTime", ""),
+                               "link": message.get("webLink", "")})
+            if len(drafts) >= max_results:
+                break
+        return drafts
+
+    @staticmethod
+    def _draft_dict(message: dict) -> dict:
+        return {
+            "id": message["id"],
+            "subject": message.get("subject", ""),
+            # A draft left half-written can hold a recipient entry with no address.
+            "to": ", ".join(address for r in message.get("toRecipients") or []
+                            if (address := (r.get("emailAddress") or {}).get("address"))),
+        }
+
+    def _drafts_folder(self):
+        """Every message in Drafts, with the deferred-send property expanded where it is set."""
         # Graph rejects $filter on this extended property, so page through
         # the drafts folder and filter client-side.
         endpoint = (
             "/me/mailFolders/drafts/messages"
-            "?$select=id,subject,toRecipients&$top=100"
+            "?$select=id,subject,toRecipients,lastModifiedDateTime,webLink&$top=100"
+            "&$orderby=lastModifiedDateTime desc"
             "&$expand=singleValueExtendedProperties"
             "($filter=id eq 'SystemTime 0x3FEF')"
         )
-
-        scheduled = []
-        while endpoint and len(scheduled) < max_results:
+        while endpoint:
             result = self._request("GET", endpoint)
-            for message in result.get("value", []):
-                props = message.get("singleValueExtendedProperties")
-                if not props:
-                    continue  # ordinary draft, not scheduled
-                scheduled.append({
-                    "id": message["id"],
-                    "subject": message.get("subject", ""),
-                    "to": ", ".join(r["emailAddress"]["address"] for r in message.get("toRecipients", [])),
-                    "send_at": props[0]["value"],
-                })
+            yield from result.get("value", [])
             next_link = result.get("@odata.nextLink", "")
             endpoint = next_link.replace(self.GRAPH_API_URL, "") if next_link else None
-        return scheduled[:max_results]
 
     def cancel_scheduled(self, email_id: str) -> str:
         """Cancel a scheduled email by deleting it before Exchange sends it.
@@ -1004,7 +1186,7 @@ class Outlook:
         params = {
             "$search": f'"participants:{address} AND received>={start[:10]}"',
             "$top": 250,
-            "$select": "id,conversationId,from,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead",
+            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
         raw, endpoint = [], "/me/messages"
         while endpoint and len(raw) < max_results:
@@ -1018,6 +1200,7 @@ class Outlook:
             row['thread_id'] = msg.get('conversationId', '')
             row['to'] = [self._recipient(r) for r in msg.get('toRecipients', [])]
             row['cc'] = [self._recipient(r) for r in msg.get('ccRecipients', [])]
+            row['reply_to'] = ', '.join(self._recipient(r) for r in msg.get('replyTo', []))
         return sorted(rows, key=lambda row: (str(row.get('date', '')), row['id']))
 
     def list_between(self, start: str, end: str, max_results: int = 200,
@@ -1039,7 +1222,7 @@ class Outlook:
             "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}",
             "$orderby": f"receivedDateTime {'desc' if newest_first else 'asc'}",
             "$top": max_results,
-            "$select": "id,conversationId,from,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead",
+            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
         result = self._request("GET", "/me/messages", params=params, headers={"Prefer": 'IdType="ImmutableId"'})
         rows = self._email_dicts(result.get('value', []))
@@ -1053,6 +1236,7 @@ class Outlook:
         for row, msg in zip(rows, result.get('value', [])):
             row['to'] = [self._recipient(r) for r in msg.get('toRecipients', [])]
             row['cc'] = [self._recipient(r) for r in msg.get('ccRecipients', [])]
+            row['reply_to'] = ', '.join(self._recipient(r) for r in msg.get('replyTo', []))
         # Ascending either way: the flag chose which messages, not their order,
         # and every caller including co rem importer reads them oldest first.
         return sorted(rows, key=lambda row: str(row.get('date', '')))

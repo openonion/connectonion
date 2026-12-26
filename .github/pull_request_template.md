@@ -52,7 +52,10 @@ The posts sync to the docs site, so writing it here is what keeps the site curre
 What the post is: a short Design Journal piece telling the **story** of this change — the problem as someone actually hit it, a turn or complication, what the fix teaches, what was measured. Written for a reader who could stop reading at any point.
 What it is not: a changelog entry, a list of commits, or marketing copy.
 
-The gate reviews the writing, not just the file: a post without a narrative arc — a changelog wearing prose — fails the check, with the model's one concrete fix in the error. A merged PR means its story was worth reading.
+CI checks for the post. Before merge, run the `review-pr` skill in `connectonion/useful_skills/review-pr/SKILL.md` on the current diff. The team owns the editorial decision.
+
+- [ ] I ran review-pr on the latest post and recorded the finding and decision below.
+- Review evidence (post path, concrete observation, and ready or revise)
 
 Blog file in this PR:
 

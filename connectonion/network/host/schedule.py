@@ -29,6 +29,10 @@ import yaml
 
 SCHEDULE_FILE = "schedule.yaml"
 STATE_FILE = "schedule-state.json"
+# Who a scheduled run's stored session belongs to. Not a requester: the run is
+# the operator's own entry in schedule.yaml and nothing in it stops to ask. An
+# owner all the same, so a caller who learns the session id cannot claim it (#3562).
+SCHEDULE_OWNER = "host:schedule"
 
 # The relay already wakes once a minute to heartbeat, so a minute is what the
 # process costs anyway. It is also the resolution this is for: "every 15
@@ -579,7 +583,7 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         from .http_router import input_handler
 
         out = input_handler(create_agent, storage, entry.run, result_ttl,
-                            session={"session_id": session_id})
+                            session={"session_id": session_id}, owner=SCHEDULE_OWNER)
         return out.get("status", "done"), None
 
     async def tick_once(now: Optional[datetime] = None) -> None:
@@ -667,7 +671,7 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         an agent left running never compacted -- which is the ordinary case for
         what this release is for. Its own docstring measures the cost: 17 MB
         for 222 sessions, about 7 MB a day and 2.5 GB a year on a
-        fifteen-minute schedule, with a dashboard that reparses the lot each
+        fifteen-minute schedule, with a Control Center that reparses the lot each
         time it is opened (#625).
 
         Here rather than on a timer of its own: this tick already runs every

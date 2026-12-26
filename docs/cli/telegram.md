@@ -80,7 +80,7 @@ co telegram log -f                 # everything, as it arrives
 ```
 
 ```json
-{"id":"-100123.55","chat":"-100123","thread":null,"sender":"4242","sender_name":"Aaron Xi",
+{"id":"-100123.55","chat":"-100123","thread":null,"sender":"4242","sender_name":"Ellis Yew",
  "text":"@OpsBot look at the deploy","kind":"text","quoted":null,"mentioned":true,
  "at":"2026-09-02T10:31:07Z"}
 ```
@@ -113,7 +113,8 @@ same token, or a webhook set on the bot). Telegram hands each update to one
 reader, so two listeners would each see a random half of the conversation.
 
 `co telegram edit`, `delete` and `react` exist so the verbs match every other
-provider, and say plainly that they are not wired up for Telegram yet.
+provider; they check support before requiring credentials, exit `1` with
+`co telegram <verb> is not implemented. WhatsApp is the only provider with it so far; ... Next: co telegram send`.
 
 ## Upgrades reach the listener
 

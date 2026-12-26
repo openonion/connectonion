@@ -13,7 +13,7 @@ Agent(
     tools: Optional[List[Callable]] = None,
     system_prompt: Union[str, Path, None] = None,
     api_key: Optional[str] = None,
-    model: str = "co/gemini-3.8-flash"
+    model: str = "co/gemini-3.6-flash"
 )
 ```
 
@@ -27,7 +27,7 @@ Agent(
   - `Path`: Path object pointing to a prompt file
   - `None`: Uses default prompt
 - **api_key** (`Optional[str]`): OpenAI API key (if not using custom LLM)
-- **model** (`str`): Model to use (default: "co/gemini-3.8-flash")
+- **model** (`str`): Model to use (default: "co/gemini-3.6-flash")
   - Managed keys: `co/gemini-3.8-flash`, `co/o4-mini`, `co/claude-sonnet-4`
   - Your own key: `gpt-4o-mini`, `claude-sonnet-4-5`, `gemini-3.8-flash`
 
@@ -246,6 +246,20 @@ llm = create_llm("co/o4-mini")    # → OpenOnionLLM
 llm = create_llm("co/gemini-3.8-flash") # → OpenOnionLLM
 ```
 
+### What reaches the provider
+
+The agent sends the model a copy of the session's messages, not the session itself. A few keys exist only for ConnectOnion's own bookkeeping, and the copy leaves them off:
+
+| Key | What it is for |
+|-----|----------------|
+| `id` | ConnectOnion's id for the message |
+| `internal` | Marks a `<system-reminder>` message so the chat UI hides it |
+| `watch_event`, `watch_events` | The watcher event a turn came from |
+
+The session keeps all of them, so the chat UI and watch recovery work as before. The model still reads the reminder text itself, because that is in `content`. Keys inside a message, such as a tool call's own `id`, are sent as they are.
+
+This matters for providers that reject unknown message fields. Mistral, for example, answers an extra key with `422 Extra inputs are not permitted`.
+
 ### co/ Models (Managed Keys)
 
 Models prefixed with `co/` use ConnectOnion's managed API keys through the OpenOnion proxy:
@@ -254,7 +268,7 @@ Models prefixed with `co/` use ConnectOnion's managed API keys through the OpenO
 from connectonion import Agent
 
 # Uses OpenOnion managed keys - no API key needed
-agent = Agent(name="bot", model="co/gemini-3.8-flash")
+agent = Agent(name="bot", model="co/gemini-3.6-flash")
 ```
 
 **How it works:**
@@ -309,7 +323,7 @@ from connectonion.core.llm import GeminiLLM
 
 llm = GeminiLLM(
     api_key="your-key",  # or GEMINI_API_KEY env var
-    model="gemini-3.8-flash"
+    model="gemini-3.6-flash"
 )
 
 agent = Agent("bot", llm=llm)
@@ -324,7 +338,7 @@ from connectonion.core.llm import OpenOnionLLM
 
 llm = OpenOnionLLM(
     api_key="your-token",  # or OPENONION_API_KEY env var
-    model="co/gemini-3.8-flash"
+    model="co/gemini-3.6-flash"
 )
 
 agent = Agent("bot", llm=llm)

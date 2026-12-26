@@ -7,6 +7,35 @@ from connectonion.rem.runner import instructions, maintenance_instructions
 from connectonion.rem.extract import extraction_instructions
 
 
+def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
+    from connectonion.skills_catalog import useful_skills_dir
+
+    text = (useful_skills_dir() / 'rem-reply-draft/SKILL.md').read_text()
+    # 6,000 until #3542 added the `topic` field (one line, 170 characters), then the public-project rule on
+    # that line (330 more: when a reply may name a project the owner said is public, and what it must not
+    # touch): 6,550. #3301/#3312 then declared each owner slot's kind (time with a window, a proposed time and a
+    # count; yes/no; choose; text) and put the time zone in the body, so the owner clicks instead of typing: ~910
+    # more. The budget was raised each time instead of tightening trialled rules to make room: every earlier
+    # rule is still there, word for word.
+    assert len(text) < 7_600
+    assert 'never when it touches unreleased plans, prices, customers' in text
+    assert 'If it covers more than one or none, leave it empty' in text
+    assert 'One answer per slot' in text
+    assert 'date not agreed' in text and 'no earlier agreement' in text
+    assert 'days from Today if dated, else unknown' in text
+    assert 'Dates must be in `material`' in text
+
+
+def test_shared_writing_note_limits_hedges_to_consequential_uncertainty(tmp_path):
+    from connectonion.rem.runner import today_note
+
+    note = today_note(tmp_path)
+    assert "State a limit only when it matters to the user's next step or to a claim on the page" in note
+    assert 'delivered vs requested, paid vs invoiced' in note
+    assert 'keep honest consequential uncertainty and labelled inference' in note
+    assert 'Do not speculate about unasked questions or list what the evidence does not say' in note
+
+
 def test_a_stage_that_reads_a_source_is_handed_that_source():
     """Four sources times four stages would be sixteen files; composing is seven."""
     for stage in ("extract", "maintain", "investigate"):
@@ -93,7 +122,7 @@ def test_an_org_page_turn_carries_only_the_org_shape(tmp_path):
     assert len(given) < len(instructions("investigate")) - 10_000
 
 
-@pytest.mark.parametrize("kind", ["person", "project", "org", "skill"])
+@pytest.mark.parametrize("kind", ["person", "project", "org", "skill", "topic"])
 def test_a_one_page_turn_is_not_told_to_read_the_cli_reference_up_front(kind):
     """#1960: "read the CLI reference first" was obeyed on every run, a 12.6k
     `cat` that made a 14.8k turn carry ~27k. Only a turn that runs `co` needs it."""
@@ -112,16 +141,27 @@ def test_an_investigation_carries_only_its_own_kind_s_steps():
     for text in (person, project):
         assert "Unknown stays Unknown without evidence" in text
         assert "local mail" in text and "repositories with shell tools" in text
-        assert "## Improve, do not append" in text
+        assert "## Supplement existing pages" in text
 
 
 # 16.5k until 1.9.3rc7: quote-first page rules (2026-10-20 trial: quotes per
 # first-run person page 6.8 -> 9.8-17.2 over four reruns, First contact filled 1/5 -> 5/5).
-INSTRUCTION_BUDGET = 18_500
+# Additive research/tool and capture rules preserve every existing rule (owner, 2026-11-06).
+# 24k from 1.9.3rc55: attachment reading (#2832) and run memory (#2828) added two
+# rule blocks to rem-investigate; the trialled text is kept rather than condensed.
+# 24.5k from #3083: "run `co commands` and the relevant `--help` first" became the
+# exact research calls (145 help calls in one day, 7–14 per investigation). 360
+# characters carried once cost less than the help pages they replace, re-sent every turn.
+# The same budget holds the 120 characters that make the memory step conditional on
+# the task naming a memory path.
+# 25k from #3141: 'Who they are' as a dated career skeleton with organisations as page links, and the
+# OSINT line (about 500 characters): the owner found an investigated person with one line of who
+# they were and their own company without a page (2026-11-19). Nothing trialled was condensed.
+INSTRUCTION_BUDGET = 25_000
 
 
 @pytest.mark.parametrize("stage", ["investigate", "maintain"])
-@pytest.mark.parametrize("kind", ["person", "project", "org", "skill"])
+@pytest.mark.parametrize("kind", ["person", "project", "org", "skill", "topic"])
 def test_a_one_page_turn_stays_within_15k_characters_of_instructions(stage, kind):
     """#1851: the Skill text is re-sent on every tool round. It was 30.6k for an
     investigation and 22.9k for maintenance; rationale now lives in
@@ -174,13 +214,13 @@ def test_no_turn_is_pointed_at_the_rationale_docs(stage):
 
 
 @pytest.mark.parametrize("source", ["codex", "whatsapp"])
-@pytest.mark.parametrize("kind", ["person", "project", "org", "skill"])
+@pytest.mark.parametrize("kind", ["person", "project", "org", "skill", "topic"])
 def test_maintaining_extract_notes_stays_within_15k_whatever_the_source(tmp_path, source, kind):
     """#2000: a one-page maintain turn was 17.5k with the codex or whatsapp Skill
     appended, though it reads extraction notes, not the source."""
     from connectonion.rem.runner import task_prompt
 
-    items = [{"role": "page", "record": f"{ {'person': 'people', 'project': 'projects', 'org': 'orgs', 'skill': 'skills/catalog'}[kind]}/x.md",
+    items = [{"role": "page", "record": f"{ {'person': 'people', 'project': 'projects', 'org': 'orgs', 'skill': 'skills/catalog', 'topic': 'knowledge'}[kind]}/x.md",
               "text": "# X", "one_page": True},
              {"role": "extract", "source": f"{source}:s +3", "text": "## Projects\n- **X** — note"}]
     task_prompt(tmp_path, items, "maintain", source)
@@ -217,7 +257,7 @@ def test_only_the_owners_investigation_carries_the_owner_page_spec_and_it_stays_
 
 def test_the_owner_flag_on_the_page_item_is_what_composes_it(tmp_path):
     from connectonion.rem.runner import task_prompt
-    page = {"role": "page", "record": "people/aaron.md", "text": "# Aaron", "owner": True}
+    page = {"role": "page", "record": "people/ellis.md", "text": "# Ellis", "owner": True}
     task_prompt(tmp_path, [page], "investigate")
     assert "# Your own page" in (tmp_path / "instructions.md").read_text()
     task_prompt(tmp_path, [{**page, "owner": False}], "investigate")
@@ -272,7 +312,7 @@ def test_both_page_writers_carry_the_quote_first_page_rule(stage, kind):
     assert "Quote first, paraphrase last" in instructions(stage, page_kind=kind)
 
 
-def test_every_pass_may_delete_not_only_add():
+def test_first_run_can_edit_and_existing_pages_require_explicit_retirements():
     """Owner, 2026-10-09: rounds only ever added. Corin's page carried sixteen
     "not established" hedges because every prompt said keep, none said delete.
     A pass edits the page like code: add, change and delete."""
@@ -280,7 +320,9 @@ def test_every_pass_may_delete_not_only_add():
 
     assert "delete" in ROUND_NOTE and "delete" in SYNTHESIS_NOTE
     assert "at most five" in SYNTHESIS_NOTE
-    assert "add, change and delete" in instructions("investigate", page_kind="person")
+    skill = instructions("investigate", page_kind="person")
+    assert "Superseded: <line key> — <reason> [n]" in skill
+    assert "Skip facts already present, including paraphrases." in skill
     assert "Keep every thread" not in SYNTHESIS_NOTE
 
 
@@ -299,3 +341,33 @@ def test_the_owner_page_keeps_private_life_out_of_insight_and_debts_to_what_was_
     assert "Work only: never a `[personal]`" in owner
     assert "owes only what the user agreed to" in owner
     assert len(owner) <= INSTRUCTION_BUDGET
+
+
+def test_the_decision_example_is_counted_as_the_parts_it_shows():
+    """The Skill said "Four sections" above an example with a lead and three headings (#3083)."""
+    text = ' '.join(instructions('abstract').split())
+    assert ('Four parts (the lead, then `## Why`, `## What it cost` and `## Sources`), and the second one is '
+            'load-bearing: **`## Why` is the raw material of the next lift.**') in text
+    assert 'Four sections' not in text
+    example = instructions('abstract').split('```markdown')[1].split('```')[0]
+    assert [line for line in example.splitlines() if line.startswith('## ')] == ['## Why', '## What it cost', '## Sources']
+
+
+def test_an_inferred_principle_is_written_as_the_owners_rule_without_its_own_caveat():
+    """#3588: four principles each said "this is an inference, not a standing rule", one opened with "Pattern:"
+    and one was a note about the user. The place says the caveat once; the Drawn from list marks the page."""
+    text = ' '.join(instructions('abstract').split())
+    assert 'Write it as the user\'s own rule.' in text
+    assert 'no label in front of it (`Pattern:`)' in text
+    assert 'never a sentence about the user in the third person' in text
+    assert 'no sentence saying the principle is inferred and not a declared rule' in text
+    assert 'take it out and change nothing else on that page' in text
+    example = instructions('abstract').split('```markdown')[2].split('```')[0]
+    assert 'Pattern:' not in example and 'inferred' not in example
+
+
+def test_a_stated_principle_is_written_as_the_rule_not_as_a_report_about_the_user():
+    """#3588: a principle page read "the user explicitly asked for…", a note about the owner on his own page."""
+    text = ' '.join(instructions('maintain').split())
+    assert ('Write the page as the rule itself, in the imperative, with their words quoted; never as a report about them '
+            '("the user explicitly asked for…").') in text

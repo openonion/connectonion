@@ -21,9 +21,9 @@ co copy co-browser
 to open its own tab), but a skill front-loads the lifecycle so the agent gets it
 right on the first command instead of learning from collisions:
 
-1. **Identity** — attach `CO_WHO` to every command (shell state doesn't survive between tool calls)
-2. **The board** — check `status` / `tab ls` before claiming; one task = one tab; `-t <name>` on every command when concurrent; declare `--needs 10m` so peers know whether to wait or clean up
-3. **Right verb** — direct functions for deterministic steps (free, instant), `do "<end state>"` only for judgment, text probes before screenshot probes
+1. **Identity** — name yourself with `--who` (required) on `tab open`; later `-t <name>` commands act for the tab's opener, so no env var is needed (nothing is identified automatically)
+2. **The board** — check `status` / `tab ls` before claiming; one task = one tab, even solo; `-t <name>` on every page command; declare `--needs 10m` so peers know whether to wait or clean up
+3. **Right verb** — direct functions for deterministic steps (free, instant); a quoted instruction, `co browser -t <tab> "<end state>"`, only for judgment; text probes before screenshot probes. The old `do` verb was removed in 1.8.9 — it now exits with a message pointing at the quoted form
 4. **Evidence** — read output text (soft failures return exit 0 with the error on stdout), screenshots at irreversible-action gates only, one-shot submits
 5. **Login** — human logs in in the visible window; the agent polls with short bounded waits and never touches credentials
 

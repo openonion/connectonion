@@ -3,6 +3,7 @@ Purpose: CLI surface for Outlook email and contacts — send/read/search mail an
 LLM-Note:
   Dependencies: imports from [os, sys, json, pathlib, datetime, typer, dotenv, rich.console, rich.panel, rich.table, ...useful_tools.outlook.Outlook] | imported by [cli/main.py via handle_outlook_*()] | hits Microsoft Graph API through the Outlook tool
   Data flow: _microsoft_record() loads MICROSOFT_* from the global default or explicit --env-file and checks the operation scope (shared with outlook_calendar_commands) → _outlook() wraps it in an Outlook() instance | mail commands use list/read/send/reply methods and the numbered inbox cache | send and reply share _check_attachments() to reject missing or oversize --attach files before megabytes are base64-encoded | handle_outlook_reply(email_id, message, at, *, attachments, cc, bcc) keeps `at` third positional for pre-attachment callers, so attachments/cc/bcc are keyword-only | every handler ends with one print_tip() next command that survives piping; a scheduled send or reply names the cancel path (#1314) | contact commands use add_contact()/list_contacts()/search_contacts() and render Rich tables or tab-separated plain output
+  Drafts: send/reply --draft save to Drafts and print the Outlook link | drafts numbers unsent drafts (scheduled sends left out) into the same remembered-listing file under kind "drafts" | send-draft <#> [--at] and delete-draft <#> resolve only numbers from that listing (#2729)
   State/Effects: writes one ~/.co/outlook-listings/<token>.json per inbox/search listing (15-minute, account-bound, via gmail_listings; numbers need --listing) and ~/.co/outlook_last_inbox.json for scheduled-send numbering | read changes mailbox state only with --mark-read; send/reply/contact commands mutate their named data | Outlook auto-refreshes expired tokens via oo-api and saves the selected credential record
   Integration: exposes handle_outlook_* functions for cli/main.py, including handle_outlook_contact_add/list/search | presentation mirrors existing mail tables | Graph logic lives in useful_tools/outlook.py | requires prior 'co auth microsoft'
   Errors: guarded failures print a hint and exit 1 (typer.Exit) — missing auth/Mail/Contacts.ReadWrite scopes, invalid files/times/ids | Graph API errors propagate from Outlook
@@ -15,9 +16,10 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
-from .mail_window import print_json_listing, window_listing
+from .mail_window import NUMBERED_ROWS, numbered_window, parse_since, parse_until, print_json_listing, window_listing
 from .microsoft_errors import microsoft_errors
 from .command_tips import print_tip
 from .gmail_listings import resolve_reference, save_listing
@@ -89,24 +91,29 @@ def _account(outlook) -> str:
     return email or outlook.get_my_email().split(":", 1)[-1].strip()
 
 
-def _save_listing(outlook, emails: list) -> str:
+def _listing_owner(outlook, mailbox):
+    return _account(outlook) + ("|" + mailbox if mailbox else "")
+
+
+def _save_listing(outlook, emails: list, mailbox=None) -> str:
     """Freeze the rows just shown and print the token a row number must travel with."""
-    token = save_listing(LISTINGS, _account(outlook), "messages",
+    token = save_listing(LISTINGS, _listing_owner(outlook, mailbox), "messages",
                          [email["id"] for email in emails], provider="outlook")
     print(f"Listing: {token} (expires in 15 minutes; use --listing {token} with a row number)")
     return token
 
 
-def _print_listing(outlook, emails: list, title: str):
+def _print_listing(outlook, emails: list, title: str, mailbox=None):
     """Render emails as a numbered table (or plain ID-bearing text when piped) and freeze the numbering for read/reply."""
-    token = _save_listing(outlook, emails)
+    token = _save_listing(outlook, emails, mailbox)
+    suffix = f" --mailbox {mailbox}" if mailbox else ""
 
     if not console.is_terminal:
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
         console.print(outlook._format_dicts(emails), markup=False, highlight=False)
-        print_tip(f"Read one with: co outlook read 1 --listing {token}")
+        print_tip(f"Read one with: co outlook read 1 --listing {token}{suffix}")
         return
 
     table = Table(title=title, show_header=True, header_style="bold cyan")
@@ -122,17 +129,17 @@ def _print_listing(outlook, emails: list, title: str):
 
     console.print()
     console.print(table)
-    print_tip(f"\n[dim]Read one with:[/dim] [bold]co outlook read 1 --listing {token}[/bold]\n")
+    print_tip(f"\n[dim]Read one with:[/dim] [bold]co outlook read 1 --listing {token}{suffix}[/bold]\n")
 
 
-def _parse_send_at(at: str) -> str:
+def _parse_send_at(at: str, command: str = "co outlook send") -> str:
     """Turn '+30m' / '+2h' into a UTC ISO timestamp; validate ISO strings. Exits 1 on bad input."""
     from datetime import datetime, timedelta, timezone
 
     def bad():
         console.print(f"\n❌ [bold red]Invalid --at value:[/bold red] {at}")
         console.print("   Use [bold]+30m[/bold], [bold]+2h[/bold], or UTC ISO like [bold]2026-07-06T15:30:00Z[/bold]\n")
-        print_tip("Next: co outlook send --help")
+        print_tip(f"Next: {command} --help")
         raise typer.Exit(1)
 
     if at.startswith("+"):
@@ -169,8 +176,9 @@ def _check_attachments(attachments: list):
 
 @microsoft_errors("co outlook sent")
 def handle_outlook_send(to: str, subject: str, message: str, cc: str = None, bcc: str = None,
-                        attachments: list = None, at: str = None):
+                        attachments: list = None, at: str = None, draft: bool = False):
     """Send an email from the connected Outlook account. A message of '-' reads the body from stdin."""
+    _refuse_draft_at(draft, at)
     if message == "-":
         message = sys.stdin.read()
     send_at = _parse_send_at(at) if at else None
@@ -178,9 +186,12 @@ def handle_outlook_send(to: str, subject: str, message: str, cc: str = None, bcc
         _check_attachments(attachments)
 
     outlook = _outlook()
-    outlook.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments, send_at=send_at)
+    result = outlook.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments,
+                          send_at=send_at, draft=draft)
 
-    if send_at:
+    if draft:
+        _print_draft(result)
+    elif send_at:
         console.print(f"\n[green]✓ Scheduled[/green] for [bold]{send_at}[/bold] to [cyan]{to}[/cyan]")
     else:
         console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
@@ -192,10 +203,23 @@ def handle_outlook_send(to: str, subject: str, message: str, cc: str = None, bcc
     if attachments:
         names = ", ".join(Path(p).name for p in attachments)
         console.print(f"  Attached: {names}")
-    _after_send(send_at)
+    _after_send(send_at, draft)
 
 
-def _after_send(send_at: str | None) -> None:
+def _refuse_draft_at(draft: bool, at: str | None) -> None:
+    """--draft is never sent, so a send time on it would be ignored, silently. Exits 1."""
+    if draft and at:
+        console.print("\n❌ [bold red]--draft and --at do not go together:[/bold red] a draft waits for you to send it.\n")
+        raise typer.Exit(1)
+
+
+def _print_draft(result: str) -> None:
+    console.print("\n[green]✓ Saved to Drafts[/green]")
+    # soft_wrap: a link broken across lines no longer opens.
+    console.print(f"  {result}", markup=False, highlight=False, soft_wrap=True)
+
+
+def _after_send(send_at: str | None, draft: bool = False) -> None:
     """The send most likely to be taken back is the one that says how (#1314).
 
     Four emails queued for the next morning, wording that then had to change,
@@ -203,7 +227,9 @@ def _after_send(send_at: str | None) -> None:
     any CLI output. So the confirmation names it, and the same tip survives
     piping — the agent that scheduled the mail is the one that needs it.
     """
-    if send_at:
+    if draft:
+        print_tip("Next: co outlook drafts")
+    elif send_at:
         console.print("  Cancel before it goes out: co outlook scheduled, then co outlook cancel <#>",
                       markup=False, highlight=False)
         print_tip("Next: co outlook scheduled")
@@ -211,19 +237,52 @@ def _after_send(send_at: str | None) -> None:
         print_tip("Next: co outlook sent")
 
 
+@microsoft_errors("co outlook folders")
+def handle_outlook_folders(mailbox=None, json_output=False):
+    rows = _outlook().list_folders(mailbox=mailbox)
+    if json_output:
+        print(json.dumps(rows, ensure_ascii=False))
+        return
+    for row in rows:
+        print(row["path"])
+    print_tip('Next: co outlook inbox --folder "Inbox"' + (f" --mailbox {mailbox}" if mailbox else ""))
+
+
+def _folder_messages(outlook, mailbox, folder, since, until, unread, last):
+    from ...useful_tools.outlook_folders import Mailbox
+    start = end = None
+    if since:
+        start, end = parse_since(since), parse_until(until)
+        if start >= end:
+            raise ValueError("--since has to be earlier than --until")
+        start, end = start.isoformat(), end.isoformat()
+    elif until:
+        raise ValueError("--until requires --since.")
+    return Mailbox(outlook, mailbox).messages(folder, start, end, unread, last)
+
+
 @microsoft_errors("co outlook inbox")
-def handle_outlook_inbox(last: int = 10, unread: bool = False,
-                        since: str = None, until: str = None, json_output: bool = False):
+def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
+                         since: str = None, until: str = None, json_output: bool = False,
+                         mailbox: str | None = None, folder: str | None = None):
     """List recent Outlook inbox emails as a numbered table, and remember the numbering for 'read'."""
     outlook = _outlook()
-    if since:
+    if mailbox is not None or folder is not None:
+        path = "Inbox" if folder is None else folder
+        # A numbered list holds NUMBERED_ROWS; one more is enough to know the
+        # window does not fit, without paging through all of it first.
+        limit = NUMBERED_ROWS + 1 if last is None and not json_output else last
+        emails = _folder_messages(outlook, mailbox, path, since, until, unread, limit)
+    elif since:
+        # No -n is the whole window (#4048); -n still caps it.
         try:
-            emails = window_listing(outlook, since, until, last)
+            emails = (window_listing(outlook, since, until, last) if json_output
+                      else numbered_window(outlook, since, until, last))
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
             raise typer.Exit(2) from None
     else:
-        emails = outlook.list_inbox(last=last, unread=unread)
+        emails = outlook.list_inbox(last=10 if last is None else last, unread=unread)
     if json_output:
         # Full ids only: the array has no row numbers, so it freezes no listing
         # and a number typed after it cannot mean one of these rows.
@@ -231,12 +290,15 @@ def handle_outlook_inbox(last: int = 10, unread: bool = False,
         return
     if not emails:
         # Still a listing: its token resolves no row, rather than an older one.
-        _save_listing(outlook, [])
+        _save_listing(outlook, [], mailbox)
         scope = "unread " if unread else ""
         console.print(f"\n[cyan]Outlook inbox:[/cyan] no {scope}emails\n")
         print_tip("Next: co outlook inbox -n 25" if unread else "Next: co outlook search <words>")
         return
-    _print_listing(outlook, emails, f"📬 Outlook — {resolve_provider_credentials('microsoft').get('EMAIL') or ''}")
+    if len(emails) > NUMBERED_ROWS:
+        raise ValueError(f"More than {NUMBERED_ROWS} rows. Use --json for all results or --last {NUMBERED_ROWS} for a numbered list.")
+    account = mailbox or resolve_provider_credentials('microsoft').get('EMAIL') or ''
+    _print_listing(outlook, emails, f"📬 Outlook — {account}", mailbox)
 
 
 def _ref(email_id: str, listing: str | None) -> str:
@@ -271,7 +333,7 @@ def _last_listing() -> tuple:
     return "inbox", cached if isinstance(cached, dict) else {}
 
 
-def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: str | None = None) -> str:
+def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: str | None = None, mailbox=None) -> str:
     """Turn a listing number into a Graph message id; full ids pass through.
 
     An inbox or search number needs the token of the listing that showed it,
@@ -284,7 +346,7 @@ def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: st
     of the verbs deletes what it is given.
     """
     if expect == "inbox":
-        return resolve_reference(LISTINGS, email_id, _account(outlook), "messages",
+        return resolve_reference(LISTINGS, email_id, _listing_owner(outlook, mailbox), "messages",
                                  listing, provider="outlook")
 
     kind, cached = _last_listing()
@@ -301,15 +363,21 @@ def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: st
 
 
 @microsoft_errors("co outlook inbox")
-def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str | None = None):
+def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str | None = None,
+                        mailbox: str | None = None, json_output: bool = False):
     """Show one Outlook message; mark it read only with explicit opt-in."""
+    if mark_read and (mailbox is not None or json_output):
+        raise ValueError("--mailbox and --json are read-only. Omit --mark-read.")
     outlook = _outlook()
-    resolved = _resolve_email_id(outlook, email_id, listing=listing)
+    resolved = _resolve_email_id(outlook, email_id, listing=listing, mailbox=mailbox)
     if not resolved:
         print_tip(f"\n[yellow]No email #{email_id} in that listing — run co outlook, then co outlook read <#> --listing <listing-id>.[/yellow]\n")
         raise typer.Exit(1)
 
-    body = outlook.get_email_body(resolved)
+    if json_output:
+        print(json.dumps(outlook.get_message(resolved, mailbox=mailbox), ensure_ascii=False))
+        return
+    body = outlook.get_email_body(resolved, mailbox=mailbox) if mailbox else outlook.get_email_body(resolved)
     header, _, content = body.partition("\n--- Email Body ---\n")
     console.print()
     console.print(Panel.fit(header.replace("From:", "[cyan]From:[/cyan]")
@@ -320,6 +388,9 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
     console.print()
     console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
 
+    if mailbox:
+        print_tip(f"Next: co outlook download {_ref(email_id, listing)} --mailbox {mailbox}")
+        return
     marked = "Unread state unchanged. "
     # The scope comes from the same selected record as the token — a per-field
     # os.getenv read could answer for a different account than the one that
@@ -336,37 +407,40 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
 
 @microsoft_errors("co outlook inbox")
 def handle_outlook_download(email_id: str, out_dir: str = ".", include_inline: bool = False, *,
-                            listing: str | None = None):
+                            listing: str | None = None, mailbox: str | None = None):
     """Save an email's attachments to disk. Accepts a listing # with --listing, or a full message id."""
     outlook = _outlook()
-    resolved = _resolve_email_id(outlook, email_id, listing=listing)
+    resolved = _resolve_email_id(outlook, email_id, listing=listing, mailbox=mailbox)
     if not resolved:
         print_tip(f"\n[yellow]No email #{email_id} in that listing — run co outlook, then co outlook download <#> --listing <listing-id>.[/yellow]\n")
         raise typer.Exit(1)
 
-    saved = outlook.download_attachments(resolved, out_dir, include_inline=include_inline)
+    shared = {"mailbox": mailbox} if mailbox is not None else {}
+    saved = outlook.download_attachments(resolved, out_dir, include_inline=include_inline, **shared)
+    suffix = f" --mailbox {mailbox}" if mailbox else ""
     if not saved:
         console.print("\n[yellow]No file attachments on that email.[/yellow]")
         console.print("[dim]Embedded signature images are skipped — --include-inline saves them too.[/dim]\n")
-        print_tip(f"Next: co outlook download {_ref(email_id, listing)} --include-inline")
+        print_tip(f"Next: co outlook download {_ref(email_id, listing)} --include-inline{suffix}")
         return
 
     console.print()
     for path in saved:
         console.print(f"[green]✓[/green] {path}")
-    print_tip(f"Next: co outlook read {_ref(email_id, listing)}")
+    print_tip(f"Next: co outlook read {_ref(email_id, listing)}{suffix}")
 
 
 @microsoft_errors("co outlook sent")
 def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachments: list = None,
                          cc: str = None, bcc: str = None, listing: str | None = None,
-                         reply_all: bool = False):
+                         reply_all: bool = False, draft: bool = False):
     """Reply to an email from the last listing (threaded via Graph). A message of '-' reads stdin.
 
     `at` keeps its third-positional slot from before attachments existed;
     attachments, cc and bcc are keyword-only so no caller can pass a schedule
     as a file or an address.
     """
+    _refuse_draft_at(draft, at)
     if message == "-":
         message = sys.stdin.read()
     send_at = _parse_send_at(at) if at else None
@@ -379,12 +453,16 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
         print_tip(f"\n[yellow]No email #{email_id} in that listing — run co outlook, then co outlook reply <#> <message> --listing <listing-id>.[/yellow]\n")
         raise typer.Exit(1)
 
-    outlook.reply(resolved, message, attachments=attachments, send_at=send_at, cc=cc, bcc=bcc,
-                  reply_all=reply_all)
-    if send_at:
+    result = outlook.reply(resolved, message, attachments=attachments, send_at=send_at, cc=cc, bcc=bcc,
+                           reply_all=reply_all, draft=draft)
+    if draft:
+        _print_draft(result)
+    elif send_at:
         console.print(f"\n[green]✓ Reply scheduled[/green] for [bold]{send_at}[/bold] to email {email_id}")
     else:
         console.print(f"\n[green]✓ Replied{' to all' if reply_all else ''}[/green] to email {email_id}")
+    if not draft:
+        _mark_listened_done(resolved)
     if cc:
         console.print(f"  Cc: {cc}")
     if bcc:
@@ -392,7 +470,23 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
     if attachments:
         names = ", ".join(Path(p).name for p in attachments)
         console.print(f"  Attached: {names}")
-    _after_send(send_at)
+    _after_send(send_at, draft)
+
+
+def _mark_listened_done(message_id: str) -> None:
+    """A reply, sent now or scheduled, handles an email `co outlook listen`
+    queued, so it leaves the queue instead of coming back from receive an hour
+    later. Mail the listener never saw is left alone, and a broken queue never
+    turns a sent reply into an error."""
+    try:
+        from ...inbox.store import Inbox, default_home
+        if not default_home("outlook").is_dir():
+            return
+        inbox = Inbox("outlook")
+        if inbox.known(message_id):
+            inbox.done(message_id, by="reply")
+    except OSError:
+        pass
 
 
 @microsoft_errors("co outlook inbox")
@@ -518,6 +612,68 @@ def handle_outlook_scheduled():
 
 
 @microsoft_errors("co outlook inbox")
+def handle_outlook_drafts(last: int = 25):
+    """List unsent drafts, newest first, numbered for send-draft and delete-draft."""
+    drafts = _outlook().get_drafts(last)
+    # Recorded even when empty, for the reason handle_outlook_scheduled gives.
+    _remember_listing("drafts", drafts)
+    if not drafts:
+        console.print("\n[cyan]No drafts.[/cyan]\n")
+        print_tip('Next: co outlook send <to> "<subject>" "<message>" --draft')
+        return
+
+    if not console.is_terminal:
+        for i, draft in enumerate(drafts, 1):
+            console.print(f"{i}  {draft['saved_at']}  {draft['to']}  {draft['subject']}  {draft['link']}",
+                          markup=False, highlight=False, soft_wrap=True)
+        print_tip("Send one with: co outlook send-draft <#> [--at +2h]  ·  delete one with: co outlook delete-draft <#>")
+        return
+
+    table = Table(title="📝 Outlook — drafts", show_header=True, header_style="bold cyan")
+    table.add_column("#", justify="right")
+    table.add_column("To", max_width=32, no_wrap=True)
+    table.add_column("Subject", overflow="ellipsis", no_wrap=True)
+    table.add_column("Saved")
+    for i, draft in enumerate(drafts, 1):
+        table.add_row(str(i), draft["to"] or "(no recipient)",
+                      f"[link={draft['link']}]{escape(draft['subject'] or '(no subject)')}[/link]",
+                      _when(draft["saved_at"]))
+    console.print()
+    console.print(table)
+    print_tip("\n[dim]Click a subject to edit it in Outlook. Then:[/dim] [bold]co outlook send-draft <#> [--at +2h][/bold]"
+              " [dim]or[/dim] [bold]co outlook delete-draft <#>[/bold]\n")
+
+
+def _resolve_draft(outlook, number: str) -> str:
+    """A row of the last `co outlook drafts` listing, or a full id. Exits 1 on a number from anywhere else."""
+    resolved = _resolve_email_id(outlook, number, expect="drafts")
+    if not resolved:
+        errors.print(f"\n[yellow]No draft #{number}: numbers come from the last co outlook drafts listing.[/yellow]\n")
+        print_tip("Next: co outlook drafts")
+        raise typer.Exit(1)
+    return resolved
+
+
+@microsoft_errors("co outlook drafts")
+def handle_outlook_send_draft(number: str, at: str = None):
+    """Send a draft as it is now in Outlook, or schedule it with --at."""
+    send_at = _parse_send_at(at) if at else None
+    outlook = _outlook()
+    result = outlook.send_draft(_resolve_draft(outlook, number), send_at=send_at)
+    console.print(f"\n[green]✓[/green] {escape(result)}")
+    _after_send(send_at)
+
+
+@microsoft_errors("co outlook drafts")
+def handle_outlook_delete_draft(number: str):
+    """Delete a draft. Anything that is not a draft is refused."""
+    outlook = _outlook()
+    result = outlook.delete_draft(_resolve_draft(outlook, number))
+    console.print(f"\n[green]✓[/green] {escape(result)}")
+    print_tip("Next: co outlook drafts")
+
+
+@microsoft_errors("co outlook inbox")
 def handle_outlook_cancel(email_id: str):
     """Cancel a scheduled email before Exchange sends it."""
     outlook = _outlook()
@@ -545,3 +701,52 @@ def handle_outlook_cancel(email_id: str):
         raise typer.Exit(1) from None
     console.print(f"\n[green]✓ Canceled[/green] scheduled email {email_id}")
     print_tip("Next: co outlook scheduled")
+
+
+def handle_outlook_accounts(json_output: bool = False):
+    """Every connected Microsoft account, the default first."""
+    import json
+    from ...environment import load_environment
+    from ...microsoft_accounts import accounts
+    load_environment()
+    rows = accounts()
+    if json_output:
+        for row in rows:
+            print(json.dumps(row))
+        return
+    if not rows:
+        print("No Microsoft account is connected. Next: co auth microsoft")
+        return
+    for row in rows:
+        mark = "* " if row["default"] else "  "
+        note = "  (default)" if row["default"] else ""
+        note += "  mail read-only" if row["mail_only"] else ""
+        print(f"{mark}{row['email']}{note}")
+    if len(rows) == 1:
+        print("Next: co auth microsoft --add   (connect another account beside it)")
+    else:
+        other = next(row["email"] for row in rows if not row["default"])
+        print(f"Next: co outlook --account {other} inbox")
+
+
+def handle_outlook_accounts_default(email: str):
+    from ...microsoft_accounts import AccountError, set_default
+    try:
+        old = set_default(email)
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
+    if old and old != email.strip().casefold():
+        print(f"{email.strip().casefold()} is now the default. {old} stays connected: co outlook --account {old} inbox")
+    else:
+        print(f"{email.strip().casefold()} is the default.")
+
+
+def handle_outlook_accounts_remove(email: str):
+    from ...microsoft_accounts import AccountError, remove
+    try:
+        remove(email)
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
+    print(f"Removed {email.strip().casefold()} from this computer. Its Microsoft sign-in is no longer saved here.")

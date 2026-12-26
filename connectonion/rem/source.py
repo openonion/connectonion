@@ -7,10 +7,15 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import zstandard
 
 from .files import RemError, safe_path
 
@@ -93,7 +98,10 @@ class Batch:
     skipped: int = 0        # user-slot messages not read: the client's own machinery
     unrecognised: int = 0   # of those, ones whose shape we do not know -- the alarm
     changed_files: list[str] = field(default_factory=list)  # skipped, with their old checkpoints intact
+    missing_files: list[str] = field(default_factory=list)  # ephemeral sessions, counted in investigation coverage
     dropped_missing: int = 0  # queued mail that the provider now reports as missing
+    listed: list[dict] = field(default_factory=list)  # every header a mail scan listed, for the ledger (#3693)
+    listed_window: tuple | None = None  # the [start, end) those headers cover
 
     @property
     def unreadable(self) -> bool:
@@ -151,6 +159,27 @@ def rem_task(cwd) -> bool:
     return any(parts[i:i + 2] == (".state", "tasks") for i in range(len(parts) - 1))
 
 
+# How an absolute path starts, on this system or on the Windows side of it. A pattern that
+# asked for "/" alone refused every file of a project that lives in D:\Projects (#2482).
+ABSOLUTE_PATH = r"(?:/|[A-Za-z]:[\\/])"
+
+
+@lru_cache(maxsize=512)
+def local_path(value: str) -> str:
+    """Translate imported Windows drive paths when this process runs in WSL."""
+    if len(value) > 4096:
+        return value
+    windows = PureWindowsPath(value)
+    if os.name == "nt" or not re.fullmatch(r"[A-Za-z]:", windows.drive) or not windows.is_absolute():
+        return value
+    converter = shutil.which("wslpath")
+    if not converter:
+        return value
+    result = subprocess.run([converter, "-u", value], capture_output=True, text=True, timeout=5)
+    mapped = result.stdout.strip()
+    return mapped if result.returncode == 0 and mapped.startswith("/") else value
+
+
 # ---- Codex rollouts: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl ----
 
 SESSION_SOURCE_PATTERN = r"(?:codex:[^\s:]+:\d+(?:-[0-9a-f]{8})?|claude-code:[^\s:]+:\d+)"
@@ -199,7 +228,8 @@ def _codex_meta(first: dict) -> dict:
     # Exec prompts are program-written too: on 2026-10-15 a person investigation
     # cited one as "the user's Codex note". Reuse the same message exclusion.
     source = payload.get("source")
-    return {"id": payload.get("id"), "cwd": payload.get("cwd", ""),
+    cwd = payload.get("cwd", "")
+    return {"id": payload.get("id"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd,
             "subagent": (isinstance(source, dict) and "subagent" in source
                          or source == "exec" or payload.get("originator") == "codex_exec"),
             "interactive_cli": source == "cli" and payload.get("originator") in ("codex-tui", "codex_cli_rs"),
@@ -288,7 +318,8 @@ def _legacy_codex_message(row: dict, since: datetime, meta: dict):
 def _claude_meta(first: dict) -> dict:
     # The first row is often a snapshot or mode record without a session id; the
     # id and cwd are repeated on every message row, so they are read from there.
-    return {"id": first.get("sessionId"), "cwd": first.get("cwd", "")}
+    cwd = first.get("cwd", "")
+    return {"id": first.get("sessionId"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd}
 
 
 def automated(row: dict) -> bool:
@@ -299,7 +330,16 @@ def automated(row: dict) -> bool:
     schedule it on projects/layeredvisions (2026-10-14). On this machine 1,437
     of 1,454 sessions opened that way were schedulers, harnesses and REM's own
     turns; the user types into `entrypoint: cli`."""
-    return str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")
+    if not (str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")):
+        return False
+    # The desktop and phone apps send what a person types through the SDK as well (#3604): on the owner's Mac 300
+    # such rows, six whole conversations among them, were dropped as a program's. The client says who sent it:
+    # `origin.kind` is "human" and `clientPlatform` names the app (desktop_app, ios, android). A script's
+    # `claude -p` has neither (turnOrigin "sdk"); a task notification has another origin.
+    origin = row.get("origin")
+    typed_in_a_client = (isinstance(origin, dict) and origin.get("kind") == "human"
+                         and isinstance(row.get("clientPlatform"), str) and bool(row["clientPlatform"]))
+    return not typed_in_a_client
 
 
 def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dict | None:
@@ -315,7 +355,10 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     # is: a meta row (a skill body, a caveat, a system reminder), a sidechain row (a
     # prompt the assistant wrote for its own subagent -- "You are one finder angle in
     # a code review…"), and the shape of the content.
-    if row.get("isMeta") or row.get("isSidechain") or rem_task(row.get("cwd")) or automated(row):
+    # A compaction summary sits in the user slot and is the client's own text: eight of them, up to 17,000
+    # characters each, were filed as what the owner typed (#3604).
+    if (row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary") or rem_task(row.get("cwd"))
+            or automated(row)):
         return SKIPPED
     content = message.get("content")
     if isinstance(content, str):
@@ -334,7 +377,8 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     item = _spoken(role, text, row["timestamp"])
     if not item:
         return SKIPPED  # an injected block or an empty turn, not something typed
-    item["cwd"] = row.get("cwd", "")
+    cwd = row.get("cwd", "")
+    item["cwd"] = local_path(cwd) if isinstance(cwd, str) else cwd
     item["session"] = row.get("sessionId")
     return item
 
@@ -355,6 +399,90 @@ KINDS = {
 }
 
 
+# Codex compresses older sessions in place: rollout-X.jsonl becomes rollout-X.jsonl.zst.
+# 22,000 of 22,800 Codex files on one machine were compressed and none were read (#2943).
+COMPRESSED = ".zst"
+
+
+class _Decompressed(io.RawIOBase):
+    """A .zst session read as the plain bytes it holds, so offsets and digests are the plain file's.
+
+    zstandard reads forward only; a seek back decompresses again from the start of
+    the same open file, which still works if Codex unlinks it meanwhile.
+    """
+
+    def __init__(self, path: Path):
+        super().__init__()
+        self._file = path.open("rb")
+        self._restart()
+
+    def _restart(self):
+        self._file.seek(0)
+        self._stream = zstandard.ZstdDecompressor().stream_reader(self._file, closefd=False)
+        self._position = 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def readinto(self, buffer):
+        count = self._stream.readinto(buffer)
+        self._position += count
+        return count
+
+    def tell(self):
+        return self._position
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        if whence == io.SEEK_CUR:
+            offset += self._position
+        elif whence != io.SEEK_SET:
+            raise io.UnsupportedOperation("a compressed session seeks from its start only")
+        if offset < self._position:
+            self._restart()
+        while self._position < offset:
+            chunk = self._stream.read(min(1 << 20, offset - self._position))
+            if not chunk:
+                break
+            self._position += len(chunk)
+        return self._position
+
+    def close(self):
+        if not self.closed:
+            self._stream.close()
+            self._file.close()
+        super().close()
+
+
+def open_session(path: Path):
+    """A session transcript as binary lines, decompressed when Codex has compressed it."""
+    if path.name.endswith(COMPRESSED):
+        return io.BufferedReader(_Decompressed(path), 1 << 20)
+    return path.open("rb")
+
+
+def read_session(path: Path) -> bytes:
+    """The whole transcript's plain bytes."""
+    with open_session(path) as handle:
+        return handle.read()
+
+
+def progress_name(name: str) -> str:
+    """A compressed session keeps its plain twin's progress, so compressing it reads nothing again."""
+    return name[:-len(COMPRESSED)] if name.endswith(COMPRESSED) else name
+
+
+def session_paths(directory: Path, kind: str) -> list[Path]:
+    """Every session under `directory`, plain or compressed, one per session; links are the caller's to refuse."""
+    pattern = KINDS[kind]["glob"]
+    plain = set(directory.rglob(pattern))
+    packed = {path for path in directory.rglob(pattern + COMPRESSED)
+              if path.with_name(progress_name(path.name)) not in plain}
+    return sorted(plain | packed)
+
+
 def source_files(subscription: dict) -> list[Path]:
     root = Path(subscription["root"])
     if root.is_symlink():
@@ -368,7 +496,9 @@ def source_files(subscription: dict) -> list[Path]:
         folder = Path(current)
         inside = folder.relative_to(root).parts
         for name in files:
-            if fnmatch.fnmatchcase(name, pattern):
+            # A session in both forms (Codex compressing it now) is read once, as the plain file.
+            if fnmatch.fnmatchcase(name, pattern) or (
+                    fnmatch.fnmatchcase(progress_name(name), pattern) and progress_name(name) not in files):
                 path = folder / name
                 if any(part.startswith(".") for part in (*inside, name)) or path.is_symlink():
                     safe_path(root, "/".join((*inside, name)))  # raises the same error it always did
@@ -380,9 +510,9 @@ def pending_metadata(subscription: dict, progress: dict) -> dict:
     root = Path(subscription["root"])
     changed = 0
     for path in source_files(subscription):
-        old = progress.get(path.relative_to(root).as_posix(), {})
+        old = progress.get(progress_name(path.relative_to(root).as_posix()), {})
         stat = path.stat()
-        if (stat.st_size != old.get("offset") or stat.st_mtime_ns != old.get("mtime_ns")):
+        if (stat.st_size != old.get("size", old.get("offset")) or stat.st_mtime_ns != old.get("mtime_ns")):
             changed += 1
     return {"candidate_files": changed, "message_count": None,
             "source_available": root.is_dir(), "body_reads": False}
@@ -409,7 +539,13 @@ def _verify_prefix(source, offset: int, expected) -> "hashlib._Hash":
 
 @contextmanager
 def _read_rollout(path: Path, old: dict, kind: str):
-    with path.open("rb") as source:
+    try:
+        handle = open_session(path)
+    except FileNotFoundError:
+        # Codex may archive/remove a rollout after it was listed or statted.
+        yield None, {"missing": True}, 0, None
+        return
+    with handle as source:
         with _rollout(source, old, kind) as opened:
             yield opened
 
@@ -426,20 +562,23 @@ def _rollout(source, old: dict, kind: str):
     offset = old.get("offset", 0)
     if type(offset) is not int or offset < 0:
         raise RemError("Invalid source progress; preserve it for diagnosis")
+    # The first line is taken before the prefix is hashed, so the hash ends at the
+    # offset and nothing seeks back: a compressed session seeks back by decompressing
+    # from its start, and was decompressed three times to be read once (11-16).
+    head = source.readline(1_000_000)
+    source.seek(0)
     try:
         digest = _verify_prefix(source, offset, old.get("digest"))
     except ChangedPrefix:
         yield None, {}, offset, None
         return
-    source.seek(0)
     try:
-        first = json.loads(source.readline(1_000_000))
+        first = json.loads(head)
     except (ValueError, UnicodeError) as error:
         raise RemError("Invalid session metadata") from error
     if not isinstance(first, dict):
         raise RemError("Unrecognized session transcript format")
     meta = KINDS[kind]["meta"](first)
-    source.seek(offset)
     yield source, meta, offset, digest
 
 
@@ -456,32 +595,45 @@ def _fit(item: dict, max_chars: int) -> dict:
     raise RemError("Batch input limit is too small to hold one message; raise limits.input_chars_per_batch")
 
 
-def collect(subscription: dict, progress: dict, max_items: int, max_chars: int) -> Batch:
+def collect(subscription: dict, progress: dict, max_items: int, max_chars: int, *, scan_bytes: int = 0) -> Batch:
+    """The next batch of typed messages. `scan_bytes` ends the batch once that much has been walked,
+    so a caller that saves progress between batches is never far from its last save."""
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
     kind = subscription.get("kind", "codex")
     if kind not in KINDS:
         raise RemError(f"No importer for source kind {kind!r}")
-    files = sorted(((path, path.stat()) for path in source_files(subscription)),
-                   key=lambda pair: pair[1].st_mtime_ns)
-    return _collect_files(subscription, progress, max_items, max_chars, files, _read_rollout, _digest_to)
+    files, missing = [], []
+    root = Path(subscription["root"])
+    for path in source_files(subscription):
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            # An ephemeral rollout can disappear before its first read too.
+            missing.append(path.relative_to(root).as_posix())
+            continue
+        files.append((path, stat))
+    files.sort(key=lambda pair: pair[1].st_mtime_ns)
+    batch = _collect_files(subscription, progress, max_items, max_chars, files, _read_rollout, scan_bytes=scan_bytes)
+    batch.missing_files = missing + batch.missing_files
+    return batch
 
 
 def collect_data(data: bytes, path: Path, stat, subscription: dict, progress: dict,
                  max_items: int = 4_000, max_chars: int = 20_000_000, *, unfamiliar=None) -> Batch:
     """The same checkpoints and batch limits, over one already-read transcript."""
     return _collect_files(subscription, progress, max_items, max_chars, [(path, stat)],
-                          lambda path, old, kind: _read_rollout_data(data, old, kind),
-                          lambda path, offset: hashlib.sha256(memoryview(data)[:offset]).hexdigest(), unfamiliar)
+                          lambda path, old, kind: _read_rollout_data(data, old, kind), unfamiliar=unfamiliar)
 
 
-def _collect_files(subscription, progress, max_items, max_chars, files, read_rollout, digest_to, unfamiliar=None):
+def _collect_files(subscription, progress, max_items, max_chars, files, read_rollout, unfamiliar=None,
+                   scan_bytes=0):
     kind = subscription.get("kind", "codex")
     parse = KINDS[kind]["message"]
     root, since = Path(subscription["root"]), timestamp(subscription["since"])
     result, updated, used = [], copy.deepcopy(progress), 0
-    skipped = unrecognised = 0
-    changed_files = []
+    skipped = unrecognised = walked = 0
+    changed_files, missing_files = [], []
     # Oldest session first. The notebook should grow the way the user's understanding
     # did -- later sessions revising earlier pages -- and a backfill that starts at the
     # lookback and walks forward is also the only way to exercise, in a test, what a
@@ -491,9 +643,14 @@ def _collect_files(subscription, progress, max_items, max_chars, files, read_rol
     # 15,000 rollouts was half of a warm scan (2026-10-20).
     prefix = len(str(root).rstrip("/")) + 1
     for path, stat in files:
-        name = str(path)[prefix:].replace("\\", "/")
+        if scan_bytes and walked >= scan_bytes and updated != progress:
+            # Only once something advanced: a batch that changed nothing reads as "no more".
+            break
+        name = progress_name(str(path)[prefix:].replace("\\", "/"))
         old = progress.get(name, {})
-        if stat.st_size == old.get("offset") and stat.st_mtime_ns == old.get("mtime_ns"):
+        # A compressed file's size is not its plain offset: it keeps its own size to compare.
+        packed = {"size": stat.st_size} if path.name.endswith(COMPRESSED) else {}
+        if stat.st_size == old.get("size", old.get("offset")) and stat.st_mtime_ns == old.get("mtime_ns"):
             continue
         if old.get("skipped"):
             # Whether a session is read is decided by its first line, which an append
@@ -506,13 +663,13 @@ def _collect_files(subscription, progress, max_items, max_chars, files, read_rol
             continue
         with read_rollout(path, old, kind) as (source, meta, offset, digest):
             if source is None:
-                changed_files.append(name)
+                (missing_files if meta.get("missing") else changed_files).append(name)
                 continue
             if meta.get("skip") or (subscription.get("project") and kind == "codex"
                                     and meta.get("cwd") != subscription["project"]):
                 # Recorded, or every scan reopened it: 11,473 of REM's own Codex turns
                 # were reopened on each 80-second scan of one machine (2026-10-20).
-                updated[name] = {"offset": stat.st_size, "mtime_ns": stat.st_mtime_ns, "skipped": True}
+                updated[name] = {"offset": stat.st_size, "mtime_ns": stat.st_mtime_ns, "skipped": True, **packed}
                 continue
             # A subject scope keeps whole sessions, so its items are held until the
             # session says whether it is about that subject. Grouping by directory
@@ -521,6 +678,7 @@ def _collect_files(subscription, progress, max_items, max_chars, files, read_rol
             about = (subscription.get("about") or "").strip().lower()
             held, matched = [], not about
             scanned = 0
+            walked += offset  # the prefix was read to be verified
             while scanned < SCAN_BYTES_PER_PASS:
                 line = source.readline()
                 if not line or not line.endswith(b"\n"):
@@ -555,35 +713,40 @@ def _collect_files(subscription, progress, max_items, max_chars, files, read_rol
                         held.append((item, size, offset))
                     else:
                         if len(result) >= max_items or used + size > max_chars:
-                            return Batch(result, updated, skipped, unrecognised, changed_files)
+                            return Batch(result, updated, skipped, unrecognised, changed_files, missing_files=missing_files)
                         result.append(item)
                         used += size
                 offset += len(line)
                 scanned += len(line)
+                walked += len(line)
                 digest.update(line)
                 updated[name] = {"offset": offset, "digest": digest.hexdigest(),
                                  "mtime_ns": stat.st_mtime_ns}
+            if packed and not line:
+                # A compressed session is complete: read to its end, it is not opened again.
+                updated[name] = {**updated.get(name, old), "mtime_ns": stat.st_mtime_ns, **packed}
             if held and matched:
                 for item, size, at in held:
                     if len(result) >= max_items or used + size > max_chars:
                         # Stop before this message and leave the file's cursor on it, so
                         # the rest of the session is the next batch rather than lost.
-                        updated[name] = {**updated[name], "offset": at, "digest": digest_to(path, at)}
-                        return Batch(result, updated, skipped, unrecognised, changed_files)
+                        updated[name] = {**updated[name], "offset": at, "digest": _digest_to(source, at)}
+                        return Batch(result, updated, skipped, unrecognised, changed_files, missing_files=missing_files)
                     result.append(item)
                     used += size
-    return Batch(result, updated, skipped, unrecognised, changed_files)
+    return Batch(result, updated, skipped, unrecognised, changed_files, missing_files=missing_files)
 
 
-def _digest_to(path: Path, offset: int) -> str:
-    """The checkpoint hash of a file's first `offset` bytes, in chunks."""
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        left = offset
-        while left > 0:
-            chunk = source.read(min(1_000_000, left))
-            if not chunk:
-                break
-            digest.update(chunk)
-            left -= len(chunk)
+def _digest_to(source, offset: int) -> str:
+    """Hash the already-open rollout: it may have been unlinked since opening."""
+    position = source.tell()
+    source.seek(0)
+    digest, left = hashlib.sha256(), offset
+    while left > 0:
+        chunk = source.read(min(1_000_000, left))
+        if not chunk:
+            break
+        digest.update(chunk)
+        left -= len(chunk)
+    source.seek(position)
     return digest.hexdigest()

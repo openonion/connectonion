@@ -6,6 +6,58 @@ round of a co rem investigation (#1851). This file holds the reasons, incidents 
 examples behind those rules. It is not loaded at runtime. When you change a rule
 there, update its reason here in the same change.
 
+## Active research (2026-11-06)
+
+Investigations now choose 1–3 questions that change the user's next action and
+pursue them through mail and outside sources. Established identity, project
+state and capabilities belong in the cited lead/Insight; answered questions
+leave Uncertainties. Missing Facts require an attempted outside lookup, with
+its tool, query and result recorded in the reply's lead ledger.
+
+Both child investigations and native scheduled project/session tasks can use
+read-only `co search`, `co fetch`, their own `co browser` tab, connected mail,
+Feishu, GitHub and local coding sessions. Never open LinkedIn pages; a search
+result snippet may be saved and cited as that search. Queries expose only the
+subject's name, company, domain, project/repo name or public handle.
+
+The task saves raw captures under `web/` and registers URL/native ID, filename
+and read date in `web/sources.json`. Captures are text; a file that is not UTF-8
+(a screenshot, image or PDF) is refused by name so the task can save the page's
+text instead. Validation reads those files without
+network calls, checks quotes against their text, and gives the claim audit the
+same originals. Newly cited web URLs need a capture. Accepted cited captures
+are retained by source, date and content hash under `.state/research`, so task
+cleanup does not remove the reader's evidence. These are agent-saved snapshots,
+not independent proof that the remote server supplied them. Existing mail
+originals take precedence over CLI captures, and private labels retain their
+reader filtering.
+
+Labelled inference with cited reasoning is welcome; quoted words remain exact.
+A claim audit finding returns to the existing repair turn (or pending native
+writer) before final refusal. Supported existing page content stays in place;
+the 15k character aim applies to first writes. For existing pages the skill asks
+for new cited bullets under their section headings. A cited Superseded entry
+names the old line and explains its retirement. This lets review distinguish a
+correction from a paraphrase that would duplicate or erase an earlier finding.
+
+The earlier offline-run notes below describe previous versions of the skill.
+
+## Weekly additions on Home (2026-12-12)
+
+An independent AI review found a high-priority privacy issue. A weekly row
+used the raw page title and summary, which could disclose a private finding
+during screen sharing. Rows now use the reader’s masked page name and show the
+number of added lines. The reader can open the page for details.
+
+The recheck used the generated local reader with 24 invented runs. One run
+added two lines to Harbour and one to a private page. English and Chinese DOM
+checks at simulated widths of 375 and 1440 pixels found exactly those two rows.
+Under **Cover sensitive**, the private row read “Personal item 1” or “个人事项 1”. The raw title and summary were absent from the collapsed and expanded
+fold. **Show all** revealed the title, and switching back masked it again.
+The Harbour link opened its page. **Public only** closed Home, and a week with
+zero additions hid the fold. Pixel layout and typography remain unverified
+because Chromium and Firefox exited during sandboxed startup.
+
 ## Group replies after a recipient is dropped
 
 A real person page still said the client owed scope approval, while another
@@ -407,6 +459,18 @@ into "launch must follow that review".
 
 The rule used to say "read the CLI reference first". In the 1.9.0a1 acceptance run (2026-09-30), the model obeyed it in every investigation: its first action was to `cat` the 12.6k-character reference. A 14.8k turn really carried about 27k, which undid the 15k ceiling from #1851. Offline runs, the common case, never run a `co` command, so they never need the reference.
 
+## Exact research calls instead of "run `--help` first" (#3083)
+
+The research block opened with "run `co commands` and the relevant `--help`
+first". In one audited day of real runs (2026-11-16) that was obeyed on every
+task: 145 help calls, 7–14 per investigation, each a model request that re-sent
+the whole context. The Skill now gives the calls it expects, with flags copied
+from each command's own `--help` (`co search`, `co fetch`, the `co browser` tab
+commands, `co gmail`/`co outlook` search, read, attachments and download), and
+keeps one sentence: `--help` is for a command not listed. It is the same lesson
+as #1960 below. When a flag of one of these commands changes, change the Skill
+with it; `tests/unit/test_rem_research.py` pins the calls.
+
 ## Moved out of the runtime Skill when it was split by page kind (2026-09-30)
 
 The owner asked that a turn carry only what its subject needs, that the model stay inside the material our script prepared, and that it not be handed command references it can discover with `--help`. `co rem` runs are offline, so the web-lookup procedure below was never usable at runtime; it is kept here for an online mode.
@@ -423,7 +487,7 @@ site footer); Handles (company team page, public GitHub).
 ```
 CO_WHO=rem-investigate co browser status
 CO_WHO=rem-investigate co browser tab ls
-CO_WHO=rem-investigate co browser tab open rem-subject --for "co rem subject lookup" --needs 10m
+CO_WHO=rem-investigate co browser tab open rem-subject --who rem-investigate --for "co rem subject lookup" --needs 10m
 CO_WHO=rem-investigate co browser -t rem-subject go_to "https://<domain>"
 CO_WHO=rem-investigate co browser -t rem-subject get_text
 CO_WHO=rem-investigate co browser tab close rem-subject
@@ -431,7 +495,7 @@ CO_WHO=rem-investigate co browser tab close rem-subject
 
 Tab taken → use an unused name. Same `CO_WHO`/`-t` throughout; check each
 result, not the exit code; close only your tab. Run it as a shell
-command, never a computer-use/`cua_repl` plugin; `co browser "<instruction>"` is not needed. One
+command, never a computer-use/`cua_repl` plugin; `co browser -t <tab> "<instruction>"` is not needed. One
 site, one read, one fact; stop by ten loads. **Never open LinkedIn.** Never web-fill
 `Who they are` or `Our relationship`. Cite: `- Phone: +61 2 9385 1000 [W1]`,
 `[W1] unsw.edu.au/contact — observed <date>`. Misses → `Uncertainties`. No guesses.
@@ -503,8 +567,8 @@ checkout. New captures and manual repairs do not prove model semantic reliabilit
 ## Mail bodies remain available after investigation
 
 Live provider reads retain the full rendering privately before quote cleaning.
-New snapshots live in `.state/mail/observed/<provider>/`; thin metadata is
-indexed separately from the initial source inventory. They do not extend the
+New snapshots are rows in `notebook.db`, marked apart from the first window's.
+They do not extend the
 initial mailbox window, change its saved-body count or enter initial domain
 material. An existing initial snapshot is reused. The first retained rendering
 and its headers are also the version supplied to investigation, so a later
@@ -513,7 +577,7 @@ provider rendering cannot silently replace the cited body.
 Opening archived mail checks its exact provider and native message identity.
 The short citation hash identifies a message, not a validated claim or body
 revision. Mail excerpts begin after the provider's Email Body delimiter and
-remain bounded to 4,096 characters; the uncleaned rendering stays on disk.
+remain bounded to 4,096 characters; the uncleaned rendering stays in the notebook.
 From/To/Cc are available through a private disclosure. Sent time, retrieval
 time and later recovery-retention time have separate meanings. A recovered
 body with no recorded original retrieval time leaves it unknown; its Archived

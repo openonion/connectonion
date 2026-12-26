@@ -1,12 +1,17 @@
 ---
 name: asr
-description: Transcribe an existing audio file with configurable Codex or ConnectOnion cloud ASR.
+description: Transcribe an existing audio file with a local model, Codex or ConnectOnion.
 ---
 
 # ASR
 
 Read `co asr --help` for the current options, processing destination and limits.
-Both providers upload audio; the default is Codex using the local file-backed
+Use `co asr models` to list local names and installation state. Local providers
+require the asr extra and explicitly installed weights (`co asr install NAME`).
+`--provider local` selects Paraformer. Local recognition stays offline.
+`--correct codex` sends transcript text to Codex. Only enable it on request,
+keep raw_text and report any correction_error.
+Both cloud providers upload audio; the default is Codex using the local file-backed
 ChatGPT login. `co env set ASR_PROVIDER connectonion` selects ConnectOnion.
 `--provider` overrides one call. There is no automatic fallback.
 

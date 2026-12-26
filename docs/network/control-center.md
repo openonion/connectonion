@@ -11,7 +11,8 @@ does not invent a working production URL.
 `co create` copies `.co/control-center/` once. It contains `index.html`,
 `control-center.js`, the browser SDK `sdk.js` with its version/hash and license,
 and `CONTROL_CENTER.md`. The directory belongs to the author and is never overwritten
-by later initialization. Default `co init` initializes global credentials only.
+by later initialization. Default `co init` sets up the machine globally and never
+writes into the current project.
 
 The starter includes Agent identity, a message form, published skill actions,
 Diagnostics and a live Recent Chat view. It uses the same browser SDK as framework
@@ -116,4 +117,4 @@ success, error, next run and revision. This does not schedule mail or provider m
 
 See [candidate acceptance](../acceptance/1.8.4-control-center.md),
 [DD071](../design-decisions/071-control-center-revisions-and-runtime-approval.md), and
-[the legacy dashboard](dashboard.md).
+[the Control Center page](control-center-page.md).
