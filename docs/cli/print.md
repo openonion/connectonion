@@ -39,7 +39,7 @@ After `--yes`, `co print` watches the job for up to 10 seconds.
 | `"waiting": false` | The printer took the whole job. The computer cannot see the paper. |
 | `"waiting": true` | The job is still here. `status` holds the printing system's own words, such as "The printer may not exist or is unavailable at this time." |
 
-A printer that is off or asleep still accepts a job: the computer keeps it and prints it later. If nobody wants that, `co print cancel` the job. A printer whose state is `stopped` was paused; `cupsenable NAME` starts it again.
+A printer that is off or asleep still accepts a job: the computer keeps it and prints it later. If nobody wants that, `co print cancel` the job. Printing the same file again adds a second job: the preview lists jobs that already wait there as `already_waiting`. A printer whose state is `stopped` was paused; `cupsenable NAME` starts it again.
 
 ## Scanning
 

@@ -9,6 +9,7 @@ import socket
 import struct
 import time
 import xml.etree.ElementTree as ET
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
@@ -49,6 +50,8 @@ def _name(packet: bytes, at: int) -> tuple:
             if jump >= at:
                 raise ValueError("a name that jumps forward could go round forever")
             after, at = after or at + 2, jump
+        elif packet[at] > 63:
+            raise ValueError("a label holds at most 63 bytes")
         else:
             labels.append(packet[at + 1:at + 1 + packet[at]].decode("utf-8", "replace"))
             at += 1 + packet[at]
@@ -265,7 +268,8 @@ def _scan(scanner: str, settings: bytes, feeder: bool, kind: str) -> tuple:
             else:
                 return documents, _state(scanner, answer)
     finally:
-        _ask(job, "DELETE")
+        with suppress(ExperimentError):  # a scanner that hangs up on this must not cost the pages it already gave
+            _ask(job, "DELETE")
 
 
 def _state(scanner: str, answer: httpx.Response) -> str:

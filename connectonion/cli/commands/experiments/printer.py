@@ -142,18 +142,20 @@ def _pages(path: Path, wanted: Optional[str]) -> Optional[int]:
     return len(chosen)
 
 
-def _follow(job: str, printer: dict) -> None:
-    """lp succeeds for a printer that is switched off too, so look at the queue for a while before answering."""
+def _follow(job: str, printer: dict, before: list) -> None:
+    """lp succeeds for a printer that is switched off too, so look at the queue for a while before answering. before
+    holds the jobs that already waited there: after a retry, one of them can be the same file."""
     for _ in range(WAIT):
         time.sleep(1)
         waiting = [one for one in _jobs() if one["job"] == job]
         if not waiting:
             return emit({"job": job, "waiting": False, "note": "The printer took the whole job. This computer cannot "
                          "see whether the paper came out."})
+    twice = f" {', '.join(before)} waited there before it: if that is the same file, cancel one of them." if before else ""
     paused = f" {printer['printer']} is paused; cupsenable {printer['printer']} starts it." if printer["state"] == "stopped" else ""
     emit({**waiting[0], "waiting": True, "note": f"Still in this computer's queue after {WAIT} seconds; status says why, "
           f"if anything is wrong.{paused} A printer that is off or asleep prints it when it is back. co print cancel "
-          f"{job} stops it."})
+          f"{job} stops it.{twice}"})
 
 
 @print_app.command("file", epilog="Example: co print file boarding-pass.pdf --copies 1 --yes  |  "
@@ -174,13 +176,19 @@ def print_file(
         raise ExperimentError(f"A printer takes {' '.join(SUFFIXES)}, not {path.suffix or 'a file without an ending'}. "
                               "Next: save it as a PDF and print that")
     count, chosen = _pages(path, pages), _choose(printer)
-    if not mutation(yes, "print", {"file": str(path), "pages": count, "copies": copies, "options": option},
-                    {name: chosen[name] for name in ("printer", "description", "state")}, PAPER):
-        return
     name, options = chosen["printer"], [word for one in option for word in ("-o", one)]
-    said = _cups("lp", "-d", name, "-n", str(copies), *(["-P", pages] if pages else []), *options, str(path))
     queue = name.split("/")[0]  # Office/draft is the printer Office with saved options
-    _follow(re.search(rf"{re.escape(queue)}-\d+", said)[0], chosen)
+    before = [one["job"] for one in _jobs() if one["job"].rpartition("-")[0] == queue]
+    target = {key: chosen[key] for key in ("printer", "description", "state")}
+    if not mutation(yes, "print", {"file": str(path), "pages": count, "copies": copies, "options": option},
+                    {**target, **({"already_waiting": before} if before else {})}, PAPER):
+        return
+    said = _cups("lp", "-d", name, "-n", str(copies), *(["-P", pages] if pages else []), *options, str(path))
+    try:
+        _follow(re.search(rf"{re.escape(queue)}-\d+", said)[0], chosen, before)
+    except ExperimentError as error:
+        raise ExperimentError(f"The job was sent, so do not print it again before you looked: {said.strip()}. Only its "
+                              f"status is missing: {error}") from None
 
 
 @print_app.command("list", epilog="Example: co print list")

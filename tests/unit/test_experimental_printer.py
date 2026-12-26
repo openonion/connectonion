@@ -105,6 +105,28 @@ def test_a_printer_that_is_off_is_told_after_printing_although_lp_succeeded(cups
     assert "co print cancel Office-7" in answer["note"]
 
 
+def test_a_job_that_already_waits_is_named_so_a_retry_does_not_print_twice_unnoticed(cups):
+    cups.says["lpstat -l -o"] = JOBS
+    assert run("print", cups.file)["target"]["already_waiting"] == ["Office-7", "Office-8"]
+    cups.says["lp -d"] = "request id is Office-8 (1 file(s))\n"
+    assert "if that is the same file, cancel one" in run("print", cups.file, "--yes")["note"]
+    assert "already_waiting" not in run("print", cups.file, "--printer", "Spare")["target"]
+
+
+def test_a_status_that_cannot_be_read_after_printing_says_that_the_job_was_sent(cups, monkeypatch):
+    real, looks = printer._jobs, []
+
+    def jobs():
+        looks.append(1)
+        if len(looks) > 1:
+            raise api.ExperimentError("lpstat: Bad file descriptor")
+        return real()
+
+    monkeypatch.setattr(printer, "_jobs", jobs)
+    said = failure("print", cups.file, "--yes")
+    assert "was sent, so do not print it again" in said and "Office-7" in said
+
+
 def test_a_paused_printer_is_named_with_the_command_that_starts_it(cups):
     cups.says.update({"lpstat -l -o": JOBS, "lpoptions -p Office": OFFICE.replace("printer-state=3", "printer-state=5")})
     assert "cupsenable Office" in run("print", cups.file, "--yes")["note"]
@@ -205,6 +227,18 @@ def test_the_page_on_the_glass_is_saved_and_the_job_is_closed_at_the_address_we_
     [settings] = [content.decode() for method, _, content in device.calls if method == "POST"]
     assert "<pwg:Height>3508</pwg:Height>" in settings and "Grayscale8" in settings and ">Platen<" in settings
     assert device.calls[-1][:2] == ("DELETE", "http://192.0.2.7:8090/eSCL/ScanJobs/1")
+
+
+def test_a_scanner_that_hangs_up_when_the_job_is_closed_does_not_cost_the_page(device, monkeypatch):
+    device.pages, answer = [pdf(1)], httpx.request
+
+    def hang_up(method, url, **more):
+        if method == "DELETE":
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return answer(method, url, **more)
+
+    monkeypatch.setattr(httpx, "request", hang_up)
+    assert run("scan", device.file, *AT)["pages"] == 1
 
 
 def test_a_stack_becomes_one_pdf_also_when_the_scanner_sends_a_pdf_for_each_page(device):
@@ -346,5 +380,6 @@ def test_two_scanners_are_named_instead_of_picking_one_and_none_says_what_to_try
 
 def test_a_broken_packet_from_something_else_is_passed_over(network):
     forever = struct.pack("!6H", 0, 0, 0, 1, 0, 0) + b"\xc0\x0c"  # a name that points at itself
-    network.answers[0] = [b"", b"\x00" * 7, forever, reply(*announce("First", "eSCL"))]
+    long = struct.pack("!6H", 0, 0, 0, 1, 0, 0) + record(name(*SERVICE), 12, bytes([190]) + b"\xff" * 190 + b"\0")
+    network.answers[0] = [b"", b"\x00" * 7, forever, long, reply(*announce("First", "eSCL"))]
     assert [one["scanner"] for one in run("scan", "list")["scanners"]] == ["First"]
