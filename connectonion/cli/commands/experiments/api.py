@@ -11,6 +11,7 @@ import typer
 
 
 ISSUES = "https://github.com/openonion/connectonion/issues"
+CONTACT = "aaron@openonion.ai"
 
 
 class ExperimentError(ValueError):
@@ -154,6 +155,9 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
     if not response.is_success:
         status = response.status_code
         hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
+        wait = response.headers.get("retry-after")
+        if status == 429 and wait:
+            hint = f"The provider is rate limiting this account. It says when to try again (seconds, or a date): {wait}."
         reason = provider_reason(response, _secrets(url, token, params, headers, auth, form))
         said = f" The provider said: {reason}" if reason else ""
         retry = "" if method == "GET" else " Inspect provider state before retrying a write."
@@ -165,7 +169,10 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
         return response
     if raw:
         return response.text
-    return response.json() if response.content else {"status": response.status_code}
+    if response.content:
+        return response.json()
+    created = response.headers.get("x-restli-id")  # LinkedIn answers 201 with no body, only this
+    return {"status": response.status_code, **({"id": created} if created else {})}
 
 
 def _token_cache():
@@ -342,7 +349,7 @@ def group(name: str, description: str, setup: str, example: str,
     return typer.Typer(
         cls=_OneSuggestion,
         no_args_is_help=True,
-        help=f"Experimental: {description} Not yet tested against a real account; report problems at {ISSUES}. "
+        help=f"Experimental: {description} Problems? Write to {CONTACT} or open {ISSUES}. "
         f"{writes} Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
         short_help=f"Experimental: {description}",
         epilog=f"Example: co {name} {example}",
