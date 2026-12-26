@@ -645,12 +645,12 @@ def test_skill_entry_points_delegate_and_return_a_next_command(tmp_path, monkeyp
         return {"changed": ["decisions/keep-receipts.md"], "usage": None, "report": "done"}
 
     monkeypatch.setattr("connectonion.rem.runner.run_stage", run)
-    idle = invoke(tmp_path, "--json", stage)
+    idle = invoke(tmp_path, "--json", "catchup", "--only", stage)
     assert idle.exit_code == 0 and json.loads(idle.output)["data"]["rounds"] == [] and calls == []
     prepare(tmp_path)
     Notebook(tmp_path).write("sessions/backlog.md", "# Backlog\n\n## Decisions\n- “Keep receipts.” [1]\n\n"
                                                     "## Sources\n- [1] codex:fixture:7\n")
-    result = invoke(tmp_path, "--json", stage)
+    result = invoke(tmp_path, "--json", "catchup", "--only", stage)
     assert result.exit_code == 0, result.output
     output = json.loads(result.output)
     assert output["ok"] and output["next"].startswith("co rem")
