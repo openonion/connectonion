@@ -1,6 +1,6 @@
 # REM topics and graph snapshot
 
-`co rem scan topics` reads existing notebook pages and `.state/extracts/` without
+`co rem map topics --scan` reads existing notebook pages and `.state/extracts/` without
 a model or writes. `build_map` calls `topic_map.map_topics` under the maintenance
 lock and files qualifying candidates in `knowledge/`. `co rem investigate topics`
 uses the normal investigation queue, with `rem-page-topic` and aliases as handles.

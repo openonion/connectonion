@@ -909,14 +909,14 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | Command | Behavior |
 |---|---|
 | `co rem init` | Discover sources and map pages, then use the configured model to investigate your page, all eligible people, queued projects, pending mapped organizations and installed skills, recent first. `--no-investigate` explicitly stops after the map. |
-| `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
-| `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
-| `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
+| `co rem map people --scan --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
+| `co rem map orgs --scan --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
+| `co rem map projects --scan --days 150` | Enumerate session working directories and local Git repository identities; no model. |
 | `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
-| `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
-| `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
-| `co rem stub project "Aurora" --path /path/to/repo` | Create a project skeleton. |
+| `co rem investigate person "Alice" --email alice@example.org --handle 艾丽丝` | Make the person's page if the map did not find them, then fill it. The old `co rem stub person …` makes the page only. |
+| `co rem investigate org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | The same for an organisation; `People here` holds links, not copies. |
+| `co rem investigate project "Aurora" --path /path/to/repo` | The same for a project. |
 | `co rem search --in people --aliases` | Existing identity roster: page, title, aliases, addresses, relationship summary. |
 | `co rem search --in people --review` | Pages held for review: titled by an address the owner never wrote to, or only ever wrote to. |
 | `co rem investigate person "Alice Ng"` | Name the kind, then the page (title or alias, case and spaces ignored; two matches are refused with both names). Read the existing page, gather sources, digest oversized material, fill that same page through the Skill. `org`, `project`, `skill`, `decision` work the same way. |
@@ -1680,7 +1680,7 @@ its own page; none is the generic list.
 - **An empty place** says what it will hold and names the command that fills it:
   `co rem catchup --only abstract` for Decisions and Principles, `co rem investigate` for
   People and Projects, `co rem sync` for Opportunities, Works and Devices,
-  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  `co rem map skills` for Skills. Knowledge keeps its own sentence (it is filed
   on the night run) and Organisations its own until its list calls the same
   component. You run the command in a terminal; the reader has no run button
   yet (#3086).
@@ -1713,7 +1713,7 @@ head). A level shows "last time about N points" only when that page has a
 measured run of it; there is no estimator, so nothing is guessed. Your own page
 has no button (it is `investigate me`). In a file snapshot the button is off,
 with the snapshot line pointing at the live reader. A name in a mail card with no
-page has no "create and investigate" yet: `co rem stub` can make the page.
+page has no "create and investigate" yet: `co rem investigate KIND NAME` with `--email`, `--domain` or `--path` can.
 
 **Models in Settings (#3496 PR 2).** Settings → Advanced carries the model
 mapping, which used to be reachable only through `co rem config set`: a runner

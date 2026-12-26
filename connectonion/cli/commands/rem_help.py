@@ -22,6 +22,10 @@ SOURCE = Path(__file__).with_name("rem_help.md")
 NIGHT_STAGES = ("collect", "abstract", "translate", "tag")
 
 
+# Old first words whose arguments stay as they were.
+RENAMED = {"reflections": ["reflect"], "map-skills": ["map", "skills"], "backfill": ["map"], "stub": ["investigate"]}
+
+
 def spelled(arguments: list) -> list:
     """A command's words as they are spelled today: `tag` is `catchup --only tag`, `list people` is `search --in people`."""
     if not arguments:
@@ -31,7 +35,9 @@ def spelled(arguments: list) -> list:
         return ["catchup", "--only", word, *rest]
     if word == "list":
         return ["search", *([] if not rest or rest[0].startswith("--") else ["--in"]), *rest]
-    return ["reflect", *rest] if word == "reflections" else list(arguments)
+    if word == "scan":
+        return ["map", *(rest or ["people"]), "--scan"]
+    return [*RENAMED[word], *rest] if word in RENAMED else list(arguments)
 
 
 def only_stage(arguments: list) -> tuple[str, list]:

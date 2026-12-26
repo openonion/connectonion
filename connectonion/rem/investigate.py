@@ -2446,7 +2446,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         raise RemError(f"Unknown investigation mode {mode!r}; expected rewrite or none")
     notebook = Notebook(root)
     if not notebook.exists(record):
-        raise RemError(f"{record} does not exist; create it with `co rem stub` first")
+        raise RemError(f"{record} does not exist; name its kind and how to recognise it, as in: co rem investigate person \"NAME\" --email ADDRESS")
     if runner is None and not prepare_only:
         # Seconds now, not after the gather: the model's co ai once could not
         # find this Skill, and said so only after minutes of fetching mail.
