@@ -204,6 +204,7 @@ def test_bad_input_is_refused_before_a_book_is_written(desk):
     assert "not UTF-8" in failure("make", desk("b.md", "中文".encode("gbk")), *options)
     assert "not valid YAML" in failure("make", desk("c.md", "---\ntitle: a: b\n---\ntext"), *options)
     assert "no text" in failure("make", desk("d.html", "<div id=app></div><script>run()</script>"), *options)
+    assert "inside each other" in failure("make", desk("e.html", "<div>" * 3000 + "text" + "</div>" * 3000), *options)
     assert "language" in failure("make", good, *options, "--language", "zh CN")
     assert ".epub" in failure("make", good, "--title", "t", "--out", "week.pdf")
     assert not zipfile.is_zipfile("week.epub")

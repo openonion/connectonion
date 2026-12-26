@@ -41,8 +41,12 @@ def make(
         raise ExperimentError(f"{out} exists already. Next: choose another --out, or add --force to replace it")
     if language and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", language):
         raise ExperimentError(f"--language {language} is no language code. Next: use one such as en, zh or pt-BR")
-    pictures = {}
-    read = [read_article(path.expanduser(), pictures) for path in articles]
+    pictures, read = {}, []
+    for path in articles:
+        try:
+            read.append(read_article(path.expanduser(), pictures))
+        except RecursionError:
+            raise ExperimentError(f"{path} has too many tags inside each other to read. Next: save its text as .md") from None
     for article in read if language else []:
         article["lang"] = language
     write_book(out, title, read[0]["lang"], read, pictures)
