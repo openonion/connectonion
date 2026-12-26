@@ -17,6 +17,7 @@ from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .museum import museum_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
@@ -83,6 +84,7 @@ APPS = {
     "ros": ros_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
+    "museum": museum_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
     "muse": muse_app,
