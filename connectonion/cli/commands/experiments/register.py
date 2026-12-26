@@ -32,6 +32,7 @@ from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
+from .zoom import zoom_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -40,6 +41,7 @@ APPS = {
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
+    "zoom": zoom_app,
     "maps": maps_app,
     "amap": amap_app,
     "baidumap": baidumap_app,
