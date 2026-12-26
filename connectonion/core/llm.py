@@ -200,6 +200,7 @@ from .exceptions import (
     LLMConnectionError,
     LLMProviderError,
     LLMRateLimitError,
+    ModelRetiredError,
     PaidModelRequiredError,
     ProviderServiceError,
     TruncatedResponseError,
@@ -212,6 +213,13 @@ def _is_paid_account_required(error) -> bool:
     body = getattr(error, 'body', {}) or {}
     detail = body.get('detail', {}) if isinstance(body, dict) else {}
     return isinstance(detail, dict) and detail.get('error') == 'paid_account_required'
+
+
+def _is_model_retired(error) -> bool:
+    """Whether a 410 is the backend saying this model is retired for everyone."""
+    body = getattr(error, 'body', {}) or {}
+    detail = body.get('detail', {}) if isinstance(body, dict) else {}
+    return isinstance(detail, dict) and detail.get('error') == 'model_retired'
 
 
 # Explicit network bounds for every provider client (#1116).
@@ -1679,6 +1687,8 @@ class OpenOnionLLM(LLM):
                 # 403 can mean other things, and guessing from the status alone
                 # would tell a suspended account to go buy credits.
                 raise PaidModelRequiredError(e) from e
+            elif e.status_code == 410 and _is_model_retired(e):
+                raise ModelRetiredError(e, model=f"co/{self.model}") from e
             elif e.status_code == 401:
                 # Either the caller's OpenOnion key or oo-api's own upstream
                 # credential was rejected; LLMAuthenticationError reads the body
