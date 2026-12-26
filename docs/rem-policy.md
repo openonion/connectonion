@@ -188,7 +188,8 @@ After the night has rewritten the pages of whoever had activity that day, its `p
 ## What your answers teach it
 
 An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. The agent's
-record (`co approvals`) keeps what he answered. When there is a new answer, the night's `answers` stage
+record (`co approvals`) keeps what he answered. What he answers on the To Do page or in a Bot's chat is kept in the
+task's own history, and counts the same (#4165). When there is a new answer, the night's `answers` stage
 (`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
 level-2 turn:
 
