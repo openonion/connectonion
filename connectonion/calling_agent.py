@@ -1,17 +1,32 @@
 """
 Purpose: Which coding agent is running this code, and whether it can answer a question here
 LLM-Note:
-  Dependencies: imports from [os; lazily codex_cli, useful_tools/claude_code, cli/codex_setup] | imported by [llm_do.py, handoff/opener.py] | tested by [tests/unit/test_llm_do_uses_the_agent_running_it.py, tests/unit/test_handoff.py]
-  State/Effects: calling_agent() reads two environment variables | signed_in_here() asks the tool for its sign-in status; no model runs
+  Dependencies: imports from [contextlib, os; lazily psutil, codex_cli, useful_tools/claude_code, cli/codex_setup] | imported by [llm_do.py, handoff/opener.py] | tested by [tests/unit/test_llm_do_uses_the_agent_running_it.py, tests/unit/test_handoff.py]
+  State/Effects: calling_agent() reads two environment variables, and the parent processes when both are set | signed_in_here() asks the tool for its sign-in status; no model runs
 """
+import contextlib
 import os
 
 
 def calling_agent() -> str | None:
     """"codex" or "claude-code", from the variable each sets in the shells it opens; None for any other."""
-    if os.environ.get("CODEX_THREAD_ID"):
-        return "codex"
-    return "claude-code" if os.environ.get("CLAUDE_CODE_SESSION_ID") else None
+    codex, claude = os.environ.get("CODEX_THREAD_ID"), os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if codex and claude:
+        return _nearest_agent()
+    return "codex" if codex else "claude-code" if claude else None
+
+
+def _nearest_agent() -> str:
+    """The closer parent of the two: a Claude Code opened from Codex, or the reverse, inherits both variables."""
+    import psutil
+    with contextlib.suppress(psutil.Error, OSError):  # a sandbox may hide other processes
+        for parent in psutil.Process().parents():
+            # Claude Code's own process can be called by its version number, so it names its pid.
+            if str(parent.pid) == os.environ.get("CLAUDE_PID") or "claude" in parent.name().lower():
+                return "claude-code"
+            if "codex" in parent.name().lower():
+                return "codex"
+    return "codex"
 
 
 def signed_in_here(agent: str) -> bool:

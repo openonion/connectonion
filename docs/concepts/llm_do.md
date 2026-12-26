@@ -301,7 +301,8 @@ Which model answers when you name none:
 | Anywhere else: your terminal, a server, CI | `co/gemini-3.6-flash` |
 
 An agent whose command (`codex`, `claude`) is not installed or not signed in
-counts as "anywhere else". When both started the shell, Codex answers.
+counts as "anywhere else". When one of them was opened from the other, the
+closer one answers.
 
 The question goes through `codex exec` or `claude -p`, one new process each
 time, so it takes seconds longer than an API call. A loop over many inputs is

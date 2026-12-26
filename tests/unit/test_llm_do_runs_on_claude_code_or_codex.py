@@ -93,6 +93,17 @@ def test_claude_code_returns_the_asked_shape_and_its_usage(tool):
     assert llm.last_structured_usage.cost == 0.01
 
 
+def test_a_verbose_claude_code_prints_a_list_and_still_answers(tool):
+    """`"verbose": true` in ~/.claude/settings.json: every real answer on the owner's Mac failed on this."""
+    events = [{"type": "system", "subtype": "init"}, {"type": "assistant", "message": {}}]
+    tool("claude", json.dumps([*events, json.loads(claude_reply(result="four"))]))
+    assert llm_do("What is 2+2?", model="claude-code") == "four"
+
+    tool("claude", json.dumps(events), err="stopped early")
+    with pytest.raises(LocalAgentError, match="stopped early"):
+        llm_do("What is 2+2?", model="claude-code")
+
+
 def test_codex_answers_text_and_the_asked_shape(tool):
     given = tool("codex", last="four\n")
     assert llm_do("What is 2+2?", system_prompt="Be brief.", model="codex") == "four"

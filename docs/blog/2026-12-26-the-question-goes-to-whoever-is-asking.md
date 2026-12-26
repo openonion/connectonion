@@ -31,6 +31,15 @@ It is slower. Each question starts a new process, so a script with a hundred
 small questions should still name an API model.
 
 We ran the real `codex` 0.180.0 and `claude` 2.1.358 against a stand-in for
-their model servers, with no account signed in to either company. Both returned
-plain text and a filled-in Pydantic model. A real answer on a real plan is the
-part still to be tried.
+their model servers first, and both passed. Then a Mac with both signed in ran
+seven short questions. Codex answered its three. Claude Code failed all four.
+
+That Mac has `"verbose": true` in its Claude settings, and with it
+`--output-format json` prints a list of every event instead of one result.
+`co handoff` had met the same list in October and put it down to a new version.
+The two now read it with the same few lines.
+
+The Mac found a second thing. Its Claude Code had been opened from Codex, so
+the shell carried both session variables and the question went to the wrong
+one. When both are set, `llm_do` now looks up the parent processes and asks the
+closer one.

@@ -104,7 +104,7 @@ class ClaudeCodeLLM(LocalAgentLLM):
 
     def _ask(self, system, question, schema):
         from ..environment import subprocess_environment
-        from ..useful_tools.claude_code import _base_command
+        from ..useful_tools.claude_code import _base_command, printed_result
         claude = _base_command()
         if not claude:
             raise self._missing()
@@ -123,7 +123,7 @@ class ClaudeCodeLLM(LocalAgentLLM):
         with tempfile.TemporaryDirectory(prefix="co-ask-") as empty:
             done = self._run(command, question, empty, environment)
         try:
-            reply = json.loads(done.stdout)
+            reply = printed_result(done.stdout)
         except ValueError:
             raise self._failed(done.stderr or done.stdout) from None
         # A signed-out run still says subtype "success"; is_error is the field to trust.

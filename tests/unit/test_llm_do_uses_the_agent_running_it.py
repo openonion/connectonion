@@ -182,9 +182,28 @@ def test_co_eval_is_judged_by_the_same_model_whoever_runs_it(run_by, monkeypatch
     assert asked["model"] == DEFAULT_MODEL
 
 
-def test_handoff_and_llm_do_see_the_same_agent(run_by):
+@pytest.mark.parametrize("parents, nearest", [
+    (["zsh", "claude", "zsh", "codex", "launchd"], "claude-code"),
+    (["zsh", "2.1.358", "zsh", "codex"], "claude-code"),  # how a native Claude Code can appear; CLAUDE_PID says which
+    (["bash", "codex", "node", "zsh", "claude"], "codex"),
+    (["zsh", "launchd"], "codex"),
+])
+def test_one_opened_from_the_other_is_told_apart_by_the_closer_process(run_by, monkeypatch, parents, nearest):
+    """On a real Mac, a Claude Code started from Codex carried both variables and was taken for Codex."""
+    import psutil
+    from types import SimpleNamespace
+    run_by("codex")
+    run_by("claude")
+    chain = [SimpleNamespace(pid=100 + n, name=lambda name=name: name) for n, name in enumerate(parents)]
+    monkeypatch.setenv("CLAUDE_PID", next((str(p.pid) for p in chain if p.name() in ("claude", "2.1.358")), "1"))
+    monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(parents=lambda: chain))
+    assert calling_agent() == nearest
+
+
+def test_handoff_and_llm_do_see_the_same_agent(run_by, monkeypatch):
     assert (calling_agent(), opener.inside()) == (None, None)
     run_by("claude")
     assert (calling_agent(), opener.inside()) == ("claude-code", "claude")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     run_by("codex")
     assert (calling_agent(), opener.inside()) == ("codex", "codex")
