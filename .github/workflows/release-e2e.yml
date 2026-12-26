@@ -121,10 +121,11 @@ jobs:
       - name: Install dependencies
         run: uv pip install --system -e ".[dev]"
 
-      - name: Run this shard's files
+      # A process per file: two files that each hold a browser open cannot share one.
+      - name: Run this shard's files, four at a time
         env:
           CO_REM_BROWSER_TEST: "1"
         run: |
-          files=$(grep -rlE 'CO_REM_BROWSER_TEST|mark\.slow' tests --include='test_*.py' \
-            | grep -vE 'e2e/release/|test_the_wheel_works|test_cli_help_contract' | sort | awk 'NR % 8 == ${{ matrix.shard }} % 8')
-          pytest $files -m "not real_api and not network" -n logical --dist worksteal --tb=line
+          grep -rlE 'CO_REM_BROWSER_TEST|mark\.slow' tests --include='test_*.py' \
+            | grep -vE 'e2e/release/|test_the_wheel_works|test_cli_help_contract' | sort | awk 'NR % 8 == ${{ matrix.shard }} % 8' \
+            | xargs -P 4 -n 1 pytest -m "not real_api and not network" -q --tb=line --durations=0

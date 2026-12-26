@@ -4,9 +4,11 @@ Every command is the real `co` in its own process, in a home directory of its ow
 the checkout. RELEASE_CO names the co to test; without it, the one on PATH is used.
 """
 
+import getpass
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,9 @@ class Computer:
         self.env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
                         HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, NO_PROXY="127.0.0.1,localhost", COLUMNS="200", NO_COLOR="1",
                         CONNECTONION_BACKEND_URL=DEAD, **env)
+        if sys.platform == "darwin":   # Chrome keeps a key in the login Keychain; without one, a dialog waits for a person
+            (home / "Library").mkdir()
+            (home / "Library" / "Keychains").symlink_to(f"/Users/{getpass.getuser()}/Library/Keychains")
 
     def start(self, *args, **options) -> subprocess.Popen:
         options = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL, **options}
