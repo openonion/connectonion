@@ -398,6 +398,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+almanac = [
+    { name = "opentideconstants" },
+]
 asr = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -405,6 +408,7 @@ asr = [
 ]
 dev = [
     { name = "mujoco" },
+    { name = "netaddr" },
     { name = "openpyxl" },
     { name = "psutil" },
     { name = "pytest" },
@@ -413,6 +417,9 @@ dev = [
     { name = "pytest-mock" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+]
+lan = [
+    { name = "netaddr" },
 ]
 mujoco = [
     { name = "mujoco" },
@@ -457,6 +464,8 @@ requires-dist = [
     { name = "mujoco", marker = "extra == 'dev'", specifier = ">=3.3,<5" },
     { name = "mujoco", marker = "extra == 'mujoco'", specifier = ">=3.3,<5" },
     { name = "neonize", marker = "extra == 'whatsapp'", specifier = "==0.10.0" },
+    { name = "netaddr", marker = "extra == 'dev'", specifier = ">=1.3,<2" },
+    { name = "netaddr", marker = "extra == 'lan'", specifier = ">=1.3,<2" },
     { name = "numpy", marker = "extra == 'asr'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'mujoco'", specifier = ">=1.26" },
     { name = "onionwright", marker = "sys_platform == 'darwin' and extra == 'wtf'", specifier = ">=0.0.19" },
@@ -465,6 +474,7 @@ requires-dist = [
     { name = "openpyxl", marker = "extra == 'dev'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'rem'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'wiki'", specifier = ">=3.1.0" },
+    { name = "opentideconstants", marker = "extra == 'almanac'", specifier = ">=0.1.3" },
     { name = "packaging", specifier = ">=23.0" },
     { name = "paramiko", marker = "extra == 'synology'", specifier = ">=5.1.0" },
     { name = "patchright", specifier = "==1.61.2" },
@@ -504,7 +514,7 @@ requires-dist = [
     { name = "websockets", specifier = ">=14.0" },
     { name = "zstandard", specifier = ">=0.23.0" },
 ]
-provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "wiki", "dev"]
+provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "lan", "almanac", "wiki", "dev"]
 
 [[package]]
 name = "coverage"
@@ -1424,6 +1434,15 @@ wheels = [
 ]
 
 [[package]]
+name = "netaddr"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/90/188b2a69654f27b221fba92fda7217778208532c962509e959a9cee5229d/netaddr-1.3.0.tar.gz", hash = "sha256:5c3c3d9895b551b763779ba7db7a03487dc1f8e3b385af819af341ae9ef6e48a", size = 2260504, upload_time = "2024-05-28T21:30:37.743Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/cc/f4fe2c7ce68b92cbf5b2d379ca366e1edae38cccaad00f69f529b460c3ef/netaddr-1.3.0-py3-none-any.whl", hash = "sha256:c2c6a8ebe5554ce33b7d5b3a306b71bbb373e000bbbf2350dd5213cc56e3dbbe", size = 2262023, upload_time = "2024-05-28T21:30:34.191Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1638,6 +1657,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3d/f9/88d94a75de065ea32619465d2f77b29a0469500e99012523b91cc4141cd1/openpyxl-3.1.5.tar.gz", hash = "sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050", size = 186464, upload_time = "2024-06-28T14:03:44.161Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl", hash = "sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2", size = 250910, upload_time = "2024-06-28T14:03:41.161Z" },
+]
+
+[[package]]
+name = "opentideconstants"
+version = "0.1.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/9b/ced67a76f9376801e6d0adec48a1e11e92342fa4d95c43403f3b8380be0f/opentideconstants-0.1.3.tar.gz", hash = "sha256:04c2b3c74958a87031e7b7846490ad9201c7d6301141db7b2b9d1d00140028d4", size = 214690, upload_time = "2026-12-23T21:15:48.86Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/35/2a85e178efde83fde7a4022af2fde3da7555f983c3b143c9820f145e0cab/opentideconstants-0.1.3-py3-none-any.whl", hash = "sha256:15d63fdba418fc13aba7841209791f7e85698dd585137b4c42e0bd4abbb71ab3", size = 156317, upload_time = "2026-12-23T21:15:47.707Z" },
 ]
 
 [[package]]
