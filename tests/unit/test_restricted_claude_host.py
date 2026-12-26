@@ -77,7 +77,7 @@ def test_no_block_keeps_todays_claude_code_host(tmp_path, monkeypatch):
 @pytest.mark.parametrize('text, message', [
     ('model: codex/gpt-5.5\nrestricted: {}\n', 'claude-code/<model>'),
     ('model: claude-code\nrestricted: {}\n', 'claude-code/<model>'),
-    ('model: co/gemini-4-hydrogen\nrestricted: {}\n', 'claude-code/<model>'),
+    ('model: co/gemini-3.6-flash\nrestricted: {}\n', 'claude-code/<model>'),
     ('model: claude-code/haiku\nrestricted: {allowed_tools: Bash}\n', 'allowed_tools'),
     ('model: claude-code/haiku\nrestricted: {tools: [Bash]}\n', 'tools'),
 ])
@@ -136,8 +136,8 @@ class _Sample:
 
 
 @pytest.mark.parametrize('configured, reported', [
-    ('claude-code/claude-sonnet-5-5', 'co/gemini-4-hydrogen'),
-    ('codex/gpt-5.5', 'co/gemini-4-hydrogen'),
+    ('claude-code/claude-sonnet-5-5', 'co/gemini-3.6-flash'),
+    ('codex/gpt-5.5', 'co/gemini-3.6-flash'),
     ('claude-code', 'gpt-4o'),
 ])
 def test_an_agent_py_on_another_model_under_a_native_host_yaml_refuses_to_start(configured, reported):
@@ -151,8 +151,8 @@ def test_an_agent_py_on_another_model_under_a_native_host_yaml_refuses_to_start(
     ('claude-code/claude-sonnet-5-5', 'claude-code/claude-sonnet-5-5'),
     ('claude-code', 'claude-code (native account default)'),
     ('codex/gpt-5.5', 'codex/gpt-5.5'),
-    ('co/gemini-4-hydrogen', 'co/gemini-4-hydrogen'),
-    (None, 'co/gemini-4-hydrogen'),
+    ('co/gemini-3.6-flash', 'co/gemini-3.6-flash'),
+    (None, 'co/gemini-3.6-flash'),
 ])
 def test_an_agent_that_reports_the_configured_provider_starts(configured, reported):
     from connectonion.network.host.server import _refuse_silent_outer_model
@@ -170,20 +170,20 @@ def test_host_refuses_an_agent_py_on_co_when_host_yaml_names_claude_code(tmp_pat
     monkeypatch.setattr('connectonion.cli.commands.agent_index.refresh', lambda: [])
     served = []
     monkeypatch.setattr(server.uvicorn, 'run', lambda app, **options: served.append(app))
-    agent = Agent('quotes', model='co/gemini-4-hydrogen', api_key='fixture-key', log=False)
-    with pytest.raises(SystemExit, match='co/gemini-4-hydrogen before claude-code'):
+    agent = Agent('quotes', model='co/gemini-3.6-flash', api_key='fixture-key', log=False)
+    with pytest.raises(SystemExit, match='co/gemini-3.6-flash before claude-code'):
         server.host(agent, port=18767, co_dir=co_dir, relay_url=None, listen=[], trust='strict')
     assert served == []
 
 
 def test_info_names_a_managed_model_with_its_co_prefix(monkeypatch):
-    """/info said gemini-4-hydrogen for co/gemini-4-hydrogen; host.yaml and /info write provider/model."""
+    """/info said gemini-3.6-flash for co/gemini-3.6-flash; host.yaml and /info write provider/model."""
     from connectonion.core.agent import Agent
     from connectonion.network.host import server
-    agent = Agent('quotes', model='co/gemini-4-hydrogen', api_key='fixture-key', log=False)
+    agent = Agent('quotes', model='co/gemini-3.6-flash', api_key='fixture-key', log=False)
     monkeypatch.setattr(type(agent.llm), 'get_balance', lambda self: None)
     metadata, _ = server._extract_agent_metadata(lambda: agent)
-    assert metadata['model'] == 'co/gemini-4-hydrogen'
+    assert metadata['model'] == 'co/gemini-3.6-flash'
 
 
 # ---- The PreToolUse guard: `--allowedTools` alone let `cat .env` run ----

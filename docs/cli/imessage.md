@@ -1,18 +1,22 @@
 # iMessage CLI (`co imessage`)
 
-> **Experimental, macOS only.** `co imessage` was tested against a fake
-> Messages database and a fake `osascript`, never a real Apple ID. It is in the
-> preview so people with a Mac can try listen and reply on their own account.
-> Tell us what breaks: https://github.com/openonion/connectonion/issues
-> (issue #1919 is where this started).
+> **Experimental, macOS only.** Problems? Write to aaron@openonion.ai or open
+> https://github.com/openonion/connectonion/issues (issue #1919 is where this
+> started).
 
 Apple has no iMessage API. But every Mac signed in to Messages keeps the whole
 history in a local SQLite database, `~/Library/Messages/chat.db`, and can send
 through the Messages app. `co imessage` uses exactly those two things: it reads
 the database (read-only) and sends with Messages' own AppleScript. The same
-verbs as [`co whatsapp`](whatsapp.md) and [`co telegram`](telegram.md).
+verbs as [`co whatsapp`](whatsapp.md) and [`co telegram`](telegram.md), and
+three that read the history already on the Mac, as [`co wechat`](../wechat-read.md)
+does for WeChat.
 
 ```bash
+co imessage recent                      # your chats on this Mac, newest first
+co imessage read +61412345678           # one chat's newest messages, oldest first
+co imessage search "invoice"            # every chat, newest match first
+
 co imessage check                       # macOS, database readable, Messages signed in
 co imessage listen                      # poll chat.db; every new message → ~/.co/inbox/imessage/
 co imessage receive                     # block for the next message, take it, print one JSON line
@@ -54,6 +58,38 @@ Messages app, because asking Messages whether it is signed in starts it.
 |---|---|
 | `CO_IMESSAGE_DB` | another database path (default `~/Library/Messages/chat.db`) |
 | `CO_IMESSAGE_EVERY` | seconds between polls (default 2, at least 0.5) |
+
+## Read and search the history
+
+`recent`, `read` and `search` read `chat.db` itself. They need Full Disk Access
+(step 2 above) and nothing else: no listener, no Automation permission. They
+only read. Nothing is sent, messages stay unread in Messages, and the inbox
+queue does not change.
+
+```bash
+co imessage recent -n 50                          # chat id, direct or group, time, name, last message
+co imessage read "Climbing" -n 100                # a group by its name
+co imessage read 0412345678 --since 7d            # a phone, with or without its country code
+co imessage search 合同 --chat sam@example.com     # one chat only
+co imessage search "invoice" --json               # one JSON object per line
+```
+
+- **One person is one chat.** Messages keeps separate rows for iMessage and SMS
+  with the same number; `read` shows them together, in order.
+- **Naming a chat:** a phone number, an email, a group's name (or part of it),
+  or a chat id from `recent`. When several chats fit, `read` lists them and
+  exits 1. Names saved in Contacts are not read yet, so `read Mum` finds
+  nothing: use the number.
+- **`search`** looks at message text and file names. Upper and lower case match.
+- **What it cannot see.** Only messages on this Mac are read. With Messages in
+  iCloud on, older ones may not have been downloaded. When some text could not
+  be decoded, `search` says how many messages that was.
+- Times are the Mac's local time; `--json` gives UTC.
+
+Exit codes: 0, also when nothing matches; 1 when no chat, or more than one,
+fits the name; 3 when macOS, Messages or Full Disk Access is missing.
+
+`chats` and `log` are different: they show what `co imessage listen` received.
 
 ## What lands
 
@@ -114,11 +150,4 @@ unsend, Tapbacks, and pictures or files (`--image`, `--file`). `edit`, `delete`
 and `react` exist so the verbs match every provider; they exit 1 and send
 nothing. A phone number that is not on iMessage is not sent as SMS.
 
-## Not tested yet
-
-Everything here ran against a temporary SQLite file shaped like chat.db and a
-fake `osascript` on Linux. Not checked on a real Mac: the AppleScript itself
-(`participant` needs macOS 11 or later), the Full Disk Access and Automation
-prompts, reading a live database that Messages is writing, and how fast the
-sent row appears. Report what you find:
-https://github.com/openonion/connectonion/issues
+Sending needs macOS 11 or later.
