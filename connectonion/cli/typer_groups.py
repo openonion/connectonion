@@ -252,8 +252,9 @@ class NegativeIds(typer.core.TyperCommand):
         return rest
 
 
-# -100123, -100123.55: a Telegram chat or message id, never an option.
-_NEGATIVE_NUMBER = re.compile(r"^-\d[\d.]*$")
+# -100123, -100123.55: a Telegram chat or message id, never an option. Nor is
+# -33.89,151.27, a place south of the equator.
+_NEGATIVE_NUMBER = re.compile(r"^-\d[\d.]*(\s*,\s*-?\d[\d.]*)?$")
 
 
 # Groups whose help is a reviewed page printed word for word, with its own

@@ -58,6 +58,21 @@ def _by_day(series: list, zone: ZoneInfo) -> dict:
 
 def forecast(place: dict, zone: str, unit: str, days: int) -> tuple[list[dict], str]:
     """Each day's condition word, high, low, millimetres and any chance of rain; and when it may be asked again."""
+    rows, _, expires = outlook(place, zone, unit, days, 0)
+    return rows, expires
+
+
+def _by_hour(series: list, zone: ZoneInfo, degrees) -> list[dict]:
+    return [{'time': datetime.fromisoformat(entry['time'].replace('Z', '+00:00')).astimezone(zone).isoformat(timespec='minutes'),
+             'condition': condition(entry['data']['next_1_hours']['summary']['symbol_code']),
+             'temperature': degrees(entry['data']['instant']['details']['air_temperature']),
+             'rain': None, 'rain_mm': round(entry['data']['next_1_hours']['details'].get('precipitation_amount', 0), 1),
+             'wind_kmh': round(entry['data']['instant']['details'].get('wind_speed', 0) * 3.6)}
+            for entry in series if 'next_1_hours' in entry['data']]
+
+
+def outlook(place: dict, zone: str, unit: str, days: int, hours: int) -> tuple[list[dict], list[dict], str]:
+    """The days, the hours from the present one on, and when it may be asked again."""
     answer = fetch.get_json(FORECAST, {'lat': place['latitude'], 'lon': place['longitude']})
     degrees = (lambda c: round(c * 9 / 5 + 32)) if unit == 'F' else round
     rows = [{'date': day.isoformat(), 'condition': max(seen['conditions'], key=SEVERITY.index),
@@ -66,4 +81,5 @@ def forecast(place: dict, zone: str, unit: str, days: int) -> tuple[list[dict], 
             for day, seen in sorted(_by_day(answer['properties']['timeseries'], ZoneInfo(zone or 'UTC')).items())
             if seen['conditions']]
     expires = answer.get('expires')
-    return rows[:days], parsedate_to_datetime(expires).isoformat() if expires else ''
+    by_hour = _by_hour(answer['properties']['timeseries'], ZoneInfo(zone or 'UTC'), degrees) if hours else []
+    return rows[:days], by_hour[:hours], parsedate_to_datetime(expires).isoformat() if expires else ''

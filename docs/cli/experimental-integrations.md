@@ -204,6 +204,32 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+### weather
+
+The weather now and for the next days, for any place. No key and no account.
+
+```bash
+co weather Sydney                        # now, today and tomorrow
+co weather Shanghai --days 7             # one line a day
+co weather 31.2,121.4 --hourly           # the next 24 hours, by coordinates
+co weather Sydney --provider open-meteo  # ask another provider, once
+co weather Sydney --json
+```
+
+| Provider | Terms | What differs |
+|---|---|---|
+| `met-norway` (default) | Free for any use, commercial too, with credit to MET Norway (CC BY 4.0) | Gives a chance of rain only in the Nordic countries, and millimetres everywhere. Its "today" is what is left of today |
+| `open-meteo` | The free service is for non-commercial use, under 10,000 calls a day | Gives a chance of rain everywhere |
+
+`co` states the terms, and whether your use fits them is your decision. To keep a choice: `co env set CO_WEATHER_PROVIDER open-meteo`. `co rem` has its own setting, `weather.provider`.
+
+- **Places:** a city of more than 15,000 people is found in a list on your computer, so its name is sent to nobody. Only coordinates go to the provider, cut to two decimals. A smaller place needs coordinates. When several cities share a name, you get the largest one, and the others are listed.
+- **Time** is the place's own. For coordinates it is that of the nearest listed city, which can be wrong close to a border.
+- **Asking again** soon gives the saved answer from `~/.co/weather-cache.json`, for as long as the provider asks, or ten minutes.
+- **Not for safety:** there are no storm warnings.
+
+[MET Norway terms](https://docs.api.met.no/doc/TermsOfService), [Open-Meteo terms](https://open-meteo.com/en/terms), city list from [GeoNames](https://www.geonames.org) (CC BY 4.0), #4306.
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
