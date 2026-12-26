@@ -8,6 +8,7 @@ from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
+from .cloud import cloud_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
@@ -76,6 +77,7 @@ APPS = {
     "reddit": reddit_app,
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
+    "cloud": cloud_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
