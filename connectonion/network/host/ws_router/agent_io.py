@@ -105,6 +105,9 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
         io.mark_agent_done()
+        if session_id and session_id.startswith("bot-") and route_handlers.get("rem_root"):
+            from ....rem.work_supervisor import after_turn
+            after_turn(route_handlers, session_id)
 
 
 async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holder=None, conn=None, storage=None, start=None):
