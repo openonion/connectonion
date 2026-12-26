@@ -871,6 +871,10 @@ class AnthropicLLM(LLM):
                                 "tool_use_id": item["tool_call_id"],
                                 "content": item["content"]
                             })
+                        elif item.get("type") == "text":
+                            anthropic_msg["content"].append({"type": "text", "text": item["text"]})
+                        elif item.get("type") == "image_url":
+                            anthropic_msg["content"].append(self._image_block(_image_url_of(item)))
                     anthropic_messages.append(anthropic_msg)
                 else:
                     # Regular text message
@@ -893,6 +897,15 @@ class AnthropicLLM(LLM):
 
         system = "\n\n".join(system_parts)
         return anthropic_messages, system or None
+
+    @staticmethod
+    def _image_block(url: str) -> Dict[str, Any]:
+        """An image_url part in Anthropic's shape: the bytes of a data URL, or a link it fetches."""
+        if not url.startswith("data:"):
+            return {"type": "image", "source": {"type": "url", "url": url}}
+        head, data = url.split(",", 1)
+        media_type = head.removeprefix("data:").split(";")[0].replace("image/jpg", "image/jpeg")
+        return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
 
     def _convert_tools(self, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Convert OpenAI-style tools to Anthropic format."""
