@@ -13,6 +13,7 @@ from typing import List, Optional
 
 import typer
 
+from ...typer_groups import _OneSuggestion
 from .api import ExperimentError, emit, group
 
 camera_app = group(
@@ -24,7 +25,7 @@ camera_app = group(
     "devices",
     writes="Changes settings, takes photos and records at once, without a preview. It never deletes from the card.",
 )
-record_app = typer.Typer(no_args_is_help=True, help="Starts and stops a video.", epilog="Example: co camera record start")
+record_app = typer.Typer(cls=_OneSuggestion, no_args_is_help=True, help="Starts and stops a video.", epilog="Example: co camera record start")
 camera_app.add_typer(record_app, name="record")
 
 NAMES = {"aperture": ("aperture", "f-number"), "shutter": ("shutterspeed", "shutterspeed2")}  # what brands call them
