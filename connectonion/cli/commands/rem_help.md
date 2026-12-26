@@ -28,7 +28,7 @@ Correct a page
 Keep it current
   start         Approve sources and turn on the daily schedule.
   stop          Turn the schedule off. Pages and approvals stay.
-  status        Show coverage, upkeep, and each stage's waiting count and last run.
+  status        What to look at first, then coverage, upkeep, and each stage's waiting count and last run.
   task          Run, inspect or stop work owed by the owner.
   bots          Your Bots: list them, see the role packs, create the default ones.
 Background machinery
@@ -773,11 +773,17 @@ Back:     co rem --help
 ## co rem status
 
 ```
-Show whether the schedule is on, when it runs next, what ran today, and what it cost.
-Read-only.
+What to look at first, then whether the schedule is on, when it runs next, what ran
+today, and what it cost. Start here. Read-only.
 
 Usage:    co rem status [--verbose] [--show-private]
 Example:  co rem status
+Look at first: at most five things, by fixed rules and without a model: what stops REM
+          from running, tasks that failed for good, then what is late, the oldest first.
+          Each has what to do about it and the command to start with. In --json they are
+          attention: [{"what", "do", "next"}], and next is the first one's command.
+          waiting_for_owner is only a number: those questions are already on the owner's
+          Today page, so do not ask them again.
 Output:   One line each: the state and next run; open threads waiting on you;
           today's runs, pages changed and tokens; Collect, Investigate, Deepen,
           Abstract, Translate and Tag, each with a waiting count and last-run date

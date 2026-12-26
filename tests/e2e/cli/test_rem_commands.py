@@ -943,7 +943,9 @@ def test_status_verbose_adds_the_internal_fields_and_json_keeps_its_keys(tmp_pat
                                  'schedule_runner', 'people_coverage', 'last_turn', 'models', 'tasks', 'tonight',
                                  'round', 'nights', 'paused',
                                  # The five stage rows (#3053), calendar freshness (#3057), the saved day plan (#3058).
-                                 'stages', 'calendar', 'day_plan'}
+                                 'stages', 'calendar', 'day_plan',
+                                 # What to look at first, and how much waits on the owner (#4165).
+                                 'attention', 'waiting_for_owner'}
     assert [row['name'] for row in data['data']['stages']] == ['Collect', 'Investigate', 'Deepen', 'Abstract', 'Translate', 'Tag']
     assert data['data']['calendar'] == {'last_read': None, 'events': 0, 'text': 'Calendars: never read'}
     assert set(data['data']['day_plan']) == {'saved_at', 'text'}
