@@ -102,6 +102,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/github.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/github.svg" width="80" height="80" alt="GitHub" title="GitHub · co github"></a>
 <a href="docs/cli/jira.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/jira.svg" width="80" height="80" alt="Jira" title="Jira · co jira"></a>
 <a href="docs/cli/experimental-integrations.md#trello"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/trello.svg" width="80" height="80" alt="Trello" title="Trello · co trello"></a>
+<a href="docs/cli/monday.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/monday.svg" width="80" height="80" alt="monday.com" title="monday.com · co monday"></a>
 <a href="docs/cli/asana.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/asana.svg" width="80" height="80" alt="Asana" title="Asana · co asana"></a>
 <a href="docs/cli/experimental-integrations.md#gitlab"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gitlab.svg" width="80" height="80" alt="GitLab" title="GitLab · co gitlab"></a>
 <a href="docs/cli/linear.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/linear.svg" width="80" height="80" alt="Linear" title="Linear · co linear"></a>
