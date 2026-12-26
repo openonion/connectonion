@@ -55,6 +55,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **3D files:** `co blender` (look into a Blender file, change it with a script, render it)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
