@@ -109,6 +109,7 @@ SKILLS = {
     "co-obsidian": "co-obsidian",
     "co-synology": "co-synology",
     "commit": "commit",
+    "everyday": "everyday",
     "handoff": "handoff",
     "install-connectonion": "install-connectonion",
     "oo": "oo",

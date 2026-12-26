@@ -149,6 +149,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/skills.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/kiro.svg" width="80" height="80" alt="Kiro" title="Kiro · co skills discover"></a>
 <a href="docs/cli/ai.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/ai.svg" width="80" height="80" alt="co ai" title="co ai · co ai"></a>
 <a href="docs/cli/skills.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/skills.svg" width="80" height="80" alt="Your skills" title="Your skills · co skills"></a>
+<a href="docs/cli/recipes.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/recipes.svg" width="80" height="80" alt="Everyday recipes" title="Everyday recipes · co copy everyday"></a>
 <a href="docs/cli/sub.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sub.svg" width="80" height="80" alt="Shared skills" title="Shared skills · co sub"></a>
 <a href="docs/cli/README.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/eval.svg" width="80" height="80" alt="Evals" title="Evals · co eval"></a>
 <a href="docs/cli/audit.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/audit.svg" width="80" height="80" alt="CLI audit" title="CLI audit · co audit"></a></p>
