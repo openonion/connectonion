@@ -546,6 +546,67 @@ After a call, `changed` is false when Home Assistant accepted it but reported no
 
 [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/).
 
+## Cars
+
+### tesla
+
+Checks a Tesla and runs a few commands on it, through your own Tesla developer app. Nothing passes through ConnectOnion.
+
+```bash
+co tesla status                       # battery, range, charging, climate, lock, open doors
+co tesla climate on --temp 21 --yes   # warm it up; climate off undoes it
+co tesla charge limit 80 --yes        # also charge start and charge stop
+co tesla lock --yes
+co tesla wake --yes                   # a sleeping car takes no commands
+```
+
+**Reading never wakes the car.** `data` is `live` when the car is awake and `saved` when it sleeps: then it is what the car last reported, and `seconds_old` says when. A field the car did not send is `null`.
+
+**Commands** preview until `--yes`, run once, and then read the car back. `confirmed` is true only when the car itself shows the change. There is no command that unlocks, opens or starts the car, or that gives another key access to it.
+
+**Set it up once.** You need a web domain you can put a file on.
+
+1. Make a key pair. Keep the private one on this computer:
+
+   ```bash
+   openssl ecparam -name prime256v1 -genkey -noout -out tesla-private-key.pem
+   openssl ec -in tesla-private-key.pem -pubout -out com.tesla.3p.public-key.pem
+   ```
+
+2. Put the public one at `https://<your domain>/.well-known/appspecific/com.tesla.3p.public-key.pem`.
+3. Create an app at [developer.tesla.com](https://developer.tesla.com) with your domain as an allowed origin, `https://<your domain>/` as the redirect URI, and the vehicle information, vehicle commands and vehicle charging permissions. Then save its settings:
+
+   ```bash
+   co env set TESLA_CLIENT_ID <id>
+   co env set TESLA_CLIENT_SECRET <secret> --secret
+   co env set TESLA_DOMAIN example.com
+   co env set TESLA_KEY_FILE ~/tesla-private-key.pem
+   co env set TESLA_REGION na     # North America, Asia, Australia; or eu, or cn
+   ```
+
+4. Register the domain and sign in. `connect` prints a link; approve, then give it the address you land on, in quotes:
+
+   ```bash
+   co tesla register --yes
+   co tesla connect
+   co tesla connect 'https://example.com/?code=...'
+   ```
+
+5. For commands, open `https://tesla.com/_ak/<your domain>` on the phone with the Tesla app and approve the key. Then install Tesla's own [tesla-control](https://github.com/teslamotors/vehicle-command), which signs each command. It needs Go, on macOS or Linux:
+
+   ```bash
+   git clone https://github.com/teslamotors/vehicle-command
+   cd vehicle-command && go install ./cmd/tesla-control
+   ```
+
+With several cars on the account, set `TESLA_VIN` or pass `--vin`.
+
+**Cost.** Tesla bills your app, not ConnectOnion: $1 buys 1,000 commands, 500 reads or 50 wake-ups, and each account gets $10 a month free. A command here is followed by one to three reads.
+
+**Limits.** Model S and X from before 2021 do not take signed commands; `status` still reads them. China is a separate service: a tesla.cn account and an app at developer.tesla.cn. The car's location is not asked for. The range is converted from the miles Tesla sends.
+
+[Fleet API](https://developer.tesla.com/docs/fleet-api), [vehicle endpoints](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-endpoints), [keys](https://developer.tesla.com/docs/fleet-api/virtual-keys/developer-guide).
+
 ## Robots
 
 ### ros
