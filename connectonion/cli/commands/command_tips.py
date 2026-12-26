@@ -487,6 +487,7 @@ NEXT = {
     "co trust remove": HANDLER,  # handler retains the selected trust directory
     "co trust block": HANDLER,  # handler retains the selected trust directory
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
+    "co trust request": HANDLER,  # an answer for a script: one line that says what it is worth, and an exit code
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
     "co trust phone list": HANDLER,  # handler retains the selected trust directory
