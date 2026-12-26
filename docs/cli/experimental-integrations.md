@@ -135,7 +135,20 @@ Create an app at dropbox.com/developers/apps with the `files.metadata.read` perm
 
 Set `FIGMA_TOKEN` with file-content/comments/library read scopes as needed. `read FILE_KEY [--depth 2]`, `comments FILE_KEY`, `components FILE_KEY`. The key is from the Figma file URL. This experiment reads designs; it does not edit the canvas.
 
-[Figma REST API](https://developers.figma.com/docs/rest-api/).
+`export` saves a frame, an icon or any other layer as an image, so an agent can look at the design or put the icon in a project:
+
+```bash
+co figma export "https://www.figma.com/design/<file-key>/App?node-id=12-34" --output login.png
+co figma export <file-key> 12:34 12:56 --format svg --output icons/     # icons/12-34.svg, icons/12-56.svg
+```
+
+- **Which layer:** in Figma, right-click it, then Copy/Paste as, then Copy link to selection. Put the link in quotes. Node IDs from `co figma read` work too.
+- **Format:** `png`, `jpg`, `svg` or `pdf`. It follows the name in `--output`, or `--format`, or is png. `--scale` goes from 0.01 to 4. Figma shrinks an image over 32 megapixels.
+- **Limit:** Figma allows 20 of these requests a month on a View or Collab seat, and 10 to 20 a minute on a Dev or Full seat. One command is one request, however many nodes it names, so name them all at once.
+- **Files:** a file that is already there is kept, and Figma is not asked, unless you add `--yes`. If a download fails, `co` prints Figma's link. Whoever has the link can open the image; it works for 30 days, and fetching it again uses no request.
+- The token needs the `file_content:read` permission.
+
+[Figma REST API](https://developers.figma.com/docs/rest-api/), [images](https://developers.figma.com/docs/rest-api/file-endpoints/), [limits](https://developers.figma.com/docs/rest-api/rate-limits/).
 
 ### jianying
 
