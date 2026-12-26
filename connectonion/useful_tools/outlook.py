@@ -65,6 +65,11 @@ _INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
 OUTLOOK_ATTACHMENT_LIMIT = 3_000_000
 
+# httpx waits 5 s unless told otherwise, and Graph takes longer over a mail with
+# attachments: the send was reported as failed while the mail was on its way.
+# Connecting stays short, so a listener soon notices that the network is gone.
+TIMEOUT = httpx.Timeout(60, connect=10)
+
 
 class Outlook:
     """Outlook tool for managing email and contacts via Microsoft Graph API."""
@@ -181,6 +186,7 @@ class Outlook:
 
     def _request(self, method: str, endpoint: str, **kwargs) -> dict | bytes:
         """Make authenticated request to Microsoft Graph API."""
+        kwargs.setdefault("timeout", TIMEOUT)
         if method not in ("GET", "HEAD"):
             scopes = self._credentials.scopes
             if self._credentials.get("MAIL_READER") or (
