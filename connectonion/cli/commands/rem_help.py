@@ -17,6 +17,30 @@ import typer.core
 
 SOURCE = Path(__file__).with_name("rem_help.md")
 
+# The night's stages that `co rem catchup --only STAGE` runs alone. Each was a command of its own until #4165;
+# the old name still works and says the new one.
+NIGHT_STAGES = ("collect", "abstract", "translate", "tag")
+
+
+def spelled(arguments: list) -> list:
+    """A command's words as they are spelled today: an old stage name becomes `catchup --only STAGE`."""
+    return ["catchup", "--only", *arguments] if arguments and arguments[0] in NIGHT_STAGES else list(arguments)
+
+
+def only_stage(arguments: list) -> tuple[str, list]:
+    """(stage, that stage's own arguments) for `catchup --only STAGE ...`; ("", arguments) for anything else."""
+    if arguments[:1] != ["catchup"]:
+        return "", arguments
+    rest = arguments[1:]
+    for at, word in enumerate(rest):
+        if word == "--":
+            break
+        flag, given, value = word.partition("=")
+        if flag == "--only":
+            stage, after = (value, at + 1) if given else ((rest[at + 1:at + 2] or [""])[0], at + 2)
+            return (stage, [*rest[:at], *rest[after:]]) if stage in NIGHT_STAGES else ("", arguments)
+    return "", arguments
+
 
 @lru_cache(maxsize=1)
 def pages() -> dict[str, str]:

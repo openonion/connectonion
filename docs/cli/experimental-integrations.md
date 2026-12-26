@@ -1,6 +1,6 @@
 # Experimental integrations (#2153)
 
-Small connectors, implemented against each provider's documented API or official CLI. **None has been run against a real account yet.** Their request shapes are tested offline only, and every command's `--help` starts with "Experimental:" and says so. If one does not work for you, please open a [GitHub issue](https://github.com/openonion/connectonion/issues) with the command you ran and what it printed; that is how they get fixed and promoted to full commands.
+Small connectors, implemented against each provider's documented API or official CLI. They are new, and every command's `--help` starts with "Experimental:". If one does not work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues) with the command you ran and what it printed; that is how they get fixed and promoted to full commands.
 
 Services that already have full commands are not here: `co gsheet`, `co onedrive`, `co notion`, `co asana`, `co jira`.
 
@@ -39,19 +39,19 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gtasks
 
-`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the Google sign-in to grant the `tasks` permission, which `co auth google` does not ask for yet, so this cannot work until it does. When the saved sign-in lists its permissions and `tasks` is not among them, the command says so before sending anything.
+`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the `tasks` permission, which the normal Google sign-in leaves out: add it once with `co auth google --tasks` (see [Google permissions](../integrations/google.md#add-one-permission-later)). When the saved sign-in lists its permissions and `tasks` is not among them, the command says so before sending anything.
 
 [Google Tasks API](https://developers.google.com/workspace/tasks/reference/rest).
 
 ### meet
 
-Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, which `co auth google` does not ask for yet, so this cannot work until it does; the command says so before sending anything. Someone must also have turned transcription on in the meeting.
+Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, which the normal Google sign-in leaves out: add it once with `co auth google --meet` (see [Google permissions](../integrations/google.md#add-one-permission-later)). Without it the command says so before sending anything. Someone must also have turned transcription on in the meeting.
 
 [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview).
 
 ## Microsoft setup
 
-Run `co auth microsoft` with full consent, rather than `--core`. Existing users must consent again after the broker adds `Files.ReadWrite`; refreshing an existing token does not grant new permissions. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**, and `co auth microsoft` grants files read-only (`Files.Read.All`) today, so `co excel` cannot work yet; it says so before sending anything.
+Run `co auth microsoft` with full consent, rather than `--core`. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**, and `co auth microsoft` grants files read-only (`Files.Read.All`): add it once with `co auth microsoft --excel` (see [Microsoft permissions](../integrations/microsoft.md#excel-added-on-its-own)). Without it `co excel` says so before sending anything.
 
 
 ### sharepoint
@@ -127,7 +127,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Set a valid `DROPBOX_TOKEN` with file metadata access. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true. Token renewal is manual in this experiment; there is no daemon or automatic token refresh.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
@@ -559,7 +559,7 @@ Install Zapier's own CLI with `npm install -g @zapier/zapier-sdk-cli`, version 0
 
 ## Feedback
 
-Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.
+Write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues). Automated tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding, using stand-ins for the providers.
 
 ## When something fails
 

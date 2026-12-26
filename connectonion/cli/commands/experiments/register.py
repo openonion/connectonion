@@ -1,8 +1,7 @@
 """Register the experimental connectors in co's normal discovery tree (#2153).
 
-None of these has been run against a real account yet. Each group's help says
-so and names where to report a problem, so a user who hits one knows what
-they are holding before they rely on it.
+Each group's help says it is experimental and names who to write to, so a user
+who hits a problem reaches a person who can fix it.
 """
 
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app

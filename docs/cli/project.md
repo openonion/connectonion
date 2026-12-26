@@ -8,8 +8,9 @@ looks up earlier decisions, and records what it did. People see the same project
 | Starting a session | `co project show [NAME]` | Prints everything needed to start work, with what needs attention first. |
 | Looking for something | `co project find [WORDS]` | Searches projects, tasks, and all of REM's decisions and principles. |
 | Recording progress | `co project update < update.json` | Saves one update. The first update for a new name starts the project. |
+| Giving access | `co project share NAME --with people/fern.md` | Lets someone read the project, once the owner or their policies say yes. |
 
-All three print JSON. They work on the notebook in `~/.co/rem`; `co project --root DIR` picks another one.
+All four print JSON. They work on the notebook in `~/.co/rem`; `co project --root DIR` picks another one.
 A refusal goes to stderr, says what to change, and ends on the command to run next.
 
 ## Start or update a project
@@ -93,6 +94,39 @@ co project find t-01KD0000000000000000000001
 It matches exact text in any case. It finds a linked site, repository or folder by its name or address, and doesn't look
 inside it. A task's ID prints that task with its history.
 
+## Let someone read a project
+
+```bash
+co project share harbour-search --with people/fern.md
+co project share harbour-search --with people/fern.md --stop
+```
+
+Being a member gives nobody access; it only says who is involved. `--with` takes a page of `people`, `orgs`, `agents` or
+`devices` that REM has. The agent that runs `share` doesn't decide. In this order:
+
+1. **Code refuses** someone who is blocked, or whose [policy](../rem-policy.md) has a `never` line that names the project.
+2. **The Trust Agent** answers when one of the owner's written policies covers the case. It has to quote the rule.
+3. **The owner is asked once**, as a card on their To Do. The reply says so, and the agent goes on with other work. The yes
+   takes effect at once. Without an answer in 24 hours it is a no, and `share` can ask again.
+
+An owner's no stands. `--stop` clears it, and also takes away access that was given or withdraws a waiting question. It
+only narrows, so it asks nobody.
+
+When the answer is yes, the reply has `they_see`: the project as this reader may see it. It is worked out again each
+time, and leaves out:
+
+- updates marked `sensitive`, and the tasks they touched
+- anything a `never` line for this reader, or one of the owner's red lines, names
+- the path and device of a local folder, which is only named
+- who asked for a task, its sources and notes, and the text of decisions and principles
+
+**Nothing is sent.** Pass on `they_see` yourself, under the usual rules for a message. Someone else's agent can't fetch it
+from your Host yet.
+
+The access is an entry in the project's own policy file, `projects/<name>.policy.md`, under `flow.open`. It counts only
+while the flow record holds the yes behind it, so a line added by hand opens nothing. `co project show` lists the readers
+as `shared_with`.
+
 ## Where it is saved
 
 Two tables in the notebook's `notebook.db`: `project_updates` is the log and only grows, and `projects` holds the
@@ -100,5 +134,5 @@ current state, worked out from the log. A project's tasks are [REM's own tasks](
 be in `notebook.db` too. A notebook with no task files starts there by itself. One that has them is left alone until you
 run `co rem task migrate --sqlite --write`, and `update` says so.
 
-Not there yet: existing project pages are not converted, REM's screens don't show projects started here, and
-`co project share` doesn't exist.
+Not there yet: existing project pages are not converted, REM's screens don't show projects started here, and other
+people's devices can't read a shared project from yours.
