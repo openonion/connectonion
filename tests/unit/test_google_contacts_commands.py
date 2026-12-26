@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import typer
+from rich.console import Console
 
 from connectonion.cli.commands import google_contacts_commands as commands
 
@@ -78,3 +79,19 @@ def test_add_confirms_a_new_contact(capsys):
     with patcher:
         commands.handle_gmail_contact_add("Nadia Marsh", "marsh@example.com")
     assert "Saved contact" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["Nadia [work]", "a [/x] b"])
+def test_brackets_in_a_name_stay(monkeypatch, capsys, name):
+    """Rich reads [work] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    monkeypatch.setattr(commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    row = {**ROWS[0], "name": name}
+    for method, value, run, times in (
+        ("list_contacts", [row], commands.handle_gmail_contact_list, 1),
+        ("search_contacts", [row], lambda: commands.handle_gmail_contact_search(name), 2),    # the title too
+        ("add_contact", {**row, "created": True}, lambda: commands.handle_gmail_contact_add(name, "n@x.com"), 1),
+        ("add_contact", {**row, "created": False}, lambda: commands.handle_gmail_contact_add(name, "n@x.com"), 1),
+    ):
+        with with_tool(**{method: value})[0]:
+            run()
+        assert capsys.readouterr().out.count(name) == times
