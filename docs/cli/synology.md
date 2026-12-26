@@ -98,8 +98,8 @@ keys, enable SSH/SNMP, use a password fallback or invoke service controls.
 | `storage disks` | SNMPv3 disk identity, deployment, temperature and available health indicators. Deployment normal does not imply missing health is normal. Full health OID coverage requires DSM 7.1 or later. |
 | `service list` | Actual SSH service enumeration, with a separate running set. An unavailable command/grant is an error, not a list of API names. |
 
-Results include `checked_at`. All current inspections are fresh, so `--refresh`
-performs the same live work. No NAS model or DSM version has passed this task's
+Results include `checked_at`. Every inspection reads the NAS live; there is no
+cache to skip. No NAS model or DSM version has passed this task's
 live acceptance yet. File Station APIs negotiate required versions; the
 implementation targets documented DSM 6.0+ File Station behavior, with DSM 7.1+
 needed for the additional disk-health OID. See the
@@ -122,11 +122,11 @@ separate from provider waiting.
 | `logout` | Retain connection settings; clear authentication |
 | `nas list` | List saved profiles and the default |
 | `nas use NAME` | Select the saved default |
-| `status` | `--refresh`, or `--operation ID` with optional `--wait` |
-| `network status` | `--refresh` |
-| `storage status` | `--refresh` |
-| `storage disks` | `--refresh` |
-| `service list` | `--running`, `--refresh` |
+| `status` | `--operation ID` with optional `--wait` |
+| `network status` | Common options only |
+| `storage status` | Common options only |
+| `storage disks` | Common options only |
+| `service list` | `--running` |
 | `ls [PATH]` | `--limit`, `--cursor`, `--sort name\|modified\|size`, `--order asc\|desc` |
 | `info PATH` | Complete NAS path |
 | `search QUERY --in PATH` | `--glob`, `--type file\|directory\|all`, `--limit`, `--cursor` |
@@ -238,7 +238,7 @@ resubmitting the earlier task. If no task ID was received, `submission_unknown`
 requires remote inspection. Task history may disappear after a NAS restart;
 that does not prove the operation failed. Receipts are not automatically expired.
 
-`--wait` requires `--operation`; `--operation` and `--refresh` cannot be combined.
+`--wait` requires `--operation`.
 
 ## Sharing
 
