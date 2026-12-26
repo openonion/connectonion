@@ -138,6 +138,10 @@ NEXT = {
     "co claude run": 'Continue this Claude session:  co claude run "<next task>" --session <session-id>',
     "co call": HANDLER,               # prints the remote's own output; exits by raise
     "co send": "On the receiving machine:  co receive",
+    "co agent send": HANDLER,
+    "co agent listen": HANDLER,
+    "co agent ls": HANDLER,
+    "co agent reply": HANDLER,
     "co receive": "Another agent sends here with:  co send <this agent's address> <file>",
     "co commands": HANDLER,
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
