@@ -21,6 +21,7 @@ from .native import dingtalk_app
 from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
+from .parcel import parcel_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
 from .printer import print_app
@@ -82,6 +83,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "parcel": parcel_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
