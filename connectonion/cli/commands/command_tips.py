@@ -481,6 +481,7 @@ NEXT = {
     "co telegram consume": "co telegram ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
+    "co trust steps": HANDLER,  # handler retains the selected trust directory
     "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
     "co trust add": HANDLER,  # handler retains the selected trust directory
     "co trust remove": HANDLER,  # handler retains the selected trust directory
