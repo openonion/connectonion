@@ -149,6 +149,7 @@ def handle_copy(
 
     current_dir = Path.cwd()
 
+    unknown = False
     for name in names:
         name_lower = name.lower()
 
@@ -208,8 +209,12 @@ def handle_copy(
             copy_directory(source, dest_dir, force)
 
         else:
+            unknown = True
             console.print(f"[red]Unknown: {name}[/red]")
             console.print("Use [cyan]co copy --list[/cyan] to see available items")
+
+    if unknown:
+        raise SystemExit(1)
 
 
 def copy_file(source: Path, dest_dir: Path, force: bool):

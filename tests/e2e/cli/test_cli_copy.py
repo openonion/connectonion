@@ -222,10 +222,11 @@ class TestCopyCommand:
         """Test copy shows error for unknown item."""
         from connectonion.cli.main import cli
 
-        result = self.runner.invoke(cli, ['copy', 'nonexistent_tool'])
+        result = self.runner.invoke(cli, ['copy', 'nonexistent_tool', 'gmail'])
 
-        assert result.exit_code == 0  # CLI doesn't fail, just prints error
-        assert "Unknown:" in result.output
+        assert result.exit_code == 1
+        assert "Unknown: nonexistent_tool" in result.output
+        assert (Path(self.test_dir) / "tools" / "gmail.py").exists()  # the rest is still copied
 
 
 class TestCopyListOutput:
