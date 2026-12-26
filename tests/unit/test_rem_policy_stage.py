@@ -206,7 +206,7 @@ def test_the_skill_keeps_the_owners_verbs_out_of_the_nights_hands():
 
 def test_a_send_the_old_files_recorded_is_evidence_by_the_time_the_step_looks(book, rem_clock):
     """Before this step ran, the owner's reply to Mira existed only as a sent draft. The step copies it into
-    the flow record first, so `co rem policy flows --owner --to people/mira-osei` lists it and the model is
+    the flow record first, so `co rem policy show people/mira-osei --flows --owner` lists it and the model is
     handed its id as evidence."""
     from typer.testing import CliRunner
 
@@ -215,8 +215,8 @@ def test_a_send_the_old_files_recorded_is_evidence_by_the_time_the_step_looks(bo
     write_json(state_path(book.root, "drafts/" + "a" * 32 + ".json"), {
         "id": "a" * 32, "version": "v1", "provider": "outlook", "to": "mira@example.com", "subject": "Re: Demo schedule",
         "body": "Thanks Mira, the schedule is attached.", "status": "sent", "sent_at": "2026-11-20T09:00:00+00:00"})
-    listing = lambda: CliRunner().invoke(app, ["rem", "--root", str(book.root), "--json", "policy", "flows", "--owner",
-                                               "--to", "people/mira-osei"])
+    listing = lambda: CliRunner().invoke(app, ["rem", "--root", str(book.root), "--json", "policy", "show", "people/mira-osei",
+                                               "--flows", "--owner"])
     assert json.loads(listing().output)["data"] == []
 
     task = native_round.prepare_policy(book.root, {"phase": "sync"}, read_config(book.root), book.root / "t1")
