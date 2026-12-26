@@ -156,7 +156,11 @@ def _positions(program: str, layout: Path, target: Path) -> None:
 
 def _factory_zip(program: str, layout: Path, target: Path) -> dict:
     """Gerber and drill files in one zip, and what the order form asks: size, layers, thickness."""
-    copper = re.findall(r'^\s*\(\d+ "([^"]+\.Cu)"', layout.read_text(encoding="utf-8"), re.MULTILINE)
+    # Older files write the names without quotes, and a script may write the whole list on one line.
+    copper = re.findall(r'\(\s*\d+\s+"?([\w.]+\.Cu)\b', layout.read_text(encoding="utf-8"))
+    if not {"F.Cu", "B.Cu"} <= set(copper):
+        raise ExperimentError(f"The list of copper layers in {layout} could not be read, so no zip was made. "
+                              "Next: open the board in KiCad and save it there")
     with tempfile.TemporaryDirectory() as folder:
         _kicad(program, "pcb", "export", "gerbers", "--check-zones", "--layers", ",".join(copper + OUTSIDE), "--output", folder, layout)
         _kicad(program, "pcb", "export", "drill", "--excellon-separate-th", "--output", folder, layout)

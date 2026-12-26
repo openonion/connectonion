@@ -139,6 +139,21 @@ def test_pack_zips_every_copper_layer_under_names_a_factory_accepts(kicad):
     assert (answer["size_mm"], answer["copper_layers"], answer["thickness_mm"]) == ([29.26, 20.37], 3, 1.6)
 
 
+@pytest.mark.parametrize("layers", ['(layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (31 "B.Cu" signal) (38 "B.Mask" user))',
+                                    "(layers\n    (0 F.Cu signal)\n    (1 In1.Cu signal)\n    (31 B.Cu signal)\n  )"])
+def test_no_copper_layer_is_lost_however_the_list_is_written(kicad, layers):
+    kicad.project.with_suffix(".kicad_pcb").write_text(f"(kicad_pcb {layers})", encoding="utf-8")
+    co("pack", kicad.project)
+    call = next(call for call in kicad.calls if call[2] == "gerbers")
+    assert call[call.index("--layers") + 1].startswith("F.Cu,In1.Cu,B.Cu,")
+
+
+def test_a_board_whose_copper_layers_cannot_be_read_makes_no_zip(kicad):
+    kicad.project.with_suffix(".kicad_pcb").write_text("(kicad_pcb (layers))", encoding="utf-8")
+    assert "no zip was made" in failure("pack", kicad.project)
+    assert not list(Path("order").glob("*.zip"))
+
+
 def test_parts_and_positions_have_the_factorys_columns(kicad):
     answer = co("pack", kicad.project, "--part-field", "JLC")
     assert answer["parts_without_number"] == 1
