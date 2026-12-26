@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .files import RemError
 from .mail import _address, _addresses, _list_all, correspondent
-from .source import KINDS, open_session, source_files
+from .source import ABSOLUTE_PATH, KINDS, local_path, open_session, source_files
 
 # Rings a bell on its own; the Skill still decides. Matched anywhere before the
 # @, because "no-reply.products@" slipped past a pattern anchored to the @.
@@ -170,9 +170,55 @@ def _count_owner_names(row: dict, own: bool, mine: set, names: dict) -> None:
             names["addressed"][name] += 1
 
 
+def _listed_windows(client, kind: str, start: datetime, end: datetime, window: timedelta, *, all_history: bool,
+                    on_error, history):
+    """(mails, since, until, complete) for each window of one mailbox.
+
+    A whole history is read newest first, so what a dropped connection leaves unread is the oldest mail and the
+    people of the last years are on the map. `history` (mail_history.py) keeps each window as it is read: the
+    windows an earlier run finished come from there, and only the others are asked for.
+    """
+    if not all_history:
+        while start < end:
+            until = min(start + window, end)
+            # Both providers cap a listing at 200, but at opposite ends of the
+            # window. Reuse the importer that bisects a full window until every
+            # message in this interval has been enumerated.
+            yield _list_all(client, start, until), start, until, True
+            start = until
+        return
+    waiting = [(start, end)]
+    if history is not None:
+        history.begin(kind, start, end)
+        for since, until, rows in history.kept(kind):
+            yield rows, since, until, True
+        waiting = sorted(((since, until) for since, until, _ in history.unread(kind)), reverse=True)
+    for oldest, until in waiting:
+        while oldest < until:
+            since, failed = max(oldest, until - window), []
+
+            def day_unread(first, last, error):
+                failed.append((first, last))
+                on_error(kind, first, last, error)
+            try:
+                rows = _list_all(client, since, until, on_error=day_unread if on_error is not None else None)
+            except Exception as error:
+                if on_error is None:
+                    raise
+                # Timeouts are local to a day and handled above. A broken connection
+                # affects everything after it, and the years already read are mapped.
+                on_error(kind, waiting[-1][0], until, error)
+                yield [], waiting[-1][0], until, False
+                return
+            if history is not None:
+                history.read(kind, since, until, rows, failed)
+            yield rows, since, until, not failed
+            until = since
+
+
 def scan_people(clients: dict, days: int, own_addresses: set, progress=None,
                 on_row=None, on_window=None, own_names=None, *, all_history: bool = False,
-                on_error=None, own_addresses_complete: bool = False) -> list[dict]:
+                on_error=None, own_addresses_complete: bool = False, history=None) -> list[dict]:
     """Every correspondent across every mailbox, with the signals a Skill ranks by.
 
     `own_names`, {"addressed": Counter, "sent": Counter}, is given what the
@@ -197,34 +243,8 @@ def scan_people(clients: dict, days: int, own_addresses: set, progress=None,
     # Co-recipient headers can name an existing contact without being mail from them.
     recipient_names = collections.defaultdict(collections.Counter)
     for kind, client in clients.items():
-        cursor = start
-        while cursor < end:
-            stop = min(cursor + window, end)
-            # Both providers cap a listing at 200, but at opposite ends of the
-            # window. Reuse the importer that bisects a full window until every
-            # message in this interval has been enumerated.
-            failed = []
-            def error_window(since, until, error):
-                failed.append((since, until))
-                if on_error is not None:
-                    on_error(kind, since, until, error)
-            try:
-                rows = _list_all(client, cursor, stop,
-                                 on_error=error_window if all_history and on_error is not None else None)
-            except Exception as error:
-                if not all_history or on_error is None:
-                    raise
-                # Completed years are already mapped. A timeout can be local to
-                # one year; a broken connection may affect everything after it.
-                timed_out = 'timeout' in type(error).__name__.lower()
-                failed_until = stop if timed_out else end
-                on_error(kind, cursor, failed_until, error)
-                if on_window:
-                    on_window(kind, cursor.isoformat(), failed_until.isoformat(), 0, 200, False)
-                if not timed_out:
-                    break
-                cursor = stop
-                continue
+        for rows, since, until, complete in _listed_windows(client, kind, start, end, window, on_error=on_error,
+                                                            all_history=all_history, history=history):
             for row in rows:
                 if on_row:
                     on_row(kind, row)
@@ -259,10 +279,9 @@ def scan_people(clients: dict, days: int, own_addresses: set, progress=None,
                     if subject:
                         entry["subjects"][subject] += 1
             if progress:
-                progress(kind, stop, len(people))
+                progress(kind, until, len(people))
             if on_window:
-                on_window(kind, cursor.isoformat(), stop.isoformat(), len(rows), 200, not failed)
-            cursor = stop
+                on_window(kind, since.isoformat(), until.isoformat(), len(rows), 200, complete)
     saved = _contact_names(clients)
     out = []
     for address, e in people.items():
@@ -320,8 +339,10 @@ def nameable(path: str) -> bool:
 def is_repository(folder: str | Path) -> bool:
     """An unreadable session or scan folder is not a repository (#3066)."""
     try:
-        return (Path(folder) / ".git").exists()
-    except PermissionError:
+        # Path.exists() also hides disk errors on Python 3.14.
+        (Path(folder) / ".git").stat()
+        return True
+    except (PermissionError, FileNotFoundError, NotADirectoryError):
         return False
 
 
@@ -348,12 +369,12 @@ def project_exclusion(path: Path) -> str:
             pass
     if (normalized.rstrip('/') + '/').startswith(("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/")):
         return "temporary execution directory"
-    if not path.is_dir() and "/.codex/worktrees/" in normalized:
+    if not path.is_dir() and "/.codex/worktrees/" in normalized.replace("\\", "/"):
         return "removed Codex worktree"
     return ""
 
 
-CLAUDE_WORKTREE = re.compile(r"^(/.+?)/\.claude/worktrees/[^/]+(/.*)?$")
+CLAUDE_WORKTREE = re.compile(rf"^({ABSOLUTE_PATH}.+?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+([\\/].*)?$")
 
 
 READ_WAIT_SECONDS = 2
@@ -396,7 +417,7 @@ def main_checkout(path: str) -> str:
     if repository and git.is_file():
         home = re.fullmatch(r"gitdir:\s*(.+?)/\.git/worktrees/[^/]+/?\s*", _read_promptly(git))
         if home:
-            return os.path.normpath(os.path.join(path, home[1]))
+            return os.path.normpath(os.path.join(path, local_path(home[1])))
     layout = CLAUDE_WORKTREE.match(path)
     if layout:
         return layout[1] + (layout[2] or "")
@@ -410,7 +431,7 @@ def main_checkout(path: str) -> str:
     return ""
 
 
-WORKTREE_FOLDER = re.compile(r"^(/.+?)/\.worktrees?/([^/]+)(/.*)?$")
+WORKTREE_FOLDER = re.compile(rf"^({ABSOLUTE_PATH}.+?)[\\/]\.worktrees?[\\/]([^\\/]+)([\\/].*)?$")
 
 
 def _beside(parent: str, name: str) -> str:

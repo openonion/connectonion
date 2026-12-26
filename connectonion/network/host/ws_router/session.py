@@ -25,6 +25,7 @@ from .connect import (
 )
 from .exec import run_exec
 from .mode import handle_mode_change
+from .phone import FRAMES as PHONE_FRAMES, handle_phone
 from .ping import ping_loop
 from .proxy import attach_proxy, detach_proxy
 from ..file_inbox import receive_file
@@ -43,6 +44,62 @@ def _access_revoked(conn, trust_agent, blacklist):
     # Reconnect after any downgrade to establish the reduced authorization
     # context; cached admin flags must never outlive an admin grant.
     return lost_access(trust_agent, address, conn["trust_level"])
+
+
+# How long a removed or blocked person can keep an idle connection.
+REVOKE_CHECK_SECONDS = 1
+_ACCESS_CHANGED = {"type": None}
+
+
+def _trust_stamp(trust_agent):
+    """Changes when a trust list does, whoever wrote it: this Host or `co trust`."""
+    from ...trust.tools import list_file
+
+    co_dir = getattr(trust_agent, "_co_dir", None)
+    stamp = []
+    for name in ("blocklist", "contacts", "whitelist", "admins"):
+        try:
+            stat = list_file(name, co_dir).stat()
+            stamp.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+        except OSError:
+            stamp.append(None)
+    return stamp
+
+
+class _Frames:
+    """The client's frames, interrupted by _ACCESS_CHANGED when a trust list changes.
+
+    Access is checked on every frame, but someone who only listens sends none: a
+    blocked person went on receiving the answer to a running turn until their next
+    heartbeat, up to 30 seconds later (#3269). Between frames, look at the lists.
+    """
+
+    def __init__(self, recv_msg, conn, trust_agent):
+        self._recv, self._conn, self._trust = recv_msg, conn, trust_agent
+        self._lists = None
+        self._reader = None
+
+    async def next(self):
+        # One read stays open across list changes: cancelling it could drop a
+        # frame that is arriving at that moment.
+        if self._reader is None:
+            self._reader = asyncio.ensure_future(self._recv())
+        while True:
+            done, _ = await asyncio.wait({self._reader}, timeout=REVOKE_CHECK_SECONDS)
+            if done:
+                reader, self._reader = self._reader, None
+                return reader.result()
+            if self._trust is None or not self._conn.get("authenticated"):
+                continue
+            lists = _trust_stamp(self._trust)
+            if lists != self._lists:
+                self._lists = lists
+                return _ACCESS_CHANGED
+
+    async def close(self):
+        if self._reader is not None:
+            self._reader.cancel()
+            await asyncio.gather(self._reader, return_exceptions=True)
 
 
 def _stop_requester_turns(registry, address):
@@ -173,6 +230,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
     forward_task = None
     session_watch_task = None
     station_watch_task = None
+    phone_task = None
     exec_tasks = set()
     # The laptop share attached on this socket, if any. It lives exactly as
     # long as the socket: registered on PROXY_ATTACH, detached in finally.
@@ -215,9 +273,10 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
             viewers.add(sid, viewer)
         watching = sid
 
+    frames = _Frames(recv_msg, conn, route_handlers.get("trust_agent"))
     try:
         while True:
-            data = await recv_msg()
+            data = await frames.next()
             if data is None:
                 # recv_msg returns None on client close or relay-side timeout.
                 break
@@ -245,6 +304,8 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     "message": REVOKED,
                 })
                 return "ACCESS_REVOKED"
+            if data is _ACCESS_CHANGED:
+                continue   # another person's entry, or this one gained access
 
             # CONNECT establishes the identity and protocol capabilities for
             # this socket. Letting a second CONNECT overwrite that state makes
@@ -452,7 +513,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     # the stashed CONNECT as that other identity.
                     await send_msg({"type": "ERROR", "message": "unauthorized: ONBOARD_SUBMIT is not signed by the sealed peer"})
                     continue
-                agent_address = await handle_onboard_submit(data, send_msg, route_handlers)
+                agent_address = await handle_onboard_submit(data, send_msg, route_handlers, conn)
                 # Pop the stashed CONNECT only on a successful onboard: a failed one
                 # (e.g. wrong invite code) keeps it so a retry on the same socket can
                 # still complete the interrupted CONNECT.
@@ -486,6 +547,21 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
             elif msg_type == 'CONTROL_CENTER_COMMAND':
                 from .control_center import handle_control_center
                 await handle_control_center(data, send_msg, conn, route_handlers)
+
+            elif msg_type in ("REM_TASK_ANSWER", "REM_BOT_SAY", "REM_BOT_PROFILE", "REM_WORK"):
+                from .rem import handle_rem_answer
+                await handle_rem_answer(data, send_msg, conn, route_handlers)
+
+            elif msg_type in ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO", "REM_DRAFT_EDIT"):
+                from .rem import handle_rem_draft
+                await handle_rem_draft(data, send_msg, conn, route_handlers)
+
+            elif msg_type in PHONE_FRAMES:
+                watching_phone = await handle_phone(data, send_msg, conn, route_handlers)
+                if watching_phone is not None:
+                    if phone_task is not None:
+                        phone_task.cancel()
+                    phone_task = watching_phone
 
             elif msg_type == "WIKI_READ":
                 from .rem import handle_rem_read
@@ -936,6 +1012,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     "message": f"unknown message type: {msg_type!r}",
                 })
     finally:
+        await frames.close()
         if viewer is not None:
             if watching:
                 viewers.discard(watching, viewer)
@@ -948,7 +1025,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
         # asyncio cancel idiom: cancel() only signals; await ensures the task
         # actually unwinds before we return. The CancelledError surfaced by
         # that await is the expected exit signal — not a bug, swallow it.
-        for task in (forward_task, session_watch_task, station_watch_task, ping_task, control_task, *exec_tasks):
+        for task in (forward_task, session_watch_task, station_watch_task, phone_task, ping_task, control_task, *exec_tasks):
             if task and not task.done():
                 task.cancel()
                 try:

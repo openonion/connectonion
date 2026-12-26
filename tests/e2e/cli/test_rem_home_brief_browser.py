@@ -26,7 +26,7 @@ def test_chinese_home_and_to_do(browser, tmp_path, monkeypatch, width, height):
 
     monkeypatch.setattr(rail, "_notebook", busy_week)
     monkeypatch.setattr("connectonion.rem.today.notebook_today", lambda root: FROZEN.date())
-    page = _page(browser, _open(tmp_path, monkeypatch), width, height, phone=width == 390)
+    page = _page(browser, _open(tmp_path, monkeypatch), width, height, route="#view=today", phone=width == 390)
     page.evaluate("""() => {
       setInterfaceLanguage('zh');
       const day = agToday();
@@ -60,12 +60,12 @@ def test_chinese_home_and_to_do(browser, tmp_path, monkeypatch, width, height):
     assert "等你处理" in tabs.nth(0).inner_text() and "等对方回复" in tabs.nth(1).inner_text()
     for row in main.locator(".quiet-todo .waiting-row").all():
         assert row.locator(".waiting-check, [role=checkbox], input[type=checkbox]").count() == 1
-        assert row.locator(".waiting-check").inner_text() == "完成"
+        assert row.locator(".waiting-check").get_attribute("aria-label") == "完成"
         assert row.locator(".waiting-action").all_inner_texts() in ([], ["看草稿"])
     if shots:
         page.screenshot(path=str(shots / f"todo-{width}x{height}.png"))
     row = main.locator(".quiet-todo .waiting-row").filter(has=page.get_by_role("button", name="看草稿")).first
-    row.locator("summary").click()
+    row.locator(".waiting-more-menu summary").click()
     assert row.get_by_role("button", name="推迟").is_visible()
     row.get_by_role("link", name="详情 →").click()
     assert main.locator(".bau-cta").inner_text() == "看草稿"
@@ -74,5 +74,5 @@ def test_chinese_home_and_to_do(browser, tmp_path, monkeypatch, width, height):
     if shots:
         page.screenshot(path=str(shots / f"detail-{width}x{height}.png"))
     main.locator(".bau-cta").click()
-    assert page.locator("dialog[open] .writer-body").is_visible()
+    assert page.locator("dialog[open] .writer-body, .mail-review, .qdraft").first.is_visible()
     page.close()

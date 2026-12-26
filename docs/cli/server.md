@@ -1,7 +1,7 @@
 # co server
 
-A server you own, that a deploy goes *onto* — not a container that is rebuilt and
-thrown away each time.
+A server you own, that a deploy goes *onto*. It is the only place `co deploy` puts an
+agent: ConnectOnion Cloud, the hosted deploy, was retired on 2026-12-21.
 
 ```bash
 co server new prod                       # have one created for you
@@ -17,8 +17,8 @@ co deploy --to prod                       # put an agent there
 
 ## Why a server rather than a container
 
-The cloud path (`co deploy`) rebuilds an image and starts a fresh container every
-time. That is fine until you want any of this:
+A container platform rebuilds an image and starts a fresh container every time. That
+is fine until you want any of this:
 
 - **an identity that survives.** A redeploy used to mint a new agent address, which
   changed the agent's email and voided every trust relationship other agents had

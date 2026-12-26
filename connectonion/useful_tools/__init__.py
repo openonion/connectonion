@@ -36,6 +36,7 @@ from .memory import Memory
 from .microsoft_calendar import MicrosoftCalendar
 from .outlook import Outlook
 from .onenote import OneNote
+from .onedrive import OneDrive
 from .teams import Teams
 from .send_email import send_email
 from .sms import (
@@ -96,6 +97,7 @@ __all__ = [
     "Outlook",
     "MicrosoftCalendar",
     "OneNote",
+    "OneDrive",
     "Teams",
     "WebFetch",
     "web_search",

@@ -28,10 +28,11 @@ def waiting_views(payload):
       const el = (tag, attrs, children = []) =>
         '<' + tag + ' class="' + (attrs.class || '') + '">' + (attrs.text ?? children.join('')) + '</' + tag + '>';
       const liveHere = () => REM.live, threadEntries = () => REM.today_queue.map(row => ({row,t:{dir:row.bucket}}));
-      const taskQuestionSection = noop;
+      const taskQuestionSection = noop, label = key => key, icon = noop;
       const whyNotes = list, sentNote = noop, todayCrumb = noop, waitingVisible = always, waitingOnYou = always;
       const inBacklog = noop, waitingEntries = entries => entries.filter(waitingOnYou), newestWaiting = noop, isDone = noop, answered = noop, agentBusy = noop;
       const openSessionDone = new Set(), doneKey = noop, waitingRow = () => '<li>Thread</li>';
+      const dressTodoRow = row => row, todoMarkClosed = () => false;
       const agendaEntries = list, agOnDay = list, agToday = noop, calendarDay = noop, agTime = noop, fmtTime = noop;
       const todayCal = {}, homeMeetings = noop, homeNightResults = noop, weekChanges = list;
       const railPlace = x => x, railPlaces = () => [['open']], railCell = (...args) => args.at(-1);
@@ -66,7 +67,7 @@ def test_live_and_remote_waiting_counts_and_recovery_match_cli(tmp_path, monkeyp
         assert 'class="bau-dir-n">2<' in todo
         for view in (home, todo):
             assert view.index('source-quiet-line') < view.index('<li>Thread')
-            assert 'Reconnect Gmail' in view and 'co auth' not in view
+            assert ('Reconnect Gmail' if live else 'Gmail · Expired') in view and 'co auth' not in view
             assert ('<button class="link-btn source-quiet-fix">' in view) == live
-            assert ('Use the live reader to fix this.' in view) != live
+            assert ('View connection' in view) != live
         assert ('This is a snapshot' in todo) != live

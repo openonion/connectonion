@@ -5,7 +5,7 @@ function connectionSummary() {
     t("{n} need attention", {n: count(["Expired", "Stale", "Read failed"])}),
     t("{n} available to add", {n: count(["Not connected"])})].join(" · ");
   const link = el("a", { class: "set-row connection-summary", href: "#view=connections" }, [
-    el("div", {}, [el("strong", {text: t("Connections")}), el("div", {class: "set-note", text: label})]), el("strong", {text: t("Add source")}), icon("right")]);
+    el("div", {}, [el("strong", {class: "set-k", text: t("Connections")}), el("div", {class: "set-note", text: label})]), el("strong", {text: t("Add source")}), icon("right")]);
   link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
   return link;
 }
@@ -13,8 +13,9 @@ function connectionSummary() {
 function connectionTasks() {
   const rows = REM.shared ? [] : REM.connections || [];
   return rows.filter(row => row.task).map(row => ({
-    title: t(row.task, { service: t(row.name) }), group: row.setup, row: row.setup ? null : row
-  }));
+    title: t(row.task, { service: t(row.name) }), group: row.setup, row: row.setup ? null : row,
+    mark: "connection:" + (row.setup ? row.setup : row.id)
+  })).filter(task => typeof todoMarkClosed !== "function" || !todoMarkClosed(task.mark));
 }
 
 function connectionAction(row, label, settings = false) {
@@ -40,18 +41,33 @@ function connectionAction(row, label, settings = false) {
 }
 
 function connectionTaskRow(task) {
-  if (!task.row) return el("li", { class: "set-row" }, [
-    el("a", { href: "#view=connections&from=" + task.group, text: task.title })]);
-  return el("li", { class: "set-row source-quiet-line" }, [el("span", { text: task.title }), connectionAction(task.row, t("Reconnect"))]);
+  const service = task.row, offline = service?.id && !liveHere();
+  const title = offline && service.state === "Expired" ? t(service.name) + " · " + t("Expired") : task.title;
+  const row = !service ? el("li", { class: "set-row" }, [
+    el("a", { href: "#view=connections&from=" + task.group, text: task.title })])
+    : el("li", { class: "set-row source-quiet-line" }, [
+      el("span", { text: title }),
+      offline && service.state === "Expired"
+        ? el("a", { class: "connection-detail", href: "#view=connections&from=" + encodeURIComponent(service.id) + "&item=todo", text: t("View connection") })
+        : connectionAction(service, t("Reconnect"))]);
+  if (typeof dressTodoRow !== "function") return row;
+  return dressTodoRow(row, {
+    done: false,
+    onComplete: () => closeConnectionTask(task, "done"),
+    onUndo: () => closeConnectionTask(task, "open"),
+    onDelete: () => closeConnectionTask(task, "deleted")
+  });
 }
 
 function connectionsPage(main) {
-  const group = route().from;
+  const { from: group, item } = route();
   const services = REM.connections || [];
   const filtered = group ? services.filter(row => row.group === group || row.id === group) : [];
   const rows = filtered.length ? filtered : services;
-  const back = el("button", { type: "button", class: "link-btn", text: t("Settings") });
-  back.onclick = openSettings;
+  const back = item === "todo"
+    ? el("a", { class: "link-btn connection-detail", href: "#view=open", text: "‹ " + t("To-do") })
+    : el("button", { type: "button", class: "link-btn", text: t("Settings") });
+  if (item !== "todo") back.onclick = openSettings;
   main.replaceChildren(back, el("h1", { text: t("Connections") }));
   const section = row => ["Expired", "Stale", "Read failed"].includes(row.state) ? "Needs attention"
     : ["mail", "calendar"].includes(row.group) ? "Mail and calendars"
@@ -89,6 +105,7 @@ Object.assign(UI.zh, {
   "{n} connected": "已连接 {n} 项", "{n} need attention": "{n} 项需处理", "{n} available to add": "可添加 {n} 项",
   "Add source": "添加来源", "Mail and calendars": "邮件与日历", "Messaging": "聊天", "AI sessions": "智能体会话", "Work apps": "工作应用",
   "Session files waiting for import": "有会话文件等待导入", "Sync {service}": "同步 {service}", "Sync now": "立即同步", "Syncing…": "正在同步…", "Synced": "已同步", "Retry sync": "重试同步",
+  "View connection": "查看连接详情",
   "Connect on computer": "在电脑上连接", "Reconnect on computer": "在电脑上重新连接",
   "Use the live reader to fix this.": "请在实时阅读器中处理。", "{n} need your attention": "{n} 件等你处理", "1 needs your attention": "1 件等你处理",
   "Continue in Terminal": "请在终端中继续", "All connections": "全部连接", "Connections": "连接", "No services connected": "尚未连接服务", "Advanced": "高级", "Connect your mailbox": "连接你的邮箱",

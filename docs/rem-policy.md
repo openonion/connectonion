@@ -18,6 +18,8 @@ A counterpart ("node") is a person, an organisation, an agent, a device or a ser
 
 ## Review a discovered device
 
+Why a device becomes mine, and how an invite is checked: [DD-086](design-decisions/086-device-trust-starts-from-itself.md).
+
 Run `co rem map devices --dry-run` to see which device pages and policies would be written,
 then run `co rem map devices` to write them. The map stage of `co rem init` does the same
 discovery. For example, a literal `Host mbp16` in `~/.ssh/config` or a named
@@ -81,6 +83,10 @@ reads when it judges one message.
 | `edges` | Relations to other nodes: `manages`, `acts_for`, `talks_to`, `runs_on`, `belongs_to`, `can_log_in`, `member_of`, `is`, `uses`. `me` is the owner. |
 | body | The relationship, what they already know, what the owner corrected. |
 
+A project has a policy file too, but it is a subject and not a counterpart. Its `flow.open` lists who may read the
+project (`topic: people/mira-osei`), written by [`co project share`](cli/project.md#let-someone-read-a-project). An entry
+counts only when its `evidence` is the last decision about sharing that project with that reader.
+
 The notebook's own `policy.md` (at its root) holds the owner's global red lines under `never:`. They ask
 first, for everyone.
 
@@ -108,7 +114,7 @@ so a wrong file narrows what flows and says so, and never widens it.
 | --- | --- |
 | `id` | `f-<UTC date>-<n>`: what an `open` entry cites |
 | `at` | ISO time, UTC |
-| `flow` | `tell`, `hand`, `store`, `process`; or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer` |
+| `flow` | `tell`, `hand`, `store`, `process`, `share` (someone may read a project); or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer` |
 | `what` | `[{title, page?, tags?, level?, about?}]` |
 | `to`, `reached` | the nodes asked for, and everyone who can see it once it is there |
 | `via` | the channel or tool it leaves by |
@@ -138,6 +144,24 @@ them denies.
 An `ask` is an item, not a dialog: it waits in the owner's approve list (or for the node named as
 `approver`), nothing is sent until it is answered, and after 24 hours it is a deny.
 `co rem policy flows --pending` lists what waits.
+
+## Pushing to a person: one approval, then a ceiling
+
+Decided 2026-12-07 ([DD-085](design-decisions/085-a-push-approval-is-a-ceiling.md), #3663). Not yet
+enforced by the flow stage.
+
+- Each night proposes at most 3 new people, nearest first, as one Task each. No more than 3 are ever
+  unanswered at once.
+- The owner's answer (推送 · 改一下 · 不推送) sets a **ceiling** for that recipient: the channel (`via`,
+  default the agent inbox) and the highest level (`work` or `personal`). `sensitive` never flows
+  automatically.
+- Under the ceiling nothing asks. New topics, pages and paragraphs flow that night.
+- These ask again, in that person's Task:
+  - a channel change;
+  - a higher level;
+  - a change of role or shared project.
+- Tightening is immediate.
+- Each item is sent once, decided by a sha256 ledger of what was sent.
 
 ## The night
 
@@ -191,3 +215,10 @@ owner choice and which point to observed history or unbound evidence. It also
 counts never terms carried only in the current compiled index, which a migration
 must preserve or resolve before rebuilding the index. The command changes no
 live decisions.
+
+### Background expiry
+
+The Host checks pending questions against their 24-hour deadline even when
+Today is closed. This check reads policy questions and approval status without
+loading Today or prepared drafts. An expired unanswered question still records
+a denial and cancels its visible card. It never sends the held reply.

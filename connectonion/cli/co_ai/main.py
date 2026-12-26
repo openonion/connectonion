@@ -196,11 +196,16 @@ def start_server(
 
     # The first-party browser speaks OIP over /ws. Native Codex and Claude Code
     # delegation stay inside the Agent as provider adapters.
-    trust = "careful"
+    # The level is the one .co/host.yaml names, as for `co host`; careful only
+    # when the file says nothing (#3564). Passing "careful" here outranked the
+    # file, so a host.yaml that said `trust: strict` was ignored by `co ai`.
+    # An invite code still needs a TrustAgent to carry it, built at that level.
+    trust = None
     if invite_code is not None:
         from ...network.trust import TrustAgent
 
-        trust = TrustAgent("careful", invite_code=invite_code, co_dir=co_dir)
+        level = config.get("trust") or "careful"
+        trust = TrustAgent(level, invite_code=invite_code, co_dir=co_dir)
     if agent_factory is None:
         host(create, port=port, trust=trust, co_dir=co_dir, listen=listen)
         return
@@ -214,7 +219,7 @@ def start_server(
     storage = SessionStorage(co_dir / "session_results.jsonl")
     storage.reconcile_interrupted()
 
-    from .native_host import host_agent_factory
+    from . import native_host
     from ...environment import global_config_dir
 
     def session_agent(session_id=None):
@@ -222,14 +227,16 @@ def start_server(
         # watch store is the one thing they share, so a watch registered in
         # one turn is visible to the runtime that calls the session back.
         if session_id and session_id.startswith("bot-"):
-            factory = host_agent_factory(Path.cwd(), co_dir, rem_root=session_agent.rem_root)
+            factory = native_host.host_agent_factory(Path.cwd(), co_dir, rem_root=session_agent.rem_root)
             created = configured(factory(session_id))
         else:
             created = create()
         created._watch_store = store
         return created
 
+    session_agent.bot_engine_restricted = lambda: native_host.configured_restriction(co_dir) is not None
     session_agent.per_session = True
+    session_agent.started_by = 'co ai'   # what the port-taken message tells the owner to run
     session_agent.rem_root = global_config_dir() / 'rem'
 
     def run_watch_turn(event):

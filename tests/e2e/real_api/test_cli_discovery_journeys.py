@@ -19,6 +19,11 @@ from connectonion.core.usage import DEFAULT_MODEL
 pytestmark = pytest.mark.real_api
 
 JOURNEYS = [
+    ("List the Discord servers my bot has joined", ["co discord server list"]),
+    ("Show all channels in Discord server 123", ["co discord channel list"]),
+    ("List roles in Discord server 123", ["co discord role list"]),
+    ("List the members in Discord server 123", ["co discord member list"]),
+    ("List active invites in Discord server 123", ["co discord invite list"]),
     ("Start a new agent project from scratch", ["co create"]),
     ("Add ConnectOnion to the existing folder I am in", ["co init"]),
     ("Put my agent on my own server so it keeps running", ["co deploy", "co server"]),

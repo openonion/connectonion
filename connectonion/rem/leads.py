@@ -45,6 +45,64 @@ def _not_leads(notebook: Notebook) -> set:
     return skip
 
 
+def _wechat_handle(item):
+    from .chat import WECHAT_CITATION, _one_to_one
+
+    handle = item.get("correspondent") or ""
+    if handle and _one_to_one(handle) and WECHAT_CITATION.fullmatch(item.get("source") or ""):
+        return handle.casefold()
+    return ""
+
+
+def direct_wechat_ids(record, page, items):
+    """A direct contact owns both sides of chats with its handles, regardless of speaker."""
+    if not record.startswith("people/"):
+        return set()
+    handles = _own_ids(page, handles_only=True)
+    return {item["source"] for item in items if _wechat_handle(item) in handles}
+
+
+def wechat_page_material(record, page, items, originals=None):
+    """A mixed digest cannot be split safely. Give each direct contact its own originals."""
+    from .chat import WECHAT_CITATION, retry_material
+
+    if not record.startswith("people/"):
+        return items
+    expanded = originals or retry_material(items)
+    own = direct_wechat_ids(record, page, expanded)
+    if not own:
+        return items  # A name-only lead can still be mentioned in someone else's chat.
+    scoped = [item for item in expanded if item.get("source") in own
+              or not WECHAT_CITATION.fullmatch(item.get("source") or "")]
+    return scoped if len(scoped) < len(expanded) else items
+
+
+def held_wechat_material(notebook, record, items, *, retry=False):
+    """Scope older mixed ledgers before deciding which sources a retry can clear."""
+    if record.startswith("people/") and any(_wechat_handle(i) for i in items) and notebook.exists(record):
+        page = notebook.read(record)
+        if retry and _own_ids(page, handles_only=True):
+            # A previous retry can leave only foreign DMs. They are still held,
+            # not a fresh name-only lead for this person.
+            own = direct_wechat_ids(record, page, items)
+            return [i for i in items if not _wechat_handle(i) or i["source"] in own]
+        return wechat_page_material(record, page, items)
+    return items
+
+
+def wechat_pages(notebook, items):
+    """Resolve direct chats only when exactly one eligible page owns the handle."""
+    wanted = {handle for item in items if (handle := _wechat_handle(item))}
+    if not wanted:
+        return []
+    skip = _not_leads(notebook)
+    matches = {}
+    for record in notebook.list("people"):
+        for handle in wanted.intersection(_own_ids(notebook.read(record), handles_only=True)):
+            matches[handle] = record if handle not in matches else None
+    return sorted({record for record in matches.values() if record and record not in skip})
+
+
 def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
     text = "\n".join(str(item.get("text", "")) for item in items)
     skip = _not_leads(notebook)
@@ -74,16 +132,20 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
         if hits and all(record != lead for _, lead in leads):
             leads.append((hits, record))
     leads.sort(key=lambda lead: (-lead[0], lead[1]))
-    return _with_agendas(notebook, [record for _, record in leads[:MAX_LEADS]])
+    direct = wechat_pages(notebook, items)
+    ordered = list(dict.fromkeys(direct + [record for _, record in leads]))
+    return _with_agendas(notebook, ordered[:MAX_LEADS])
 
 
-def _own_ids(page: str) -> set[str]:
+def _own_ids(page: str, *, handles_only=False) -> set[str]:
     """The addresses, handles and phone a page lists: what only that person's own material carries."""
     ids = set()
     for line in page.splitlines()[:40]:
         label, _, value = line.strip().lstrip("-").strip().partition(":")
+        if handles_only and label.casefold() != "handles":
+            continue
         if label.casefold() in ("email", "emails", "handles", "phone"):
-            ids |= {part.casefold() for part in split_handles(re.sub(r"\([^()]*\)", "", value)) if len(part) > 4}
+            ids |= {part.casefold() for part in split_handles(re.sub(r"\([^()]*\)", "", value)) if handles_only or len(part) > 4}
     return ids
 
 
@@ -230,8 +292,10 @@ def nothing_new(notebook: Notebook, record: str, items: list[dict]) -> bool:
     title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
     # A project with folders is pointed at by its folders alone, as page_leads routes it.
     names = set() if roots else {person.get("title", title), *person.get("aliases", [])}
+    handles = _own_ids(text, handles_only=True) if record.startswith("people/") else set()
     pointing = {source for item in items
                 if (item.get("project") and _under(str(item["project"]), roots))
+                or _wechat_handle(item) in handles
                 or any(_named(name, str(item.get("text", ""))) for name in names)
                 for source in item.get("sources") or [item.get("source")] if source}
     read = {source.rstrip(".,;") for source in SOURCE_ID.findall(text)}

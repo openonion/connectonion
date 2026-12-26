@@ -400,10 +400,106 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a19
-Answer a Task in the Bot conversation and review the exact email before sending.
-See the [preview notes](docs/releases/1.9.8a19.md).
+## Current Version: 1.9.9a10
 
+Preview 1.9.9a10 retries a refused WeChat update once with a narrower request and counts pages with new citations separately from messages collected. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a10.md).
+
+- 1.9.9a10 (REM automatic WeChat history recovery and citation numbering #4138).
+
+## Previous preview: 1.9.9a9
+
+Preview 1.9.9a9 uses one verified WTF Browser app on macOS. Stable stays 1.9.8.
+See the [preview notes](docs/releases/1.9.9a9.md).
+
+- 1.9.9a9 (Shared macOS WTF Browser installation and launch path in status).
+
+## Previous preview: 1.9.9a8
+
+Preview 1.9.9a8 selects the newest compatible WTF Browser from the signed catalogue. A fresh download gets its own time and macOS updates both installed copies. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a8.md).
+
+- 1.9.9a8 (WTF Browser catalogue selection, interrupted downloads and macOS app updates #4124).
+
+## Previous preview: 1.9.9a7
+
+Preview 1.9.9a7 extends WeChat search across local history and reports unfinished REM work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a7.md).
+
+- 1.9.9a7 (WeChat local history #4059, REM catchup recovery and per-contact progress #3981, skills discovery #4121 and #4122).
+
+## Previous preview: 1.9.9a6
+
+Preview 1.9.9a6 ships what landed on main after 1.9.9a5, including the handoff send that no longer waits on a managed model (#4117). The calling agent writes the report and passes `--report`. From a plain terminal, `send` fills a short report from the conversation.
+
+It also carries experimental connectors, `co gsc`, `co gmail send --at`, Gmail and Outlook `--since` listing the whole window, `co browser` tab and typing fixes, and REM notebook, catchup, citation and Bot recovery work. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a6.md).
+
+- 1.9.9a6 (handoff report #4117, #4019; connectors #3932, #3933, #3934, #3926; `co gsc` #3972; mail #3996, #4062; browser #4034, #4040, #4050, #4063, #4064; REM and Host work merged since 1.9.9a5).
+
+## Previous preview: 1.9.9a5
+
+Preview 1.9.9a5 fixes what a real-account smoke test of 1.9.9a4 found (#3786):
+- A WhatsApp send with no text now says so instead of failing as `'text'`.
+- Outlook previews drop invisible padding, and `--mailbox` keeps the current sign-in.
+- `co rem doctor`, `status`, `sync --dry-run` and `sources` now say what is true for the reader.
+
+It also carries REM To Do completion and swipe, read-only task Markdown, and offline speech providers for `co asr`. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a5.md).
+
+- 1.9.9a5 (smoke-test fixes #3863, #3865, #3866, #3867; #3820, #3821, #3827).
+
+## Previous preview: 1.9.9a4
+
+Preview 1.9.9a4 lets an explicit effort win over the effort in an Antigravity model's name: agy's names such as
+`gemini-4-hydrogen-high` are one model at one effort, and agy refuses the name with a different `--effort`, which REM
+sent whenever a level's model and effort disagreed. REM's model picker now lists `gemini-4-hydrogen` once and the effort
+is chosen on its own. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a4.md).
+
+- 1.9.9a4 (Antigravity model names and effort, #3809).
+
+## Previous preview: 1.9.9a3
+
+Preview 1.9.9a3 makes `co auth microsoft --read-only` work through OpenOnion's own Microsoft app, with no app of your
+own: the sign-in and every refresh ask for exactly the read-only mail scopes and refuse a wider token, a refused sign-in
+prints an admin link that approves reading mail only, and the sign-in can be finished from a server reached over SSH by
+pasting back the address the browser stopped on. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a3.md).
+
+- 1.9.9a3 (Microsoft read-only sign-in through the broker, #3815, #3817; oo-api#313).
+
+## Previous preview: 1.9.9a2
+
+Preview 1.9.9a2 fixes `co browser` where it stalled or failed without saying why: a sandboxed process that may not
+reach the running browser now says so instead of starting a second one, a named tab no longer takes over the WTF Browser
+window you are using, a macOS Keychain prompt and the first-run engine download are named when a command times out,
+and `co browser status` shows which co version the running browser came from. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a2.md).
+
+- 1.9.9a2 (co browser fixes, #3812).
+
+## Previous preview: 1.9.9a1
+
+Preview 1.9.9a1 adds the connector features planned for 1.9.9 in one build (#3786, #3787): Outlook shared mailboxes
+with a read-only sign-in, several Microsoft accounts, OneDrive and SharePoint folders shared by link, WhatsApp groups by
+name, mentions, voice-note text and large downloads, Google Drive filters, checks and sharing, Google Sheets rows,
+Notion writes, live Notion, Jira and OneNote reads for REM, and Antigravity as a harness and token provider. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a1.md).
+
+- 1.9.9a1 (connector features for 1.9.9, #3786).
+
+## Previous stable: 1.9.8
+
+Stable 1.9.8 is 1.9.8a26's code plus the fixes merged for it on 2026-12-17, released by the owner's decision
+("你帮我发布吧", "继续，直到发布"). Twenty-six previews (1.9.8a1–a26) fed it. Previews were labelled Alpha; this release
+moves the PyPI classifier to Production/Stable. The REM browser tests that #3743 names are stale and skip in CI, which
+installs no browser; the notes say what else is known. See the [1.9.8 notes](docs/releases/1.9.8.md).
+
+- 1.9.8 (stable; REM Bots, To-do and Memory, Tasks with answers, remote co rem, WeChat and device checks overnight, Discord DMs, and fixes to tools, trust and upgrades).
+
+### Previous candidate: 1.9.8a26
+REM distinguishes reused WeChat message numbers and reports collection progress.
+See the [preview notes](docs/releases/1.9.8a26.md).
+
+- 1.9.8a26 (WeChat collection and citation checks, #3752).
+- 1.9.8a25 (REM reviews of short messages containing line breaks, #3750).
+- 1.9.8a24 (REM review timeout reporting and WeChat retry evidence, #3748).
+- 1.9.8a23 (searchable REM Bot list, role portraits and per-conversation drafts).
+- 1.9.8a22 (REM WeChat routing, notebook write contention and compressed sessions, #3745).
+- 1.9.8a21 (Discord DM history, local search, server administration and the co-discord skill).
+- 1.9.8a20 (REM resumes citation checks for messages containing double quotes, #3740).
 - 1.9.8a19 (Task answers, shared draft review, local Bot settings and connections, #3731).
 - 1.9.8a18 (nightly device checks, Bot sessions, privacy tags and supplements, #3727, #3730).
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).

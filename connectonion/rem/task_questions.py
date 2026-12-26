@@ -1,14 +1,14 @@
 """Owner-only questions whose answer stays in the notebook's Task history."""
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from time import time_ns
 from uuid import uuid4
 
 from . import task_records
-from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, write_json, state_path
+from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, state_path, write_json
 
 LOCAL = "local:today"
 
@@ -25,7 +25,7 @@ def new_task(title, question, options, *, who, source, about=(), at=None, from_=
 
 def _card(task):
     ask = task["asking"]
-    if task["status"] != "open" or not ask:
+    if task["status"] in task_records.CLOSED or not ask:
         return None
     event = next(event for event in reversed(task["history"])
                 if event["verb"] == "ask" and dict(event["keys"]).get("q") == ask["q"])
@@ -47,6 +47,48 @@ def pending(root):
     return [card for task in task_records.listing(root) if (card := _card(task))]
 
 
+def is_bot_choice(card):
+    """Only plain Bot choices can cross the owner decision bridge."""
+    from .tags import privacy_marks
+    if not card or not card["bot"] or not card["options"] or card.get("draft") or card.get("request"):
+        return False
+    return not any(privacy_marks(text) for text in
+                   (card["title"], card["question"], card["bot"], *card["options"]))
+
+
+def bot_choices(root):
+    keys = ("task", "revision", "bot", "title", "question", "options")
+    result = []
+    for task in task_records.listing(root):
+        card = _card(task)
+        if not is_bot_choice(card):
+            continue
+        if not card["session"]:
+            try:
+                _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
+            except RemError:
+                # A local question without a resumable Bot cannot take a remote reply.
+                continue
+        result.append({"can_reply": bool(card["session"]), "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}})
+    return result
+
+
+def answer_choice(root, choice, *, bot_turn, ensure_owner):
+    allowed = ({"task", "revision", "option"}, {"task", "revision", "reply"},
+               {"task", "revision", "reply", "files"})
+    if not isinstance(choice, dict) or set(choice) not in allowed:
+        raise RemError("Expected one reply to one task revision.")
+    for key, value in choice.items():
+        limit = 4_020_000 if key == "files" else 4096
+        if not isinstance(value, str) or not 0 < len(value.encode()) <= limit:
+            raise RemError("Invalid answer.")
+    custom = "reply" in choice
+    result = answer(root, choice["task"], choice["revision"], choice["reply" if custom else "option"],
+                    bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True,
+                    custom=custom, files=choice.get("files"))
+    return {"accepted": True, "task": result["task"], "revision": choice["revision"]}
+
+
 def chat_question(root, session_id):
     questions = [q for q in pending(root) if q["session"] == session_id and not q.get("request") and not q.get("draft")]
     return questions[0] if len(questions) == 1 else None
@@ -65,6 +107,8 @@ def sent_draft(root, saved):
         if not task_records._summary(task["history"])["asking"]:
             task["history"].append(task_records._history_line(None, "owner", "done", {"draft": saved["id"]}))
         task_records._save(root, task)
+    from .todo import close_sent
+    close_sent(root, saved)
 
 
 def session_questions(root, session_id):
@@ -132,7 +176,7 @@ def runtime_ask(root, session_id, event):
         return _card(task_records.read(root, task["id"]))
 
 
-def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, wait=WRITE_WAIT_SECONDS):
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, choice_only=False, custom=False, files=None, wait=WRITE_WAIT_SECONDS):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
@@ -141,14 +185,20 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             if chat:
                 return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
+        if choice_only and (not is_bot_choice(card) or (card["session"] and not ensure_owner)):
+            raise RemError("Open this question on the Host.")
+        if custom and (not choice_only or not card["session"]):
+            raise RemError("This question requires an offered option.")
+        if choice_only and not card["session"]:
+            _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
         if card.get("draft"):
             raise RemError("Review and send this email from the draft.")
-        if not option.strip() or not chat and card["options"] and option not in card["options"]:
+        if not option.strip() or not chat and not custom and card["options"] and option not in card["options"]:
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
         at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        fields = {"q": card["q"], "value": option}
+        fields = {"q": card["q"], "value": option, "device": device}
         runtime = bool(card.get("request"))
         if runtime and not chat:
             io = approval_io(card["session"]) if approval_io else None
@@ -158,12 +208,19 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             raise RemError("Open this question on the Host to deliver the answer.")
         if card["bot"] and not chat and not runtime:
             from . import tasks
+            if custom:
+                from .work import MARK, display, with_files
+                if MARK in option:
+                    raise RemError("Invalid attachment marker.")
+                if files is not None:
+                    delivery = with_files(root, option, files)
+                    fields["value"] = option = display(delivery)
             key = f"answer:{task_id}#{card['q']}"
             work = {"key": key, "keys": [key], "text": option, "title": task["title"],
                     "task": {"prompt": f"{card['question']}\n{option}"},
                     "continuation": {"decision_task": task_id, "answer_q": card["q"], "answered_at": at}}
             if card["session"]:
-                work["task"]["prompt"] = option
+                work["task"]["prompt"] = delivery if custom and files is not None else option
                 work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
@@ -280,3 +337,103 @@ def deliver_waiting(root, receipt):
         for _, run in _answer_runs(root, history):
             if run["result"] == "queued" and run.get("waiting_for") == "do-" + receipt["id"]:
                 deliver(root, run["id"])
+
+
+def _later(task):
+    latest = datetime.fromisoformat(task["history"][-1]["at"].replace("Z", "+00:00"))
+    at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _draft_id(task, card=None):
+    if card and card.get("draft"):
+        return card["draft"]["id"]
+    return next((source[6:] for source in task.get("source") or [] if str(source).startswith("draft:")), None)
+
+
+def _skip_draft(root, draft_id, state):
+    from . import drafts
+    if not draft_id:
+        return
+    saved = read_json(drafts.path(root, draft_id), {})
+    if saved.get("status") != "prepared":
+        return
+    write_json(drafts.path(root, draft_id), {**saved, "status": "skipped",
+               "status_before_skip": saved["status"], "skipped_by_todo_mark": state})
+
+
+def _restore_draft(root, draft_id, version=None):
+    from . import drafts
+    if not draft_id:
+        return
+    saved = read_json(drafts.path(root, draft_id), {})
+    if version is not None and (saved.get("version") != version or saved.get("status") != "skipped"
+                                or not saved.get("skipped_by_todo_mark")):
+        raise RemError("The skipped draft has changed.")
+    if saved.get("status") != "skipped" or not saved.get("skipped_by_todo_mark"):
+        return
+    status = saved.pop("status_before_skip", None) or drafts.prepared_status(saved)
+    saved.pop("skipped_by_todo_mark", None)
+    write_json(drafts.path(root, draft_id), {**saved, "status": status})
+
+
+def _mark_receipt(task):
+    return hashlib.sha256((task["id"] + ":" + task["history"][-1]["text"]).encode()).hexdigest()
+
+
+def mark(root, task_id, revision, state, *, device=None, with_receipt=False, draft_revision=None):
+    """Owner complete or delete on a To Do question, without answering or sending."""
+    if (state not in ("done", "ignored", "deleted", "open")
+            or not all(isinstance(value, str) and value for value in (task_id, revision, state))):
+        raise RemError("Expected task, revision and state done, ignored, deleted or open")
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        task = task_records.read(root, task_id)
+        if state == "open":
+            if with_receipt:
+                last = task["history"][-1]
+                if (last["verb"] not in ("done", "ignore") or last["who"] != "owner"
+                        or not dict(last["keys"]).get("mark") or revision != _mark_receipt(task)):
+                    raise RemError("The task has changed since it was marked.")
+            return _reopen_mark(root, task, device)
+        card = _card(task)
+        if card is None or card["revision"] != revision:
+            raise RemError("This question has changed or already been answered. Refresh Today.")
+        if with_receipt and card.get("draft"):
+            from . import drafts
+            saved = read_json(drafts.path(root, card["draft"]["id"]), {})
+            if (saved.get("status") != "prepared" or saved.get("version") != card["draft"]["version"]
+                    or drafts.mail_revision(saved) != draft_revision):
+                raise RemError("The reply draft has changed.")
+        _skip_draft(root, _draft_id(task, card), state)
+        verb = "done" if state == "done" else "ignore"
+        task["history"].append(task_records._history_line(_later(task), "owner", verb,
+                               {"q": card["q"], "device": device, "mark": state}))
+        task_records._save(root, task)
+        from .owner_today import record
+        record(root, "task-mark", task=task_id, state=state, title=card["title"])
+        updated = task_records.read(root, task_id)
+        result = {"task": task_id, "state": state, "status": updated["status"], "question": None}
+        if with_receipt:
+            result.update(accepted=True, revision=revision, receipt=_mark_receipt(updated))
+        return result
+
+
+def _reopen_mark(root, task, device):
+    if task["status"] not in task_records.CLOSED:
+        raise RemError("This question is already open.")
+    last = next((event for event in reversed(task["history"])
+                 if event["verb"] in ("done", "ignore") and event["who"] == "owner"), None)
+    if not last:
+        raise RemError("This question cannot be reopened.")
+    # A Bot can attach a draft to an existing task with no draft source.
+    card = _card({**task, "status": "open"})
+    if card and card["q"] != dict(last["keys"]).get("q"):
+        raise RemError("The question has changed.")
+    _restore_draft(root, _draft_id(task, card), (card or {}).get("draft", {}).get("version"))
+    task["history"].append(task_records._history_line(_later(task), "owner", "reopen",
+                           {"device": device, "mark": "open"}))
+    task_records._save(root, task)
+    from .owner_today import record
+    record(root, "task-mark", task=task["id"], state="open", title=task.get("title") or "")
+    updated = task_records.read(root, task["id"])
+    return {"task": task["id"], "state": "open", "status": updated["status"], "question": _card(updated)}

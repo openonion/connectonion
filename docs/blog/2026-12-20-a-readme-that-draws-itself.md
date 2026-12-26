@@ -1,0 +1,9 @@
+# A README that draws itself
+
+This morning the README's logo wall was a column of broken images. Not one of them was wrong. Each tile was a link to `www.connectonion.com/logos/<name>.svg`, the website was paused, and GitHub drew a small broken-picture icon and the alt text in place of fifty logos. The ConnectOnion logo above the title came from the same site and went with them. Only the handful of tiles that had been kept in `assets/logos/` still showed: Asana, Obsidian, WeChat, Granola, Notion, and the five added earlier today.
+
+The wall had been built that way on purpose. The website generates every tile from one list of connections, and the README pasted in the site's `connections.md`, so the site and the README could never disagree. That reasoning held as long as the site was up. It also meant the first thing a visitor to the repository saw depended on a deployment in another account that nobody looking at this repository could see.
+
+Moving the tiles meant getting them without the site. The site's tiles are not files: a route renders each one on request from the brand marks in its source and from react-icons line icons for the built-in capabilities. So the move ported that one function, `card()`, to a small script, read the brand marks from the site's own source, and took the line icons from Lucide, the set react-icons wraps. The output is fifty 88x88 SVGs in the same style as before, now in `assets/logos/`, and the README links them by their raw GitHub address so PyPI shows them too. The title logo is the site's own image, scaled down to the 192 pixels a 96-pixel slot needs.
+
+What this gives up is the single list. A new connection now needs its tile added here as well as on the site. The comment above the wall says so instead of telling the reader to paste from a URL that might not answer. A wall that can fall out of step with the website is a smaller problem than a wall that disappears whenever the website does.

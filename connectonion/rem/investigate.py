@@ -27,7 +27,7 @@ from .files import DOMAIN_HANDLE, WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemE
 from .refusals import forget_refusal, refused_for, remember_refusal
 from .mail import _address, _list_all, correspondent, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
 from .mail import MissingMail, SERVER_ERRORS, error_status, read_mail
-from .source import KINDS, collect, parse_session_source, timestamp, with_local_times
+from .source import ABSOLUTE_PATH, KINDS, collect, local_path, parse_session_source, timestamp, with_local_times
 from .scan import is_repository
 
 MAIL_KINDS = ("outlook", "gmail")
@@ -121,7 +121,7 @@ def company_owner(notebook: Notebook, domains: list[str]) -> dict:
     state = read_json(state_path(notebook.root, 'map.json'), {})
     owner = state.get('owner') or {}
     record = owner.get('record')
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return {}  # project evidence alone cannot supply the owner's identity or sent-mail scope
     page = notebook.read(record)
     name = page.split('\n', 1)[0].removeprefix('# ').split(' (')[0]
@@ -136,7 +136,7 @@ def company_projects(notebook: Notebook, record: str, subject: str, domains: lis
     """Match company/product names against repository and folder names, not project prose."""
     page = notebook.read(record)
     owner = (read_json(state_path(notebook.root, 'map.json'), {}).get('owner') or {}).get('record')
-    if owner and notebook.path(owner).is_file():
+    if owner and notebook.exists(owner):
         page += '\n' + notebook.read(owner)
     products = re.findall(r'(?im)^- (?:Products?|Projects?): (.+)$', page)
     products += re.findall(r'(?ms)^## (?:Products|Projects)[^\n]*\n(.*?)(?=^## |\Z)', page)
@@ -165,7 +165,7 @@ def company_context(notebook: Notebook, record: str, owner: dict) -> str:
     contacts = sorted((path for path in counts if path not in mine), key=lambda p: -counts[p])[:15]
     lines = []
     for path in dict.fromkeys([*notebook.list('projects'), *contacts]):
-        if notebook.path(path).is_file():
+        if notebook.exists(path):
             lead = re.split(r'(?m)^## ', notebook.read(path).partition('\n')[2], maxsplit=1)[0].strip()
             if lead:
                 paragraph = lead.split('\n\n', 1)[0]
@@ -312,7 +312,7 @@ def org_contact_context(notebook: Notebook, record: str) -> dict:
     for row in rows:
         shared = people.intersection(row.get("people", []))
         other = row.get("record")
-        if not shared or not other or other == record or not notebook.path(other).is_file():
+        if not shared or not other or other == record or not notebook.exists(other):
             continue
         domains = row.get("domains") or [row.get("domain", "")]
         contacts = [{"record": person, "addresses": [email for email in roster.get(person, {}).get("emails", [])
@@ -366,10 +366,15 @@ def page_handles(notebook: Notebook, record: str, handle=()) -> tuple[str, list[
 
 
 def _listed_path(line: str) -> str:
-    quoted = re.match(r"^- `(/[^`]+)`(?:\s|$)", line)
+    if not line.startswith("- "):
+        return ""
+    value = line[2:].strip()
+    quoted = re.match(r"`([^`]+)`(?:\s|$)", value)
     if quoted:
-        return quoted[1]
-    return re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", line[2:].strip().split(" — ", 1)[0]) if line.startswith("- /") else ""
+        value = quoted[1]
+    else:
+        value = re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", value).split(" — ", 1)[0].strip()
+    return local_path(value) if re.match(ABSOLUTE_PATH, value) else ""
 
 
 def collapse_worktree_paths(page: str) -> str:
@@ -727,12 +732,10 @@ def _patient(call, *args, attempts: int = 5):
 def _mail_body(client, message_id: str, kind: str = "", root: Path | None = None) -> str:
     if root is not None:
         # Already kept (the first-run archive, or a background backfill): read
-        # it from disk instead of asking the provider again.
-        from .mail_archive import message_path, observed_message_path
-        for path in (message_path(root, kind, message_id), observed_message_path(root, kind, message_id)):
-            body = read_json(path, {}).get("body") if path.is_file() else None
-            if isinstance(body, str):
-                return body
+        # it here instead of asking the provider again.
+        from . import mail_store
+        if saved := mail_store.find(root, kind, message_id):
+            return saved["body"]
     with _fetch_slot(kind):
         return read_mail(partial(_patient, client.get_email_body), message_id, provider=kind, root=root)
 
@@ -1104,6 +1107,8 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 continue
             owner = sent_only or bool(own_addresses.intersection(handles))
             direct = set(handles) if record.startswith("people/") and not owner else None
+            if stage_progress:
+                stage_progress("reading wechat chats")
             try:
                 window = wechat_window(sub, start, handles=direct)
             except (RemError, OSError) as error:
@@ -1119,6 +1124,10 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
         if not Path(sub.get("root", "")).is_dir():
             coverage.append(f"{name}: source directory unavailable, not searched")
             continue
+        # Attribute time spent opening or rechecking an unchanged store even
+        # when it yields no messages and therefore no scan count.
+        if stage_progress and archive_root is not None:
+            stage_progress(f"opening {sub['kind']} {'chats' if chat else 'sessions'}")
         session_start = start if chat else max(start, end - timedelta(days=SESSION_WIDEST_DAYS))
         if session_start > start:
             coverage.append(f"{name}: sessions read from {session_start.date()}; "
@@ -1702,7 +1711,7 @@ REPAIR_NOTE = ("Repair round: put each dropped quote below back word for word, w
 # A person page's editor shapes the lead and who owes whom; a project's keeps its own shape.
 PERSON_SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read in earlier rounds; nothing new "
                   "is supplied. Edit the page whole into one account, as an editor would, starting from what the "
-                  "user sees first. The lead's three sentences say who they are to the user, what is live (who "
+                  "user sees first. In up to three sentences say who they are to the user, what is live (who "
                   "owes whom, the ask quoted, its date and any due date) and the user's next step. Open threads "
                   "keeps only what is still owed, each line starting with who owes whom, the user's debts first; "
                   "a thread moves to History only on evidence of an answer, delivery, cancellation or withdrawal "
@@ -1758,14 +1767,16 @@ APPEND_NOTE = ("This page was last investigated {last}. Read the new material an
                "when it answers an older thread. " + PATCH_NOTE + "\n"
                "Date the new finding. Quote the speaker's exact words for an ask, offer, term, refusal or decision.\n"
                "- Older threads and attachments the new material continues are in the notebook's own archive: "
-               "mail under {archive}/mail/messages (search with rg -il for the subject line, the thread or the "
-               "sender) and attachments under {archive}/attachments. Read what the new mail points to there "
+               "mail with `{search}` (words from the subject, the body or the sender; `show` with the source it "
+               "prints gives the whole mail) and attachments under {archive}/attachments. Read what the new mail points to there "
                "before writing that a thread has no earlier ask or no reply.\n"
                "- If nothing in the new material changes the page, answer NO CHANGE.")
 
 
 def append_note(root: Path, last) -> str:
-    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state")
+    from .mail_store import search_command
+    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state",
+                              search=search_command(root))
 
 
 def _quote_counts(page: str) -> tuple[int, int]:
@@ -2434,7 +2445,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     if mode not in ("", "rewrite"):
         raise RemError(f"Unknown investigation mode {mode!r}; expected rewrite or none")
     notebook = Notebook(root)
-    if not notebook.path(record).is_file():
+    if not notebook.exists(record):
         raise RemError(f"{record} does not exist; create it with `co rem stub` first")
     if runner is None and not prepare_only:
         # Seconds now, not after the gather: the model's co ai once could not

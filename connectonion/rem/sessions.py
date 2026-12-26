@@ -570,17 +570,29 @@ def _name_pattern(name: str) -> str:
 def mentions(people: list[dict], sessions: list[dict]) -> dict[str, list[str]]:
     ordered = sorted(sessions, key=lambda row: row["path"])
     ordered.sort(key=lambda row: (row.get("session_date", ""), row.get("session_time", "")), reverse=True)
-    typed = [(row["path"], text, text.casefold()) for row in ordered
-             for text in [_section(row["text"], "What you typed")]]
+    # IGNORECASE can match dotted and dotless I across different casefolds.
+    # Scan each session and alias for these exceptions only once.
+    def prepare(text):
+        folded = text.casefold()
+        return folded, 'ı' in folded or 'i\u0307' in folded
+
+    typed = []
+    for row in ordered:
+        text = _section(row["text"], "What you typed")
+        if text:
+            typed.append((row["path"], text, *prepare(text)))
     found = {}
     for person in people:
         if person.get("needs_review"):
             continue
-        patterns = [(name.casefold(), re.compile(pattern)) for name in _names(person)
+        patterns = [(*prepare(name), re.compile(pattern)) for name in _names(person)
                     if (pattern := _name_pattern(name))]
-        matches = [path for path, text, folded in typed if any(
-            (name in folded or 'ı' in folded or 'i\u0307' in folded or 'ı' in name or 'i\u0307' in name) and pattern.search(text)
-            for name, pattern in patterns)]
+        matches = []
+        for path, text, folded, special_text in typed:
+            for name, special_name, pattern in patterns:
+                if (special_text or special_name or name in folded) and pattern.search(text):
+                    matches.append(path)
+                    break
         if matches:
             found[person["path"]] = matches
     return found
@@ -596,7 +608,7 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
     # still use; bumping the format re-imported all 180 days on upgrade.
     backfill = old.get("record") and "code_evidence" not in old and evidence_since and modified >= evidence_since
     if ((old.get("size"), old.get("mtime_ns")) == (stat.st_size, stat.st_mtime_ns) and not backfill
-            and (not old.get("record") or notebook.path(old["record"]).is_file())):
+            and (not old.get("record") or notebook.exists(old["record"]))):
         counts["unchanged"] += 1
         return ""
     session, why = (sessions.imports[str(path)] if sessions is not None
@@ -622,7 +634,7 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
         return "repeated_job"
     day, page = _page(session, notebook, folders, zone)
     record = progress["sessions"].get(key) or _record(session, day)
-    updated = notebook.path(record).is_file()
+    updated = notebook.exists(record)
     notebook.write(record, page)
     retain_cited_sessions(notebook.root, session["messages"], {m["source"] for m in session["messages"]}, replace=True)
     progress["files"][str(path)] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
@@ -672,9 +684,9 @@ def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counte
             record = entry.get("record")
             if not record:
                 continue
-            if notebook.path(record).is_file():
+            if notebook.exists(record):
                 if record in counts.get("fresh", ()):
-                    notebook.path(record).unlink()
+                    notebook.delete(record)
                     counts["imported"] -= 1
                 else:
                     _archive(notebook, record)
@@ -685,12 +697,15 @@ def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counte
         said = {"count": len(found), "first": found[0][0], "last": found[-1][0], "path": found[0][1]}
         if jobs.get(job) == said:
             continue
-        jobs[job] = said
         keeper = progress["files"][found[0][1]]
         kind = keeper["session"].split(":", 1)[0]
-        session, why = _read_session(Path(found[0][1]), kind, source.timestamp(keeper["since"]))
+        try:
+            session, why = _read_session(Path(said["path"]), kind, source.timestamp(keeper["since"]))
+        except FileNotFoundError:
+            continue  # Codex may pack the rollout between discovery and this read.
         if why:
             continue  # the first run's transcript is gone or changed: the next import settles it
+        jobs[job] = said
         session["runs"] = said
         day, page = _page(session, notebook, folders, zone)
         record = keeper.get("record") or progress["sessions"].get(keeper["session"]) or _record(session, day)
@@ -771,7 +786,16 @@ def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
                     old = progress["files"].get(str(path))
                     why = _import_file(path, sub["kind"], since, notebook, folders, zone, progress, counts, sessions,
                                        evidence_since=now - timedelta(days=CODE_CHURN_DAYS))
-                    if progress["files"].get(str(path)) is not old:
+                    # A rollout keeps its identity when Codex packs it. Reconcile
+                    # older indexes that already counted both names before folding jobs.
+                    plain = source.progress_name(str(path))
+                    twin = plain if plain != str(path) else plain + source.COMPRESSED
+                    current = progress["files"].get(str(path))
+                    former = progress["files"].get(twin)
+                    packed = former and current and current.get("session") and former.get("session") == current["session"]
+                    if packed:
+                        del progress["files"][twin]
+                    if packed or current is not old:
                         progress.setdefault("advanced_at", {})[name] = now.isoformat()
                     if why:
                         skipped[why] += 1
@@ -847,7 +871,7 @@ def _summary_candidates(root: Path, limit: int) -> list[dict]:
     progress = read_json(state_path(root, "sessions.json"), {})
     candidates = []
     for key, record in progress.get("sessions", {}).items():
-        if not notebook.path(record).is_file():
+        if not notebook.exists(record):
             continue
         page = notebook.read(record)
         fields = reader_fields(page)
@@ -940,7 +964,19 @@ def _summary_tags(tags: list) -> list[str]:
     return list(dict.fromkeys(filter(None, normalised)))[:6]
 
 
-def _validated_summary(value: dict, row: dict) -> tuple[dict, int]:
+def _decision_row(decision, row: dict) -> dict | None:
+    """A quoted decision beside the messages it can come from, in the shape `quote_check` reads."""
+    quote = decision.get("quote") if isinstance(decision, dict) else None
+    visible = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", quote) if isinstance(quote, str) else ""
+    if not re.search(r"[^\W_]", _plain(visible)):
+        return None
+    messages = [m for m in row["messages"] if m["time"] == decision.get("time")] or row["messages"]
+    return {"quote": quote, "line": f"“{quote}” ({decision.get('time')})", "session": row["key"],
+            "originals": {f"{m['time']} #{i}": m["text"] for i, m in enumerate(messages, 1)}}
+
+
+def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[dict]]:
+    from .quote_check import correct
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise runner.RunFailed("Session summary needs a title")
@@ -948,16 +984,20 @@ def _validated_summary(value: dict, row: dict) -> tuple[dict, int]:
     if (not isinstance(value.get("summary"), str)
             or any(not isinstance(value.get(name, []), list) for name in ("tags", "decisions", "followups"))):
         raise runner.RunFailed("Session summary has invalid fields")
-    decisions, dropped = [], 0
+    decisions, dropped = [], []
     for decision in value.get("decisions", []):
-        quote = decision.get("quote") if isinstance(decision, dict) else None
-        visible = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", quote) if isinstance(quote, str) else ""
-        if (re.search(r"[^\W_]", _plain(visible)) and any(
-                message["time"] == decision.get("time") and _quoted_in(quote, message["text"])
-                for message in row["messages"])):
-            decisions.append({"time": decision["time"], "quote": quote})
+        cited = _decision_row(decision, row)
+        if cited and any(message["time"] == decision.get("time") and _quoted_in(cited["quote"], message["text"])
+                         for message in row["messages"]):
+            decisions.append({"time": decision["time"], "quote": cited["quote"]})
+            continue
+        # One character off lost a decision without a word (#2836): take the message's own words instead.
+        _, refused, fixed = correct(cited["line"], [cited], answers) if cited else ("", [], [])
+        if fixed and fixed[0]["now"]:
+            decisions.append({"time": fixed[0]["source"].split(" ")[0], "quote": fixed[0]["now"]})
         else:
-            dropped += 1
+            dropped.append({"session": row["key"], "quote": str((cited or {}).get("quote") or "")[:300],
+                            "reason": (refused[0]["reason"] if refused else "") or "not in what the owner typed"})
     outcome = value.get("outcome")
     return {"key": row["key"], "turns": row["turns"], "title": title, "summary": value["summary"],
             "tags": _summary_tags(value.get("tags", [])),
@@ -975,11 +1015,21 @@ def _summary_batch(root: Path, rows: list[dict], settings: dict, run) -> dict:
         with tempfile.TemporaryDirectory(prefix="sessions-summary-", dir=tasks) as temporary:
             task = prepare(root, rows, settings, directory=Path(temporary))
             result = run(Path(temporary), task["prompt"], settings, "abstract")
-        usage = result.get("usage") or {}
-        return check(task, result)
+            usage = result.get("usage") or {}
+            checked = check(task, result)
+            if checked["unmatched"]:
+                from .quote_check import judge
+                try:
+                    answers, more = judge(checked["unmatched"], settings, Path(temporary),
+                                          lambda workdir, prompt, config, _: run(workdir, prompt, config, "abstract"))
+                except runner.RunFailed as error:  # the summaries are paid for and stand without these quotes
+                    answers, more = [], error.usage or {}
+                usage = {key: usage.get(key, 0) + more.get(key, 0) for key in usage.keys() | more.keys()}
+                checked = check(task, {**result, "usage": usage}, answers)
+        return checked
     except (runner.RunFailed, json.JSONDecodeError) as error:
         return {"summaries": [], "usage": (error.usage if isinstance(error, runner.RunFailed) else None) or usage,
-                "dropped_quotes": 0, "error": str(error)}
+                "dropped_quotes": 0, "dropped": [], "error": str(error)}
 
 
 def prepare(root, rows, settings, *, directory, native=False):
@@ -992,7 +1042,7 @@ def prepare(root, rows, settings, *, directory, native=False):
     return {"rows": rows, "prompt": prompt, "candidate": str(output)}
 
 
-def check(task, result):
+def check(task, result, answers=()):
     rows = task["rows"]
     usage = result.get("usage") or {}
     reply = str(result.get("result") or "").strip()
@@ -1004,9 +1054,13 @@ def check(task, result):
             or {item["id"] for item in sessions} != {f"s{i}" for i in range(1, len(rows) + 1)}):
         raise runner.RunFailed("Session summary reply is missing ids")
     by_id = {item["id"]: item for item in sessions}
-    validated = [_validated_summary(by_id[f"s{i}"], row) for i, row in enumerate(rows, 1)]
+    validated = [_validated_summary(by_id[f"s{i}"], row, answers) for i, row in enumerate(rows, 1)]
+    dropped = [entry for _, entries in validated for entry in entries]
+    lost = {(entry["session"], entry["quote"]) for entry in dropped if entry["quote"]}
+    unmatched = [cited for i, row in enumerate(rows, 1) for decision in by_id[f"s{i}"].get("decisions", [])
+                 if (cited := _decision_row(decision, row)) and (row["key"], cited["quote"][:300]) in lost]
     return {"summaries": [saved for saved, _ in validated], "usage": usage,
-            "dropped_quotes": sum(dropped for _, dropped in validated)}
+            "dropped_quotes": len(dropped), "dropped": dropped, "unmatched": unmatched}
 
 
 def _summary_run(root: Path, settings: dict) -> tuple[dict, Path]:
@@ -1095,6 +1149,8 @@ def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None,
                 record["changed"] += promote_summaries(root, plan)
                 record.setdefault("added_lines", {}).update(additions)
             record.update(items=record["items"] + len(chosen), usage=dict(report["usage"]), batches=report["batches"])
+            if result["dropped"]:
+                record.setdefault("quotes", {"corrected": [], "dropped": []})["dropped"] += result["dropped"]
             if result.get("error"):
                 record.setdefault("errors", []).append(result["error"])
             write_json(path, record)

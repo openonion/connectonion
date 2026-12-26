@@ -120,7 +120,8 @@ def other_services():
     from ..environment import process_environment, read_env_file, selected_env_file, configured_secret
     required = {"slack": ["SLACK_BOT_TOKEN"], "asana": ["ASANA_ACCESS_TOKEN"],
                 "notion": ["NOTION_API_KEY"], "feishu": ["FEISHU_APP_ID", "FEISHU_APP_SECRET"],
-                "lark": ["LARK_APP_ID", "LARK_APP_SECRET"]}
+                "lark": ["LARK_APP_ID", "LARK_APP_SECRET"],
+                "jira": ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]}
     sources = (process_environment(), read_env_file(selected_env_file()))
     encrypted = set(stored_names(global_config_dir()))
     notion = resolve_provider_credentials("notion")
@@ -133,3 +134,15 @@ def other_services():
         rows.append(dict(id=key, name=key.title(), state="Credentials saved" if saved else "Not connected",
                          command=fix_command(fix), fix=fix))
     return rows
+
+
+def live_services(listed):
+    """Services REM reads live when a task asks, never on a schedule, for `co rem sources`. They were missing
+    there although 1.9.9a1 added them, so nothing said they existed or how to connect one (#3864)."""
+    onenote = dict(id="onenote", state=oauth_state(resolve_provider_credentials("microsoft"),
+                                                 {"Notes.Read", "Notes.ReadWrite", "Notes.Read.All"}),
+                   command=fix_command("outlook_auth"))
+    return {row["id"]: {"read": "live, when a task asks", "state": row["state"],
+                        **({"next": row["command"]} if row["state"] == "Not connected" else {})}
+            for row in [onenote, *other_services()]
+            if row["id"] in ("onenote", "notion", "jira") and row["id"] not in listed}

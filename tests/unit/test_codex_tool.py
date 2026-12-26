@@ -60,8 +60,9 @@ class FakeServer:
     def initialize(self, timeout=60):
         self.calls.append("initialize")
 
-    def refresh_account(self, timeout=60):
+    def refresh_account(self, timeout=60, *, rem_bot=False):
         self.calls.append("refresh_account")
+        self.rem_bot = rem_bot
 
     def start_thread(
         self,
@@ -183,18 +184,17 @@ class TestCodexRun:
         assert not any(isinstance(call, tuple) and call[0] == "thread/archive"
                        for call in FakeServer.last.calls)
 
-    def test_archive_failure_is_visible_and_still_closes_the_client(self, monkeypatch):
+    def test_a_refused_archive_is_logged_and_leaves_the_finished_turn_alone(self, monkeypatch, caplog):
         monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
         def fail(*args, **kwargs):
             raise RuntimeError("archive unavailable")
         monkeypatch.setattr(FakeServer, "request", fail)
         result = _run(prompt="Maintain one page")
-        assert result["exit_code"] != 0
+        assert result["exit_code"] == 0 and "error" not in result and "status" not in result
         assert result["session_id"] == "thread-1"
-        assert result["status"] == "completed"
         assert result["usage"] == {"input_tokens": 5}
         assert result["last_message"] == "Hello world"
-        assert "archive unavailable" in result["error"]
+        assert "archive unavailable" in caplog.text
         assert FakeServer.last.calls[-1] == "close"
 
     @pytest.mark.parametrize("speed", ["fast", "standard"])
@@ -1422,3 +1422,176 @@ def test_bot_token_provider_reaches_native_thread_config(tmp_path, monkeypatch):
     _, requests = _replayed(tmp_path, monkeypatch, agent=agent, model="model-a", approval="auto")
     assert requests["thread/start"]["config"]["model_provider"] == "studio"
     assert requests["thread/start"]["model"] == "model-a"
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError("thread/archive timed out after 10s"),
+    # What Codex answers for a thread whose turn is still active, and what
+    # request() raises once the app-server has gone.
+    RuntimeError("thread/archive failed: {'code': -32600, 'message': 'thread already has an active writer'}"),
+    RuntimeError("codex app-server exited with code 1")])
+@pytest.mark.parametrize("turn_timeout", [False, True])
+def test_a_failed_rem_archive_cannot_replace_the_turn(monkeypatch, caplog, turn_timeout, failure):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+
+    def slow_archive(self, method, params, timeout):
+        assert method == "thread/archive"
+        raise failure
+
+    def slow_turn(*args, **kwargs):
+        raise TimeoutError("turn timed out")
+
+    monkeypatch.setattr(FakeServer, "request", slow_archive)
+    if turn_timeout:
+        monkeypatch.setattr(FakeServer, "run_turn", slow_turn)
+    result = _run(prompt="Review a page")
+    if turn_timeout:
+        assert result["status"] == "timeout"
+        assert "turn timed out" in result["error"]
+    else:
+        assert result["exit_code"] == 0
+        assert result["usage"] == {"input_tokens": 5}
+        assert result["last_message"] == "Hello world"
+    assert codex_module.ARCHIVE_FAILED in caplog.text and str(failure) in caplog.text
+    assert FakeServer.last.calls[-1] == "close"
+
+
+@pytest.mark.parametrize("archive", ["0", "1"])
+def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch, archive):
+    from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
+    agent = NativeCodexHostAgent(tmp_path, co_dir=tmp_path / ".co")
+    agent.bot_card = ("Card", "rev", "bot-code", tmp_path)
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    agent.io = BotApprovalIO(tmp_path, "bot-code")
+    phases = []
+    agent.io.set_bot_phase = phases.append
+    agent.current_session = {"trace": [], "messages": [
+        {"role": "user", "content": "remember orange"},
+        {"role": "assistant", "content": "confirmed"},
+        {"role": "user", "content": "hidden", "internal": True},
+        {"role": "user", "content": "now"},
+    ]}
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", archive)
+    monkeypatch.setattr(FakeServer, "start_thread", codex_module.CodexAppServer.start_thread)
+    original = FakeServer.request
+    def request(self, method, params, timeout=60):
+        original(self, method, params)
+        return {"thread": {"id": "temp"}}
+    monkeypatch.setattr(FakeServer, "request", request)
+    turn = FakeServer.run_turn
+    prompts = []
+    def run(self, sid, prompt, **options):
+        prompts.append(prompt)
+        return turn(self, sid, prompt, **options)
+    monkeypatch.setattr(FakeServer, "run_turn", run)
+    result = _run(agent=agent, prompt="now", session_id="old")
+    assert result["exit_code"] == 0 and not result["resumed"], result.get("error")
+    assert FakeServer.last.rem_bot
+    assert phases == ["connecting", "working", "tool", "working"]
+    actions = [c for c in FakeServer.last.calls if isinstance(c, tuple) and c[0].startswith("thread/")]
+    assert len(actions) == 1 and actions[0][0] == "thread/start" and actions[0][1]["ephemeral"]
+    assert "remember orange" in prompts[0] and "confirmed" in prompts[0]
+    assert "hidden" not in prompts[0] and prompts[0].count("now") == 1
+
+
+@pytest.mark.parametrize("reason", ["workspace routing discovery failed", "workspace routing discovery timed out"])
+@pytest.mark.parametrize("bot", [True, False])
+def test_rem_retries_only_discovery_before_the_turn(monkeypatch, reason, bot):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if bot else "1")
+    client = codex_module.CodexAppServer(["codex"])
+    failure = RuntimeError(f"account/read failed: {{'code': -32603, 'message': '{reason}'}}")
+    with patch.object(client, 'request', side_effect=[failure, 'ready']) as request, patch.object(time, 'sleep'):
+        assert client.refresh_account(timeout=9, rem_bot=bot) == 'ready'
+    assert [call.args for call in request.call_args_list] == [('account/read', {'refreshToken': True})] * 2
+    assert 0 < request.call_args.kwargs['timeout'] <= 9
+
+
+@pytest.mark.parametrize("mode", ["interactive", "denied", "budget", "cancelled", "persistent"])
+@pytest.mark.parametrize("bot", [True, False])
+def test_rem_discovery_does_not_retry_indefinitely_or_hide_other_errors(monkeypatch, mode, bot):
+    bot = bot and mode != "interactive"
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if bot or mode == "interactive" else "1")
+    client = codex_module.CodexAppServer(["codex"], cancelled=lambda: mode == "cancelled")
+    reason = "unauthorized" if mode == "denied" else "workspace routing discovery failed"
+    with patch.object(client, 'request', side_effect=RuntimeError(reason)) as request, patch.object(time, 'sleep'):
+        with pytest.raises(RuntimeError, match=reason):
+            client.refresh_account(timeout=1 if mode == "budget" else 60, rem_bot=bot)
+    # Ephemeral turns split four probes across two processes (tested below).
+    per_process = 2 if bot else 4
+    assert request.call_count == (per_process if mode == "persistent" else 1)
+
+
+@pytest.mark.parametrize("persistent", [True, False])
+def test_rem_discovery_restarts_only_before_thread_start(monkeypatch, persistent):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    clients = []
+    def refresh(self, timeout):
+        clients.append(self)
+        if persistent or len(clients) == 1:
+            raise RuntimeError("account/read failed: {'code': -32603, 'message': 'workspace routing discovery failed'}")
+    monkeypatch.setattr(FakeServer, "refresh_account", refresh)
+    with patch.object(time, "sleep"):
+        result = _run(prompt="Maintain a page")
+    assert len(clients) == 2 and clients[0] is not clients[1]
+    assert all("close" in c.calls for c in clients)
+    starts = [c for client in clients for c in client.calls if c[0] == "run_turn"]
+    assert len(starts) == (0 if persistent else 1)
+    if persistent:
+        assert "workspace unavailable before thread start" in result["error"]
+    else:
+        assert result["exit_code"] == 0
+
+
+@pytest.mark.parametrize("failure", ["denied", "interactive", "after_start", "short_budget"])
+def test_no_worker_replay_outside_rem_discovery(monkeypatch, failure):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if failure == "interactive" else "1")
+    error = RuntimeError("account/read failed: " + ("unauthorized" if failure == "denied"
+                                                   else "workspace routing discovery failed"))
+    method = "run_turn" if failure == "after_start" else "refresh_account"
+    with patch.object(FakeServer, method, side_effect=error) as action, patch.object(time, "sleep") as sleep:
+        result = _run(prompt="one turn", timeout=8 if failure == "short_budget" else 120)
+    assert result["exit_code"] != 0
+    assert action.call_count == 1
+    sleep.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["recover", "persistent", "denied", "cancelled", "short", "after_start"])
+def test_ephemeral_bot_discovery_has_one_budget_before_start(monkeypatch, failure):
+    from types import SimpleNamespace
+    monkeypatch.delenv("CO_REM_CODEX_ARCHIVE", raising=False)
+    agent = SimpleNamespace(ephemeral_codex=True, bot_turn_prompt=lambda p:p)
+    probes, starts, turns = [], [], []
+    error = RuntimeError("account/read failed: workspace routing discovery failed")
+    def request(self, method, params, timeout=60):
+        assert method == "account/read" and params == {"refreshToken":True}
+        probes.append(self)
+        if failure == "denied":
+            raise RuntimeError("account/read failed: unauthorized")
+        if failure == "after_start" or (failure == "recover" and len(probes)>2):
+            return {}
+        raise error
+    def start(self, **kw):
+        starts.append(self)
+        assert kw["ephemeral"]
+        return "temporary"
+    def run(self, *args, **kwargs):
+        turns.append(self)
+        if failure=="after_start":
+            raise error
+        return {"status":"completed"}
+    monkeypatch.setattr(FakeServer, "refresh_account", codex_module.CodexAppServer.refresh_account)
+    original_init = FakeServer.__init__
+    def init(self,*args,**kwargs):
+        original_init(self,*args,**kwargs)
+        self.cancelled = lambda: failure=="cancelled"
+    monkeypatch.setattr(FakeServer, "__init__", init)
+    monkeypatch.setattr(FakeServer, "request", request)
+    monkeypatch.setattr(FakeServer, "start_thread", start)
+    monkeypatch.setattr(FakeServer, "run_turn", run)
+    with patch.object(time,"sleep"):
+        result = _run(agent=agent, prompt="Hello", timeout=1 if failure=="short" else 60)
+    assert len(probes)=={"recover":3,"persistent":4}.get(failure,1)
+    assert len(set(probes))==(2 if failure in ("recover","persistent") else 1)
+    assert len(starts)==len(turns)==int(failure in ("recover","after_start"))
+    assert all("close" in c.calls for c in probes)
+    assert (result["exit_code"]==0)==(failure=="recover")

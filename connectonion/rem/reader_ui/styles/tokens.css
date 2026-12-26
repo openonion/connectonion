@@ -4,9 +4,18 @@
   :root {
     color-scheme: light;
     --bot-measure: 760px;
-    --canvas: #fdfbf7;
+    /* OpenOnion role portraits keep their brand colours across skins. */
+    --portrait-ink: #000000;
+    --portrait-paper: #ffffff;
+    --portrait-correspondence: #1084fb;
+    --portrait-research: #01c971;
+    --portrait-product: #9158fd;
+    --portrait-code: #fc2640;
+    --portrait-marketing: #ff6600;
+    --portrait-creator: #ff309c;
+    --canvas: #e9ecf0;
     --rail-bg: #ffffff;
-    --paper: #fdfbf7;
+    --paper: #ffffff;
     /* The 3D knowledge graph's kinds (#3309): every mark there is a sphere, so colour carries what shape does in 2D.
        Four, desaturated, one lightness (OKLCH L .60); tag pages take the accent. Never a call to action. */
     --kind-people: #4f7ea8;
@@ -18,7 +27,7 @@
     --grey: #5f625b;
     --pencil: #a8aba4;
     --rule: #e4e3de;
-    --well: #f4f3ef;
+    --well: #f3f5f7;
     /* The one primary action per screen (#3144): pure Obsidian keycap on paper, inverting cleanly at night. */
     --green: #0b7a44;
     --on-green: #ffffff;
@@ -150,6 +159,14 @@
       --kind-orgs: #6fd1ad;
       --kind-projects: #b8a3cf;
       --kind-notes: #a6b4bc;
+      --portrait-ink: #000000;
+      --portrait-paper: #ffffff;
+      --portrait-correspondence: #1084fb;
+      --portrait-research: #01c971;
+      --portrait-product: #9158fd;
+      --portrait-code: #fc2640;
+      --portrait-marketing: #ff6600;
+      --portrait-creator: #ff309c;
       --raised: #161c18;
       --ink: #f4f3ef;
       --grey: #a8aba4;
@@ -189,6 +206,14 @@
     --kind-orgs: #6fd1ad;
     --kind-projects: #b8a3cf;
     --kind-notes: #a6b4bc;
+    --portrait-ink: #000000;
+    --portrait-paper: #ffffff;
+    --portrait-correspondence: #1084fb;
+    --portrait-research: #01c971;
+    --portrait-product: #9158fd;
+    --portrait-code: #fc2640;
+    --portrait-marketing: #ff6600;
+    --portrait-creator: #ff309c;
     --raised: #161c18;
     --ink: #f4f3ef;
     --grey: #a8aba4;

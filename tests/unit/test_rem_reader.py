@@ -25,7 +25,7 @@ def _run_reader_js(script):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
-    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
         if "function " + name + "(" not in script:
             privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
@@ -33,6 +33,8 @@ def _run_reader_js(script):
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -465,6 +467,57 @@ def test_one_hop_label_gets_the_room_past_its_offset_and_is_dropped_under_three_
     assert out == ["Dina Morrow", "Applied…", "", ""]
 
 
+def test_a_persons_relationship_names_stay_inside_and_never_overlap():
+    """Names are placed from the widget's width alone: no browser measures them (review on #3033)."""
+    src = TEMPLATE.read_text()
+    fns = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", src, re.S).group(0) for name in ["localWidth", "nameLeft", "localPlace"])
+    names = [
+        # a first-ring name centred on a mark near the right edge: moves left, still under its mark's row
+        {"id": "edge", "text": "Brindlewood Mobile Holdings", "px": 13, "mx": 360, "my": 90, "half": 8, "far": False, "quiet": False,
+         "rank": 5, "anchor": "middle", "x": 360, "y": 113},
+        # an outer-ring name leaning left off the widget: moves under its mark
+        {"id": "side", "text": "Rufus Albright", "px": 11, "mx": 12, "my": 40, "half": 5, "far": True, "quiet": False,
+         "rank": 1, "anchor": "end", "x": 1, "y": 44},
+        # two first-ring names on one spot: the better linked keeps its place, the other waits to be lit
+        {"id": "big", "text": "Larkspur Networks", "px": 13, "mx": 186, "my": 160, "half": 8, "far": False, "quiet": False,
+         "rank": 9, "anchor": "middle", "x": 186, "y": 183},
+        {"id": "small", "text": "Larkspur Billing", "px": 13, "mx": 190, "my": 162, "half": 8, "far": False, "quiet": False,
+         "rank": 2, "anchor": "middle", "x": 190, "y": 185},
+        {"id": "wide", "text": "接收港湾租约邮件订单", "px": 13, "mx": 40, "my": 20, "half": 8, "far": False, "quiet": False,
+         "rank": 3, "anchor": "middle", "x": 40, "y": 43},
+        # a name that would cover another record's mark waits to be lit too
+        {"id": "covers", "text": "Ruth Calloway", "px": 13, "mx": 300, "my": 200, "half": 8, "far": False, "quiet": False,
+         "rank": 4, "anchor": "middle", "x": 300, "y": 223},
+    ]
+    marks = [{"x": 300, "y": 218, "r": 8}]
+    out = _run_reader_js(fns + "\nconsole.log(JSON.stringify(localPlace(" + json.dumps(names) + ", 372, " + json.dumps(marks) + ").map(n => "
+                         "[n.id, n.anchor, Math.round(n.x - (n.anchor === 'middle' ? n.w / 2 : 0)) >= 0 && "
+                         "Math.round(n.x + (n.anchor === 'middle' ? n.w / 2 : n.w)) <= 372, n.quiet])));")
+    assert out == [["edge", "middle", True, False], ["side", "middle", True, False],
+                   ["big", "middle", True, False], ["small", "middle", True, True], ["wide", "middle", True, False],
+                   ["covers", "middle", True, True]]
+
+
+def test_the_card_explains_a_line_by_a_written_link_then_sessions_then_a_mention():
+    """localReason picks what the card says, with no browser: the session rule was the one first got wrong."""
+    fn = re.search(r"function localReason\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
+    pages = {"sessions/a.md": {"category": "sessions", "relations": [{"path": "projects/depot.md"}]},
+             "sessions/b.md": {"category": "sessions", "relations": [{"path": "projects/depot.md"}]}}
+    relations = [{"path": "orgs/tern.md", "kind": "linked from this page"},
+                 {"path": "projects/depot.md", "kind": "mentioned on this page"},
+                 {"path": "sessions/a.md", "kind": "linked here"}, {"path": "sessions/b.md", "kind": "linked here"},
+                 {"path": "orgs/wick.md", "kind": "mentioned on this page"}]
+    cases = [["orgs/tern.md", None], ["projects/depot.md", None], ["orgs/wick.md", None], ["people/sol.md", {"via": ["orgs/tern.md"]}],
+             ["people/nobody.md", None]]
+    out = _run_reader_js(fn + "\nconst pages = " + json.dumps(pages) + ", relations = " + json.dumps(relations) + ";\n"
+                         "console.log(JSON.stringify(" + json.dumps(cases) + ".map(([id, reached]) => {"
+                         " const why = localReason(relations, id, reached, path => pages[path]);"
+                         " return why && (why.via ? 'via ' + why.via : why.link.path + (why.sessions ? ' x' + why.sessions : '')); })));")
+    # A written link wins; a project only mentioned on the page but named by two sessions is explained by them;
+    # a bare mention is the last resort; the outer ring is reached through; no link at all says nothing.
+    assert out == ["orgs/tern.md", "sessions/a.md x2", "orgs/wick.md", "via orgs/tern.md", None]
+
+
 def test_org_company_name_uses_the_most_common_linked_company_fact():
     from connectonion.rem.reader import _org_company_name
 
@@ -503,7 +556,7 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
-    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
         if "function " + name + "(" not in script:
             privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
@@ -511,6 +564,8 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -3620,12 +3675,12 @@ RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17
 # Three places under the logo (#3669, owner 2026-12-07 and 2026-12-11): the logo is Home, then To-do, Bots, Memory,
 # then Settings. #3152: the calendar is part of Today (Home), so it has no place of its own; Keys moved into Settings.
 RAIL_LINKS = ['#view=open', '#view=bots', '#view=memory']
-RAIL_PICTURES = ['list-todo', 'bot', 'brain', 'settings']
+RAIL_PICTURES = ['list-todo', 'chat', 'recall', 'settings']
 RAIL = {
-    'en': {'names': ['To-do', 'Bots', 'Memory', 'Settings'], 'words': ['To-do', 'Bots', 'Memory', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Home', 'To-do', 'Bots', 'Memory', 'Search', 'More']},
-    'zh': {'names': ['待办', 'Bots', '记忆', '设置'], 'words': ['待办', 'Bots', '记忆', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['首页', '待办', 'Bots', '记忆', '搜索', '更多']},
+    'en': {'names': ['To Do', 'Bot', 'Memory', 'Settings'], 'words': ['To Do', 'Bot', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['To Do', 'Bot', 'Memory']},
+    'zh': {'names': ['待办', 'Bot', '记忆', '设置'], 'words': ['待办', 'Bot', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['待办', 'Bot', '记忆']},
 }
 
 
@@ -3642,6 +3697,7 @@ def _rail(language, room=2000, active='skills', filled=True):
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
         read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        _reader_function("todoMarkClosed"),
         _reader_function("connectionTasks"),
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
@@ -3651,7 +3707,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
       const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
       const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
-        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'brand-sub': node(), q: node(),
+        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'phone-search':node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
       nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
         ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
@@ -3673,7 +3729,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         badge: child(entry, 'n')?.text ?? null});
       const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(shown);
       const menu = nodes.nav.children.find(n => n.id === 'rail-more');
-      const tabs = [...nodes.tabbar.children.slice(0, 5), {children: toggle.children}];
+      const tabs = nodes.tabbar.children;
       console.log(JSON.stringify({cells: cells.map(cell), menu: menu.children.map(a => a.href),
         menuCurrent: menu.children.filter(a => a['aria-current'] === 'page').map(a => a.href),
         tabs: tabs.map(tab => [picture(tab), tab.children.find(c => c.tag === 'span' && c.text && !c.class)?.text]),
@@ -3733,6 +3789,26 @@ def test_bots_and_memory_always_show_and_home_once_something_waited():
     assert empty == ['#view=open', '#view=bots', '#view=memory']
 
 
+@pytest.mark.parametrize('shared, waiting, expected', [
+    (False, 0, 'open'), (False, 2, 'open'), (True, 2, 'open'),
+    # A shared notebook with nothing waiting has no To Do place: a bare address and the logo open Memory,
+    # not a page its navigation does not list (#3784 sent every bare address to To Do).
+    (True, 0, 'memory'),
+])
+def test_a_bare_address_opens_a_place_the_rail_shows(shared, waiting, expected):
+    script = '\n'.join([_reader_function('route'), _reader_function('homeView'), _reader_function('railHas'), f'''
+      const REM = {{shared: {json.dumps(shared)}}}, threadEntries = () => new Array({waiting}).fill({{}});
+      const location = {{hash: ''}}, seen = [route().view];
+      location.hash = '#'; seen.push(route().view);
+      location.hash = '#view=open'; seen.push(route().view);
+      console.log(JSON.stringify({{seen, home: homeView(), shown: railHas('open')}}));
+    '''])
+    result = _run_reader_js(script)
+    assert result['seen'] == [expected, expected, 'open']  # an explicit To Do address still opens To Do
+    assert result['home'] == expected
+    assert result['shown'] == (expected == 'open')
+
+
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
     """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and
@@ -3780,8 +3856,11 @@ def test_agenda_counts_the_calendars_it_read_and_left_out_in_a_sentence():
 
 
 def _todo_section(todos, shared=False):
-    return _run_reader_js(_reader_function('todoDue') + _reader_function('todoNotes') + _reader_function('todoRow') + _reader_function('todoSection')
-        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared}) + ';'
+    helpers = ''.join(_reader_function(name) for name in
+                      ('todoDue', 'todoNotes', 'todoCircle', 'todoDeleteButton', 'bindTodoSwipe', 'dressTodoRow',
+                       'todoMarkClosed', 'todoRow', 'todoSection'))
+    return _run_reader_js(helpers
+        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared, 'todo_marks': {}}) + ';'
         + r'''const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
         const calendarDay = at => at.slice(0, 10), calendarDate = day => day, fmtTime = at => at.slice(0, 10);
         const words = node => node == null ? [] : typeof node === 'string' ? [node] : [node.text, ...(node.children || []).flatMap(words)].filter(Boolean);
@@ -3799,10 +3878,10 @@ def test_today_lists_to_dos_in_words_overdue_first_apart_from_events():
     assert section['label'] == 'To-dos'
     assert section['words'] == [
         'To-dos',
-        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks',
-        'To-do — due today', 'Call the glazier', 'List: Workshop',
-        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks',
-        'To-do — no due date', 'Order lantern glass', 'List: Workshop',
+        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks', 'Delete',
+        'To-do — due today', 'Call the glazier', 'List: Workshop', 'Delete',
+        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks', 'Delete',
+        'To-do — no due date', 'Order lantern glass', 'List: Workshop', 'Delete',
         'Google Tasks are not read: Google must be reconnected with access to tasks.']
 
 
@@ -3836,7 +3915,7 @@ def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unrea
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'list-todo', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['list-todo', 'chat', 'recall'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():
@@ -5243,9 +5322,9 @@ def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
     on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
-                     for name in ["botTitle", "botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
+                     for name in ["botTitle", "botSettings", "botHome", "botSearch", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
     result = _run_reader_js(code + r"""
-      const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botDrafts = new Map(), botSending = new Map(), REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
       const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
         setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
@@ -5367,7 +5446,7 @@ def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
                      for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
                                   "botDraw", "botMessage", "botStepsLine", "botMemory", "botForget"])   # botRemote's match runs on through botFollow
     result = _run_reader_js(code + r"""
-      const REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botDrafts = new Map(), botSending = new Map(), REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};
       const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
       const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean), style: {},

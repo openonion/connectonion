@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
+from .source import ABSOLUTE_PATH, local_path
 from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, keep_privacy, page_tags, privacy_marks
 
 
@@ -181,18 +182,18 @@ def compact_page(record: str, text: str) -> str:
 
 def _local_reference(value: str, original: str, items: list[dict]) -> bool:
     """Existence in a supplied source directory is identifiable, not proof of reading."""
-    roots = [Path(m[1]).expanduser().resolve() for m in re.finditer(r'^- `?(/[^`\n]+?)`?\s*$', original, re.M)]
-    roots += [Path(m[1]).resolve() for m in re.finditer(r'^- `(/[^`]+)`', original, re.M)]
+    roots = [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `?({ABSOLUTE_PATH}[^`\n]+?)`?\s*$', original, re.M)]
+    roots += [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `({ABSOLUTE_PATH}[^`]+)`', original, re.M)]
     roots += [Path(i['project']).resolve() for i in items if i.get('project')]
     roots += [Path(i['file']).resolve().parent for i in items if i.get('file')]
     supplied_files = {Path(unquote(urlparse(i['reference']).path)).resolve() for i in items
                       if str(i.get('reference', '')).startswith('file:///')}
     supplied_files.update(Path(unquote(urlparse(ref).path) if ref.startswith('file:///') else ref).resolve()
                           for i in items for ref in i.get('references', [])
-                          if isinstance(ref, str) and (ref.startswith('/') or ref.startswith('file:///')))
-    candidates = re.findall(r'`(/[^`]+)`', value) + re.findall(r'/[^\s`]+', value)
+                          if isinstance(ref, str) and re.match(rf'{ABSOLUTE_PATH}|file:///', ref))
+    candidates = re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) + re.findall(rf'{ABSOLUTE_PATH}[^\s`]+', value)
     for candidate in candidates:
-        path = Path(candidate).resolve()
+        path = Path(local_path(candidate)).resolve()
         if (path in supplied_files or any(path == root or root in path.parents for root in roots)) and path.exists():
             return True
     return False
@@ -328,11 +329,13 @@ def retired_facts(original, candidate):
 
 
 def missing_cited_facts(original, proposed, computed=None):
-    """Check the model's omitted Facts values before schema cleanup can fill them back in."""
+    """Check the model's omitted Facts values before schema cleanup can fill them back in.
+
+    A `computed` field is the program's to write, even when newer sources moved its value (#3742)."""
     after = facts._lines(proposed)
     old = '\n'.join(f'- {label}: {raw}' for label, raw in facts._lines(original).items()
                     if (CITATION.search(raw) or PRIVATE_MARK.search(raw)) and not facts.values(after.get(label, ''))
-                    and _line_key(raw) != _line_key((computed or {}).get(label, '')))
+                    and not (computed or {}).get(label))
     return retention_errors('## Facts\n' + old, proposed) if old else []
 
 
@@ -686,13 +689,52 @@ def merge_duplicate_definitions(text: str) -> str:
     for line, shown in zip(lines, section[1].splitlines(keepends=True)):
         match = re.match(r'^[ \t]*(?:- )?\[(W?\d+)\][ \t]*:?[ \t]+(.+)', shown)
         if match:
-            source = re.split(r'\s+[—–]\s+', match[2].strip(), 1)[0].strip('`')
+            source = re.split(r'\s+[—–]\s+', match[2].strip(), maxsplit=1)[0].strip('`')
             key = match[1], source
             if key in seen:
                 continue
             seen.add(key)
         kept.append(line)
     return text[:section.start(1)] + ''.join(kept) + text[section.end(1):]
+
+
+def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
+    """A grouped definition would give the reviewer only the first message."""
+    from .reader_model import SOURCE
+    entry = r'wechat:[0-9a-f]{12}(?:[ \t]+[—–][ \t]+\d{4}-\d{2}-\d{2})?'
+    grouped = re.compile(rf'(?m)^([ \t]*- \[(\d+)\] )({entry}(?:;[ \t]*{entry})+)[ \t]*$')
+    if not grouped.search(sources):
+        return head, sources
+    labels = {key: n for n, key in SOURCE.findall(sources)}
+    labels.update({m[3].split(';')[0].split()[0]: m[2] for m in grouped.finditer(sources)})
+    visible = CODE.sub(lambda m: ' ' * len(m[0]), prose(head))
+    citations = list(re.finditer(r'\[(\d{1,3})\](?!\()', visible))
+    used = set(labels.values()) | {m[1] for m in citations} | set(re.findall(r'\[(\d{1,3})\]', sources))
+    counter = (str(n) for n in range(1, 1000) if str(n) not in used)
+    replacements = {}
+
+    def split(match):
+        first, *rest = re.split(r';[ \t]*', match[3])
+        lines, markers = [match[1] + first], [match[2]]
+        for definition in rest:
+            source = definition.split()[0]
+            if source not in labels:
+                label = next(counter, None)
+                if label is None:
+                    raise RemError("No free WeChat citation numbers. Split the page before retrying.")
+                labels[source] = label
+                lines.append(f'- [{labels[source]}] {definition}')
+            markers.append(labels[source])
+        replacements[match[2]] = ''.join(f'[{n}]' for n in dict.fromkeys(markers))
+        return '\n'.join(lines)
+
+    sources = grouped.sub(split, sources)
+
+    parts, last = [], 0
+    for match in citations:
+        parts.extend((head[last:match.start()], replacements.get(match[1], match[0])))
+        last = match.end()
+    return ''.join(parts) + head[last:], sources
 
 
 def normalize_numbered_sources(text: str) -> str:
@@ -714,6 +756,7 @@ def normalize_numbered_sources(text: str) -> str:
     sources = re.sub(r'(?m)^([ \t]*)(\d+)\.[ \t]+', r'\1- [\2] ', sources)
     # `- [3] \`git:…\`` is the same id: 7 real git citations were dropped for the backticks (v192b3).
     sources = re.sub(r'(?m)^([ \t]*- (?:\[W?\d+\][ \t]*:?[ \t]*)?)`([^`\n]+)`', r'\1\2', sources)
+    head, sources = _split_wechat_sources(head, sources)
     return number_inline_sources(head + marker + sources + rest)
 
 
@@ -780,7 +823,7 @@ def drop_foreign_identifiers(notebook, record: str, text: str) -> tuple[str, lis
         legal = re.search(r'^- Legal entity: (.*)$', notebook.read(other), re.M)
         if legal:
             foreign.update(re.sub(r'\W', '', m[1]).casefold() for m in ENTITY_IDENTIFIER.finditer(legal[1]))
-    if record.startswith('orgs/') and notebook.path(record).is_file():
+    if record.startswith('orgs/') and notebook.exists(record):
         current = notebook.read(record)
         legal = re.search(r'^- Legal entity: (.*)$', current, re.M)
         if legal and company_owner(notebook, org_domains(current)):
@@ -879,13 +922,13 @@ def _source_item(root: Path, source: str, items: list[dict]) -> dict | None:
     short, _, name = rest.partition(":")
     if given or provider not in ("gmail", "outlook") or not re.fullmatch(r"[0-9a-f]{12}", short):
         return given
-    from .files import read_json, state_path
+    from .files import state_path
     from .mail_archive import _material_item
-    path = next((path for folder in ("messages", "observed")
-                 for path in sorted(state_path(root, f"mail/{folder}/{provider}").glob(short + "*.json"))), None)
-    if path is None:
+    from .mail_store import cited
+    saved = cited(root, f"{provider}:{short}")
+    if saved is None:
         return None
-    item = _material_item(read_json(path, {}), set())
+    item = _material_item(saved, set())
     if not name:
         return item
     from .attachments import extract_text
@@ -997,7 +1040,7 @@ CONTEXT_SOURCES = ("investigation:page", "investigation:coverage", "investigatio
 
 
 def _known_sources(items: list[dict]) -> set:
-    known = {i['source'] for i in items if i.get('source') and i['source'] != 'investigation:page'
+    known = {i['source'] for i in items if i.get('source') and i['source'] not in ('investigation:page', 'wechat')
              and i.get('role') != 'attachments-index'}
     # Fact extraction reads all gathered mail before a quick turn samples it.
     # A restored field may cite mail outside that sample; its provenance is in
@@ -1021,10 +1064,10 @@ def _known_sources(items: list[dict]) -> set:
 # An assistant's memory and transcript folders hold its own notes, not material.
 # Osric's page cited the owner's Claude memory file, which sat beside a supplied
 # transcript (1.9.2b1). A session is cited by its id, `claude-code:<id>`.
-PRIVATE_STORE = re.compile(r'/\.claude/projects/|/\.codex/(?:sessions|archived_sessions|memories)/')
+PRIVATE_STORE = re.compile(r'[\\/]\.claude[\\/]projects[\\/]|[\\/]\.codex[\\/](?:sessions|archived_sessions|memories)[\\/]')
 
 
-PINNED_FILE = re.compile(r'^file:(/[^\s#]+)#sha256:([0-9a-f]{64})\b')
+PINNED_FILE = re.compile(rf'^file:({ABSOLUTE_PATH}[^\s#]+)#sha256:([0-9a-f]{{64}})\b')
 
 
 def _pinned_file(value: str) -> bool:
@@ -1038,7 +1081,7 @@ def _pinned_file(value: str) -> bool:
 
 
 def archived(root: Path, source: str) -> bool:
-    """rem itself holds this message: in rem.db, or as mail kept under .state/mail.
+    """rem itself holds this message: in rem.db, or as mail saved in the notebook.
 
     Only the turn's own items used to count. Corin's 2.04M-token investigation
     was refused for [27][28], real mail in .state/mail that supported the
@@ -1054,15 +1097,14 @@ def archived(root: Path, source: str) -> bool:
             db.row_factory = sqlite3.Row
             if _cited_row(db, source) is not None:
                 return True
-    mail = re.fullmatch(r'(gmail|outlook):([0-9a-f]{12})', source)
-    return bool(mail) and any(next(state_path(root, f'mail/{folder}/{mail[1]}').glob(mail[2] + '*.json'), None)
-                              for folder in ('messages', 'observed'))
+    from .mail_store import cited
+    return cited(root, source) is not None
 
 
 def _archived_sources(root: Path | None, definitions) -> set[str]:
     if root is None:
         return set()
-    ids = {re.split(r'\s+[—–]\s+', value.strip(), 1)[0] for _, value in definitions}
+    ids = {re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0] for _, value in definitions}
     return {source for source in ids if archived(root, source)}
 
 
@@ -1076,7 +1118,7 @@ def _mail_digest(root: Path, source: str) -> str:
     return digest if archived(root, digest) else source
 
 
-SHORT_PIN = re.compile(r'file:(/[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{7,64})')
+SHORT_PIN = re.compile(rf'file:({ABSOLUTE_PATH}[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{{7,64}})')
 
 
 def _repin(record: str, source: str) -> str:
@@ -1115,7 +1157,7 @@ def _identifiable(value: str, *, known, record, original, old_sources, items, pa
         return False
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if _pinned_file(value):
         return True
@@ -1140,7 +1182,7 @@ def _material(value: str, *, known, record, original, old_sources, items) -> boo
     """Does this Sources entry name something about the subject, not the run's own context?"""
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if '.state/map.json' in value or 'Enumeration metadata' in value:
         return False
@@ -1561,14 +1603,25 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
                       '- [1] source-id — originating page: `sessions/example.md`; '
                       'copy the supplied original source ID. Do not add [n]: Markdown link definitions.')
     known = _known_sources(items) | _archived_sources(root, definitions)
+    if record.startswith('people/') and 'wechat:' in sources and any(i.get('one_page') for i in items):
+        from .chat import WECHAT_CITATION, retry_material
+        from .leads import direct_wechat_ids
+        allowed = direct_wechat_ids(record, original, retry_material(items))
+        if allowed:
+            prior = original.partition('\n## Sources\n')[2]
+            new = set(WECHAT_CITATION.findall(sources)) - set(WECHAT_CITATION.findall(prior))
+            errors += [f'Citation outside this WeChat conversation: {source}' for source in sorted(new - allowed)]
     if record.startswith('projects/'):
-        from .project_pages import live_source_snapshot
+        from .project_pages import live_source_snapshot, outside_project
         carried = original.partition('\n## Sources\n')[2]
         for _, value in definitions:
-            source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+            source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
             if source.startswith(('file:', 'git:')) and value.strip() not in carried:
                 if live_source_snapshot(original, source):
                     known.add(source)
+                elif outside_project(original, source):
+                    # A right hash was answered with "needs a hash" (#2482), so the repair hunted for a better one.
+                    errors.append(f"Cited file is outside this project's folders: {source}")
                 else:
                     errors.append(f'Cited file needs a hash or exact Git commit in a mapped repository: {source}')
     if record.startswith('projects/'):
@@ -1596,7 +1649,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
     old_sources = original.partition('\n## Sources\n')[2]
     carried_definitions = set(source_definitions(old_sources)) if supplement else set()
     for key, value in definitions:
-        if record.startswith('projects/') and value.strip().startswith('/') and value.strip() not in old_sources:
+        if record.startswith('projects/') and re.match(ABSOLUTE_PATH, value.strip()) and value.strip() not in old_sources:
             errors.append(f'Cited local file needs a file: source ID and SHA-256: {key}')
         if record.startswith('projects/') and value.strip().startswith('investigation:project-inventory'):
             errors.append(f'Candidate file inventory is not a citable original: {key}')
@@ -1612,7 +1665,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
             errors.append(f'Earlier insights are a reading guide, not a citable original: {key}')
         if record.startswith('skills/') and value.strip().startswith(('skill-runs:', 'investigation:page')):
             errors.append(f'Skill run summaries and carried pages are not citable originals: {key}')
-        files = {path for path in re.findall(r'`(/[^`]+)`', value) if Path(path).is_file()}
+        files = {path for path in re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) if Path(path).is_file()}
         if len(files) > 1:
             errors.append(f'Citation bundles multiple files: {key}')
         if key not in refs and (key, value) not in carried_definitions:
@@ -2049,8 +2102,8 @@ def unverified_quotes(root: Path, record: str, text: str, items: list[dict]) -> 
                      for quote in quotes('“' + error.split('“', 1)[1]))
 
 
-def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
-    """Quotes that are not, word for word, in any source their line cites.
+def misquotes(root: Path, record: str, text: str, items: list[dict]) -> list[dict]:
+    """Each quote that is not, word for word, in any source its line cites: quote, line, originals by source id.
 
     Only a quote whose cited originals are all here and complete is judged;
     one resting on an unavailable or truncated original is left to the claim audit.
@@ -2061,14 +2114,19 @@ def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str
     head, _, sources = prose(text).partition('\n## Sources\n')
     numbers = dict(SOURCE.findall('\n' + sources))
     originals = cited_texts(root, text, items)
-    errors = []
+    found = []
     for line in head.splitlines():
         cited = [numbers[n] for n in CITATION.findall(line) if n in numbers]
         checkable = cited and all(originals.get(source, ('', False))[1] for source in cited)
         for quote in QUOTE.findall(line) if checkable else ():
             if not any(_quoted_in(quote, originals[source][0]) for source in cited):
-                errors.append(f'Quote is not in its cited source: “{quote[:120]}”')
-    return errors
+                found.append({'quote': quote, 'line': line,
+                              'originals': {source: originals[source][0] for source in dict.fromkeys(cited)}})
+    return found
+
+
+def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
+    return [f'Quote is not in its cited source: “{row["quote"][:120]}”' for row in misquotes(root, record, text, items)]
 
 
 def _claim_key(text: str) -> str:
@@ -2281,6 +2339,9 @@ Keep privacy marks on corrections. Omit the title, unchanged lines and metadata.
 PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
 
 SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
+# The program writes a project's Last activity from the newest dated source (#2952), so a
+# quote round that cites a newer message moves it; that is not a dropped claim (#3742).
+COMPUTED_FACT = re.compile(r'^- Last activity:', re.M)
 METADATA = re.compile(r'^(?:- )?(?:Tags|Investigation|Masked):')
 
 
@@ -2311,6 +2372,8 @@ def retention_errors(before, after):
     for section, line in _body_rows(before):
         marks = privacy_marks(line)
         if not marks and not CITATION.search(line):
+            continue
+        if section == 'Facts' and COMPUTED_FACT.match(line) and COMPUTED_FACT.search(after):
             continue
         key = _line_key(line)
         kept = rows.get(key, [])

@@ -23,7 +23,8 @@ WINDOW = re.compile(r"(\d+)\s*([dwmy])", re.IGNORECASE)
 WINDOW_DAYS = {"d": 1, "w": 7, "m": 30, "y": 365}
 # What the providers return and a caller can rely on. Anything else a provider
 # happens to include rides along; these are the ones that are always there.
-LISTING_FIELDS = ("id", "from", "from_name", "to", "date", "subject", "unread")
+LISTING_FIELDS = ("id", "from", "from_name", "to", "date", "subject", "unread",
+                  "internetMessageId", "webLink", "parentFolderId", "hasAttachments", "folderPath")
 
 
 def parse_since(value: str) -> datetime:
@@ -48,40 +49,83 @@ def parse_until(value: str | None) -> datetime:
     return parse_since(value) if value else datetime.now(timezone.utc)
 
 
-def window_listing(client, since: str, until: str | None, last: int) -> list:
-    """Messages in the window, oldest first, at most `last` of them.
+# One provider call never asks for more than this. A call that comes back with
+# exactly this many has had to choose, so its span is split and asked again.
+CHUNK = 200
+WEEK = timedelta(days=7)
+# How many rows a numbered listing can hold: a listing file keeps at most 500
+# ids, so `co gmail read 501` could never resolve. `--json` has no such limit.
+NUMBERED_ROWS = 500
 
-    Walked **backwards**, from the recent edge towards `since`. The cap has to
+
+def window_listing(client, since: str, until: str | None, last: int | None = None,
+                   *, warn: bool = True) -> list:
+    """Messages in the window, oldest first: all of them, or the newest `last`.
+
+    `last=None` is the whole window. That is what `--since` has always promised
+    ("everything in a window"), and what it did not do: `-n` defaulted to 10
+    and kept applying, so `co gmail inbox --since 7d` printed ten mails (#4048).
+    A count is still honoured when the caller gives one.
+
+    Walked **backwards**, from the recent edge towards `since`. A cap has to
     fall on one end or the other, and which end is not a detail: asked for the
     last 30 days of a busy mailbox, walking forwards filled up inside the first
     week and returned mail from a month ago while every message since was never
     fetched. `--since 1d` came back with yesterday and nothing from today.
-
     Whoever asks for a window wants what happened in it, and the recent end is
-    what they mean by that. So the cap now drops the oldest, and
-    `window_was_truncated` says out loud that it did — silently returning the
-    wrong half is the failure this whole flag exists to avoid.
+    what they mean by that. So a cap drops the oldest, and
+    `window_was_truncated` says out loud that it did.
+
+    "Whole" has to be whole: a provider call answers at most `CHUNK`, and a
+    week with more mail than that used to come back as its newest `CHUNK` while
+    the walk moved on to the week before. A full answer now means "there is
+    more here than was returned", so its span is split in two and each half is
+    asked again, newer half first, until every answer fits.
     """
     start, end = parse_since(since), parse_until(until)
     if start >= end:
         raise ValueError("--since has to be earlier than --until")
-    rows = []
-    # A week at a time: the providers cap one response, and a busy month would
-    # silently come back truncated if it were asked for in a single call.
-    # A sliver is not a window: `--since 21d` puts `start` a few hundred
-    # microseconds before the third boundary, and asking a provider for that
-    # is a round trip that can only come back empty.
-    cursor = end
-    while (cursor - start).total_seconds() >= 1 and len(rows) < last:
-        step = max(cursor - timedelta(days=7), start)
-        rows += _between(client, step, cursor, min(200, last - len(rows)))
-        cursor = step
+    if last is not None and last < 1:
+        raise ValueError("-n has to be at least 1")
+    rows, more = [], False
+    # Spans still to ask, newest on top. A week at a time: the providers cap one
+    # response, and a busy month would silently come back truncated if it were
+    # asked for in a single call. A sliver is not a window: `--since 21d` puts
+    # `start` a few hundred microseconds before the third boundary, and asking a
+    # provider for that is a round trip that can only come back empty.
+    cursor, pending = end, []
+    while last is None or len(rows) < last:
+        if pending:
+            low, high = pending.pop()
+        elif (cursor - start).total_seconds() >= 1:
+            low, high = max(cursor - WEEK, start), cursor
+            cursor = low
+        else:
+            break
+        ask = CHUNK if last is None else min(CHUNK, last - len(rows))
+        got = _between(client, low, high, ask)
+        if len(got) < ask:
+            rows += got
+            continue
+        if last is not None and ask == last - len(rows):
+            # The newest `ask` of this span are exactly the rows still wanted:
+            # every span after it is older. Whether more exists is unknown.
+            rows += got
+            more = True
+            break
+        # A full answer kept only `ask` of a larger number. Ask each half again.
+        half = (high - low) / 2
+        if half.total_seconds() < 1:
+            # More than CHUNK messages inside two seconds: keep what came back
+            # and say so rather than splitting forever.
+            rows += got
+            more = True
+            continue
+        pending += [(low, low + half), (low + half, high)]
     rows.sort(key=lambda row: str(row.get("date", "")))
-    # `cursor > start` means we stopped before reaching the far edge, which only
-    # happens when the cap ran out: there is more mail in the window than was
-    # asked for.
-    window_was_truncated(len(rows) >= last and (cursor - start).total_seconds() >= 1, last)
-    return rows[:last]
+    if warn:
+        window_was_truncated(more, last)
+    return rows
 
 
 def _between(client, start, end, count: int) -> list:
@@ -98,7 +142,25 @@ def _between(client, start, end, count: int) -> list:
         return client.list_between(start.isoformat(), end.isoformat(), count) or []
 
 
-def window_was_truncated(truncated: bool, last: int) -> None:
+def numbered_window(client, since: str, until: str | None, last: int | None) -> list:
+    """A window for a numbered table, which holds at most `NUMBERED_ROWS`.
+
+    Asking for one row more than fits is how this finds out the window is too
+    big without fetching all of it first; a year of a busy mailbox is
+    thousands of header reads only to be refused.
+    """
+    if last is not None:
+        return window_listing(client, since, until, last)
+    rows = window_listing(client, since, until, NUMBERED_ROWS + 1, warn=False)
+    if len(rows) > NUMBERED_ROWS:
+        raise ValueError(
+            f"More than {NUMBERED_ROWS} emails in this window; a numbered list holds "
+            f"{NUMBERED_ROWS}. Use --json for all of them, -n {NUMBERED_ROWS} for the "
+            f"newest {NUMBERED_ROWS}, or a shorter --since.")
+    return rows
+
+
+def window_was_truncated(truncated: bool, last: int | None) -> None:
     """Say that a window came back incomplete, on stderr.
 
     stderr so that `--json` stays exactly one array on stdout and a caller
@@ -108,9 +170,14 @@ def window_was_truncated(truncated: bool, last: int) -> None:
     """
     if not truncated:
         return
+    if last is None:
+        errors.print(
+            f"[yellow]More than {CHUNK} emails arrived within two seconds; some of them "
+            f"are missing. Next: list a narrower window with --since and --until[/yellow]")
+        return
     errors.print(
-        f"[yellow]Showing the {last} most recent in this window; there are more. "
-        f"Next: raise -n[/yellow]")
+        f"[yellow]Showing the {last} most recent in this window; there may be more. "
+        f"Next: drop -n for the whole window[/yellow]")
 
 
 def print_json_listing(emails: list) -> None:

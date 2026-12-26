@@ -219,13 +219,30 @@ co_dir: null
 ```yaml
 # Which agent answers, as provider/model. Default: the managed co/ default.
 model: claude-code/claude-sonnet-5-5   # or codex/<model>, co/<model>, codex, claude-code
+# model: antigravity/gemini-4-hydrogen-medium   # or antigravity: Google's agy on your Google sign-in
 ```
 
 `co host --serve` and the background service build the agent from this line.
-`/info` reports the same provider/model. When this names `codex` or
-`claude-code` and the Host serves an `agent.py` on another model (such as the
+`/info` reports the same provider/model. `antigravity` answers through the
+Antigravity CLI (`agy`) as `claude-code` does through Claude Code: your own
+sign-in (`agy login`), one agy conversation per Host session, and the Host's
+permission mode (read-only runs agy in `plan` mode, otherwise `auto`).
+When this names `codex`, `claude-code` or `antigravity` and the Host serves an `agent.py` on another model (such as the
 `co/` default), the Host refuses to start rather than send every message
 through that other model first.
+
+### Trust Agent
+
+```yaml
+# Which provider the Trust Agent judges with. Same values as model:.
+# Default: what model: says. With neither set, you are asked.
+trust_model: codex
+```
+
+An agent's `ask_user` in your own session goes to the Trust Agent first. It
+answers from your rules, and asks you when none settles the question. The
+policies that bear on the question are sent to this provider. Test it with
+[`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
 
 ### Restricted Claude Code
 

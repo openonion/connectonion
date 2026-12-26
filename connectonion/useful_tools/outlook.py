@@ -46,6 +46,7 @@ Example:
 
 import html
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -57,6 +58,10 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
+from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
+
+# Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
+_INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
 OUTLOOK_ATTACHMENT_LIMIT = 3_000_000
 
@@ -168,14 +173,20 @@ class Outlook:
 
     def _refresh_via_backend(self, refresh_token: str) -> str:
         from ..provider_credentials import ProviderCredentialError
-        api_key = require_ambient_api_key()
+        api_key = "" if self._credentials.get("PUBLIC_CLIENT_ID") else require_ambient_api_key()
         if refresh_token and refresh_token != self._credentials.get("REFRESH_TOKEN"):
             raise ProviderCredentialError("record_changed", "Refresh token differs from the selected account.", "co status")
         return refresh_credentials(self._credentials, backend=backend_url(),
                                    api_key=api_key, post=httpx.post)
 
-    def _request(self, method: str, endpoint: str, **kwargs) -> dict:
+    def _request(self, method: str, endpoint: str, **kwargs) -> dict | bytes:
         """Make authenticated request to Microsoft Graph API."""
+        if method not in ("GET", "HEAD"):
+            scopes = self._credentials.scopes
+            if self._credentials.get("MAIL_READER") or (
+                "Mail.Read" in scopes and not scopes & {"Mail.Send", "Mail.ReadWrite", "Contacts.ReadWrite"}
+            ):
+                raise ValueError("Read-only Microsoft sign-in. Run co auth microsoft for write or send access.")
         token = self._get_access_token()
         headers = {
             "Authorization": f"Bearer {token}",
@@ -224,20 +235,30 @@ class Outlook:
                 f"Microsoft Graph API error (HTTP {response.status_code}).", "co outlook inbox",
                 status=response.status_code)
 
+        if endpoint.endswith("/$value"):
+            return response.content
         # 202 (sendMail) and 204 come back with an empty body
         if response.status_code == 204 or not response.text:
             return {}
         return response.json()
 
+    @staticmethod
+    def _visible(text: str) -> str:
+        """The preview a person can read. Marketing mail pads its preheader with
+        invisible characters so a client shows only the subject; printed as-is
+        they make a preview line of nothing (#3860)."""
+        return " ".join(_INVISIBLE.sub("", text or "").split())
+
     def _email_dicts(self, messages: list) -> list:
         """Convert raw Graph messages into plain email dicts."""
         return [{
             'id': msg['id'],
+            **{key: msg[key] for key in METADATA.split(",") if key in msg},
             'from': msg.get('from', {}).get('emailAddress', {}).get('address', 'Unknown'),
             'from_name': msg.get('from', {}).get('emailAddress', {}).get('name', ''),
             'subject': msg.get('subject', 'No Subject'),
             'date': msg.get('receivedDateTime', 'Unknown'),
-            'snippet': msg.get('bodyPreview', '')[:100],
+            'snippet': self._visible(msg.get('bodyPreview', ''))[:100],
             'unread': not msg.get('isRead', True)
         } for msg in messages]
 
@@ -253,7 +274,8 @@ class Outlook:
             output.append(f"{i}. {status} From: {from_display}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
-            output.append(f"   Preview: {email['snippet']}...")
+            if email['snippet']:
+                output.append(f"   Preview: {email['snippet']}...")
             output.append(f"   ID: {email['id']}\n")
 
         return "\n".join(output)
@@ -265,6 +287,10 @@ class Outlook:
         return self._format_dicts(self._email_dicts(messages[:max_results]))
 
     # === Reading ===
+
+    def list_folders(self, *, mailbox: str | None = None) -> list[dict]:
+        """List Outlook folder paths, including subfolders, in a delegated mailbox or your own."""
+        return list(Mailbox(self, mailbox).folders())
 
     def list_inbox(self, last: int = 10, unread: bool = False) -> list:
         """Fetch inbox emails as dicts (id, from, from_name, subject, date, snippet, unread).
@@ -282,7 +308,7 @@ class Outlook:
         params = {
             "$top": last,
             "$orderby": "receivedDateTime desc",
-            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead"
+            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead," + METADATA
         }
 
         if unread:
@@ -384,7 +410,7 @@ class Outlook:
             # The query is itself quoted, so a phrase inside it must be escaped:
             # unescaped, Graph answered 400 to every quoted lead REM sent.
             "$search": '"' + query.replace('"', '\\"') + '"',
-            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead"
+            "$select": "id,from,subject,receivedDateTime,bodyPreview,isRead," + METADATA
         }
 
         result = self._request("GET", endpoint, params=params)
@@ -477,7 +503,13 @@ class Outlook:
 
     # === Content ===
 
-    def get_email_body(self, email_id: str) -> str:
+    def get_message(self, email_id: str, *, mailbox: str | None = None) -> dict:
+        """Read the Graph message with immutable ID, body, recipients and Outlook link."""
+        endpoint = Mailbox(self, mailbox).message_path(email_id)
+        fields = "id,from,toRecipients,ccRecipients,subject,receivedDateTime,isRead,body," + METADATA
+        return self._request("GET", endpoint, params={"$select": fields}, headers=IMMUTABLE)
+
+    def get_email_body(self, email_id: str, *, mailbox: str | None = None) -> str:
         """Get full email body.
 
         Args:
@@ -486,12 +518,7 @@ class Outlook:
         Returns:
             Full email content with headers
         """
-        endpoint = f"/me/messages/{email_id}"
-        params = {
-            "$select": "from,toRecipients,subject,receivedDateTime,body"
-        }
-
-        message = self._request("GET", endpoint, params=params, headers={"Prefer": 'IdType="ImmutableId"'})
+        message = self.get_message(email_id, mailbox=mailbox)
 
         from_email = message.get('from', {}).get('emailAddress', {})
         from_addr = f"{from_email.get('name', '')} <{from_email.get('address', '')}>"
@@ -517,7 +544,10 @@ class Outlook:
                 # twice reads as two different links.
                 if not text or unescape(text) == unescape(url):
                     return url
-                return f"{text} <{url}>"
+                # Written as entities, not as `<url>`: the tag stripper below
+                # only knows how to spare a `scheme://` address, so a mailto:,
+                # a tel: or a relative link would be eaten back out again.
+                return f"{text} &lt;{url}&gt;"
 
             body_content = re.sub(
                 r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
@@ -568,8 +598,8 @@ class Outlook:
         return rows
 
     def download_attachments(self, email_id: str, out_dir: str = ".",
-                             include_inline: bool = False) -> list[str]:
-        """Save an email's file attachments to disk.
+                             include_inline: bool = False, *, mailbox: str | None = None) -> list[str]:
+        """Save files and attached emails to disk.
 
         Args:
             email_id: Outlook message ID
@@ -592,20 +622,24 @@ class Outlook:
                 raise PermissionError(f"Download directory is outside the project: {out_dir}") from None
         destination.mkdir(parents=True, exist_ok=True)
 
-        attachments = self._request("GET", f"/me/messages/{email_id}/attachments").get("value", [])
+        reader = Mailbox(self, mailbox)
+        path = reader.message_path(email_id) + "/attachments"
+        attachments = reader.pages(path)
 
         saved = []
         for attachment in attachments:
             content = attachment.get("contentBytes")
-            if not content:
-                # itemAttachment and referenceAttachment carry no bytes to write.
-                continue
             if attachment.get("isInline") and not include_inline:
                 # Embedded signature images and logos, not documents (#924).
                 continue
+            raw_name = str(attachment.get("name", ""))
+            if attachment.get("@odata.type") == "#microsoft.graph.itemAttachment":
+                # An attached email is named by its subject, and "RE:" or "FW:" is
+                # in most of them: a colon Windows refuses in a file name.
+                raw_name = re.sub(r'[:*?"<>|]', "_", raw_name)
             # The name is sender-controlled: keep the last path segment only, so
             # "../../.ssh/authorized_keys" cannot escape the chosen directory.
-            name = os.path.basename(str(attachment.get("name", "")).replace("\\", "/"))
+            name = os.path.basename(raw_name.replace("\\", "/"))
             # Control characters can forge CLI output (including ANSI escapes).
             name = "".join(
                 "_" if ord(character) < 32 or ord(character) == 127 else character
@@ -613,7 +647,17 @@ class Outlook:
             )
             if name in {"", ".", ".."}:
                 name = "attachment"
-            data = base64.b64decode(content, validate=True)
+            if attachment.get("@odata.type") == "#microsoft.graph.itemAttachment":
+                data = self._request("GET", f"{path}/{segment(attachment['id'])}/$value", headers=IMMUTABLE)
+                if data.startswith((b"BEGIN:VCARD", b"BEGIN:VCALENDAR")):
+                    continue
+                if name.lower().endswith((".msg", ".eml")):
+                    name = name[:-4]
+                name = (name or "message") + ".eml"
+            elif content:
+                data = base64.b64decode(content, validate=True)
+            else:
+                continue
             flags = (
                 os.O_WRONLY
                 | os.O_CREAT
@@ -1174,7 +1218,7 @@ class Outlook:
         params = {
             "$search": f'"participants:{address} AND received>={start[:10]}"',
             "$top": 250,
-            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead",
+            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
         raw, endpoint = [], "/me/messages"
         while endpoint and len(raw) < max_results:
@@ -1210,7 +1254,7 @@ class Outlook:
             "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}",
             "$orderby": f"receivedDateTime {'desc' if newest_first else 'asc'}",
             "$top": max_results,
-            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead",
+            "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
         result = self._request("GET", "/me/messages", params=params, headers={"Prefer": 'IdType="ImmutableId"'})
         rows = self._email_dicts(result.get('value', []))

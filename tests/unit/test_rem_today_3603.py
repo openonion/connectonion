@@ -145,6 +145,7 @@ def _notebook(root: Path) -> None:
                "- Tomás asked the user to approve the lantern glass budget.\n\n"
                "## Sources\n- [1] outlook:fixture-tomas — 2026-11-22\n")
     # A week's forecast from today, saved through the night's own code with Open-Meteo replaced.
+    from connectonion.forecast import fetch, open_meteo
     from connectonion.rem import weather
     now = datetime.now(timezone.utc)
     days = [(now + timedelta(days=i - 1)).strftime("%Y-%m-%d") for i in range(8)]
@@ -153,11 +154,11 @@ def _notebook(root: Path) -> None:
                           "temperature_2m_min": [13.8, 12.9, 12.1, 11.5, 12.9, 9.4, 11.0, 14.2],
                           "precipitation_probability_max": [5, 20, 70, 90, 20, 10, 5, 0]}}
     place = {"results": [{"name": "Wellington", "latitude": -41.28664, "longitude": 174.77557, "country_code": "NZ"}]}
-    real, weather.get_json = weather.get_json, lambda url, params: place if url == weather.PLACES else forecast
+    real, fetch.get_json = fetch.get_json, lambda url, params: place if url == open_meteo.PLACES else forecast
     try:
-        weather.save(root, now, {"weather": {"place": "Wellington"}, "schedule": {"timezone": "UTC"}})
+        weather.save(root, now, {"weather": {"place": "Wellington", "provider": "open-meteo"}, "schedule": {"timezone": "UTC"}})
     finally:
-        weather.get_json = real
+        fetch.get_json = real
 
 
 def test_home_opens_the_week_and_shares_its_rows_with_to_do(tmp_path):
@@ -167,12 +168,15 @@ def test_home_opens_the_week_and_shares_its_rows_with_to_do(tmp_path):
     html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
+        page.goto(page.url + "#view=today")
+        page.locator(".home-brief").wait_for()
         page.locator(".home-meetings .home-link").click()
-        assert page.locator("#today-calendar .agenda-week").is_visible()
+        page.locator("#today-calendar .agenda-week").wait_for()  # count() and is_visible() don't wait for the redraw (#3800)
         page.locator(".home-meetings .home-link").click()
-        assert page.locator("#today-calendar").count() == 0
+        page.locator("#today-calendar").wait_for(state="detached")
         assert page.locator(".night-card, .tgrid, .tnext, .deal").count() == 0
         page.locator(".home-waiting .home-link").click()
+        page.get_by_role("tab").nth(1).wait_for()
         assert page.get_by_role("tab").count() == 2
         assert page.locator(".waiting-row").first.is_visible()
         assert page.locator(".waiting-row .bau-snip, .bau-selbox").count() == 0

@@ -80,28 +80,38 @@ def _mail(root, batch):
 
 def _counts(root, night):
     from . import service
-    from .native_round import hold_in_words, waiting_shares
+    from .native_round import hold_in_words, translations_waiting, waiting_shares
     cursor = read_json(state_path(root, 'round.json'), {})
     if cursor.get('catchup_night') != night:
         cursor = {}
-    runs = [row for row in service.run_logs(root) if row.get('catchup_night') == night]
-    changed = set(cursor.get('changed', []))
-    changed.update(record for row in runs for record in row.get('changed', []))
+    logs = service.run_logs(root)
+    runs = [row for row in logs if row.get('catchup_night') == night]
+    # An interrupted audit can finish in a later night. Keep its charge on the original run.
+    summaries = {r['wechat_summary'] for r in logs if r.get('wechat_summary')
+                 and r.get('wechat_summary_night', r.get('catchup_night')) == night}
+    changed = set(cursor.get('changed', [])) | summaries
+    changed.update(record for row in runs for record in row.get('changed', [])
+                   if record != row.get('wechat_summary') or record in summaries)
     sessions = cursor.get('sessions', {})
     imported = sessions.get('imported', 0) + sessions.get('updated', 0)
     changed.update(sessions.get('changed', []))
     return {'mail': _mail(root, cursor.get('batch', {}).get('record', {})),
+            **({'wechat_reviews': reviews} if (reviews := service.wechat_reviews(runs)) else {}),
+            'wechat_summaries': sorted(summaries),
+            'review_waiting': any(row.get('pending_review') and row.get('outcome') == 'pending' for row in runs),
             'sessions': imported, 'written': len(changed),
             'decisions': sum(record.startswith('decisions/') for record in changed),
             'translated': cursor.get('translated', 0),
             # Cheap stages are finished in a night: what the round's bound left is said, not hidden.
-            'translations_waiting': cursor.get('translations_waiting', 0),
+            'translation_limit_reached': 'translations_waiting' in cursor,
+            'translations_waiting': (cursor['translations_waiting'] if 'translations_waiting' in cursor
+                                     else translations_waiting(root)),
             'tagged': cursor.get('tagged', 0), 'tags_waiting': cursor.get('tags_waiting', 0),
             'summarised': sum(row.get('phase') == 'sessions-summary' and row.get('outcome') == 'completed'
                               for row in runs),
             'drafts': len({row['draft'] for row in runs if row.get('phase') == 'reply-draft'
                            and row.get('draft') and row.get('outcome') == 'completed'}),
-            'changed': sorted(changed), 'parked': _parked(root, night, runs=service.run_logs(root)),
+            'changed': sorted(changed), 'parked': _parked(root, night, runs=logs),
             # A used share is work that waits, said in the night's line; it is not a stop reason.
             'shares': waiting_shares(root, night=f'catchup:{night}'),
             # So is a spent weekly investigation budget: the night's other stages ran.
@@ -118,13 +128,27 @@ def _parked(root, night, *, runs):
     found = [(row.get('record'), row.get('reason', ''), row.get('cause'), row.get('candidate'))
              for row in sorted(runs, key=lambda row: row.get('finished_at') or '')
              if row.get('outcome') == 'parked' and row.get('parked_night') == night]
+    held = refused_pages(root)
     listed = {record for record, *_ in found}
-    found += [(record, entry['parked'], None, entry.get('candidate')) for record, entry in refused_pages(root).items()
+    found += [(record, entry['parked'], None, entry.get('candidate')) for record, entry in held.items()
               if entry.get('parked_night') == night and record not in listed]
     return [{'record': record, 'why': why.removeprefix('parked: '),
              'cause': cause or short_cause(why.removeprefix('parked: ')),
-             'candidate': candidate if candidate and Path(candidate).is_file() else None}
+             'candidate': candidate if candidate and Path(candidate).is_file() else None,
+             **_wechat_recovery(root, record, held.get(record, {}))}
             for record, why, cause, candidate in found]
+
+
+def _wechat_recovery(root, record, held):
+    from .files import Notebook
+    from .runner import _wechat_supplement
+    items = held.get("material") or []
+    if not items or not record or not record.startswith("people/"):
+        return {}
+    book = Notebook(root)
+    if book.exists(record) and _wechat_supplement("maintain", record, book.read(record), items):
+        return {"recovery": ["catchup", "--retry-wechat", record]}
+    return {}
 
 
 def _stop(result, row, index):
@@ -134,7 +158,8 @@ def _stop(result, row, index):
         reason = ''
     else:
         reason = reason or result.get('outcome', 'round stopped')
-    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged')):
+    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged') or row.get('wechat')
+            or row.get('review_waiting')):
         reason = f'night {index} produced nothing' + (f'; {reason}' if reason else '')
     return reason, failed
 
@@ -154,7 +179,7 @@ def _depth_counts(root, result, before):
     reason = '; '.join(part for part in [result['stopped'], *problems] if part)
     return {'deepened': len(kept), 'deepen_reason': reason or ('no qualifying pages' if not rounds else ''),
             'not_deepened': len(missed),
-            'not_deepened_reason': 'enrich ' + _in_brief(missed[0], 'enrich') if missed else ''}
+            'not_deepened_reason': '; '.join(dict.fromkeys('enrich ' + _in_brief(row, 'enrich') for row in missed))}
 
 
 def _stage_failed(outcome):
@@ -182,7 +207,13 @@ def _round(root, schedule, stage, say):
         return {'outcome': 'failed', 'reason': str(error)}
 
 
-def _night(root, night, rows, progress, stage, say):
+def _wechat_ids(root):
+    """Saved IDs survive source rotation and exclude failed or replayed batches."""
+    saved = read_json(state_path(root, 'progress.json'), {})
+    return {source for source in saved.get('rem_seen_source_ids', []) if source.startswith('wechat:')}
+
+
+def _night(root, night, rows, progress, stage, say, seen):
     from . import schedule
     before = read_json(state_path(root, 'depth.json'), {})
     deepening = {'rounds': [], 'stopped': 'exec interrupted'}
@@ -191,21 +222,25 @@ def _night(root, night, rows, progress, stage, say):
         try:
             result = _round(root, schedule, stage, say)
             calendar = result.get('calendar')
-            reason, failed = _stop(result, _counts(root, night), len(rows) + 1)
-            deepening = result.get('depth', {'rounds': [], 'stopped': f'exec stopped: {reason or result.get("reason", "")}'})
+            deepening = result.get('depth', {'rounds': [], 'stopped': f'exec stopped: {result.get("reason") or result["outcome"]}'})
         finally:  # Include saved slot work even if exec's deepen slot was interrupted.
-            rows.append(_row(root, night, deepening, calendar, before))
+            rows.append(_row(root, night, deepening, calendar, before, seen))
             progress(len(rows), rows[-1])
-    return reason, failed
+    return _stop(result, rows[-1], len(rows))
 
 
-def _row(root, night, deepening, calendar, before):
+def _row(root, night, deepening, calendar, before, seen):
     """The night's line from what is saved, so a night cut short still reports the work it did."""
     cursor = read_json(state_path(root, 'round.json'), {})
     if cursor.get('catchup_night') == night:
         deepening = cursor.get('depth', deepening)
         calendar = cursor.get('calendar', calendar)
+    from . import fetch_stalls
     row = {**_counts(root, night), **_depth_counts(root, deepening, before)}
+    row['wechat'] = len(_wechat_ids(root) - seen)
+    # The deadline watcher reports from another thread, outside the caller's scope.
+    with scope(root, night):
+        row['mailboxes_deferred'] = fetch_stalls.stopped(root)
     if calendar is not None:
         row['calendar'] = calendar
         if 'day_plan' in calendar:
@@ -213,14 +248,14 @@ def _row(root, night, deepening, calendar, before):
     return row
 
 
-def _ended(root, night, rows, progress, why):
+def _ended(root, night, rows, progress, why, seen):
     """The run's result when a deadline has to end the process under this night.
 
     2026-11-16: a preparation past its deadline ended catchup with exit 75 and
     neither the night's line nor the totals. Nothing after the exit runs (no
     `finally`), so the line and the result are made here, from the watcher's
     thread, before it."""
-    row = _row(root, night, {'rounds': [], 'stopped': f'exec stopped: {why}'}, None, {})
+    row = _row(root, night, {'rounds': [], 'stopped': f'exec stopped: {why}'}, None, {}, seen)
     rows.append(row)
     progress(len(rows), row)
     reason, _ = _stop({'outcome': 'stopped', 'reason': why}, row, len(rows))
@@ -255,10 +290,11 @@ def run(root, *, nights=1, progress=lambda number, row: None, stage=None, say=No
 
     `cut_short` prints the result when a deadline ends the process mid-night."""
     from .codex_exec import BUSY, NotebookBusy, round_lock
+    from .round_voice import voice
     if nights < 1:
         raise RemError('Use at least one night: co rem catchup --nights 1')
     try:
-        with round_lock(root):
+        with round_lock(root), voice(say) as say:
             return _nights(Path(root).resolve(), nights, progress, stage, say, cut_short)
     except NotebookBusy:
         return {'outcome': 'busy', 'reason': BUSY + ' No night was counted.', 'failed': True, 'held': None}
@@ -279,9 +315,10 @@ def _nights(root, nights, progress, stage, say, cut_short):
             # A night that ran has read the sources and the calendar already.
             held = None if rows else _held(root, reason, meter)
             break
+        seen = _wechat_ids(root)
         night = _begin(root)
-        with native.last_words(lambda why: cut_short(_ended(root, night, rows, progress, why))):
-            reason, failed = _night(root, night, rows, progress, stage, say)
+        with native.last_words(lambda why: cut_short(_ended(root, night, rows, progress, why, seen))):
+            reason, failed = _night(root, night, rows, progress, stage, say, seen)
         if reason:
             break
     return _result(root, rows, reason, failed, held)
@@ -291,11 +328,104 @@ def _result(root, rows, reason, failed, held):
     totals = {name: sum(row[name] for row in rows) for name in
               ('mail', 'sessions', 'written', 'decisions', 'translated', 'summarised', 'drafts', 'deepened',
                'not_deepened')}
+    causes = (cause for row in rows for cause in re.split(r'; (?=enrich )', row['not_deepened_reason']) if cause)
+    totals['wechat'] = sum(row.get('wechat', 0) for row in rows)
+    totals['wechat_summaries'] = sorted({p for row in rows for p in row.get('wechat_summaries', [])})
     totals['tagged'] = sum(row.get('tagged', 0) for row in rows)
     return {'nights': rows, 'reason': reason, 'failed': failed, 'held': held,
             'parked': [page for row in rows for page in row['parked']], 'candidates': str(state_path(root, 'tasks')),
             'deepen_reason': '' if totals['deepened'] else
                 '; '.join(dict.fromkeys(row['deepen_reason'] for row in rows if row['deepen_reason']))
                 or (f'not started: {reason}' if not rows else ''),
-            'not_deepened_reason': next((row['not_deepened_reason'] for row in rows if row['not_deepened_reason']), ''),
+            'not_deepened_reason': '; '.join(dict.fromkeys(causes)),
             **totals}
+
+
+def _wechat_retry_items(root, record):
+    from . import chat, service
+    from .files import Notebook
+    from .refusals import refused_pages
+
+    if not state_path(root, "consent.json").is_file():
+        raise RemError("Source access is not authorized. Run co rem start.")
+    held = refused_pages(root).get(record, {})
+    wanted = {m["source"] for m in held.get("material", [])
+              if chat.WECHAT_CITATION.fullmatch(m.get("source", ""))}
+    if not wanted or not record.startswith("people/") or not Notebook(root).exists(record):
+        raise RemError("No retained WeChat messages for this person page. Check co rem status.")
+    pending = read_json(state_path(root, "round.json"), {}).get("pending")
+    if pending and read_json(state_path(root, f"tasks/{pending}/task.json"), {}).get("record") == record:
+        raise RemError("This page already has a pending task. Resume it with `co rem exec`.")
+    from datetime import datetime, timezone
+    source = service.subscriptions(root).get("wechat", {})
+    rows = chat.wechat_window(source, datetime.min.replace(tzinfo=timezone.utc))
+    items = [m for m in rows if m["source"] in wanted]
+    if len(items) != len(wanted) or {m["source"] for m in items} != wanted:
+        raise RemError("Cannot reopen all held WeChat originals. The retry remains pending.")
+    from .leads import _own_ids, direct_wechat_ids
+    page = Notebook(root).read(record)
+    if _own_ids(page, handles_only=True):
+        own = direct_wechat_ids(record, page, items)
+        if not own:
+            raise RemError("No held WeChat conversation matches this page's Handles. The retry remains pending.")
+        return [item for item in items if item["source"] in own]
+    return items
+
+
+def _new_wechat_citations(before, after, wanted):
+    from .page_review import _cited_sources
+    from .project_claim_review import _changed_candidate
+    new = _changed_candidate(after, before)
+    return set(_cited_sources(new).values()) & wanted
+
+
+def _retry_budget(remaining, log, path):
+    # The maintenance lock excludes other reservations for the duration of this retry.
+    def charge():
+        if log["runner_attempts"] >= remaining:
+            raise RemError("WeChat retry reached the daily limit. Messages remain pending.")
+        log["runner_attempts"] += 1
+        write_json(path, log)
+    return charge
+
+
+@publish_after_round
+def retry_wechat(root, record):
+    """Retry one retained page without replacing the nightly cursor or re-reading other sources."""
+    from . import daily, native, service
+    from .codex_exec import round_lock
+    from .config import read_config
+    from .files import Notebook, WRITE_WAIT_SECONDS
+    from .runner import WECHAT_RETRY, WeChatRetry
+    from .refusals import forget_refusal
+
+    with round_lock(root), maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        config = read_config(root)
+        items = _wechat_retry_items(root, record)
+        reason, meter = native._stop(root, config)
+        if reason:
+            raise RemError(reason)
+        sources = {item["source"] for item in items}
+        before = Notebook(root).read(record)
+        remaining = service.daily_cap(root)["remaining"]
+        log, path = daily._reserve(root, "maintain", 0, meter)
+        log.update(items=len(items), sources=["wechat"], stage="maintain")
+        token = WECHAT_RETRY.set(WeChatRetry(sources, _retry_budget(remaining, log, path)))
+        try:
+            result = service._maintain_pages(root, items, config, "wechat", [record])
+            log.update(usage=result["usage"], changed=result["changed"])
+            if result["refused"]:
+                raise RemError(result["refusals"][0]["errors"][0])
+            cited = _new_wechat_citations(before, Notebook(root).read(record), sources)
+            if not cited:
+                raise RemError("No retained message cited. The retry remains pending.")
+            forget_refusal(root, record, [*sources, "wechat"])
+            log.update(outcome="completed")
+        except (RemError, OSError, KeyboardInterrupt) as error:
+            log.update(outcome="failed", reason=str(error) or "Interrupted")
+            raise
+        finally:
+            WECHAT_RETRY.reset(token)
+            log.update(finished_at=service.now().isoformat())
+            write_json(path, log)
+        return {"outcome": "completed", "changed": result["changed"], "messages": len(items), "cited": len(cited)}

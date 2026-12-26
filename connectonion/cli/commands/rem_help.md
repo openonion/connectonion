@@ -88,7 +88,14 @@ Compatibility: sync — Collect, then investigate what is unfinished; use co rem
 
 ```
 Do the night's work, including its one deepen slot.
-Usage:    co rem catchup [--nights N]
+Usage:    co rem catchup [--nights N] | co rem catchup --retry-wechat people/NAME.md
+Options:  --retry-wechat PAGE   Retry only this person's held WeChat messages now.
+          Reopen authorized originals and check citations without advancing the nightly queue.
+          Add only cited History entries to an existing cited page. Uses today's limits.
+          Missing originals or no new citations leave the retry pending.
+WeChat:   A saved message ID records collection. Check the separate count of pages updated with WeChat citations.
+          If repairs fail on a cited direct contact, REM tries one History-only update within budget.
+          A failed review keeps the old page. The result names the held page and any available retry.
 Example:  co rem catchup  |  co rem catchup --nights 5
 Each night is one co rem exec round: Collect, then Investigate in portions of 2 turns. Between portions come one session summary, one Abstract round, one Tag turn and Translate's share. After the queue the round finishes the cheap stages: up to limits.summaries_per_round session summaries, default 40, every page waiting for translation up to limits.translations_per_round, default 400, eight pages a turn with each page checked and kept on its own, then every page waiting for tags up to limits.tags_per_round, default 400. The night's one deepen slot runs after the first portion. A night that is cut short has still abstracted, deepened and translated.
 A night investigates up to limits.investigations_per_night pages (default 12) and limits.skill_pages_per_night skill pages (default 3), then finishes the other stages. The pages that did not fit wait for later nights; none are dropped.
@@ -218,8 +225,8 @@ Options:  --investigate     Explicitly request the default investigation.
 Output:   Your page's facts and where it is; one progress line per stage on stderr
           (every step in .state/init-progress.log); pages under ~/.co/rem (or
           --root); private files under .state/: source-inventory.md and .jsonl
-          (what was listed, window by window), and mail/ (one body per message,
-          per-person and per-project indexes). A seven-day window at the
+          (what was listed, window by window), and mail/ (per-person and
+          per-project indexes); one body per message in notebook.db. A seven-day window at the
           200-message listing cap is split until all of it is listed. Mail bodies
           never go into a page and never leave this machine. Re-running keeps
           anything written and reuses saved bodies.
@@ -551,6 +558,8 @@ Example:  co rem open
           the live link with a one-time code, and a QR code to scan. Opening it
           there makes that browser an administrator of this Host. The code
           works once, for 10 minutes; undo with co trust admin remove ADDRESS.
+          The code shows at once. A line under it says when to scan, or why
+          this computer cannot be reached yet.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
@@ -730,13 +739,14 @@ Back:     co rem --help
 ## co rem show
 
 ```
-Print one page as Markdown. Read-only.
+Print one page as Markdown, or one saved mail. Read-only.
 
-Usage:    co rem show PAGE | NAME
+Usage:    co rem show PAGE | NAME | MAIL
 Example:  co rem show people/greta-holloway-324b6af6e8.md
           co rem show me   (your own page)
           co rem show "Greta Holloway"   (a person's name, alias or email)
           co rem show harbour   (a project folder name or page title)
+          co rem show gmail:0f9be4c12a55   (a mail as a page cites it)
 Inputs:   PAGE comes from list, search, or the Next line of investigate.
           An exact page path wins. NAME matches titles and page stems across
           people, projects, orgs and skills, and project folder names, ignoring case.
@@ -751,9 +761,10 @@ Back:     co rem --help
 ```
 Find text across pages, case-insensitive. Exact text, not meaning. No model.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills]
+Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
 Example:  co rem search "term sheet" --in people
-Next:     co rem show PAGE
+          co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
 
@@ -1043,7 +1054,7 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          the stages on each level. A notebook on another runner keeps
                                          its one model on every level; the old names model (level3 and
                                          investigate) and models.summary (level1) still work
-          runner                         codex (default; claude-code when Codex cannot run) | claude-code | coai
+          runner                         codex (default; claude-code, then antigravity, when Codex cannot run) | claude-code | antigravity | coai
           speed                          standard (default) | fast: Codex's Fast (priority) tier, faster
                                          and dearer; unattended nights default to standard (#3099)
           language                       en (default) | zh | zh-TW | ja ...: what page prose is written in;
@@ -1058,6 +1069,15 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          window end so rolling 5h quotas stay clean for daytime work);
                                          compare nights with co rem status
           schedule.timezone              Australia/Sydney
+          weather.place                  the city for the calendar's weather: a name, or 31.2,121.4 for a
+                                         small place; empty is your timezone's city, off asks nobody
+          weather.provider               who the forecast comes from. Whether its terms fit your use is
+                                         your call:
+                                         met-norway (default): free for any use, commercial too, with
+                                         credit (CC BY 4.0); outside the Nordic countries it gives
+                                         millimetres of rain, not a chance of rain
+                                         open-meteo: the free service is for non-commercial use, under
+                                         10,000 calls a day; gives a chance of rain everywhere
           notify.channel                 none (default) | telegram | lark | whatsapp | email
           notify.target                  your own chat ID or personal email address
           limits.workers                 16: concurrent pages for init and investigate CATEGORY
@@ -1847,9 +1867,12 @@ Queue the user's own messages from one Codex or Claude Code session file, so
 they survive when the tool compacts or deletes the transcript. Normally run by a
 hook, not by hand. Fast; no model, no sync.
 
-Usage:    co rem capture FILE --source codex|claude-code
+Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
+Hook:     co rem capture --source claude-code   (PreCompact, PostCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
+          the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```
@@ -2172,7 +2195,8 @@ Start with a copy of the notebook. Without --sqlite, imports Open threads,
 marks, approvals and receipts into the Task store this notebook uses.
 With --sqlite, imports existing Task Markdown and keeps those files as a
 snapshot. Policy, other pages and the Today view keep their existing stores.
-Effects:  --write changes the Task store only. A second SQLite import adds no rows.
+Effects:  --sqlite --write publishes read-only copies in markdown/tasks/.
+          Repeat it to rebuild copies from SQLite without reimporting files.
 Undo:     Keep the original notebook when trying the preview on a copy.
           To take SQLite Task edits back to Markdown, use co rem task export DIR.
 Example:  co rem task migrate --sqlite --dry-run
@@ -2239,7 +2263,8 @@ Back:     co rem task --help
 ## co rem task backup
 
 ```
-Write a consistent, checked copy of notebook.db to a new file.
+Write a consistent copy of notebook.db to a new file and check it. A copy
+that does not pass is still saved, and the command says so.
 Usage:    co rem task backup FILE
 Example:  co rem task backup /tmp/rem-tasks-snapshot.db
 Effects:  Writes FILE. Refuses to overwrite an existing path.

@@ -61,6 +61,7 @@ def _run(args, outcomes, *, tty=False, confirm=True):
                 patch("connectonion.cli.commands.auth_commands.webbrowser"), \
                 patch("connectonion.cli.commands.auth_commands._microsoft_callback_server", side_effect=server_factory), \
                 patch("connectonion.cli.commands.auth_commands._interactive", return_value=tty), \
+                patch("connectonion.cli.commands.auth_commands._remote_session", return_value=False), \
                 patch("connectonion.cli.commands.auth_commands.typer.confirm", return_value=confirm):
             from connectonion.cli.main import cli
             result = runner.invoke(cli, ["--env-file", str(Path(".env").resolve()), "auth", "microsoft", *args])

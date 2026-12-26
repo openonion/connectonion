@@ -344,9 +344,10 @@ rather than reporting a bad id. `delete` also covers somebody else's message
 when this account is an admin of that group; WhatsApp decides that and gives
 its own reason when it refuses.
 
-**WhatsApp only, for now.** `co feishu edit` and `co lark edit` print the
-endpoints that exist for it (`PUT` and `DELETE` on `/im/v1/messages/<id>`) and
-say nobody has wired them up, so a missing feature never reads as a bad id.
+**WhatsApp only, for now.** `co feishu edit`, `delete`, and `react` (and the
+same verbs on `co lark`) check provider support before requiring credentials,
+exit `1` with `co feishu <verb> is not implemented. WhatsApp is the only provider with it so far; Feishu and Lark have the endpoint for it (...) and nobody has wired it up. Next: co feishu send`
+so a missing feature never reads as a bad id or missing credentials.
 
 ### Markdown, not plain text
 

@@ -20,6 +20,8 @@ POST /rem/policy sets one topic for one counterpart to flow by itself, ask first
 POST /rem/translate-all starts, follows or stops translating every page (translate.every_page).
 POST /rem/investigate runs `co rem investigate PAGE --enrich` (or its quick and rewrite levels) for the
 Investigate button, follows it step by step, and undoes it or accepts or discards a rewrite (page_runs).
+POST /rem/task-mark records the owner's complete or delete on a To Do question; POST /rem/todo-mark
+does the same for Microsoft To Do and connection rows. Both stay in the notebook for later AI rounds.
 
 Only loopback clients, and only a Host header naming loopback (a rebound DNS
 name gets nothing), are answered. A translation runs in a worker thread; the
@@ -33,6 +35,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, quote, urlsplit
 
 from ..asgi.http import read_body
@@ -167,10 +170,19 @@ async def handle_rem_http(scope, receive, send, routes):
         await _reply(send, 303, "", headers=[[b"location", b"/rem"], [b"set-cookie", cookie.encode()]])
         return
     if not _same(_cookie(headers.get("cookie", "")), token):
+        if scope["path"].startswith("/rem/api/v1/"):
+            await _reply(send, 401, json.dumps({"code": "unauthorized", "error": "Owner session required."}), "application/json")
+            return
         # D-60: no command here either; the page speaks the browser's language and offers one button.
         await _reply(send, 401, _session_ended(headers), "text/html")
         return
-    if scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
+    if scope["path"].startswith("/rem/api/v1/"):
+        await _reader_api(scope, send, root)
+    elif scope["method"] == "GET" and scope["path"] == "/rem/task-choices":
+        from ...rem.task_questions import bot_choices
+        cards = await asyncio.to_thread(bot_choices, root)
+        await _reply(send, 200, json.dumps({"choices": cards}), "application/json")
+    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
         from ...rem.reader import cached_page
         # The saved page at once; a stale one is rebuilt by a detached process
         # and the open page reloads when /rem/version names a newer render.
@@ -229,10 +241,29 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-draft", "/rem/task-answer", "/rem/task-mark", "/rem/todo-mark", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
+
+
+async def _reader_api(scope, send, root):
+    from ...rem.reader_api import APIError, openapi, read
+
+    name = scope["path"].removeprefix("/rem/api/v1/")
+    try:
+        if scope["method"] != "GET":
+            raise APIError(405, "method", "GET required.")
+        raw = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="replace"), keep_blank_values=True)
+        if any(len(values) != 1 for values in raw.values()):
+            raise APIError(400, "invalid", "Duplicate query parameter.")
+        params = {key: values[0] for key, values in raw.items()}
+        result = openapi() if name == "openapi.json" else await asyncio.to_thread(read, root, name, params, remote=False)
+    except APIError as error:
+        await _reply(send, error.status, json.dumps({"code": error.code, "error": str(error)}), "application/json")
+        return
+    await _reply(send, 200, json.dumps(result, ensure_ascii=False), "application/json",
+                 accept_encoding=_headers(scope).get("accept-encoding", ""))
 
 
 async def _query(scope, send, root):
@@ -258,7 +289,17 @@ async def _source(scope, send, root):
     Only what REM itself retained is read (the same readers as the snapshot), by a source id
     of a known kind; never a path the request names."""
     from ...rem.reader_model import SOURCE, cited_context
-    value = parse_qs(scope.get('query_string', b'').decode('utf-8')).get('id', [''])[0]
+    query = parse_qs(scope.get("query_string", b"").decode("utf-8"))
+    value = query.get("id", [""])[0]
+    if query.get("view") == ["wechat"]:
+        from ...rem.source_messages import wechat_history
+        window = await asyncio.to_thread(wechat_history, root, value, private=True,
+                                         cursor=query.get("cursor", [""])[0], side=query.get("side", [""])[0])
+        if window is None:
+            await _reply(send, 404, 'not found')
+            return
+        await _reply(send, 200, json.dumps(window, ensure_ascii=False), 'application/json')
+        return
     match = SOURCE.search(f"- [1] {value}") if value and len(value) <= 512 and "\n" not in value else None
     if not match or match[2] != value:
         await _reply(send, 404, 'not found')
@@ -367,6 +408,7 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
         return session_owner(storage.atomic_update(session_id, held))
 
     routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
+                  initial_delivery_host=address,
                   claim_bot_session=claim,
                   bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
     if not root.is_dir():
@@ -379,22 +421,70 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
+def _bot_view(routes, bot: str) -> dict:
+    from ...rem import bots
+    from ...rem.files import RemError
+    if not isinstance(bot, str) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    session_id = "bot-" + bot[5:]
+    root = routes["rem_root"]
+    if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
+        raise RemError("No such Bot")
+    active = routes["bot_registry"].get(session_id)
+    from .ws_router.agent_io import BotApprovalIO
+    view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
+                             root=root, session_id=session_id)
+    io = getattr(active, "io", None)
+    if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
+        view["progress"] = io.bot_progress()
+    return view
+
+
+def bot_file(routes, bot: str, key: str) -> dict:
+    from ...rem.bot_files import download
+    return download(routes["rem_root"], _bot_view(routes, bot)["messages"], key)
+
+
+def bot_conversation(routes, bot: str) -> dict:
+    from ...rem import todo
+    view = _bot_view(routes, bot)
+    root = routes["rem_root"]
+    replies = {(m["reply_to"], m["text"]) for m in view["messages"] if "reply_to" in m}
+    # The owner can see a receipt before the session has persisted the turn.
+    events = [event for event in todo.bot_events(root, bot)
+              if event["event"] != "answer" or (event["card"], event["text"]) not in replies]
+    return {**view, "events": events, "bot": bot}
+
+
 def local_bot_sender(routes, *, retry=False):
     loop = asyncio.get_running_loop()
 
-    async def submit(session_id, prompt):
+    async def submit(session_id, prompt, verify, acknowledge):
         if not routes.get("bot_turn"):
             from ...rem.files import RemError
             raise RemError("Bot sessions require a configured Host admin.")
-        if retry and (ensure := routes.get("ensure_bot_owner")) and not ensure(session_id):
+        ensure = routes.get("ensure_bot_owner")
+        if verify and not ensure:
+            return False
+        if (retry or verify) and ensure and not ensure(session_id):
             return False
         registry = routes.get("bot_registry")
         if retry and registry and (active := registry.get(session_id)) and active.status != "connected":
             return False
-        return routes["bot_turn"](session_id, prompt, local=True)
+        if verify and not verify(routes.get("initial_delivery_host", ""),
+                                 getattr(routes.get("trust_agent"), "is_admin", None)):
+            return False
+        accepted = routes["bot_turn"](session_id, prompt, local=True)
+        if accepted and acknowledge:
+            # Commit at the receiving side before replying to the submitter.
+            # Default workers can all be waiting for this event loop.
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="rem-delivery-ack") as writer:
+                await loop.run_in_executor(writer, acknowledge)
+        return accepted
 
-    def send(session_id, prompt):
-        return asyncio.run_coroutine_threadsafe(submit(session_id, prompt), loop).result()
+    def send(session_id, prompt, verify=None, acknowledge=None):
+        operation = submit(session_id, prompt, verify, acknowledge)
+        return asyncio.run_coroutine_threadsafe(operation, loop).result()
     return send
 
 
@@ -403,7 +493,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] == "/rem/draft" else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft", "/rem/bots", "/rem/task-choice") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -413,7 +503,39 @@ async def _action(scope, receive, send, root, headers, routes):
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
     bot_turn = local_bot_sender(routes)
-    if scope["path"] == "/rem/task-answer":
+    if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
+        operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "file":
+        operation = lambda: bot_file(routes, body.get("bot"), body.get("id"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
+        from ...rem.bots import owner_profile
+        operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "transcribe"):
+        from ...rem import work
+        operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
+                                         storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
+                                         host=routes.get("initial_delivery_host", ""))
+    elif scope["path"] == "/rem/task-draft":
+        from ...rem import todo
+        action = body.get("action")
+        names = ("card", "idempotency_key") + (("draft_id", "version", "revision") if action != "undo" else ())
+        if action not in ("approve", "undo", "edit") or not all(
+                isinstance(body.get(k), str) and 0 < len(body[k].encode()) <= 256 for k in names):
+            await _reply(send, 400, json.dumps({"error": "Invalid approval"}), "application/json")
+            return
+        def operation():
+            if action == "edit":
+                return todo.edit_draft(root, body)
+            args = {"idempotency_key": body["idempotency_key"], "device": "Mac"}
+            if action == "undo":
+                return todo.undo_draft(root, body["card"], **args)
+            return todo.approve_draft(root, body["card"], body["draft_id"], body["version"], body["revision"], **args)
+    elif scope["path"] == "/rem/task-choice":
+        from ...rem import task_questions
+        operation = lambda: task_questions.answer_choice(
+            root, body, bot_turn=bot_turn if routes.get("bot_turn") else None,
+            ensure_owner=routes.get("ensure_bot_owner"))
+    elif scope["path"] == "/rem/task-answer":
         from ...rem import task_questions
         if not all(isinstance(body.get(key), str) for key in ("task", "revision", "option")):
             await _reply(send, 400, json.dumps({"error": "Expected task, revision and option"}), "application/json")
@@ -426,6 +548,24 @@ async def _action(scope, receive, send, root, headers, routes):
         operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"],
                                                  bot_turn=bot_turn if routes.get("bot_turn") else None,
                                                  ensure_owner=routes.get("ensure_bot_owner"), approval_io=approval_io)
+    elif scope["path"] == "/rem/task-mark":
+        from ...rem import task_questions
+        if (not all(isinstance(body.get(key), str) for key in ("task", "revision", "state"))
+                or body.get("state") not in ("done", "ignored", "deleted", "open")
+                or not isinstance(body.get("device"), (str, type(None)))):
+            await _reply(send, 400, json.dumps({"error": "Expected task, revision and state done, ignored, deleted or open"}), "application/json")
+            return
+        operation = lambda: task_questions.mark(root, body["task"], body["revision"], body["state"],
+                                               device=body.get("device"))
+    elif scope["path"] == "/rem/todo-mark":
+        from ...rem import todo_marks
+        if (not isinstance(body.get("key"), str) or body.get("state") not in ("done", "deleted", "open")
+                or not isinstance(body.get("device"), (str, type(None)))
+                or not isinstance(body.get("title"), (str, type(None)))):
+            await _reply(send, 400, json.dumps({"error": "Expected a To Do mark key and state done, deleted or open"}), "application/json")
+            return
+        operation = lambda: todo_marks.set_mark(root, body["key"], body["state"],
+                                               device=body.get("device"), title=body.get("title") or "")
     elif scope["path"] == "/rem/task":
         from ...rem import tasks
         action = body.get("action", "status")
@@ -583,7 +723,8 @@ async def _action(scope, receive, send, root, headers, routes):
                     return
                 say = local_bot_sender(routes)
                 from ...rem import task_questions
-                operation = lambda: task_questions.say(root, session_id, text.strip(), say,
+                from ...rem.work import with_files
+                operation = lambda: task_questions.say(root, session_id, with_files(root, text.strip(), body.get("files")), say,
                                                         body.get("task"), body.get("revision"))
             else:
                 registry, storage = routes["bot_registry"], routes["bot_storage"]
@@ -591,7 +732,8 @@ async def _action(scope, receive, send, root, headers, routes):
 
                 def operation():
                     active = registry.get(session_id)
-                    view = bots.session_view(storage.get(session_id), active and active.status == "running")
+                    view = bots.session_view(storage.get(session_id), active and active.status == "running",
+                                             root=root, session_id=session_id)
                     return {**view, "questions": session_questions(root, session_id)}
         else:
             await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session, say, remember or forget"}), "application/json")
@@ -640,8 +782,10 @@ async def _action(scope, receive, send, root, headers, routes):
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
-            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say", "remember", "forget") and not result.get("answered")):
-        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
+            or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "transcribe") and not result.get("answered")):
+        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request",
+                             "/rem/task-mark", "/rem/todo-mark") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))
         else:
@@ -790,11 +934,17 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, r
             if routes and routes.get("bot_turn"):
                 from ...rem.task_questions import expire_runtime_asks, retry_chat_answers
                 from ...rem.tasks import retry_bot_queue
+                from ...rem.work import InitialSender, retry_initial
                 try:
                     await asyncio.to_thread(retry_chat_answers, root)
                     if registry := routes.get("bot_registry"):
                         await asyncio.to_thread(expire_runtime_asks, root, registry)
-                    await asyncio.to_thread(retry_bot_queue, root, local_bot_sender(routes, retry=True))
+                    sender = local_bot_sender(routes, retry=True)
+                    await asyncio.to_thread(retry_bot_queue, root, sender)
+                    if routes.get("ensure_bot_owner"):
+                        await asyncio.to_thread(retry_initial, root, InitialSender(sender),
+                                                host=routes.get("initial_delivery_host", ""),
+                                                authorized=getattr(routes.get("trust_agent"), "is_admin", None))
                 except Exception:
                     logging.getLogger(__name__).exception("Bot queue retry failed")
         if extra_tick is not None:

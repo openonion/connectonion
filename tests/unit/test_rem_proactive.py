@@ -10,6 +10,7 @@ import pytest
 from connectonion.rem import daily, native, native_round, service, translate
 from connectonion.rem.config import prepare, read_config, set_config
 from connectonion.rem.files import Notebook, read_json, state_path, write_json
+from tests.utils.rem_mail import save_mail
 
 
 @pytest.fixture
@@ -854,12 +855,13 @@ def test_reply_send_refuses_marked_parts_before_contacting_any_provider(notebook
 
 @pytest.mark.parametrize('provider', ['gmail', 'outlook'])
 def test_today_reply_state_uses_latest_archived_sender_and_missing_original(notebook, provider):
-    from connectonion.rem.mail_archive import retain_message, observed_message_path
+    from connectonion.rem.mail_archive import retain_message
     from connectonion.rem.store import refresh
     from connectonion.rem.today import queue
     mail_thread(notebook, provider)
     assert queue(notebook)[0]['reply']['state'] == 'queued'
-    observed_message_path(notebook, provider, 'one').unlink()
+    with sqlite3.connect(notebook / 'notebook.db') as db:
+        db.execute("UPDATE mail SET body = NULL WHERE id = 'one'")
     reply = queue(notebook)[0]['reply']
     assert reply['state'] == 'unarchived' and reply['provider'] == provider
     retain_message(notebook, provider, {'id': 'own-promise', 'from': 'owner@example.test',
@@ -931,8 +933,7 @@ def night_item(root, number, *, provider='gmail', body='Please review the pilot.
     if archived:
         retain_message(root, provider, row, body, fetched_at=service.now().isoformat())
     else:
-        write_json(state_path(root, f'mail/observed-metadata/{provider}/{identity}.json'),
-                   {**row, 'type': 'mail', 'source': provider})
+        save_mail(root, provider, identity, row)
     return row
 
 
@@ -1069,8 +1070,7 @@ def test_night_hash_citation_fetches_latest_native_id(notebook, monkeypatch, pro
     from connectonion.rem.reader import snapshot
     first = night_item(notebook, 0, provider=provider, archived=False)
     newest = {**first, 'id': 'latest-native-id', 'date': '2026-11-08T01:00:00+00:00'}
-    write_json(state_path(notebook, f'mail/observed-metadata/{provider}/latest.json'),
-               {**newest, 'type': 'mail', 'source': provider})
+    save_mail(notebook, provider, newest['id'], newest)
     book = Notebook(notebook)
     digest = hashlib.sha256(first['id'].encode()).hexdigest()[:12]
     book.write('people/fern-0.md', book.read('people/fern-0.md').replace(first['id'], digest))
@@ -1661,3 +1661,29 @@ def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatc
     assert approvals.release(notebook, at=stamp + timedelta(minutes=3)) == []
     assert task_records.read(notebook, task)["status"] == ("done" if outcome == "sent" else "open")
     assert sum(call.args[1].endswith("/send") for call in client._request.call_args_list) == 1
+
+
+@pytest.mark.parametrize('provider', ['gmail', 'outlook'])
+def test_todo_preview_does_not_prepare_writing_context(notebook, monkeypatch, provider):
+    from connectonion.rem import drafts, todo, writer_mail
+
+    mail_thread(notebook, provider)
+    row = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**row, 'body': 'I will review it.', 'sources': [provider + ':one']})
+    todo.ensure_draft_asks(notebook)
+    saved = drafts.path(notebook, row['id'])
+    normal = todo.todo(notebook)
+    preview = normal[0]['draft']['original']
+    assert preview['excerpt'] == 'Please review the pilot.'
+    assert preview['level'] == 'sensitive'
+
+    reads = Mock(wraps=todo.read_json)
+    examples = Mock(wraps=writer_mail._examples)
+    paths = Mock(wraps=writer_mail.state_path)
+    monkeypatch.setattr(todo, 'read_json', reads)
+    monkeypatch.setattr(writer_mail, '_examples', examples)
+    monkeypatch.setattr(writer_mail, 'state_path', paths)
+    assert todo.todo(notebook) == normal
+    examples.assert_not_called()
+    assert not any(call.args[1].startswith('attachments/') for call in paths.call_args_list)
+    assert sum(call.args[0] == saved for call in reads.call_args_list) == 1

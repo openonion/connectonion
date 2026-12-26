@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
@@ -146,14 +147,14 @@ class Launchd:
         command = self.command or co_command()
         # Resolve the CLI and delegate binaries when installing, before launchd's sparse PATH.
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += os.environ.get("PATH", "").split(os.pathsep)
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             # The job must run the same connectonion the user is running now; a
@@ -372,13 +373,13 @@ class Systemd:
 
     def _environment(self, command: list[str]) -> dict:
         dirs = [str(Path(command[0]).parent)]
-        for name in ("codex", "claude"):
+        for name in ("codex", "claude", "agy"):
             binary = shutil.which(name)
             if binary:
                 dirs.append(str(Path(binary).parent))
         dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env = {"PATH": ":".join(dict.fromkeys(dirs)), "HOME": str(Path.home())}
-        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD") if os.environ.get(key)})
+        env.update({key: os.environ[key] for key in ("CODEX_HOME", "CODEX_CMD", "AGY_CMD") if os.environ.get(key)})
         pythonpath = _checkout_path()
         if pythonpath:
             env["PYTHONPATH"] = pythonpath
@@ -571,7 +572,7 @@ def _todos_round(root, moment):
     from .daily import _reserve
     from .files import write_json
     from .service import notebook_zone
-    from .todos import save
+    from .microsoft_todo import save
     try:
         result = save(root, moment, notebook_zone(read_config(root)))
     except Exception as error:  # same background isolation as the calendar snapshot
@@ -696,7 +697,7 @@ def finish_exec(root, result, *, stage=None, say=None):
 
 
 def _exec_round(root, *, scheduled, stage=None, say=None):
-    from . import native, runner
+    from . import native, round_voice, runner
     from .codex_schedule import CodexNative
     from .config import read_config
     if scheduled and CodexNative().recent_desktop_fire(root):
@@ -709,7 +710,12 @@ def _exec_round(root, *, scheduled, stage=None, say=None):
                 return {"outcome": "skipped", "reason": "desktop automation fired in the last 10 minutes"}
             from .inquiry import stage_config
             config = stage_config(root, read_config(root), task["stage"].removesuffix(" (repair)"))
-            task = _run_one(root, native, runner, task, config, refused)
+            given = task
+            if say:
+                say(round_voice.started(given))
+            task = _run_one(root, native, runner, given, config, refused)
+            if say:
+                say(round_voice.ended(given, task))
         faults = faults + 1 if task.get("fault") else 0
         if task.get("outcome") == "parked":
             parked.append({key: task.get(key) for key in ("record", "reason", "candidate")})
@@ -760,7 +766,20 @@ def _run_one(root, native, runner, task, config, refused):
     round: they are raised, and catchup reports them and starts no further night."""
     used = None
     try:
-        used = runner.run_task(Path(task["material"]), native.driven_prompt(task), config, task["stage"]).get("usage")
+        args = Path(task["material"]), native.driven_prompt(task), config, task["stage"]
+        try:
+            used = runner.run_task(*args).get("usage")
+        except runner.WorkspaceUnavailable as error:
+            # Only this error guarantees that no provider turn began. Keep
+            # the same task under the round lock, then propagate a second outage.
+            print(f"{error} Retrying this pending task once in five minutes.", file=sys.stderr, flush=True)
+            time.sleep(300)
+            from .native_round import OVERNIGHT_LIGHT_STAGES, overnight_wave_policy
+            policy = overnight_wave_policy(config)
+            stage = task["stage"].removesuffix(" (repair)")
+            if policy == "stop" or (policy == "light_only" and stage not in OVERNIGHT_LIGHT_STAGES):
+                raise runner.WorkspaceUnavailable("Retry deferred by the overnight schedule. Task pending.") from error
+            used = runner.run_task(*args).get("usage")
         return _settle(root, native, task["id"], native.settle(root, task["id"], usage=used), refused)
     except (native.TaskFault, runner.TimedOut) as error:
         # A turn closed at its deadline is still paid for: the adapter reports what it used.
@@ -781,7 +800,7 @@ def _settle(root, native, task_id, outcome, refused):
     if outcome.get("outcome") != "refused":
         return outcome
     refused[task_id] = refused.get(task_id, 0) + 1
-    if refused[task_id] < native.PARK_TOTAL:
+    if outcome.get("history_recovery") or refused[task_id] < native.PARK_TOTAL:
         return outcome
     return native.park(root, task_id, f"refused {refused[task_id]} times: {native.in_words(outcome.get('reason', ''))}")
 

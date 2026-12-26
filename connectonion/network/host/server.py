@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [network/asgi/, network/host/ws_router/ (run_ws_session), network/trust/, network/host/session/, network/host/auth.py, network/host/http_router.py, network/announce.py, network/relay.py] | imported by [network/__init__.py as host()] | tested by [tests/e2e/test_host.py]
   Data flow: host(create_agent, port, trust) → _create_route_handlers() wraps all routes → asgi_create_app() creates FastAPI/Starlette app → uvicorn.run() starts server → each request calls create_agent() for fresh instance → executes via input_handler()/ws_input() → returns result + session | trust enforcement via extract_and_authenticate() at request boundary
   State/Effects: starts HTTP server on specified port | creates .co/logs/ directory | stores sessions in SessionStorage (in-memory with TTL) | refreshes managed-key balance metadata every minute | optionally announces a display profile to the relay (alias/tools/model + project-level skills only — user/builtin skills stay private) | each request gets fresh agent instance (no state bleeding)
-  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or Agent (custom verifier)
+  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or a TrustAgent (subclass it for custom checks); anything else raises TypeError at start
   Performance: factory pattern creates fresh agent per request (thread-safe) | SessionStorage auto-expires old results via TTL | WebSocket supports real-time bidirectional I/O | relay connection runs in background thread
   Errors: trust errors return 401/403 via extract_and_authenticate() | missing sessions return None (404) | raises if port already in use
 Host an agent over HTTP/WebSocket.
@@ -254,6 +254,21 @@ def _parse_trust_config(trust: Union[str, "Agent"]) -> dict | None:
     return None
 
 
+def _trust_level(trust) -> str:
+    """A level or policy path for TrustAgent; anything else is refused at start (#3564).
+
+    A custom trust Agent used to become "careful" without a word, so the operator's own checks never ran.
+    """
+    if trust is None:
+        return "careful"
+    if isinstance(trust, (str, Path)):
+        return str(trust)
+    raise TypeError(
+        "trust must be a level (open, careful, strict), a path to a policy file, or a TrustAgent; "
+        f"got {type(trust).__name__}. Subclass TrustAgent to bring your own checks."
+    )
+
+
 def _trust_label(trust) -> str:
     """Published trust label: preserve TrustAgent's level instead of calling it 'custom'."""
     value = trust.trust if isinstance(trust, TrustAgent) else trust
@@ -431,6 +446,8 @@ def _create_route_handlers(
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
+        # ask_user puts its question to this first, and to the owner when no rule settles it.
+        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.
@@ -721,15 +738,18 @@ def usable_uvicorn_options(workers, reload) -> tuple:
 def _port_in_use(port: int) -> bool:
     """Whether uvicorn's bind on 0.0.0.0:<port> would fail.
 
-    Binds the way uvicorn does (SO_REUSEADDR, all interfaces) and lets go, so a
-    port in TIME_WAIT from the last run is not reported as taken. There is a
-    window between this and uvicorn's bind; losing that race still ends in
-    uvicorn's own error, which is what happened every time before.
+    Binds the way uvicorn's asyncio server does (all interfaces, SO_REUSEADDR
+    only on POSIX) and lets go, so a port in TIME_WAIT from the last run is not
+    reported as taken. On Windows SO_REUSEADDR binds over a live listener, so
+    setting it there reported a held port as free and uvicorn failed after the
+    banner. There is a window between this and uvicorn's bind; losing that race
+    still ends in uvicorn's own error.
     """
     import socket
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name == "posix":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
         except OSError:
@@ -750,8 +770,15 @@ def _config_whereabouts(config_file: Path) -> str:
     return (f"none (defaults) — create {config_file} to change them")
 
 
-def _port_taken_message(port: int, co_dir: Path) -> str:
-    """Name the port and both ways to move it: host.yaml for good, AGENT_PORT for once."""
+def _port_taken_message(port: int, co_dir: Path, command: str = "co host") -> str:
+    """Name the port and how to move it: host.yaml for good, a flag for once.
+
+    `co ai` passes its own port, so host.yaml cannot move that one; it gets the flag.
+    """
+    if command == "co ai":
+        return (f"[host] Port {port} is already in use — an earlier `co ai` still running, "
+                f"or another program?\n"
+                f"       Close it, or use another port: co ai --port {port + 1}")
     config_file = co_dir / "host.yaml"
     where = (f"Change `port:` in {config_file}" if config_file.exists()
              else f"Put `port: {port + 1}` in {config_file} (it does not exist yet: create it)")
@@ -768,6 +795,7 @@ def _print_host_banner(
     trust: str,
     trust_config: dict | None,
     co_dir: Path = None,
+    model_key: str | None = None,
 ):
     """Print clean host startup banner focused on server info.
 
@@ -824,6 +852,8 @@ def _print_host_banner(
     console.print(f"{indent}[dim]config:[/dim] {_config_whereabouts(config_file)}",
                   soft_wrap=True)
     console.print(f"{indent}[dim]logs:[/dim] {logs_dir}", soft_wrap=True)
+    if model_key:
+        console.print(f"{indent}[dim]model key:[/dim] {model_key}", soft_wrap=True)
     console.print()
 
     # Trust/Invite (belongs to host layer)
@@ -831,7 +861,7 @@ def _print_host_banner(
     if trust_config and trust_label.lower() in TRUST_LEVELS:
         line = _invite_line(trust_config)
         if line:
-            console.print(f"{indent}[bold yellow]{line}[/bold yellow]")
+            console.print(f"{indent}[bold yellow]{line}[/bold yellow]", soft_wrap=True)
             console.print()
 
     console.print()
@@ -875,14 +905,11 @@ def _invite_line(trust_config) -> str | None:
         # Say *where* the code is, not just that there is one. Telling an
         # operator whose code is a literal in trust.md to "get it from .env"
         # sends them looking for something that is not there.
-        resolved_from_env = [n for n in from_env if os.environ.get(n, "").strip()]
+        resolved_from_env = _named_sources(from_env)
         if resolved_from_env and literals:
-            where = (
-                f"{', '.join(resolved_from_env)} in {env_file}, "
-                "and one in the trust policy"
-            )
+            where = f"{resolved_from_env}, and one in the trust policy"
         elif resolved_from_env:
-            where = f"{', '.join(resolved_from_env)} in {env_file}"
+            where = resolved_from_env
         else:
             where = "in the trust policy"
         dead = [n for n in from_env if not os.environ.get(n, "").strip()]
@@ -894,6 +921,65 @@ def _invite_line(trust_config) -> str | None:
                 f"Add it to {env_file}, or run `co init ./` to mint one.")
     return None
 
+
+
+def _named_sources(names) -> str:
+    """"CO_INVITE_CODE in ~/shop/.env (set by the project)" for each name that is set."""
+    from ...environment import setting_source
+    return ", ".join(f"{name} in {setting_source(name)}" for name in names
+                     if os.environ.get(name, "").strip())
+
+
+def _model_key_source(llm) -> str | None:
+    """Which variable, from which file, holds the key this agent's model calls are billed to.
+
+    None for an agent with no key of its own (Codex, Claude Code, a local model).
+    The agent's own key is compared, not assumed: an instance built before
+    host() ran, or with api_key= in code, may not be using the variable at all.
+    """
+    from ...core import llm as providers
+    from ...environment import display_path, read_env_file, selected_env_file
+
+    names = {
+        providers.OpenOnionLLM: ("OPENONION_API_KEY",),
+        providers.OpenAILLM: ("OPENAI_API_KEY",),
+        providers.AnthropicLLM: ("ANTHROPIC_API_KEY",),
+        providers.GeminiLLM: ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        providers.GroqLLM: ("GROQ_API_KEY",),
+        providers.GrokLLM: ("XAI_API_KEY",),
+        providers.OpenRouterLLM: ("OPENROUTER_API_KEY",),
+        providers.MistralLLM: ("MISTRAL_API_KEY",),
+    }.get(type(llm))
+    key = getattr(llm, "auth_token", None) or getattr(llm, "api_key", None)
+    if not names or not key:
+        return None
+    for name in names:
+        if os.environ.get(name) == key:
+            return _named_sources([name])
+    chosen = read_env_file(selected_env_file())
+    for name in names:
+        if chosen.get(name) == key:
+            return (f"{name} in {display_path(selected_env_file())} (global settings; this agent was "
+                    "built before the project's .env was read. Start it with co host --agent agent.py)")
+    return "set in the agent's own code"
+
+
+def _record_setting_sources(co_dir: Path, identity: dict, settings: dict) -> None:
+    """Beside "who serves this address", say where it got its settings, for `co status`."""
+    record = Path(identity.get("source") or co_dir) / SERVED_BY_FILE
+    claim = _read_identity_claim(record)
+    if claim.get("pid") == os.getpid():
+        record.write_text(json.dumps({**claim, "settings": settings}, indent=2), encoding="utf-8")
+
+
+def running_host(identity: dict) -> dict | None:
+    """The live Host serving this identity on this machine, as it recorded itself."""
+    if not identity.get("source"):
+        return None
+    claim = _read_identity_claim(Path(identity["source"]) / SERVED_BY_FILE)
+    if claim.get("address") != identity["address"] or not claim.get("port"):
+        return None
+    return claim if _answers_as(claim["port"], identity["address"]) else None
 
 
 def _create_cleanup_lifespan(registry):
@@ -1245,10 +1331,10 @@ def host(
                       a fresh Agent per request. A factory isolates state but also
                       pays the full construction cost on every request.
         port: HTTP port (default: 8000 or from .co/host.yaml)
-        trust: Trust level, policy, or Agent (default: from .co/host.yaml or "careful")
+        trust: Trust level, policy, or TrustAgent (default: from .co/host.yaml or "careful")
             - Level: "open", "careful", "strict"
             - Policy: Natural language or file path
-            - Agent: Custom trust agent
+            - TrustAgent: subclass it for custom checks; any other object raises TypeError
         result_ttl: How long to keep results in seconds (default: 86400 or from config)
         workers: Number of worker processes (default: 1 or from config)
         reload: Auto-reload on code changes (default: False or from config)
@@ -1351,7 +1437,7 @@ def host(
     # already in use" told the user their agent was up at an address it would
     # never serve.
     if _port_in_use(port):
-        raise SystemExit(_port_taken_message(port, co_dir))
+        raise SystemExit(_port_taken_message(port, co_dir, getattr(create_agent, 'started_by', 'co host')))
 
     if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
         create_agent.rem_root = _rem_root(rem_root, config)
@@ -1422,10 +1508,7 @@ def host(
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=co_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=co_dir,)
 
     # Load the permission whitelist that gates direct execution (WS EXEC).
     # Same list the LLM approval flow reads: template safe defaults + this
@@ -1453,11 +1536,17 @@ def host(
     route_handlers["rem_root"] = _rem_root(rem_root, config)
     if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
         from .rem_http import configure_bot_sessions
+        route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
+    # The owner's paired phones see and answer what running turns ask (phones.py).
+    from .phones import Phones
+    from .push import wake
+    route_handlers["phones"] = Phones(co_dir, registry, trust_agent, addr_data["address"],
+                                      agent_metadata.get("name") or "agent", push=partial(wake, addr_data))
     # Where files other agents send land (file_inbox.py, `co send`).
     from .file_inbox import files_dir
     route_handlers["files_dir"] = files_dir(co_dir)
@@ -1546,6 +1635,12 @@ def host(
         http=http,
     )
 
+    model_key = _model_key_source(sample.llm)
+    invite = _invite_line(trust_config) if _trust_label(trust).lower() in TRUST_LEVELS else None
+    _record_setting_sources(co_dir, addr_data, {
+        name: value for name, value in (("Invite code", invite and invite.removeprefix("Invite: ")),
+                                        ("Model key", model_key)) if value})
+
     # Display host startup banner (agent info shown separately by Agent class)
     _print_host_banner(
         port=port,
@@ -1554,6 +1649,7 @@ def host(
         trust=trust,
         trust_config=trust_config,
         co_dir=co_dir,
+        model_key=model_key,
     )
 
     workers, reload = usable_uvicorn_options(workers, reload)
@@ -1612,10 +1708,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=replay_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=replay_dir,)
 
     from ...useful_plugins.tool_approval.approval import load_permission_patterns
     replay_store = SignatureReplayStore(replay_dir / "replay.sqlite3")

@@ -138,7 +138,7 @@ def test_a_model_name_or_no_line_builds_the_co_ai_agent(tmp_path, monkeypatch):
 def test_a_malformed_model_line_says_what_it_should_be(tmp_path):
     from connectonion.cli.co_ai.native_host import configured_model
     co_dir = _host_yaml(tmp_path, 'model: [codex]\n')
-    with pytest.raises(ValueError, match='codex or claude-code'):
+    with pytest.raises(ValueError, match='codex, claude-code or antigravity'):
         configured_model(co_dir)
 
 
@@ -177,7 +177,7 @@ def test_info_reports_the_model_the_native_cli_runs(tmp_path):
     assert agent.llm.model == 'claude-code (native account default)'
 
 
-def test_bot_card_selects_runtime_and_refreshes_resumed_thread(tmp_path, monkeypatch):
+def test_codex_bot_uses_rem_history_without_resuming_native_threads(tmp_path, monkeypatch):
     from connectonion.cli.co_ai.native_host import host_agent_factory
     from connectonion.network.host.session import SessionStorage
     from connectonion.network.host.session.turn import input_handler
@@ -198,12 +198,10 @@ def test_bot_card_selects_runtime_and_refreshes_resumed_thread(tmp_path, monkeyp
             bots.remember(root, 'correspondence', 'Prefer afternoons.')
         input_handler(factory, storage, prompt, 3600, {'session_id': 'bot-correspondence'},
                       requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
-    # D9.5: a new native session reads the Bot's job and memory; later turns resume it with just the words; a memory
-    # change is read again on the same native thread.
     assert calls[0]['prompt'].startswith('# 往来管家') and calls[0]['prompt'].endswith('first')
-    assert calls[1]['prompt'] == 'second'
+    assert calls[1]['prompt'].endswith('second')
     assert 'Prefer afternoons.' in calls[2]['prompt']
-    assert [call['session_id'] for call in calls] == ['', 'thread-1', 'thread-1']
+    assert [call['session_id'] for call in calls] == ['', '', '']
     assert [m['content'] for m in bots.read_bot(root, 'correspondence')['session']['messages']
             if m['role'] == 'user' and not m.get('internal')][-1] == 'third'
     assert not (tmp_path / 'sessions.jsonl').exists() or 'bot-correspondence' not in (tmp_path / 'sessions.jsonl').read_text()
@@ -226,5 +224,44 @@ def test_codex_bot_accepts_input_at_native_turn_boundary(tmp_path, monkeypatch):
         return json.dumps({'session_id': 'native-1', 'last_message': 'OK'})
     monkeypatch.setattr(coding_agents, '_run_codex', codex)
     agent.input('Start')
-    assert calls[-1]['session_id'] == 'native-1' and calls[-1]['prompt'] == 'One more'
+    assert calls[-1]['session_id'] == '' and calls[-1]['prompt'].endswith('One more')
     assert not agent.io.push_runtime_input({'prompt': 'too late'})
+
+
+@pytest.mark.parametrize('line, expected_model', [
+    ('model: antigravity\n', ''),
+    ('model: antigravity/gemini-4-hydrogen-medium\n', 'gemini-4-hydrogen-medium'),
+])
+def test_model_antigravity_answers_through_agy_like_claude_code(tmp_path, monkeypatch, line, expected_model):
+    """`model: antigravity[/<model>]` is a native Host as `claude-code` is: agy's own account, no outer model."""
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    calls = []
+
+    def agy(**kwargs):
+        calls.append(kwargs)
+        return json.dumps({'conversation_id': 'conv-1', 'status': 'SUCCESS', 'response': 'ok'})
+    monkeypatch.setattr(coding_agents, '_run_antigravity', agy)
+    agent = host_agent_factory(tmp_path, _host_yaml(tmp_path, line))()
+    assert type(agent).__name__ == 'NativeAntigravityHostAgent'
+    assert agent.input('Question') == 'ok'
+    assert calls[0]['model'] == expected_model
+    # The next turn resumes the same agy conversation.
+    agent.input('Again')
+    assert calls[1]['session_id'] == 'conv-1'
+
+
+def test_bot_context_bounds_and_isolation(tmp_path):
+    agent = NativeCodexHostAgent(tmp_path, co_dir=tmp_path/'.co')
+    assert not agent.ephemeral_codex
+    agent.bot_card = ('Card', 'rev', 'bot-code', tmp_path)
+    agent.current_session = {'messages': [
+        {'role': 'user', 'content': 'oldest'},
+        *[{'role': 'assistant', 'content': str(i)} for i in range(32)],
+        {'role': 'tool', 'content': 'tool-only'},
+        {'role': 'user', 'content': 'current'},
+    ]}
+    prompt = agent.bot_turn_prompt('current')
+    assert 'oldest' not in prompt and 'tool-only' not in prompt
+    assert prompt.count('current') == 1 and '31' in prompt
+    agent.current_session['messages'][-2] = {'role': 'assistant', 'content': 'x' * 30000}
+    assert agent.bot_turn_prompt('current').count('x' * 1000) == 24

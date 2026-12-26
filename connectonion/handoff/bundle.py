@@ -47,6 +47,7 @@ class Top(BaseModel):
 # turn reports what it found and did. The report call reads at most TOP_CHARS, newest first.
 QUOTE_CHARS = 800   # Aaron, 2026-10-13: the AI's side compressed, the sender's words kept whole
 TOP_CHARS = 400_000
+CLAUDE_BYTES = 90_000   # Claude Code takes a prompt as one argument, which Linux caps at 128 KB
 
 TOP_PROMPT = """A colleague's coding agent will continue this work from the conversation below: the
 Sender's messages and the AI's replies, word for word (a long reply is cut in the middle). Write the
@@ -88,27 +89,46 @@ AGENTS = {"codex": "Codex", "claude": "Claude Code", "gemini": "Gemini CLI", "op
 
 
 def draft(exchanges: list[dict], what: str, model: str = None, sender: str = "",
-          agent: str = "", lang: str = "") -> Top:
-    """The report on top, written from the newest TOP_CHARS of the conversation with every AI turn quoted."""
-    from ..llm_do import llm_do
-    kwargs = {"model": model} if model else {}
-    said = {n: quote(e["ai"]) for n, e in enumerate(exchanges, 1) if e["ai"]}
-    turns = [f"[{n}] Sender: {e['user']}" + (f"\nAI: {said[n]}" if n in said else "") for n, e in enumerate(exchanges, 1)]
-    kept = turns
-    while len(kept) > 1 and sum(len(t) + 2 for t in kept) > TOP_CHARS:
-        kept = kept[1:]
-    transcript = (f"[Messages 1 to {len(turns) - len(kept)} are left out here.]\n\n" if len(kept) < len(turns) else "") + "\n\n".join(kept)
-    day = next((e["at"][:10] for e in reversed(exchanges) if e["at"]), "")
-    who = (f"The Sender is {sender or 'unnamed'}, working with {AGENTS.get(agent, 'their AI')}"
-           + (f", on {day}." if day else "."))
-    han = len(re.findall(r"[\u4e00-\u9fff]", said_by_sender := " ".join(e["user"] for e in exchanges)))
-    lang = {"zh": "Chinese", "en": "English"}.get(lang) or (
-        "Chinese" if han > len(re.findall(r"[A-Za-z]+", said_by_sender)) / 2 else "English")
-    top = llm_do(TOP_PROMPT.format(who=who, lang=lang, what=what or "(not stated; infer the task from the conversation)",
-                                   transcript=transcript), output=Top, **kwargs)
+          agent: str = "", lang: str = "", report: "Top | dict | Path | None" = None) -> Top:
+    """The report on top. The calling agent writes it (`report`); a send with no report uses a short
+    extract of the conversation. Neither path calls a model: packaging must not wait on ConnectOnion's
+    managed models, or on a nested Codex or Claude Code (#4116). `model` is ignored."""
+    top = load_report(report) if report is not None else plain_report(exchanges, what, sender, agent, lang)
     top.diagram = diagram_lines(top.diagram)
     top.title = ORDER.sub("", top.title).strip() or top.title
     return top
+
+
+def load_report(report: "Top | dict | Path | str") -> Top:
+    """A report the calling agent wrote: a Top, a dict, or a JSON file matching Top."""
+    if isinstance(report, Top):
+        return report
+    if isinstance(report, dict):
+        return Top.model_validate(report)
+    path = Path(report)
+    return Top.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def plain_report(exchanges: list[dict], what: str, sender: str = "", agent: str = "", lang: str = "") -> Top:
+    """A report built from the conversation with no model: the sender's words, the last AI reply, and who."""
+    said = " ".join(e["user"] for e in exchanges)
+    han = len(re.findall(r"[\u4e00-\u9fff]", said))
+    zh = lang == "zh" or (lang != "en" and han > len(re.findall(r"[A-Za-z]+", said)) / 2)
+    raw = (what or (exchanges[-1]["user"] if exchanges else "")).split("\n")[0].strip()
+    title = (ORDER.sub("", raw).strip() or raw or ("交接" if zh else "Handoff"))[:80]
+    last_ai = next((e.get("final") or e["ai"] for e in reversed(exchanges) if e.get("final") or e.get("ai")), "")
+    discussed = [e["user"].split("\n")[0][:160] for e in exchanges[-5:] if e.get("user")]
+    day = next((e["at"][:10] for e in reversed(exchanges) if e.get("at")), "")
+    who = sender or ("发送者" if zh else "Sender")
+    client = AGENTS.get(agent, "AI")
+    if zh:
+        headline = f"{who} 与 {client}" + (f"，{day}" if day else "") + f"：{title}"
+        stands = last_ai[:800] if last_ai else "见下方对话。"
+    else:
+        headline = f"{who} and {client}" + (f", {day}" if day else "") + f": {title}"
+        stands = last_ai[:800] if last_ai else "See the conversation below."
+    return Top(title=title, headline=headline, discussed=discussed, task=what or title,
+               where_it_stands=stands)
 
 
 # The subject names the title ("Handing you the context of “{title}”"); a title that is itself an order
@@ -191,7 +211,7 @@ CREDENTIAL_PATTERNS = {
     "private key block": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "ConnectOnion invite code": r"\b[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}\b",
     # A handoff code is the secret that accepts or asks on one handoff (replies.make_code).
-    "ConnectOnion handoff code": r"\bcoh[123]\.[A-Za-z0-9_-]{40,}",
+    "ConnectOnion handoff code": r"\bcoh\d\.[A-Za-z0-9_-]{40,}",
     "JWT": r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     "secret assignment": r"(?i)\b[A-Z0-9_]*(?:api[_-]?key|secret|token|password|passwd)[A-Z0-9_]*\\*['\"]?\s*[:=]\s*\\*['\"]?[A-Za-z0-9_\-/+=.]{16,}",
 }
@@ -237,7 +257,7 @@ PHONE = re.compile(r"\+\d[\d \-]{7,}\d"                               # +61 412 
                    r"|(?<![\d.])\(?0[2378]\)?[ -]?\d{4}[ -]?\d{4}(?!\d|\.\d)"  # (02) 9000 0157, 0873918410
                    r"|(?<!\d)1[38]00[ -]?\d{3}[ -]?\d{3}(?!\d)"           # 1800 737 633
                    r"|(?<![\d.])(?:\+86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)")   # 138 0013 8000
-IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")   # "… is 203.0.113.9." ends a sentence
 NOT_AN_IP = {"127.0.0.1", "0.0.0.0"}
 NOT_A_PERSON = re.compile(r"^git@|@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid|localhost)$", re.I)
 # Pointers at a person that are not an address: co rem's people/<name>-<10 hex>.md (bare too, but not
@@ -257,7 +277,7 @@ def others(text: str, keep=()) -> tuple[set[str], set[str]]:
 
 
 # A handoff page's link is a capability: whoever holds it can read the page and its code (#2495 review).
-HANDOFF_LINK = re.compile(r"(?:https?://)?o\.openonion\.ai/h/[A-Za-z0-9_-]{16,}(?:/codex)?")
+HANDOFF_LINK = re.compile(r"(?:https?://)?o\.openonion\.ai/h/[A-Za-z0-9_-]{16,}(?:/codex)?(?:#k=[A-Za-z0-9_-]+)?")
 
 
 def rem_people_dir() -> Path:
@@ -388,7 +408,8 @@ WORDS = {   # the mail in the language the sender wrote in, in their own voice (
            "talked": "Where we got to: {point}.",
            "view": "See the context I'm passing you",
            "how": "Or carry on straight away: open a new conversation in Codex or Claude Code and paste the line "
-                  "below. My session continues there, with the code. Nothing runs until you paste it.",
+                  "below. My session continues there{code}. Nothing runs until you paste it.",
+           "code": ", with the code",
            "select": "Triple-click the line to select it, then copy it (Cmd+C on a Mac, Ctrl+C elsewhere).",
            "sign": "Thanks,\n{name}",
            "footer": "Sent with ConnectOnion (open source).", "guide": "What's this?",
@@ -397,8 +418,9 @@ WORDS = {   # the mail in the language the sender wrote in, in their own voice (
            "lead": "你好，我最近在用 {client} 做「{title}」。这是完整的上下文，想请你帮忙接着做下去。",
            "talked": "我们目前讨论到：{point}。",
            "view": "看看我交给你的上下文",
-           "how": "如果想直接接着做：在 Codex 或 Claude Code 里新开一个对话，粘贴下面这一行，我的会话和代码会在那里接着进行。"
+           "how": "如果想直接接着做：在 Codex 或 Claude Code 里新开一个对话，粘贴下面这一行，我的会话{code}会在那里接着进行。"
                   "粘贴之前，什么都不会运行。",
+           "code": "和代码",
            "select": "在这一行上连点三下即可选中，然后复制（Mac 按 Cmd+C，其他电脑按 Ctrl+C）。",
            "sign": "谢谢！\n{name}",
            "footer": "通过 ConnectOnion（开源）发送。", "guide": "这是什么？",
@@ -452,7 +474,8 @@ def notice(bundle: dict, prompt: str, viewer: str = "", carry_bundle: bool = Fal
     said = words["space"].join(part for part in (lead, talked) if part)
     subject = words["subject"].format(title=_one_line(bundle["title"], 60))
     sign = words["sign"].format(name=name) if name != SOMEONE[language(bundle)] else words["sign"].split("\n")[0]
-    how = words["how"].format(name=name)
+    travels = any("sha256" in (code.get("patch") or {}) for code in bundle.get("code") or [])
+    how = words["how"].format(name=name, code=words["code"] if travels else "")
     view = words["view"].format(name=name)
     text = (f"{said}\n\n" + (f"{view}: {viewer}\n\n" if viewer else "") + f"{how}\n\n"
             f"{words['select']}\n\n{prompt.strip()}\n\n{sign}\n\n"
@@ -554,11 +577,13 @@ def questions_text(bundle: dict) -> str:
 def code_text(bundle: dict) -> str:
     places = bundle.get("code") or []
     if not places:
-        return "- The session did not work in a git repository. Ask the sender where the code is."
+        return "- No code goes with this handoff. Ask the sender where the code is if you need it."
     lines = []
     for code in places:
         travels = "sha256" in (code.get("patch") or {})
-        pushed = ("pushed" if code["pushed"] and not travels else
+        pushed = ("only read in this session, nothing changed there" if code.get("read_only") else
+                  "pushed" if code["pushed"] and not travels else
+                  "pushed; what was not committed goes with this handoff" if code["pushed"] else
                   "not pushed; it goes with this handoff and accept rebuilds it" if travels else
                   "not pushed yet: ask the sender to push it")
         branch = "detached" if code["branch"] == "HEAD" else f"branch {code['branch']}"

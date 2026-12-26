@@ -97,7 +97,8 @@ def test_sessions_messages_and_compressed_text(tmp_path):
         c.executemany("INSERT INTO SessionTable VALUES (?, ?, ?, ?, ?, ?)",
                       [("wxid_mum", "晚饭吃了吗", 200, 1, 0, 200), ("123@chatroom", "ok", 100, 0, 0, 100),
                        ("hidden", "x", 300, 0, 1, 300)])))
-    message = tmp_path / "message_0.db"
+    (tmp_path / "message").mkdir()
+    message = tmp_path / "message" / "message_0.db"
     packed = zstandard.ZstdCompressor().compress("在忙，等下回".encode())
     _sqlcipher(message, lambda c: _messages(c, "wxid_mum", [(1, 1, 1, 2, 100, "晚饭吃了吗", 0),
                                                          (2, 1, 2, 1, 110, packed, 4), (3, 3, 3, 2, 120, b"", 0)]))
@@ -105,9 +106,9 @@ def test_sessions_messages_and_compressed_text(tmp_path):
     assert known == names | {"wxid_mum": "妈妈"}
     rows = wechat.sessions(wechat.open_readonly(wechat.decrypt_db(session, KEY)), known)
     assert [r["name"] for r in rows] == ["妈妈", "Family"]  # hidden left out, newest first
-    msgs = wechat.messages(wechat.open_readonly(wechat.decrypt_db(message, KEY)), "wxid_mum", known)
+    msgs = list(wechat.history(tmp_path, known, [], chat="wxid_mum", key_of=lambda path: KEY))
     assert [m["text"] for m in msgs] == ["晚饭吃了吗", "在忙，等下回", "[图片]"]
-    assert msgs[0]["sender"] == "妈妈"
+    assert msgs[0]["sender_name"] == "妈妈"
 
 
 def test_committed_wal_frames_bring_the_newest_rows(tmp_path):

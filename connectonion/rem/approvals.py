@@ -141,7 +141,9 @@ def _flow(root, item, body, release_at):
     a reply into the 10-minute hold, a task into the queue. From there it is an ordinary outbox item."""
     from ..network.trust import flow
     from . import policy
+    from . import project_share
     flow.answer(root, item['flow_id'], True, decided_by=_answerer(item))
+    project_share.answered(root, item['flow_id'])
     held = next((other for other in outcomes(root) if other['kind'] != 'flow' and policy.holds(item, other)), None)
     if held is None:
         return {**item, 'status': 'done', 'answer': 'allow'}
@@ -173,7 +175,9 @@ def expire_asks(root, at=None):
     """Host tick: an ask nobody answered in 24 hours is a deny, and its card goes with the reason."""
     from ..network.trust import flow
     with maintenance_lock(root):
-        waiting = {item['flow_id']: item for item in outcomes(root) if item['kind'] == 'flow'}
+        # Policy asks are independent of Today and drafts. Keep the same queue visibility filter.
+        cards = outcomes(root, rows=(), prepared=())
+        waiting = {item['flow_id']: item for item in cards if item['kind'] == 'flow'}
         queue = read_json(state_path(root, 'approvals.json'), {})
         return [_save(root, queue, {**waiting[row['ref']], 'status': 'cancelled', 'stopped': 'ask-expired',
                                     'cancelled_at': service.now().isoformat()})
@@ -244,22 +248,26 @@ def _approve(root, ids, *, bodies=None, by='owner', release_at=None, revisions=N
 
 def undo(root, ids):
     with maintenance_lock(root):
-        queue = read_json(state_path(root, 'approvals.json'), {})
-        results = []
-        for key in dict.fromkeys(ids):
-            item = queue.get(key)
-            try:
-                if not item or item['status'] != 'held' or service.now() >= datetime.fromisoformat(item['release_at']):
-                    raise RemError('This send is no longer held')
-                if item.get('receipt'):
-                    drafts.mail_client('outlook').cancel_scheduled(item['receipt']['id'])
-                saved = read_json(drafts.path(root, item['draft_id']), {})
-                if saved.get('version') == item['version'] and saved.get('status') == 'held':
-                    write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'prepared'})
-                results.append(_save(root, queue, {**item, 'status': 'cancelled'}))
-            except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
-                results.append({'id': key, 'status': 'error', 'error': str(error)})
-        return {'results': results}
+        return _undo(root, ids)
+
+
+def _undo(root, ids):
+    queue = read_json(state_path(root, 'approvals.json'), {})
+    results = []
+    for key in dict.fromkeys(ids):
+        item = queue.get(key)
+        try:
+            if not item or item['status'] != 'held' or service.now() >= datetime.fromisoformat(item['release_at']):
+                raise RemError('This send is no longer held')
+            if item.get('receipt'):
+                drafts.mail_client('outlook').cancel_scheduled(item['receipt']['id'])
+            saved = read_json(drafts.path(root, item['draft_id']), {})
+            if saved.get('version') == item['version'] and saved.get('status') == 'held':
+                write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'prepared'})
+            results.append(_save(root, queue, {**item, 'status': 'cancelled'}))
+        except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
+            results.append({'id': key, 'status': 'error', 'error': str(error)})
+    return {'results': results}
 
 
 def release(root, *, at=None, dispatch=None):
@@ -267,6 +275,8 @@ def release(root, *, at=None, dispatch=None):
     at = at or service.now()
     with maintenance_lock(root):
         _stop_what_changed(root)
+        from .todo import _ensure_locked
+        _ensure_locked(root)  # a night draft becomes its To Do card within a tick (#3765)
         queue = read_json(state_path(root, 'approvals.json'), {})
         ready = [item for item in queue.values() if
                  (item['status'] == 'held' and at >= datetime.fromisoformat(item['release_at']))

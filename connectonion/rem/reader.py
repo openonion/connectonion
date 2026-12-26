@@ -300,7 +300,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             covered_subjects.add(record)
         levels = page_privacy(record, raw_text, legacy=legacy)
         private_topic = record.startswith("knowledge/") and bool(levels)
-        updated = datetime.fromtimestamp(notebook.path(record).stat().st_mtime, timezone.utc)
+        updated = datetime.fromtimestamp(notebook.stamp(record)[0] / 1e9, timezone.utc)
         mask_no = _masked.number(raw_text) if private_topic else None
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,
@@ -440,7 +440,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
-    topic_rows = {} if today else {path: row for row in scan_topics(notebook) for path in row['existing']}
+    topic_rows = {} if today else {path: row for row in scan_topics(notebook, existing_only=True) for path in row['existing']}
     for record in records:
         if record['category'] == 'knowledge':
             candidate = topic_rows.get(record['path'], {'evidence': []})
@@ -648,8 +648,10 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .calendar import upcoming
     data['calendar'] = upcoming(root, records, owner) if local else None
     # His open to-dos as the night saved them (#3087); a shared page carries none.
-    from .todos import read as read_todos
+    from .microsoft_todo import read as read_todos
     data['todos'] = read_todos(root) if local else None
+    from .todo_marks import listing as todo_marks
+    data['todo_marks'] = todo_marks(root) if local else {}
     from .weather import read as read_weather
     data['weather'] = read_weather(root) if local else None  # the forecast is for his place: his own reader only
     from .day_plan import read as read_day_plan
@@ -791,7 +793,7 @@ def _bot_data(root, records, *, public):
         records.append({"path": row["record"], "category": "bots", "title": f"{row['name']} · {row['title']}".rstrip(" ·"),
                         "text": row["instructions"],
                         "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
-                        "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
+                        "bot": {key: row[key] for key in ("role", "status", "icon", "shape", "expression", "color", "skills", "automations", "harness",
                                                           "provider", "model", "device") if key in row}
                                | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
                                   "running": (bot.get("host") or {}).get("status") == "running",
@@ -1134,7 +1136,13 @@ def _cache_dir(*, optional=False) -> Path | None:
 
 
 def _cached(root: Path, name: str, *, optional=False) -> Path | None:
-    digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
+    # The Mac Host and the CLI can use different packages against one notebook.
+    # Their generation files, cleanup prefixes and build coordination must agree
+    # within each installation. Keep notebook-wide signals and the stable file URL.
+    scope = str(Path(root).resolve())
+    if name not in ("owner", "bot-host.json", "file.html"):
+        scope += "\0" + str(Path(sys.prefix).resolve())
+    digest = hashlib.sha256(scope.encode()).hexdigest()[:12]
     directory = _cache_dir(optional=True) if optional else _cache_dir()
     return directory / f"{digest}-{name}" if directory else None
 
@@ -1246,7 +1254,7 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
         texts = {SHARED_PAGE: _page(full, live=False, compact=True)}
     elif build == "remote":
         from .calendar import upcoming
-        from .todos import read as read_todos
+        from .microsoft_todo import read as read_todos
         from .tags import privacy_marks
         full["shared"] = False  # The remote owner can open Agenda and To-do.
         full["calendar"] = upcoming(root, full["records"], full["owner"])
@@ -1430,6 +1438,13 @@ def _refresh_once(root: Path, builds):
             manifest = _manifest(root)
             rows = {build: manifest["rows"].get(build, {}) for build in wanted}
             stale = [build for build in wanted if index_rebuilt or _behind(rows[build], version, started, build)]
+            # A failed JSON read invalidates just that generation. A newer publish
+            # between the failure and this worker already satisfies the request.
+            for build, name in (("full", "data.json"), ("remote", "remote-data.json")):
+                if build in wanted and build not in stale:
+                    invalid = _read(_cached(root, "invalid-" + build))
+                    if invalid and invalid == manifest["files"].get(name):
+                        stale.append(build)
             if "file" in wanted and "file" not in stale and _file_generation_missing(manifest):
                 stale.append("file")
             index_rebuilt = False
@@ -1765,6 +1780,12 @@ LIVE_REM_SERVED = True
 LIVE_HINT = "co rem open --live   (the live view in O Chat; starts co ai automatically)"
 
 
+# Let routine three-second probes keep their single request. Pairing allows
+# eight seconds, enough for a second read without cutting the first one short.
+_PRESENCE_DELAY = 3.0
+PAIR_CHECK_SECONDS = 8.0
+
+
 def host_online(address: str, timeout: float = 3.0) -> bool:
     """Is the Host for this address answering right now? No model, no login.
 
@@ -1781,10 +1802,46 @@ def host_online(address: str, timeout: float = 3.0) -> bool:
     connect = importlib.import_module("connectonion.network.connect")
     relay = backend_ws_url()
 
+    async def presence() -> bool:
+        try:
+            return await connect.relay_presence(address, relay, timeout)
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A lost connection or malformed record is not proof of reachability.
+            return False
+
+    async def direct() -> bool:
+        try:
+            return await connect.resolve_endpoint(address, relay, timeout) is not None
+        except OSError:
+            # A network change must not discard a pending relay response.
+            return False
+
     async def check() -> bool:
-        if await connect.relay_presence(address, relay, timeout):
-            return True
-        return await connect.resolve_endpoint(address, relay, timeout) is not None
+        if timeout < 2 * _PRESENCE_DELAY:
+            return await presence() or await direct()
+
+        pending = {asyncio.create_task(presence())}
+        try:
+            # Only a stalled read needs a second connection. Keep the original
+            # alive and give direct discovery a turn even if both reads stall.
+            while True:
+                done, pending = await asyncio.wait(
+                    pending, timeout=_PRESENCE_DELAY, return_when=asyncio.FIRST_COMPLETED
+                )
+                if any(task.result() for task in done):
+                    return True
+                if done or len(pending) == 2:
+                    break
+                pending.add(asyncio.create_task(presence()))
+            pending.add(asyncio.create_task(direct()))
+            for result in asyncio.as_completed(pending):
+                if await result:
+                    return True
+            return False
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def bounded() -> bool:
         try:
@@ -1991,20 +2048,25 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None,
         return open_snapshot(root, launch=launch, say=say, live=(
             "only the default notebook (~/.co/rem) with a co ai identity has a live view"))
     from .live_host import Notice, ensure_online, outdated, recorded_gone
+    url = LIVE_REM_URL.format(address=address)
+    # The code needs no network, so it is on screen before anyone waits for one (#4022).
+    paired = pair_link(root, url) if pair else None
+    if paired and say:
+        say("Connecting this computer, so that the phone can reach it…")
     try:
         # Online is not enough when what is online is a server from before an upgrade, or a dead Host the
         # relay still lists (#3112).
-        failure = ensure_online(address) if not host_online(address) or outdated(address) or recorded_gone(address) else None
+        online = host_online(address, timeout=PAIR_CHECK_SECONDS) if pair else host_online(address)
+        failure = ensure_online(address) if not online or outdated(address) or recorded_gone(address) else None
     except (OSError, RemError) as error:
         failure = f"could not start co ai: {error}; run `co ai` to diagnose"
+    if paired:
+        return _paired(paired, failure, isinstance(failure, Notice), say)
     if isinstance(failure, Notice):
         return open_snapshot(root, launch=launch, say=say, live=failure)
     if failure:
         return open_snapshot(root, launch=launch, say=say, live=f"Live startup failed: {failure}; showing a snapshot",
                              live_startup_failed=True)
-    url = LIVE_REM_URL.format(address=address)
-    if pair:
-        return pair_link(root, url)
     if launch:
         webbrowser.open(url)
     result = {"page": url, "link": url, "launched": launch}
@@ -2012,6 +2074,20 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None,
         result["warning"] = ("O Chat does not serve this route yet (openonion/oo-chat#246); "
                              "until it is deployed the page opens as an empty chat")
     return result
+
+
+def _paired(result: dict, failure, still_reachable: bool, say) -> dict:
+    """The code already on screen, and whether a phone that scans it gets through."""
+    if failure and not still_reachable:
+        if say:
+            say("This computer is not reachable yet.")
+        # Only the Host can spend the code, so a scan that got no answer has not used it up.
+        return {**result, "live": f"This computer is not reachable yet: {failure}. A scan now does not use up the "
+                                  "code: start co ai, then scan it again within its ten minutes.",
+                "live_startup_failed": True}
+    if say:
+        say("Ready: scan the code now.")
+    return {**result, **({"live": failure} if failure else {})}
 
 
 def pair_link(root: Path, url: str) -> dict:

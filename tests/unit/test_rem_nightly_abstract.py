@@ -503,8 +503,7 @@ def test_offered_sections_are_oldest_first_changed_and_crash_retry(book, monkeyp
     from connectonion.rem import native
     import os
     material(book)
-    os.utime(book.path('projects/fixture.md'), (1, 1))
-    os.utime(book.path('sessions/fixture.md'), (2, 2))
+    os.utime(book.path('sessions/fixture.md'), (4_000_000_000, 4_000_000_000))  # newer than the project, just written
     config = default_config()
     config['limits']['input_chars_per_batch'] = 600
     first = native_round.prepare_abstract(book.root, cursor(), config, book.root / 'first')

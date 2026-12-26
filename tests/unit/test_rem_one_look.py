@@ -55,11 +55,11 @@ def test_a_table_is_a_lifted_sheet_not_two_hairlines_on_the_page():
     assert "box-shadow: var(--e1)" in body and "background: var(--raised)" in body, body
 
 
-def test_an_inset_on_the_white_page_is_not_a_grey_blue_chip():
+def test_insets_use_cool_grey_on_white_paper():
     sheet = (STYLES / "tokens.css").read_text(encoding="utf-8")
     root = re.search(r":root \{(.*?)\n  \}", sheet, re.S).group(1)
     value = re.search(r"--well:\s*(#[0-9a-fA-F]{6})", root).group(1)
-    assert value == "#f4f3ef"
+    assert value == "#f3f5f7"
     assert value != re.search(r"--paper:\s*(#[0-9a-fA-F]{6})", root).group(1)
 
 

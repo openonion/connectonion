@@ -76,8 +76,22 @@ The host then waits for requests; nothing more is printed until one arrives.
 3. `~/.co/keys.env`
 
 A Google or Microsoft account record is taken whole from one of these, never
-mixed. The project `.env` is read by `host()`, so anything `agent.py` reads
-before calling it (at import) sees only 1 and 3.
+mixed. `co host --agent agent.py` applies this order before `agent.py` starts.
+With `python agent.py` the project `.env` is read by `host()`, so anything
+`agent.py` reads before calling it (at import) sees only 1 and 3. A file named
+with `co --env-file FILE host --agent agent.py` counts as 1.
+
+The order covers model keys too: an old `OPENAI_API_KEY` or `OPENONION_API_KEY`
+left in the project's `.env` is the one used, and the one billed. The startup
+banner names the file each comes from, never the value:
+
+```
+       model key: OPENAI_API_KEY in ~/my-agent/.env (set by the project)
+
+       Invite: set — CO_INVITE_CODE in ~/my-agent/.env (set by the project), not printed here
+```
+
+While the host runs, `co status` shows the same two lines under **Running Host**.
 
 `config:` names `.co/host.yaml` when the project has one. A plain `host()`
 needs none and runs on defaults; the banner then says where the file would go.

@@ -17,6 +17,24 @@ from pathlib import Path
 from ...core.tool_result import ToolFailure
 
 
+def text_as_written(content: str) -> str:
+    """The text to hand to `write_text` so the caller's line endings survive.
+
+    Text mode turns every "\n" into os.linesep, so a "\r\n" already in the
+    content would reach the disk as "\r\r\n": the caller's ending is kept and
+    an extra carriage return is inserted before it. Collapsing the CRLF here
+    lets that translation restore it instead of doubling it. A platform whose
+    separator has no carriage return has nothing to collapse, and gets the
+    content byte for byte.
+    """
+    return content.replace("\r\n", "\n") if os.linesep != "\n" else content
+
+
+def bytes_as_written(content: str) -> bytes:
+    """The bytes `write_text` will leave on disk for `content`."""
+    return text_as_written(content).replace("\n", os.linesep).encode("utf-8")
+
+
 def confirm_written(file_path: Path, content: str):
     """Read the file back and report what is actually on disk (#1338).
 
@@ -30,7 +48,7 @@ def confirm_written(file_path: Path, content: str):
     to find (CRLF on Windows, unchanged elsewhere).
     """
     resolved = file_path.resolve()
-    expected = content.replace("\n", os.linesep).encode("utf-8")
+    expected = bytes_as_written(content)
     try:
         on_disk = resolved.read_bytes()
     except FileNotFoundError:
@@ -85,7 +103,7 @@ def write(path: str, content: str) -> str:
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Write content
-        file_path.write_text(content, encoding="utf-8")
+        file_path.write_text(text_as_written(content), encoding="utf-8")
 
         confirmed = confirm_written(file_path, content)
         if isinstance(confirmed, ToolFailure):
