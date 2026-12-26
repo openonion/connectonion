@@ -138,19 +138,22 @@ def oauth_token(provider: str) -> str:
 
 
 def request(url: str, *, token: str = None, method: str = "GET", body=None, params=None, headers=None, auth=None,
-            form=None, files=None, raw: bool = False, timeout: float = 30, whole: bool = False):
+            form=None, files=None, raw: bool = False, timeout: float = 30, whole: bool = False, verify=True):
     """One request, no automatic mutation retries or provider-body error dumps.
 
     form sends an urlencoded body (OAuth token endpoints, Reddit), or multipart
     fields next to files (OctoPrint uploads, ElevenLabs samples); raw returns the
     response text instead of JSON (Teams transcripts come as WebVTT), and whole
-    returns the response itself (ElevenLabs answers with a sound file).
+    returns the response itself (ElevenLabs answers with a sound file). verify takes an ssl.SSLContext for a
+    server at home that signs its own certificate (UniFi).
     """
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
     extra = {"data": form, "files": files} if files or form is not None else {"json": body}
+    if verify is not True:
+        extra["verify"] = verify
     response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=timeout, **extra)
     if not response.is_success:
         status = response.status_code
