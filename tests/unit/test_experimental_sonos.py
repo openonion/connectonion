@@ -1,6 +1,7 @@
 """`co sonos` (#4353), offline: a pretend Sonos cloud, and a speaker that fetches from this computer's own loopback."""
 
 import json
+import threading
 import time
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, build_opener
@@ -38,7 +39,7 @@ def home(monkeypatch, tmp_path):
         if url.startswith(command.SIGN_IN):
             home.tokens.append(kwargs["data"])
             return httpx.Response(200, json={"access_token": "t", "expires_in": 86400, "refresh_token": "fresh-refresh"})
-        assert kwargs["headers"]["Authorization"] == "Bearer t"
+        assert kwargs["headers"]["Authorization"] == "Bearer t" and kwargs["headers"]["X-Sonos-Api-Key"] == "id-1"
         if path == "households":
             return httpx.Response(200, json={"households": [{"id": "H1"}]})
         if path == "households/H1/groups":
@@ -98,15 +99,49 @@ def test_a_sentence_reaches_one_speaker_and_the_file_is_gone_afterwards(home):
 
 
 def test_only_the_exact_address_gives_the_sound(home):
-    with command._served(WAV) as (address, fetched):
+    with command._served(WAV) as (address, fetches):
         with pytest.raises(OSError):
             fetch(address.rsplit("/", 1)[0] + "/hello.wav")
-        assert fetched == []
+        assert fetches == []
         assert fetch(address) == WAV
         deadline = time.monotonic() + 5  # the server notes the fetch just after the last byte is out
-        while not fetched and time.monotonic() < deadline:
+        while not (fetches and fetches[0]["ended"]) and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert len(fetched) == 1
+        assert len(fetches) == 1 and fetches[0]["whole"]
+
+
+@pytest.mark.parametrize("takes_all", [True, False])
+def test_a_speaker_that_reads_as_slowly_as_it_plays_is_waited_for(home, monkeypatch, takes_all):
+    sound = WAV + bytes(20_000_000)  # more than the network's own buffers take in at once
+    monkeypatch.setattr(command, "_speech", lambda text, voice: sound)
+    home.comes, got = False, []
+
+    def slowly(address):
+        with build_opener(ProxyHandler({})).open(address, timeout=5) as answer:
+            got.append(answer.read(1000))
+            time.sleep(1)  # longer than FETCH
+            if takes_all:
+                got.append(answer.read())
+
+    real = command._sonos
+
+    def sonos(path, **kwargs):
+        if "body" in kwargs:
+            threading.Thread(target=slowly, args=(kwargs["body"]["streamUrl"],)).start()
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(command, "_sonos", sonos)
+    if takes_all:
+        assert answer("say", "Dinner.", "--room", "Kitchen", "--yes")["speaker_fetched_it"] is True
+        assert sum(map(len, got)) == len(sound)
+    else:
+        assert "only a part was heard" in refusal("say", "Dinner.", "--room", "Kitchen", "--yes")
+
+
+def test_a_speaker_whose_devices_list_the_capability_can_speak(home):
+    home.players[:] = [{"id": "L1", "name": "Living Room", "devices": [{"id": "L1", "capabilities": ["AUDIO_CLIP"]}]},
+                       {"id": "B1", "name": "Bedroom", "devices": [{"id": "B1", "capabilities": ["PLAYBACK"]}]}]
+    assert [one["can_speak"] for one in answer("players")] == [True, False]
 
 
 def test_without_a_volume_the_speaker_keeps_its_own(home):

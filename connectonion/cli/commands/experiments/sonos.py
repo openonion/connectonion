@@ -36,6 +36,7 @@ sonos_app = group(
 API = "https://api.ws.sonos.com/control/api/v1/"
 SIGN_IN = "https://api.sonos.com/login/v3/oauth"
 FETCH, QUIET = 20, 5  # seconds the speaker has to come for the file, and how long it stays after the last fetch
+PLAYING = 600  # seconds one fetch may last: a speaker may take the sound only as fast as it plays it
 LONGEST = 1000  # characters
 NOTE = ("Everybody near this speaker hears it, and it cannot be taken back. Think of the hour, of who else is at home, "
         "and of what is private.")
@@ -54,6 +55,7 @@ def _sonos(path: str, **kwargs):
     refresh = setting("SONOS_REFRESH_TOKEN")
     if not refresh:
         raise ExperimentError("Sonos is not connected. Next: co sonos connect")
+    kwargs["headers"] = {"X-Sonos-Api-Key": key("SONOS_CLIENT_ID")}  # Sonos asks for it in version 1 of this API
     return with_cached_token(cache_name("sonos", refresh),
                              lambda: _token(grant_type="refresh_token", refresh_token=refresh),
                              lambda token: request(API + path, token=token, **kwargs), retry=True)
@@ -92,8 +94,13 @@ def _players() -> list:
         playing = {player for one in now["groups"] if one.get("playbackState") == "PLAYBACK_STATE_PLAYING"
                    for player in one["playerIds"]}
         found += [{"room": one["name"], "id": one["id"], "playing": one["id"] in playing,
-                   "can_speak": "AUDIO_CLIP" in one.get("capabilities", [])} for one in now["players"]]
+                   "can_speak": _speaks(one)} for one in now["players"]]
     return found
+
+
+def _speaks(player: dict) -> bool:
+    """Sonos's pages show the capabilities in two places: on the player, and on each of its devices."""
+    return any("AUDIO_CLIP" in one.get("capabilities", []) for one in (player, *player.get("devices", [])))
 
 
 def _player(room: str) -> dict:
@@ -160,8 +167,9 @@ def _home_address() -> str:
 
 @contextmanager
 def _served(sound: bytes):
-    """Serve one sound at an address nobody can guess. Yields that address, and the times it was fetched whole."""
-    kind, fetched = _kind(sound), []
+    """Serve one sound at an address nobody can guess. Yields that address, and each fetch: when it began, when it ended
+    (None while it goes on) and whether it got the whole sound."""
+    kind, fetches = _kind(sound), []
     name = f"/{secrets.token_urlsafe(24)}.{kind}"
 
     class Clip(BaseHTTPRequestHandler):
@@ -174,11 +182,14 @@ def _served(sound: bytes):
             self.send_header("Content-Length", str(len(sound)))
             self.end_headers()
             if self.command == "GET":
+                fetch = {"began": time.monotonic(), "ended": None, "whole": False}
+                fetches.append(fetch)
                 try:
                     self.wfile.write(sound)
+                    fetch["whole"] = True
                 except ConnectionError:  # a player may look at the start, hang up and come back
-                    return
-                fetched.append(time.monotonic())
+                    pass
+                fetch["ended"] = time.monotonic()
 
         do_HEAD = do_GET
 
@@ -189,18 +200,22 @@ def _served(sound: bytes):
     server = ThreadingHTTPServer((address, 0), Clip)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        yield f"http://{address}:{server.server_port}{name}", fetched
+        yield f"http://{address}:{server.server_port}{name}", fetches
     finally:
         server.shutdown()
         server.server_close()
 
 
-def _wait(fetched: list) -> bool:
-    """Until the speaker has the file and has not come back for a while. False when it never came."""
-    deadline = time.monotonic() + FETCH
-    while time.monotonic() < (fetched[-1] + QUIET if fetched else deadline):
+def _wait(fetches: list) -> bool:
+    """Until the speaker has the file and has not come back for a while. False when it never got the whole sound."""
+    started = time.monotonic()
+    while True:
+        now, seen = time.monotonic(), list(fetches)
+        reading = any(one["ended"] is None and now < one["began"] + PLAYING for one in seen)
+        last = max((one["ended"] for one in seen if one["ended"]), default=None)
+        if not reading and now >= (last + QUIET if last else started + FETCH):
+            return any(one["whole"] for one in seen)
         time.sleep(0.2)
-    return bool(fetched)
 
 
 # -- Commands -------------------------------------------------------------------------
@@ -237,9 +252,12 @@ def say(
     said = {"says": text} if text else {"plays": str(file)}
     if not mutation(yes, f"Speak in {player['room']}", {**said, **body}, target=player, note=NOTE):
         return
-    with _served(sound or _speech(text, voice)) as (address, fetched):
+    with _served(sound or _speech(text, voice)) as (address, fetches):
         clip = _sonos(f"players/{segment(player['id'])}/audioClip", method="POST", body={**body, "streamUrl": address})
-        if not _wait(fetched):
+        if not _wait(fetches):
+            if fetches:
+                raise ExperimentError("The speaker began to fetch the sound and did not take all of it, so perhaps only a "
+                                      "part was heard. Next: co sonos players")
             raise ExperimentError("Sonos took the message, but the speaker never came for the sound, so nothing was heard. "
                                   "Is this computer on the same network, with no VPN, and does its firewall let Python "
                                   "accept connections? Next: co sonos players")
