@@ -75,6 +75,10 @@ PROVIDERS = {
     # with `co github watch` through gh's own login. Read-only on GitHub, so
     # consume and the Host never post a reply there.
     "github": ("connectonion.inbox.github", "GitHub", {}),
+    # Experimental (#4268): GET requests to the feeds and pages named with
+    # `co feed watch` and `co page watch`. Read-only, so nothing is answered.
+    "feed": ("connectonion.inbox.web", "Feed", {}),
+    "page": ("connectonion.inbox.web", "Page", {}),
     # macOS only: polls the local Messages database read-only and sends through
     # the Messages app with osascript. Experimental, tested against a fake
     # chat.db and a fake osascript, never a real Apple ID (#1919).
