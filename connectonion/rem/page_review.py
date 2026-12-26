@@ -2341,6 +2341,9 @@ PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources usin
 SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
 _SUPERSEDED_FACT = re.compile(r'^- Superseded: ([^—]+?) — (.+?) ((?:\[W?\d+\])+)\.?((?: \[#?(?:personal|sensitive|private)\])*)$')
 _FACT_FIELD = re.compile(r'^-\s+([^:]+):\s*')
+# The map fills these from the few headers it saw. The first investigation reads the mail itself and
+# writes the page whole, so its own cited value stands in for the map's, with no Superseded line (#4071).
+MAPPED_FACTS = ('first contact', 'company')
 # The program writes a project's Last activity from the newest dated source (#2952), so a
 # quote round that cites a newer message moves it; that is not a dropped claim (#3742).
 COMPUTED_FACT = re.compile(r'^- Last activity:', re.M)
@@ -2358,6 +2361,7 @@ def _body_rows(text):
 
 def retention_errors(before, after):
     """Name dropped cited lines and privacy downgrades, including lead and History."""
+    from .merge import mapped_only
     rows = collections.defaultdict(list)
     retired = collections.defaultdict(list)
     retired_fact_fields = collections.defaultdict(list)
@@ -2395,6 +2399,8 @@ def retention_errors(before, after):
             field_key = _line_key(field_match[1])
             if field_key in cited_fact_fields:
                 kept = retired_fact_fields.get(field_key, [])
+                if not kept and field_key in MAPPED_FACTS and mapped_only(before):
+                    kept = cited_fact_fields[field_key]
         if not kept:
             errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
         elif any(marks - privacy_marks(row) for row in kept):
