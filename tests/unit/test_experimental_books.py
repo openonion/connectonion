@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -137,7 +138,7 @@ def test_every_request_names_co_and_a_contact(web):
 def test_programs_stay_away_from_the_gutenberg_site_made_for_people(web):
     books("search", "sherlock holmes")
     books("get", "gutenberg:48320", "--output", str(web.folder))
-    assert not [url for url, _ in web.calls if "www.gutenberg.org" in url]
+    assert not [url for url, _ in web.calls if urlparse(url).hostname == "www.gutenberg.org"]
 
 
 def test_two_libraries_still_answer_when_one_is_down(web):

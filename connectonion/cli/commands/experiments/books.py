@@ -16,6 +16,7 @@ import unicodedata
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 import httpx
 import typer
@@ -180,7 +181,7 @@ def _archive_book(name: str) -> dict:
              for one in item.get("files", []) if one.get("format") == called and one.get("private") != "true"}
     return {"title": _one(about.get("title")), "author": _one(about.get("creator")) or None,
             "rights": "Lent out for a time" if lent else "NOT_IN_COPYRIGHT" if marked else licence or None,
-            "free": not lent and (marked or "creativecommons.org/" in licence),
+            "free": not lent and (marked or urlparse(licence).hostname in ("creativecommons.org", "www.creativecommons.org")),
             "note": US_LAW if marked else "The licence is what the uploader wrote; the Internet Archive does not check it."
             if licence else "The Internet Archive does not say that this is free of copyright.",
             "page": f"{ARCHIVE}/details/{name}", "files": files}
