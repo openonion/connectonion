@@ -207,6 +207,24 @@ def test_a_place_that_cannot_be_watched_is_refused_and_not_kept(rfs, place, said
     assert "No place is watched" in str(run("now").exception)
 
 
+@pytest.mark.parametrize("lat, lon", [(-36.38, 145.40), (-36.36, 146.32), (-28.21, 152.03), (-28.58, 148.23), (-35.28, 149.13)])
+def test_a_town_over_the_border_is_refused_and_does_not_look_quiet(rfs, lat, lon):  # Shepparton, Wangaratta, Warwick, Dirranbandi, Canberra
+    assert "not in New South Wales" in str(run("add", "Mum", "--lat", lat, "--lon", lon).exception)
+
+
+@pytest.mark.parametrize("lat, lon", [(-33.87, 151.21), (-31.95, 141.47), (-29.43, 142.01), (-28.18, 153.55), (-37.06, 149.90),
+                                      (-36.08, 146.92), (-35.53, 144.95), (-29.05, 152.02), (-37.04, 148.94), (-28.60, 150.36),
+                                      (-34.11, 141.92), (-35.35, 149.23), (-36.22, 148.13), (-35.81, 145.57), (-28.64, 153.61)])
+def test_towns_at_every_edge_of_the_state_are_taken(rfs, lat, lon):
+    assert warnings("add", "Mum", "--lat", lat, "--lon", lon)["lat"] == lat
+
+
+def test_a_place_added_while_watching_is_watched_too(rfs, monkeypatch):
+    warnings("add", "Mum", *HOME)
+    told = watched(monkeypatch, [lambda: warnings("add", "Work", *HOME), lambda: warnings("rm", "Mum")])
+    assert [(one["what"], one.get("place")) for one in told] == [("can see the warnings", None), ("new", "Mum"), ("new", "Work")]
+
+
 def test_a_place_can_be_changed_and_forgotten(rfs):
     warnings("add", "Mum", *HOME)
     assert warnings("add", "Mum", *HOME, "--km", 5)["km"] == 5

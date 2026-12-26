@@ -5,6 +5,7 @@ People may act on this, so every doubt about the feed ends in "cannot see", neve
 
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -33,6 +34,15 @@ SITE = "https://www.rfs.nsw.gov.au/fire-information/fires-near-me"
 SOURCE = "© State of New South Wales (NSW Rural Fire Service). For current information go to www.rfs.nsw.gov.au."
 IMPORTANT = ("This may be late, wrong or incomplete, and covers only fires in New South Wales. It does not replace the "
              "official app, the radio or an emergency call. In danger call 000.")
+# (latitude, longitude) round the state, a few km off at most: the northern border, the sea, then down the Murray.
+BORDER = [(-29, 141), (-29, 148.95), (-28.62, 149.6), (-28.54, 150.3), (-28.66, 150.7), (-28.87, 151.15),
+          (-29.04, 151.28), (-28.97, 151.55), (-28.92, 151.95), (-28.7, 152.03), (-28.5, 152.05), (-28.38, 152.3),
+          (-28.25, 152.48), (-28.35, 152.72), (-28.32, 153), (-28.25, 153.3), (-28.16, 153.55), (-28.15, 154), (-37.6, 154),
+          (-37.505, 149.98), (-36.8, 148.2), (-36.5, 148.13), (-36.1, 147.98), (-35.93, 147.7), (-36, 147.3),
+          (-36.1, 146.92), (-36, 146.4), (-36.01, 146), (-35.92, 145.65), (-35.81, 145.55), (-36.02, 144.97),
+          (-36.12, 144.75), (-35.63, 144.12), (-35.34, 143.57), (-35.03, 143.33), (-34.6, 142.77), (-34.18, 142.17),
+          (-34.1, 141.9), (-34.03, 141), (-29, 141)]
+CANBERRA = [(-35.15, 148.95), (-35.15, 149.17), (-35.5, 149.17), (-35.5, 148.95), (-35.15, 148.95)]
 OLDEST = timedelta(minutes=90)  # the Rural Fire Service says it updates the list every 30 minutes
 LEVELS = {"Emergency Warning": 0, "Watch and Act": 1, "Advice": 2, "Not Applicable": 3}
 COMPARED = ("message", "level", "headline", "event", "status", "size", "official_advice", "distance_km")
@@ -51,7 +61,7 @@ def _state() -> dict:
 
 
 def _save(state: dict) -> None:
-    part = _state_file().with_suffix(".part")
+    part = _state_file().with_suffix(f".{os.getpid()}.part")  # watch and now may write at the same moment
     part.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     part.replace(_state_file())
 
@@ -81,8 +91,13 @@ def _feed(url: str) -> tuple:
     return written, alerts
 
 
-def _in_state(lat: float, lon: float, more: float = 0) -> bool:
-    return -37.6 - more <= lat <= -28.1 + more and 140.9 - more <= lon <= 153.7 + more
+def _in_or_near_state(lat: float, lon: float) -> bool:
+    return -38.6 <= lat <= -27.1 and 139.9 <= lon <= 154.7
+
+
+def _covered(lat: float, lon: float) -> bool:
+    """In New South Wales, or so close to its border that this rough outline cannot tell."""
+    return _km(lat, lon, 0, BORDER) <= 10 and _km(lat, lon, 0, CANBERRA) > 0
 
 
 def _shapes(info) -> list:
@@ -92,7 +107,7 @@ def _shapes(info) -> list:
     shapes = []
     for *pairs, radius in filter(None, map(str.split, texts)):
         points = [tuple(map(float, pair.split(","))) for pair in pairs]
-        if points and all(_in_state(lat, lon, more=1) for lat, lon in points):
+        if points and all(_in_or_near_state(lat, lon) for lat, lon in points):
             shapes.append((float(radius), points))
     return shapes
 
@@ -173,14 +188,14 @@ def add(
     if bool(at) == (lat is not None and lon is not None):
         raise ExperimentError("Give --at, or both --lat and --lon. Next: co warnings add --help")
     lat, lon, found = _where(at, lat, lon)
-    if not _in_state(lat, lon):
+    if not _covered(lat, lon):
         raise ExperimentError(f"{found or 'This place'} ({lat}, {lon}) is not in New South Wales, and no other "
                               "state's warnings can be read here. Next: use the official app or site for that place")
     state = _state()
     state["places"][name] = {"lat": lat, "lon": lon, "km": km}
     _save(state)
     emit({"place": name, "found": found, **state["places"][name], "important": IMPORTANT,
-          "note": "Near a state border, the other side's fires are not seen. Next: co warnings now"})
+          "note": "Fires across the state border, or in the ACT, are not seen. Next: co warnings now"})
 
 
 @warnings_app.command("rm", epilog='Example: co warnings rm "Mum"')
@@ -235,10 +250,12 @@ def _changes(before: dict, after: dict) -> list:
 @warnings_app.command("watch", epilog="Example: co warnings watch --every 10")
 def watch(every: int = typer.Option(10, min=5, max=60, help="Minutes between two looks")):
     """Keep looking. Prints a line for each new, changed or ended warning, and for each look that fails. Runs until stopped."""
-    places, before, blind = _places(), {}, True
+    before, blind = {}, True
+    _places()
     while True:
         try:
-            read = _read()
+            places, read = _places(), _read()  # a place added while this runs is watched from the next look on
+            before = {key: one for key, one in before.items() if key[0] in places}
             after = {(name, one["id"]): one for name, place in places.items() for one in _near(place, read["alerts"])}
             told = ([{"what": "can see the warnings", "places": places}] if blind else []) + _changes(before, after)
             before, blind = after, False

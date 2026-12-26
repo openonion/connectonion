@@ -18,7 +18,7 @@ No sign-in is needed. `--at` looks the name up with Google and needs the key tha
 
 ## What it covers
 
-The warnings and incidents of the NSW Rural Fire Service, fires in New South Wales. **Storms, floods and every other state are not covered.** Near a state border, the other side's fires are not seen.
+The warnings and incidents of the NSW Rural Fire Service, fires in New South Wales. **Storms, floods, the ACT and every other state are not covered.** `add` refuses Canberra and places more than about 10 km outside New South Wales. Near a border, the other side's fires are not seen.
 
 ## What `now` prints
 
@@ -37,7 +37,7 @@ The command fails and says "I can't see the warnings right now", with the time o
 
 ## `watch`
 
-The first look prints what is listed already as `new`. After that there is a line for each warning that is `new`, `changed` or `no longer listed near here`, and `cannot see` for every look that fails. A change is a different level, headline, event, status, size, advice or distance; a new time alone is not. The source does not say why an entry disappears.
+Places are read again at every look, so a place you `add` meanwhile is watched too. The first look prints what is listed already as `new`. After that there is a line for each warning that is `new`, `changed` or `no longer listed near here`, and `cannot see` for every look that fails. A change is a different level, headline, event, status, size, advice or distance; a new time alone is not. The source does not say why an entry disappears.
 
 `co` gives no advice of its own on staying or leaving, and does not guess how a fire will move.
 
