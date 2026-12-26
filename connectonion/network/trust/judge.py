@@ -159,7 +159,9 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
     for node_id in sorted(_named(compiled, text)[1]):
         held, path = compiled['nodes'][node_id], notebook / (node_id + nodes.SUFFIX)
         body = parse_policy(path.read_text(encoding='utf-8'), source=str(path))[1].strip() if path.is_file() else ''
-        lines = [_entry(one, 'flows by itself, the owner chose that' if one.get('by') == 'owner'
+        # On a project's file an entry is who may read it, not a topic that may be sent (access.py).
+        lines = [_entry(one, 'may read this project' if held['kind'] == 'project'
+                        else 'flows by itself, the owner chose that' if one.get('by') == 'owner'
                         else 'they know about this, which is not leave to send more') for one in held.get('open', [])]
         lines += [_entry(one, 'ask first') for one in held.get('ask', [])]
         lines += [f'- {term}: never' for term in held.get('never', [])]

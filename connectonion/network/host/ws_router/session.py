@@ -25,6 +25,7 @@ from .connect import (
 )
 from .exec import run_exec
 from .mode import handle_mode_change
+from .phone import FRAMES as PHONE_FRAMES, handle_phone
 from .ping import ping_loop
 from .proxy import attach_proxy, detach_proxy
 from ..file_inbox import receive_file
@@ -229,6 +230,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
     forward_task = None
     session_watch_task = None
     station_watch_task = None
+    phone_task = None
     exec_tasks = set()
     # The laptop share attached on this socket, if any. It lives exactly as
     # long as the socket: registered on PROXY_ATTACH, detached in finally.
@@ -553,6 +555,13 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
             elif msg_type in ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO", "REM_DRAFT_EDIT"):
                 from .rem import handle_rem_draft
                 await handle_rem_draft(data, send_msg, conn, route_handlers)
+
+            elif msg_type in PHONE_FRAMES:
+                watching_phone = await handle_phone(data, send_msg, conn, route_handlers)
+                if watching_phone is not None:
+                    if phone_task is not None:
+                        phone_task.cancel()
+                    phone_task = watching_phone
 
             elif msg_type == "WIKI_READ":
                 from .rem import handle_rem_read
@@ -1016,7 +1025,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
         # asyncio cancel idiom: cancel() only signals; await ensures the task
         # actually unwinds before we return. The CancelledError surfaced by
         # that await is the expected exit signal — not a bug, swallow it.
-        for task in (forward_task, session_watch_task, station_watch_task, ping_task, control_task, *exec_tasks):
+        for task in (forward_task, session_watch_task, station_watch_task, phone_task, ping_task, control_task, *exec_tasks):
             if task and not task.done():
                 task.cancel()
                 try:

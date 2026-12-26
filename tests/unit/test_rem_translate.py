@@ -303,11 +303,11 @@ def test_the_snapshot_carries_only_current_translations(notebook, monkeypatch):
 def test_cli_translate_prints_the_translation(notebook, monkeypatch):
     calls = []
     monkeypatch.setattr("connectonion.rem.runner.run_task", model(CHINESE, calls))
-    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "--json", "translate",
+    result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "--json", "catchup", "--only", "translate",
                                       "people/avery-lin.md", "--to", "zh"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["data"] == CHINESE
-    bad = CliRunner().invoke(app, ["rem", "--root", str(notebook), "--json", "translate",
+    bad = CliRunner().invoke(app, ["rem", "--root", str(notebook), "--json", "catchup", "--only", "translate",
                                    "people/avery-lin.md", "--to", "../x"])
     assert bad.exit_code != 0 and "language" in bad.output
     assert len(calls) == 1
@@ -432,7 +432,7 @@ def test_cli_backfill_skips_current_cache_and_nonrecords_and_continues(notebook,
     (notebook / 'people' / 'held.md').write_text('# held\n\nA source finding.\n\nInvestigation: not investigated yet\n')
     write_json(state_path(notebook, 'map.json'), {'people': [{'record': 'people/held.md', 'needs_review': True}]})
     # Logs, the catalog index and held or duplicate pages are not pages to read (#2999 review).
-    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'translate', '--all', '--to', 'zh'])
+    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'catchup', '--only', 'translate', '--all', '--to', 'zh'])
     assert result.exit_code == 1, result.output
     assert 'translating 9…' in result.output and 'people/avery-lin.md' not in result.output
     assert 'people/mara-ostrowski.md: failed: fixture translation refused' in result.output
@@ -450,12 +450,12 @@ def test_cli_backfill_category_and_owner_language_default(notebook, monkeypatch)
     (notebook / 'orgs/company.md').write_text('# Company\n')
     calls = []
     monkeypatch.setattr(tr, 'translate', lambda root, record, language: calls.append((root, record, language)))
-    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), '--json', 'translate', '--all', '--category', 'people'])
+    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), '--json', 'catchup', '--only', 'translate', '--all', '--category', 'people'])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)['data']
     assert data['language'] == 'zh-TW' and data['translated'] == 1 and data['failed'] == 0
     assert calls == [(notebook, 'people/avery-lin.md', 'zh-TW')]
-    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'translate', 'Avery Lin'])
+    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'catchup', '--only', 'translate', 'Avery Lin'])
     assert result.exit_code == 0, result.output
     assert calls[-1] == (notebook, 'people/avery-lin.md', 'zh-TW')
 
@@ -464,7 +464,7 @@ def test_cli_backfill_category_and_owner_language_default(notebook, monkeypatch)
                                   ['--category', 'drafts']])
 def test_cli_backfill_rejects_invalid_selection_before_translating(notebook, monkeypatch, args):
     monkeypatch.setattr(tr, 'translate', lambda *a: pytest.fail('translator called'))
-    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'translate', *args, '--to', 'zh'])
+    result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'catchup', '--only', 'translate', *args, '--to', 'zh'])
     assert result.exit_code != 0
 
 
