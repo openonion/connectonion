@@ -6,13 +6,13 @@ from ...proxy import GrantError, verify
 from ...proxy import stream as wire
 from ..proxy_channel import ProxyChannel
 
-ATTACH_REQUIRES = ("admin", "whitelist", "contact")
+ATTACH_REQUIRES = ("admin", "whitelist")  # as Remote Browser, whose connection this lends
 
 
 def _attach_claims(data, conn, route_handlers) -> dict:
     """The verified grant claims, or GrantError saying why not.
 
-    Same trust bar as REMOTE_BROWSER: a contact or admin, on a direct socket.
+    Same trust bar as REMOTE_BROWSER, on a direct socket.
     """
     if not conn["authenticated"] or not conn["signed_commands"]:
         raise GrantError("authenticate first (send a signed CONNECT)")
@@ -24,7 +24,7 @@ def _attach_claims(data, conn, route_handlers) -> dict:
     address = conn["agent_address"]
     level = "admin" if trust.is_admin(address) else trust.get_level(address)
     if level not in ATTACH_REQUIRES:
-        raise GrantError(f"sharing a connection requires a contact or admin; the caller is {level}")
+        raise GrantError(f"sharing a connection requires a whitelisted caller or an admin; the caller is {level}")
     grant = data.get("grant")
     if not isinstance(grant, dict):
         raise GrantError("PROXY_ATTACH carries no grant")

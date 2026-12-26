@@ -17,7 +17,7 @@ class Trust:
         self._co_dir, self.verdict, self.asked, self.wanted_by = co_dir, verdict, [], []
         self.notebook = None
 
-    def answer(self, question, options, who=None, call=None):
+    def answer(self, question, options, who=None, call=None, level=None):
         self.asked.append(question)
         self.wanted_by.append(who)
         return self.verdict

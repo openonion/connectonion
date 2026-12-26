@@ -105,6 +105,12 @@ if not r.ok:
 
 ---
 
+## Who may call
+
+An admin, or an address on the agent's trust `whitelist`. A contact gets a refusal
+that names the command its owner can run to allow it
+([`co trust`](../cli/trust.md)). Remote Browser asks for the same.
+
 ## The whitelist gates every call
 
 What may run via `remote.call` is **the same permission whitelist the LLM

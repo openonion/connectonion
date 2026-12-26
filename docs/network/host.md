@@ -769,7 +769,8 @@ Besides the LLM loop, a hosted agent exposes a **direct execution** fast path:
 clients can run one registered tool with no LLM via `EXEC` / `EXEC_RESULT`
 (`remote.call` in Python, `co call` from the shell). It's gated by the same
 `.co/host.yaml` `permissions` whitelist the LLM approval flow uses — nothing to
-enable, and only whitelisted commands run. See
+enable, and only whitelisted commands run. The caller has to be an admin or on
+the trust `whitelist`; a contact talks to the agent instead. See
 [remote-call.md](remote-call.md).
 
 ### Session Recovery

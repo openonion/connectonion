@@ -32,6 +32,9 @@ Replace `<address>` with the full `0x` address shown by `list`.
 | `unblock <address>` | Remove the block; other memberships and Host policy decide access | `co trust unblock <address> --global` |
 | `admin add <address>` | Grant admin access | `co trust admin add <address> --global` |
 | `admin remove <address>` | Remove an added admin (the identity's own address remains admin) | `co trust admin remove <address> --global` |
+| `invite` | Make a one-time code that lets one person in | `co trust invite --level whitelist --name "Mira" --global` |
+| `invite list` | Show the invites nobody has used yet | `co trust invite list --global` |
+| `invite remove <row>` | Take one back | `co trust invite remove 1 --global` |
 | `phone` | Pair your phone, so it can answer what the agent asks | `co trust phone --global` |
 | `phone list` | Show the paired phones | `co trust phone list --global` |
 | `phone remove <row>` | Stop a phone from answering | `co trust phone remove 1 --global` |
@@ -56,6 +59,31 @@ turn and stops it there. A step already
 running finishes first. Every edit (`add`, `remove`, `block`, `unblock`,
 `admin add/remove`) prints `Updated: <file>` for each list it wrote, and
 `level` prints the files it read.
+
+## Invite one person: `co trust invite`
+
+`CO_INVITE_CODE` is one code for everyone, and it makes a contact. An invite is
+for one person, once, at a level you choose:
+
+```console
+$ co trust invite --level whitelist --name "Mira" --global
+5VKJ9-YJZRV-FB799
+For Mira. One person, once, within 7 days: whitelist, who may also have it act in your accounts, such as your mail. It is not shown again.
+```
+
+Mira types it where O Chat asks for an invite code. The running Host takes it at
+once, with no restart.
+
+| Option | Effect |
+| --- | --- |
+| `--level contact` | They may use this agent in their own chat. The default |
+| `--level whitelist` | They may also have it act in your accounts. [Who may do what](../network/who-may-do-what.md#what-only-the-owner-may-approve) |
+| `--name <text>` | Whom it is for. `co approvals` shows it when they come in |
+| `--days <n>` | Days until an unused code stops working. Default: 7 |
+
+Only a fingerprint of the code is kept, in `.co/invites.db`. `co trust remove
+<address>` takes the access of someone who came in already. No invite makes an
+admin: that stays `co trust admin add <address>`.
 
 ## Test a decision: `co trust ask`
 
