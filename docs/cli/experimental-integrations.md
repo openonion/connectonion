@@ -522,6 +522,32 @@ co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and
 
 `co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
 
+### blender
+
+Look into a Blender file, change it with a script, and render it, with the Blender on this computer and without opening its window. No login, and nothing is uploaded.
+
+Setup: Blender 4.0 or later from [blender.org](https://www.blender.org/download/). `co` finds it on `PATH`, in Applications on a Mac and in Program Files on Windows. If yours is somewhere else: `co env set BLENDER_PATH <path>`.
+
+```bash
+co blender inspect scene.blend                                   # objects, cameras, lights, materials, as JSON
+co blender run add_chair.py --file scene.blend --save new.blend  # change it with your script
+co blender render new.blend --output chair.png                   # see what the script made
+co blender render new.blend --percent 25 --samples 16 -o quick.png   # a fast look first
+co blender run make_table.py --save table.blend                  # start without a file
+```
+
+- **`inspect`:** gives each object's place, turn and `bounds`, the box it fills with its modifiers applied, in world units with Z up. It also lists pictures and linked files that are missing. Up to 100 objects and 100 materials unless you pass `--limit`.
+- **`run`:** the script uses `bpy`, Blender's own Python module, and has full access to this computer. The answer lists the objects it added and removed and what it printed. When the script fails, `co` names the line and saves nothing. Without `--file` it starts from Blender's default scene: a cube, a light and a camera.
+- **Scripts inside a file:** a `.blend` file can carry scripts and driver expressions, and `co` never runs them. Some rigs need theirs, so such a file can look different here; `inspect` shows `scripts_not_run`, and `render` says so.
+- **Files:** a file that is already there is replaced only with `--yes`. `render` leaves the `.blend` as it is, and does not write the extra pictures that a File Output node in the file asks for.
+- **Other formats:** import them in a script, for example `bpy.ops.wm.stl_import(filepath="part.stl")`, and save a `.blend`.
+- **Engine:** `render` uses the file's own. EEVEE and Workbench need a graphics driver. On a server without one, use `--engine cycles`.
+- **Unsaved work:** if the file is open in Blender, `co` sees the version that was last saved.
+
+`co ai` sees the picture that `render` makes, as it does with `co browser take_screenshot`.
+
+To work together with a person in an open Blender window, use Blender Lab's own [MCP server](https://projects.blender.org/lab/blender_mcp).
+
 ## Servers in your home
 
 ### hass
