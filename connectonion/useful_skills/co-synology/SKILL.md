@@ -95,6 +95,11 @@ Do not enable services or enroll unknown host keys as a workaround.
 
 ## Transfers and sharing
 
+With a QuickConnect profile, `upload` and `download` use the NAS directly when it is
+on this network and otherwise Synology's slow relay. Read `route` (`lan` or `relay`)
+in the result; before a large transfer, run `--dry-run --json` to see it. Do not edit
+profiles or patch name resolution to force a route.
+
 ```bash
 co syno download /home/docs/report.pdf --to ./Downloads/ --dry-run --json
 co syno upload ./report.pdf /home/docs --dry-run --json

@@ -266,10 +266,15 @@ def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listi
         if overwrite and skip_existing:
             commands._error('invalid_input','Choose --overwrite or --skip-existing.')
         client=commands._syno(o,dry_run=dry_run)
+        taken=client.prefer_lan()
+        if taken and taken['route']=='relay':
+            typer.echo("Going through Synology's relay, which is slow for large files. Not using the local network: "+taken['reason'],err=True)
         if direction=='download':
-            return client.download(client.state.resolve(path,listing),dest,recursive=recursive,overwrite=overwrite,
+            result=client.download(client.state.resolve(path,listing),dest,recursive=recursive,overwrite=overwrite,
                                    skip_existing=skip_existing,dry_run=dry_run)
-        return client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run)
+        else:
+            result=client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run)
+        return {**result,'route':taken['route']} if taken else result
     commands.execute(direction,run)
 
 
