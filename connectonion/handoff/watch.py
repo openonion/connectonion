@@ -1,4 +1,4 @@
-"""While co ai runs, notice acceptances, questions and results on handoffs this agent sent.
+"""While this agent's Host runs, notice acceptances, questions and results on handoffs this agent sent.
 
 It only polls the mailbox while a handoff sent in the last 14 days is waiting,
 so an agent that never hands anything off makes no requests. `co handoff status`
@@ -8,6 +8,8 @@ reads the same replies on demand; this only saves the sender from asking.
 import json
 import threading
 from datetime import datetime, timedelta, timezone
+
+import requests
 
 from ..environment import global_config_dir
 from . import replies, transport
@@ -54,17 +56,29 @@ def check() -> list[str]:
         replies.tell_taken(record, state)
         record["seen"] = {"accepted": bool(who), "questions": [replies.question_key(q) for q in state["questions"]],
                           "done": [d["at"] for d in state["done"]]}
-        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        replies.remember(record, "accepted", "seen")
     return news
 
 
 def start(interval: int = INTERVAL) -> threading.Event:
-    """Poll in a daemon thread until the returned event is set."""
+    """Poll in a daemon thread until the returned event is set.
+
+    A Host runs for weeks: a dropped connection or a deploy's 502 is said once and tried again next
+    time. It used to end the thread, and every later question with it."""
     stop = threading.Event()
 
     def loop():
+        reachable = True
         while not stop.wait(interval):
-            for line in check():
+            try:
+                news = check()
+            except requests.RequestException as error:
+                if reachable:
+                    print(f"[handoff] could not check for replies, trying again every {interval}s: {error}", flush=True)
+                reachable = False
+                continue
+            reachable = True
+            for line in news:
                 print(line, flush=True)
 
     threading.Thread(target=loop, name="handoff-watch", daemon=True).start()
