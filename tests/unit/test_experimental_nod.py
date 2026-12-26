@@ -35,11 +35,11 @@ def say(**words):
 def questions():
     return len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
 say(event="hello", available=play.get("available", True), access=play.get("access", "allowed"))
-if play.get("access") == "denied":
-    say(event="failed", reason="not authorized", access="denied")
 asked, since, start, out = questions(), 0, time.monotonic(), False
 moves = [play.get("before", "still")] * 100
-try:
+try:                                                       # co nod may hang up at any moment
+    if play.get("access") == "denied":
+        say(event="failed", reason="not authorized", access="denied")
     while not select.select([link], [], [], 0.02)[0]:      # readable means that co nod has hung up
         now = time.monotonic() - start
         if questions() > asked:
