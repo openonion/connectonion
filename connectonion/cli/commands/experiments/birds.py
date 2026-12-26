@@ -15,7 +15,8 @@ from .planes import LAT, LON, PLACE, _where
 birds_app = group(
     "birds",
     "Birds: name them from a recording or at the microphone. The sound stays on this computer.",
-    "pip install 'connectonion[birds]' and FFmpeg. The first use downloads the models, about 300 MB; after that no "
+    # \\[ because the help would take [birds] for a style tag and drop it
+    "pip install 'connectonion\\[birds]' and FFmpeg. The first use downloads the models, about 300 MB; after that no "
     "internet is needed. Made with BirdNET 3.0 by the BirdNET team, not made or endorsed by them. Its rules forbid any "
     "use that harms wildlife or helps to find rare species in order to harm them: "
     "https://github.com/birdnet-team/birdnet-V3.0-dev/blob/main/ACCEPTABLE_USE.md",
