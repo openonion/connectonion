@@ -23,6 +23,7 @@ from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .planes import planes_app
+from .quantum import quantum_app
 from .ros import ros_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
@@ -81,6 +82,7 @@ APPS = {
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
+    "quantum": quantum_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
