@@ -1,4 +1,4 @@
-# Personal agents: `co grokbot`, `co muse`, `co cue`, `co report`
+# Personal agents: `co grokbot`, `co muse`, `co cue`, `co dots`, `co report`
 
 Experimental. Give a task to a personal agent that runs in its own cloud, and get the result back in your
 terminal. Problems: aaron@openonion.ai.
@@ -68,6 +68,24 @@ co cue ls                                              # your agents and their t
 co cue send agent-default-main_task "Draft the weekly update"
 co cue read agent-default-main_task                    # the conversation, if it could not run co report
 ```
+
+## dots
+
+A dot (OpenAI) takes tasks by mail, only from the address you use for ChatGPT
+([OpenAI's guide](https://learn.chatgpt.com/docs/dots/channels)).
+
+1. In your dot's profile, open Email and connect an address. It cannot be changed later. Accounts get this at
+   different times, so yours may not show it yet.
+2. Save it: `co env set DOTS_EMAIL <name>@dotmail.com`
+3. Connect the mailbox you use for ChatGPT: `co auth google` or `co auth microsoft`
+4. `co dots send "Compare these two vendors"`
+
+With both mailboxes connected, `--via gmail` or `--via outlook` picks the one your ChatGPT account uses. It is
+never sent from your agent's address, because a dot would ignore it.
+
+OpenAI does not say whether a dot can install `co`. So your agent is in Cc, and the mail asks a dot that cannot
+run `co report` to reply to everyone. That answer is in `co email inbox`, not in `co handoff status`. On
+Enterprise a dot writes only to you, so look in your own mailbox.
 
 ## report
 

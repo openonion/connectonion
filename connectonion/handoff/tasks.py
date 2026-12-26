@@ -37,7 +37,8 @@ def message(record: dict) -> str:
             "(Python 3.11+), then `co init --yes --no-host --no-rem`.\n"
             f"2. Run: co report {record['code']} \"what you did, the result, any links\"\n"
             "   Add --file PATH to send a file.\n"
-            "This goes only to my own agent. If your platform stops a step, say so in this chat.\n")
+            "This goes only to my own agent. If your platform stops a step, say so in this chat.\n"
+            + ("If you cannot run co, reply to everyone on this mail with the result.\n" if record.get("cc") else ""))
 
 
 def save(record: dict, to: str, via: str, **sent) -> None:
@@ -51,15 +52,18 @@ def save(record: dict, to: str, via: str, **sent) -> None:
     path.chmod(0o600)
 
 
-def mail(record: dict, to: str, via: str = "agent") -> dict:
+def mail(record: dict, to: str, via: str = "agent", cc: str = "") -> dict:
     """The task mailed to `to`, from this agent's mailbox or the person's own Gmail or Outlook (transport.channel_for).
+    `cc` (own mailbox only) is this agent's mailbox, for an agent that may answer everyone on the mail but not run co.
     Returns the send's result: success, from, error."""
+    if cc:
+        record["cc"] = cc
     text, subject = message(record), f"{replies._short(record['task'])} ({record['id']})"
     # Escaped here: a task that quotes a tag would otherwise go out as HTML and lose its line breaks.
     page = _plain_text_as_html(text)
     channel = transport.channel_for(via)
     save(record, to, channel, subject=subject)
-    result = transport._mail_from(channel, to, {"subject": subject, "text": text, "html": page}, record["id"])
+    result = transport._mail_from(channel, to, {"subject": subject, "text": text, "html": page, "cc": cc}, record["id"])
     save(record, to, channel, subject=subject, **{"from": result.get("from")},
          error=None if result.get("success") else str(result.get("error")))
     return result
