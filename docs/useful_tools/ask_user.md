@@ -72,6 +72,9 @@ else's session.
 Who answered, and why, is one line in `co approvals`. An answer to a question
 about a password or key is not written down, and neither is a form.
 
+At night REM turns the owner's lasting answers into rules, so the same question
+need not reach them again.
+
 Try a question without asking anyone: [`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
 
 ## Parameters

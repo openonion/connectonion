@@ -241,7 +241,8 @@ trust_model: codex
 
 An agent's `ask_user` in your own session goes to the Trust Agent first. It
 answers from your rules, and asks you when none settles the question. The
-policies that bear on the question are sent to this provider. Test it with
+policies, principles and decisions that bear on the question, and the notebook
+pages of whoever it names, are sent to this provider. Private pages are not. Test it with
 [`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
 
 ### Restricted Claude Code

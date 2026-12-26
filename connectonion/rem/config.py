@@ -59,6 +59,7 @@ STAGE_LEVELS = {
     "extract": "level1", "sessions-summary": "level1",
     # 2: narrow judgements and organisation.
     "topic": "level2", "same-person": "level2", "plan": "level2", "policy": "level2",
+    "answers": "level2",
     # 3: routine upkeep, pages, drafts and orchestration.
     "maintain": "level3", "init": "level3",
     "projects": "level3", "reply-draft": "level3", "native": "level3",
