@@ -145,6 +145,17 @@ def test_a_missing_picture_stops_everything_before_it_starts(site):
     assert not site.calls
 
 
+def test_a_private_file_named_as_a_picture_is_not_uploaded(site):
+    (site.folder / "salary.pdf").write_bytes(b"pdf")
+    assert "salary.pdf" in failure("draft", article(site, "# T\n\n![x](salary.pdf)"))
+    assert not site.calls
+
+
+def test_a_picture_with_its_data_inside_stays_as_it_is(site):
+    inside = "data:image/png;base64," + "A" * 400
+    assert f'src="{inside}"' in sent_html(site, f"![x]({inside})")
+
+
 def test_a_refused_picture_is_named_and_no_draft_is_made(site):
     (site.folder / "big.png").write_bytes(b"png")
     site.answers["POST", "media"] = httpx.Response(500, json={"message": "exceeds upload_max_filesize"})
@@ -200,6 +211,7 @@ def test_a_user_who_may_not_see_drafts_is_told_which_role_can(site):
 @pytest.mark.parametrize("answer, said", [
     (httpx.ConnectError("refused"), "not answering"),
     (httpx.ReadTimeout("slow"), "may still have been made"),
+    (httpx.RemoteProtocolError("Server disconnected"), "may still have been made"),
     (httpx.Response(301, headers={"location": "https://www.site.example/"}), "not as WordPress"),
     (httpx.Response(200, text="<html>"), "not as WordPress"),
 ])

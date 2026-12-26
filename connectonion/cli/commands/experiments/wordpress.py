@@ -23,6 +23,7 @@ wordpress_app = group(
 
 LISTED = "publish,future,draft,pending,private"
 TABLE = '<!-- wp:table -->\n<figure class="wp-block-table"><table class="has-fixed-layout">\n'
+PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".heic", ".svg", ".bmp", ".ico")
 Item = typer.Argument(..., min=1, help="ID from pages or draft")
 Title = typer.Option(None, help="Title; without it, the file's first # heading")
 
@@ -37,8 +38,8 @@ def wordpress(path: str, params: dict = None, **kwargs):
     except (httpx.ConnectError, httpx.ConnectTimeout):
         raise ExperimentError("The site at WORDPRESS_URL is not answering. Check that it opens in a browser. "
                               "Next: co env set WORDPRESS_URL <address>") from None
-    except httpx.TimeoutException:
-        raise ExperimentError("WordPress did not finish in time, and a change may still have been made. "
+    except httpx.TransportError:
+        raise ExperimentError("WordPress did not finish its answer, and a change may still have been made. "
                               "Next: co wordpress pages") from None
     except ExperimentError as error:
         if error.status == 401:
@@ -93,10 +94,15 @@ def _article(file: str) -> tuple:
 
 
 def _pictures(tokens: list, folder: Path) -> list:
-    """(token, file) for every picture that is a file here. One with a web address stays as it is."""
+    """(token, file) for every picture that is a file here. One with a web address or its data inside stays as it is."""
     images = [child for token in tokens for child in token.children or [] if child.type == "image"]
     found = [(image, folder / unquote(image.attrs["src"])) for image in images
-             if not image.attrs["src"].startswith(("http://", "https://"))]
+             if not image.attrs["src"].startswith(("http://", "https://", "data:"))]
+    # An upload is public at once, and an article from somebody else can name any file on this computer.
+    others = [str(path) for _, path in found if path.suffix.lower() not in PICTURES]
+    if others:
+        raise ExperimentError(f"The article shows files that are not pictures: {', '.join(others)}. Nothing was sent. "
+                              "Next: remove them from the article")
     missing = [str(path) for _, path in found if not path.is_file()]
     if missing:
         raise ExperimentError(f"The article shows pictures that are not there: {', '.join(missing)}. "

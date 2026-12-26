@@ -33,7 +33,7 @@ The site's own sign-in password does not work here. Sites hosted on WordPress.co
 ## What happens to the file
 
 - The first `#` heading becomes the title and leaves the text, because the theme prints the title itself. `--title` overrides it.
-- Pictures with a path are uploaded to the media library, with their alt text. Paths start at the article's folder. Pictures with a web address stay where they are.
+- Pictures with a path are uploaded to the media library, with their alt text. Paths start at the article's folder. Pictures with a web address stay where they are. A file that is not a picture is refused.
 - **A picture is public as soon as it is uploaded**, even while the article is a draft: anyone who has its address can open it.
 - A table becomes a table block. The rest opens in WordPress's editor as Classic text, which has a "Convert to blocks" button.
 - An `.html` file is sent as it is.
