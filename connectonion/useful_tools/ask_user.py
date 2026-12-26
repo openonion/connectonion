@@ -7,11 +7,15 @@ LLM-Note:
   Integration: with steps, a yes is kept in network/trust/steps.py and may_run uses it up | requires agent.io to be set | agent parameter injected by tool_executor | agent._host_trust set by network/host/server.py
 """
 
+import logging
+import sqlite3
 import time
 from pathlib import Path
 from typing import List
 
 from ..core.interrupt import UserInterrupt
+
+logger = logging.getLogger(__name__)
 
 
 def ask_user(
@@ -51,6 +55,10 @@ def ask_user(
             return _settled(verdict) + _covers(agent, trust, steps, verdict.answer)
 
     if not agent.io:
+        left, answer = _in_to_do(trust, question, options) if trust and not multi_select and not fields else (False, '')
+        if answer:
+            _keep(agent, trust, question, answer, 'the owner, in To Do', choices=options)
+            return answer + _covers(agent, trust, steps, answer)
         # One-shot mode (co ai "prompt", and every deployed agent) has nobody to
         # answer. This used to say "decide from the request context", which read
         # as approval: an agent that correctly stopped to confirm an irreversible
@@ -63,6 +71,8 @@ def ask_user(
             "the task that does not depend on the answer, then end your turn by "
             "stating the question and what you would have done, so the user can "
             "decide."
+            + (" The question is in the owner's To Do. Once they answer, asking it again within a day, in the same "
+               "words and with the same options, gives you their answer." if left else "")
         )
 
     event = {
@@ -85,6 +95,21 @@ def ask_user(
     return answer + _covers(agent, trust, steps, answer)
 
 
+def _in_to_do(trust, question: str, options: List[str]) -> tuple[bool, str]:
+    """(whether the question is in the owner's To Do, his answer if he gave one there). A Host without a notebook has no
+    To Do, and one that is busy or broken must not stop the agent."""
+    notebook = trust.notebook or trust._co_dir / 'rem'
+    if not options or not notebook.is_dir():
+        return False, ''
+    from ..rem import asked_later
+    from ..rem.files import RemError
+    try:
+        return True, asked_later.ask(notebook, question, list(options))
+    except (RemError, OSError, sqlite3.Error):
+        logger.warning('Could not leave the question in To Do', exc_info=True)
+        return False, ''
+
+
 def _with_steps(question: str, steps: List[str]) -> str:
     """The question with every command in it, in full, so a yes is to what will run."""
     for step in steps:
@@ -92,7 +117,7 @@ def _with_steps(question: str, steps: List[str]) -> str:
             raise ValueError('A step is one shell command on one line, without backticks. Put longer text in a file '
                              'the command names, or run it by itself and let it be asked about then.')
     listed = '\n'.join(f'{n}. `{step.strip()}`' for n, step in enumerate(steps, 1))
-    return f'{question.strip()}\n\nA yes lets exactly this run, once, within the hour:\n{listed}'
+    return f'{question.strip()}\n\nA yes lets exactly this run, once each:\n{listed}'
 
 
 def _covers(agent, trust, steps, answer: str) -> str:

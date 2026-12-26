@@ -401,6 +401,21 @@ def _build_agent_profile(agent_metadata: dict, directory: str | None = None) -> 
     return profile
 
 
+def _with_trust(create_agent: Callable, trust_agent) -> Callable:
+    """The factory, with the Host's Trust Agent on every agent it makes: ask_user and tool approvals put their question
+    to it first. Scheduled and channel turns need it as much as a socket does, because nobody is there to ask."""
+    from .session.turn import session_agent
+
+    def create(session_id=None):
+        agent = session_agent(create_agent, session_id)
+        agent._host_trust_dir = trust_agent._co_dir
+        agent._host_trust = trust_agent
+        return agent
+
+    create.per_session = getattr(create_agent, "per_session", False) is True
+    return create
+
+
 def _create_route_handlers(
     create_agent: Callable,
     agent_metadata: dict,
@@ -447,15 +462,12 @@ def _create_route_handlers(
             return controller.attach(session_agent(base_factory, session_id))
         create_agent.per_session = getattr(base_factory, "per_session", False) is True
 
-    agent_factory = create_agent
+    agent_factory = _with_trust(create_agent, trust_agent)
 
     stop_if_revoked = stop_turn_when_revoked(trust_agent)
 
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
-        agent._host_trust_dir = trust_agent._co_dir
-        # ask_user puts its question to this first, and to the owner when no rule settles it.
-        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.
@@ -1603,8 +1615,9 @@ def host(
     # it happens to be announced would make "it stopped running at night" a
     # networking question.
     from .rem_http import approval_tick
+    unattended = _with_trust(create_agent, trust_agent)
     sched_startup, sched_shutdown = create_schedule_lifespan(
-        co_dir, create_agent, storage, result_ttl, console=Console(),
+        co_dir, unattended, storage, result_ttl, console=Console(),
         extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
                                  route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
@@ -1616,7 +1629,7 @@ def host(
     # session_results.jsonl beside the interactive turns. The listener that
     # fills the directory is still its own process (DD-063 and #1478).
     inbox_startup, inbox_shutdown = create_inbox_lifespan(
-        co_dir, create_agent, storage, result_ttl, console=Console(), channels=listen)
+        co_dir, unattended, storage, result_ttl, console=Console(), channels=listen)
     on_startup = _both(on_startup, inbox_startup)
     on_shutdown = _both(inbox_shutdown, on_shutdown)
 
@@ -1739,7 +1752,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     )
     if route_handlers['control_center'] is not None:
         sched_startup, sched_shutdown = create_schedule_lifespan(
-            replay_dir, create_agent, storage, result_ttl,
+            replay_dir, _with_trust(create_agent, trust_agent), storage, result_ttl,
             extra_tick=route_handlers['control_center'].tick)
         balance_startup = _both(balance_startup, sched_startup)
         balance_shutdown = _both(sched_shutdown, balance_shutdown)

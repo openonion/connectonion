@@ -109,6 +109,23 @@ refused.
 
 Without a Host the question works as before, and each command is asked about by itself.
 
+## When nobody is there
+
+A scheduled job, or any turn with nobody connected, gets `NOT ANSWERED` and is
+told not to go ahead. On a Host with a [REM](../cli/rem.md) notebook, in the owner's
+own work, the question also waits in REM's **To Do**, with its options as
+buttons.
+
+- When the same question is asked again within a day of the answer, in the same
+  words and with the same options, the answer comes back, once. A nightly job
+  that asked on Monday goes on on Tuesday.
+- With `steps`, a yes covers them from the moment the agent gets it.
+- After a day without an answer the card closes. The next time is a new question.
+- A card the owner deletes doesn't come back that day.
+
+The question is left only when no rule settles it. Free text, `multi_select`, forms
+and questions in someone else's session are not left.
+
 ## Parameters
 
 | Parameter | Type | Required | Description |
