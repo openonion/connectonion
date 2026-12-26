@@ -33,6 +33,13 @@ def check() -> list[str]:
     for path in waiting:
         record = json.loads(path.read_text(encoding="utf-8"))
         state = replies.settle(record, mails)
+        if record.get("task"):   # one plain task (tasks.py): its report is news, and its agent becomes no contact
+            told = record.get("seen", {}).get("done", [])
+            news += [f"[task] {record['id']} report: {d['text']}  (co handoff status {record['id']})"
+                     for d in state["done"] if d["at"] not in told]
+            record["seen"] = {"done": [d["at"] for d in state["done"]]}
+            path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+            continue
         seen = {"done": [], **record.get("seen", {"accepted": False, "questions": []})}
         told = replies.answered_keys({"answered": seen["questions"]}, state["questions"])   # 1.9.2b13 kept a count
         who = state["accepted"]

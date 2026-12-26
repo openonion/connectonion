@@ -38,7 +38,7 @@ DROP_PREFIX = "coh3."        # the handoff itself waits on the backend under a d
 MAIL_ONLY_PREFIX = "coh1."   # from senders before the agent inbox: reply by mail
 REPLY_BEGIN = "----- BEGIN CO HANDOFF REPLY -----"
 REPLY_END = "----- END CO HANDOFF REPLY -----"
-KINDS = ("accept", "question", "answer", "done")
+KINDS = ("accept", "question", "answer", "done", "report")   # report: accept and done in one (tasks.py)
 
 
 # ---- the code ----
@@ -314,6 +314,8 @@ def _human(kind: str, block: dict) -> str:
         return f"Handoff {block['id']} was accepted by agent {block['address']}."
     if kind == "done":
         return f"Handoff {block['id']} is done: {block.get('text', '')}"
+    if kind == "report":
+        return f"Report on task {block['id']}: {block.get('text', '')}"
     return f"{kind.capitalize()} about handoff {block['id']}: {block.get('text', '')}"
 
 
@@ -355,10 +357,12 @@ def settle(record: dict, mails: list[dict] = None) -> dict:
         if block["kind"] == "accept" and state["accepted"] is None:
             state["accepted"] = {"address": block["address"], "mailbox": block["reply_to"], "at": block["at"]}
             continue
+        if block["kind"] == "report" and state["accepted"] is None:   # it accepts, and carries the result too
+            state["accepted"] = {"address": block["address"], "mailbox": block.get("reply_to") or "", "at": block["at"]}
         ours = state["accepted"] and block["address"] == state["accepted"]["address"]
         if ours and block["kind"] == "question":
             state["questions"].append({"text": block["text"], "at": block["at"]})
-        elif ours and block["kind"] == "done":
+        elif ours and block["kind"] in ("done", "report"):
             state["done"].append({key: block[key] for key in ("text", "at", "file", "name") if key in block})
         elif not ours:
             state["ignored"] += 1
