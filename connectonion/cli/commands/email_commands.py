@@ -84,7 +84,7 @@ def handle_email_send(
     if result.get("success"):
         console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
         console.print(f"  From:       {result.get('from', '')}")
-        console.print(f"  Message ID: {result.get('message_id', '')}")
+        console.print(f"  Message ID: {result.get('message_id', '')}", soft_wrap=True)
         if result.get('charged_usd') is not None:
             from decimal import Decimal
             charged=Decimal(str(result['charged_usd']))
@@ -233,8 +233,15 @@ def handle_email_inbox(
         ]
         table.add_row(*row)
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        # In a pipe Rich squeezes a table into 80 columns and cuts the addresses.
+        # Plain print, not console.print: Rich expands \t into spaces.
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('from', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t"
+                  f"{str(e.get('timestamp', ''))[:19]}\t{'read' if e.get('read') else 'unread'}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email read <#>[/bold]")
     if show_to:
         console.print(
@@ -246,7 +253,8 @@ def handle_email_inbox(
         address_flag = f" --address {address}" if address else ""
         console.print(
             "[dim]Next page:[/dim] "
-            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]"
+            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]",
+            soft_wrap=True,
         )
     console.print()
 
@@ -296,8 +304,12 @@ def handle_email_sent(last: int = 10, to: str = None):
             str(email.get("timestamp", ""))[:19],
         )
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t{e.get('status', '')}\t{str(e.get('timestamp', ''))[:19]}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email sent read <#>[/bold]\n")
 
 
@@ -617,7 +629,10 @@ def _print_shares_table(title: str, rows: list, other_key: str):
             name for name, key in _CAPABILITIES.items() if row.get(key)
         )
         table.add_row(str(row.get("address", "")), str(row.get(other_key, "")), capabilities)
-    console.print(table)
+        if not console.is_terminal:
+            print(f"{row.get('address', '')}\t{row.get(other_key, '')}\t{capabilities}")
+    if console.is_terminal:
+        console.print(table)
     console.print()
 
 
@@ -757,10 +772,14 @@ def handle_email_attachments(email_id: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import get_email_attachments
     files = get_email_attachments(email_id, sent)
-    table = Table("ID", "Filename", "Type", "Bytes")
-    for file in files:
-        table.add_row(str(file["id"]), file["filename"], file["content_type"], str(file["size"]))
-    console.print(table if files else "No attachments saved for this email.")
+    if files and not console.is_terminal:
+        for file in files:
+            print(f"{file['id']}\t{file['filename']}\t{file['content_type']}\t{file['size']}")
+    else:
+        table = Table("ID", "Filename", "Type", "Bytes")
+        for file in files:
+            table.add_row(str(file["id"]), file["filename"], file["content_type"], str(file["size"]))
+        console.print(table if files else "No attachments saved for this email.")
     console.print(f"Download: co email download {email_id} <attachment-id> --to <directory>" + (" --sent" if sent else ""))
 
 

@@ -17,6 +17,8 @@ co email search "launch" --last 100 --offset 0 --json
 
 `--address` narrows the inbox to one mailbox. An address this account does not own, and has not been granted read access to, exits with an error that lists this account's addresses. The received-mail API returns an empty page for an address it will not confirm, so the command checks the account's address list before calling that page "no mail".
 
+Piped, `inbox` prints one tab-separated row per message: id, from, to, subject, received time, `read` or `unread`. `sent` prints id, to, subject, status, time. `attachments` prints id, filename, type, bytes.
+
 To mark selected messages read:
 
 ```sh
