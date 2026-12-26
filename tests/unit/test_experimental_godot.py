@@ -119,6 +119,13 @@ def test_an_error_the_game_pushed_is_placed_by_its_backtrace(program, yard):
     assert answer["printed"] == ["  indented print"]
 
 
+def test_a_line_the_game_printed_that_looks_like_an_error_does_not_swallow_the_real_one(program, yard):
+    program.said = "ERROR: my own words\nall fine\n" + BROKEN + "ERROR: my own words\n" * 20000
+    answer = co("run", yard, code=1)
+    assert [error["at"] for error in answer["errors"]] == ["res://lamp.gd:3"]
+    assert answer["errors"][0]["error"].startswith("Parse Error") and answer["printed"][-1] == "ERROR: my own words"
+
+
 def test_a_clean_run_imports_first_and_plays_the_seconds_asked_for(program, yard):
     program.said = "Godot Engine v4.8.stable - https://godotengine.org\n\ntrees: 38\n"
     assert co("run", yard, "--seconds", 2) == {"ok": True, "printed": ["trees: 38"], "errors": []}

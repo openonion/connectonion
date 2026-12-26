@@ -30,8 +30,10 @@ godot_app = group(
 
 MAC = "/Applications/Godot.app/Contents/MacOS/Godot"
 GAME_FPS, FILM_FPS = 60, 30
-# "SCRIPT ERROR: what", maybe more lines, then "   at: where" and a backtrace, all of it indented.
-SAID = re.compile(r"^(?:\w+ )*(ERROR|WARNING): ((?:.|\n)*?)\n(\s+at: .*(?:\n +(?:GDScript backtrace|\[\d+\]).*)*)\n?", re.M)
+# "SCRIPT ERROR: what", maybe more lines, then "   at: where" and a backtrace, all of it indented. A message ends where the
+# next one starts, so a line "ERROR: ..." that the game printed itself does not swallow what follows it.
+SAID = re.compile(r"^(?:\w+ )*(ERROR|WARNING): (.*(?:\n(?!(?:\w+ )*(?:ERROR|WARNING): |\s+at: ).*){0,50})"
+                  r"\n(\s+at: .*(?:\n +(?:GDScript backtrace|\[\d+\]).*)*)\n?", re.M)
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 # Loads every scene, script and resource inside the running project, where its autoloads exist. Godot's own
 # --check-only does not know them and calls a correct script broken.
