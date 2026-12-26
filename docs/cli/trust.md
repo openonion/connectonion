@@ -59,8 +59,9 @@ running finishes first. Every edit (`add`, `remove`, `block`, `unblock`,
 
 ## Test a decision: `co trust ask`
 
-On a Host, an agent's `ask_user` goes to the Trust Agent first, and to you only
-when your rules don't settle it ([design](https://github.com/openonion/connectonion/issues/4163)).
+On a Host, an agent's `ask_user`, and a tool call of its that needs approval, go
+to the Trust Agent first, and to you only when your rules don't settle it
+([design](https://github.com/openonion/connectonion/issues/4163)).
 `co trust ask` gives the same verdict for a question you type. It asks no person
 and does nothing.
 
@@ -91,12 +92,12 @@ How it judges, in this order:
    another admin is a yes. Your own agent never gets that yes, although its
    address counts as an admin.
 2. **What you decided, by a model.** It reads your own trust policy (a file
-   named by `trust:`), `policy.md` in the REM notebook and the policy files of
-   the people and places the question names. Then your Principles, and the past
-   Decisions closest to the question. It must quote the rule it goes by, and the
-   quote is checked against those. The pages of whoever the question names are
-   shown as background: other people's words may stand there, so a quote from
-   them is never a rule. This step is off until you write
+   named by `trust:`), `policy.md` in the REM notebook and the topics you opened
+   or closed for the people and places the question names. Then your Principles,
+   and the past Decisions closest to the question. It must quote the rule it goes
+   by, and the quote is checked against those. What REM wrote about whoever the
+   question names is shown as background: other people's words may stand there,
+   so a quote from it is never a rule. This step is off until you write
    `trust_model:` in [host.yaml](../network/host-config.md#trust-agent).
 3. **You.** Also when nothing you decided bears on it, `trust_model:` isn't set, or the
    model fails or takes longer than 60 seconds.
@@ -104,6 +105,23 @@ How it judges, in this order:
 What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`
 ([how](../rem-policy.md#what-your-answers-teach-it)).
+
+## What one yes still covers: `co trust steps`
+
+An agent may ask once for several commands
+([`ask_user` with `steps`](../useful_tools/ask_user.md#one-yes-for-several-commands)).
+Each may then run once, within the hour.
+
+```bash
+co trust steps --global          # what hasn't run yet, and until when it may
+co trust steps --stop --global   # take them all back
+```
+
+```
+step 2 of 2  until 14:05  co gmail send sam@example.com 'Demo' 'Friday at 10.'
+```
+
+What ran is in `co approvals`. A step that ran isn't undone.
 
 ## Your phone
 

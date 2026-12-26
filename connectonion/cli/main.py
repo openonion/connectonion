@@ -1800,6 +1800,17 @@ def trust_ask(
     handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("steps", epilog="Example:  co trust steps --global  |  co trust steps --stop --global")
+def trust_steps(
+    stop: bool = typer.Option(False, "--stop", help="Take them all back. What has run already is not undone"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the steps a yes covered that have not run yet, and until when they may. Read-only; --stop writes .co/steps.db."""
+    from .commands.trust_commands import handle_trust_steps, trust_target
+    handle_trust_steps(stop=stop, co_dir=trust_target(co_dir, global_))
+
+
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
     address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
