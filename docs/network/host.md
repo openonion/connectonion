@@ -547,11 +547,28 @@ admin. Signed as for `GET /sessions/{session_id}` above.
 ```json
 {
   "sessions": [
-    {"session_id": "abc-123", "status": "done", "created": 1702234567},
-    {"session_id": "def-456", "status": "running", "created": 1702234570}
+    {"session_id": "abc-123", "status": "done", "waiting": false, "created": 1702234567},
+    {"session_id": "def-456", "status": "running", "waiting": true, "created": 1702234570}
   ]
 }
 ```
+
+`waiting` is true while the turn is stopped at a question that its owner has not
+answered.
+
+This answer holds every conversation, so do not ask for it every few seconds.
+`GET /sessions?live=1` gives only what is open now, from memory, with no
+conversation in it. `co light` uses it:
+
+```json
+{"admin": true, "sessions": [{"session_id": "def-456", "status": "running", "waiting": true}]}
+```
+
+For an admin it covers the open sessions of all the agent's admins, and those
+nobody signed for; everyone else gets their own. `status` is `running`, or `connected` once
+the turn is done and for up to ten minutes after the client has left.
+`session_id` is null for a session you may not read. Sign the query too:
+`sign_http_request(..., query="live=1")`.
 
 ### GET /
 
