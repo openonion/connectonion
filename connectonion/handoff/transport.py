@@ -499,23 +499,33 @@ def _get_drop(drop_id: str, key: str) -> str | None:
     return response.json()["body"]
 
 
+def post_boxed(agent: str, subject: str, message: str) -> dict:
+    """One message only `agent` can open, which proves this agent sent it. {success, error} like `deliver`."""
+    return _post(agent, {"subject": subject, "message": message}, sealed=True)
+
+
 def _read_messages() -> list[dict]:
-    """This agent's inbox, as mail-shaped dicts. A backend without the inbox yet (404) has none."""
+    return read_inbox()[0]
+
+
+def read_inbox(after: int = 0) -> tuple[list[dict], int]:
+    """This agent's inbox past message `after`, as mail-shaped dicts, and the last message's number for the next
+    read. A backend without the inbox yet (404) has none."""
     import requests
     from ..backend import backend_url
     from ..credentials import require_ambient_api_key
     headers, rows = {"Authorization": f"Bearer {require_ambient_api_key()}"}, []
     while True:   # the backend pages oldest first, so read to the end for the newest
         response = requests.get(f"{backend_url()}/api/v1/messages", headers=headers, timeout=30,
-                                params={"after": rows[-1]["id"] if rows else 0, "limit": PAGE})
+                                params={"after": rows[-1]["id"] if rows else after, "limit": PAGE})
         if response.status_code == 404:
-            return []
+            return [], after
         response.raise_for_status()
         page = response.json()["messages"]
         rows += page
         if len(page) < PAGE:
             break
-    return [mail for mail in map(_as_mail, rows) if mail]
+    return [mail for mail in map(_as_mail, rows) if mail], rows[-1]["id"] if rows else after
 
 
 PAGE = 500
