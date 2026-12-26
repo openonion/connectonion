@@ -29,6 +29,7 @@ from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .typeform import typeform_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
@@ -37,6 +38,7 @@ APPS = {
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,
+    "typeform": typeform_app,
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
