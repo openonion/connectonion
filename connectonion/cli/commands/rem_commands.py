@@ -687,8 +687,8 @@ def _page_steps(root, record, *, enrich=False, insights=False, rewrite=False, ha
                 progress=None, retry_refused=False, quiet=False):
     """`co rem investigate PAGE`: write or append, then enrich, then study for insights, each if asked (#3105, #4165).
 
-    The page before the run is kept for --undo; a rewrite is held as a draft and
-    the page put back. The later steps run even when there was nothing new to
+    The page before the run is kept for --undo; a rewrite that lost a quote or a
+    source is held as a draft and the page put back. The later steps run even when there was nothing new to
     append: following a page's leads or thinking it through needs no new mail."""
     from ...rem import page_versions
     from ...rem.files import Notebook, RemError
@@ -696,8 +696,7 @@ def _page_steps(root, record, *, enrich=False, insights=False, rewrite=False, ha
     notebook = Notebook(root)
     if rewrite and (enrich or insights):
         step = "--enrich" if enrich else "--insights"
-        raise RemError(f"--rewrite makes a draft; run {step} after you accept it: "
-                       f"co rem investigate {record} --accept-rewrite, then {step}")
+        raise RemError(f"--rewrite works alone; run it first, then co rem investigate {record} {step}")
     if rewrite and not record.startswith(("people/", "orgs/", "projects/")):
         raise RemError("--rewrite applies to people, orgs and projects pages")
     before = notebook.read(record)
@@ -719,7 +718,7 @@ def _page_steps(root, record, *, enrich=False, insights=False, rewrite=False, ha
             raise
         result = {"record": record, "investigate": str(nothing), "changed": []}
     if rewrite:
-        result["rewrite"] = page_versions.hold_rewrite(root, record, before)
+        result["rewrite"] = page_versions.settle_rewrite(root, record, before)
         return result
     try:
         if enrich:
@@ -2137,7 +2136,7 @@ def make_rem_app(factory):
                                  eval_dir=eval_dir, progress=progress, retry_refused=retry_refused)
             if isinstance(result, str):
                 return result, ["show", record]
-            if rewrite and result["rewrite"]["changed"]:
+            if rewrite and result["rewrite"].get("lost"):
                 return result, ["investigate", record, "--accept-rewrite"]
             return result, ["show", result["report"] if record.startswith("skills/") else record]
         retry = ["investigate", *([target] if target else []), *([name] if name else []),

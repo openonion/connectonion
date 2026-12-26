@@ -1451,8 +1451,8 @@ The options are steps, each with its own prompt:
 ```bash
 co rem investigate person "Avery Lin"            # write or append, notebook material only
 co rem investigate person "Avery Lin" --enrich   # then follow its leads: links, attachments, the web
-co rem investigate person "Avery Lin" --rewrite  # a whole-page rewrite, kept as a draft
-co rem investigate person "Avery Lin" --accept-rewrite
+co rem investigate person "Avery Lin" --rewrite  # a whole-page rewrite, saved when it loses nothing cited
+co rem investigate person "Avery Lin" --accept-rewrite   # only for a rewrite that was held
 co rem investigate person "Avery Lin" --undo     # the page as it was before its last investigation
 ```
 
@@ -1463,7 +1463,9 @@ co rem investigate person "Avery Lin" --undo     # the page as it was before its
 - `--quick` with a page is the default (write or append only); with `me` it is
   still the bounded first pass.
 - `--rewrite` is the whole-page investigation an existing page had before
-  #3105. Its result is not saved over the page: the draft is kept in
+  #3105. It is saved when it keeps every quote and source the page had and did not
+  shrink too much (#4165), and `--undo` brings the old page back. Otherwise the
+  result names what it lost and the page stays: the draft is kept in
   `.state/rewrites/<page>.json` with the hash of the page it was made from, and
   `--accept-rewrite` replaces the page only while the page is unchanged since;
   `--discard-rewrite` deletes it.
