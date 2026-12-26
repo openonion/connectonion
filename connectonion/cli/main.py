@@ -835,13 +835,13 @@ def browser(
     engine: str = typer.Option(
         None,
         "--engine",
-        help="wtf (WTF Browser, billed per session), system (your installed Chrome, free), "
-             "or auto (free Chrome; keeps using a WTF Browser that is already running). "
+        help="system (your installed Chrome, free), wtf (WTF Browser, billed while it is open), "
+             "or auto (the default: WTF Browser, or your Chrome when it cannot start). "
              "Wins over the default set with `co browser config`.",
     ),
     args: List[str] = typer.Argument(None, help="Browser function + args, or: \"<instruction>\""),
 ):
-    """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: your installed Chrome (free) unless you choose the WTF Browser, whose sessions are billed.
+    """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: the WTF Browser, billed while it is open, or your installed Chrome (free) with --engine system.
 
     Open your tab once (co browser tab open mytask --who me --for "..."), then run a
     function directly (co browser -t mytask go_to x.com), give a quoted task to the AI
@@ -882,8 +882,8 @@ def browser(
         print("Or accept headless:     co browser <command>")
         raise typer.Exit(2)
     if args and args[0] == "import":
-        # Resolved by the import itself: with no --engine it means the paid
-        # engine, where `effective_mode` would mean free Chrome.
+        # Resolved by the import itself: with no --engine it means the WTF
+        # Browser and no fallback, where `effective_mode` may mean Chrome.
         from .commands.browser_import import handle_browser_import
         raise typer.Exit(handle_browser_import(args[1:], engine=engine, headless=bool(headless)))
     try:
