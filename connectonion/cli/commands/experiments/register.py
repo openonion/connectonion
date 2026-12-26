@@ -9,6 +9,7 @@ from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
+from .eeg import eeg_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
@@ -46,6 +47,7 @@ APPS = {
     "android": android_app,
     "iphone": iphone_app,
     "watch": watch_app,
+    "eeg": eeg_app,
     "screen": screen_app,
     "print": print_app,
     "scan": scan_app,
