@@ -179,7 +179,7 @@ def console(home, monkeypatch):
     clients = [{"id": str(one), "name": f"client-{one}", "type": "WIRELESS"} for one in range(230)]
     lists = {"sites": [{"id": "s", "name": "Default"}], "sites/s/clients": clients,
              "sites/s/devices": [gateway, {**gateway, "id": "a", "name": "Attic", "state": "OFFLINE", "features": ["accessPoint"]}]}
-    console = SimpleNamespace(status=200, calls=[])
+    console = SimpleNamespace(status=200, calls=[], gateway=gateway)
     home.settings.update(UNIFI_URL="https://192.168.1.1", UNIFI_API_KEY="unifi-secret")
 
     def respond(_method, url, params=None, headers=None, **_kwargs):
@@ -210,6 +210,11 @@ def test_unifi_status_asks_only_devices_that_are_online(console):
 
 def test_unifi_check_uses_the_gateways_own_traffic(console):
     assert run("check", "--line-mbps", "100")["slow_step"] == "the line is full"
+    console.gateway.update(model="UDM Pro", features=["switching"])  # how a Dream Machine can describe itself
+    assert run("check", "--line-mbps", "100")["slow_step"] == "the line is full"
+    console.gateway.update(model="USW Lite 8", features=["switching"])
+    answer = run("check", "--line-mbps", "100")
+    assert answer["traffic"] is None and "could not be judged" in answer["note"]
 
 
 @pytest.mark.parametrize("status, step", [(401, "co env set UNIFI_API_KEY"), (404, "10.1.84 or later")])

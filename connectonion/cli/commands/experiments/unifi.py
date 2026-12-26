@@ -60,6 +60,12 @@ def pages(path: str) -> list:
     return found
 
 
+def is_gateway(device: dict) -> bool:
+    """A Dream Machine can list only "switching" among its features, so its model counts too."""
+    model = (device["model"] or "").upper()
+    return "gateway" in device["features"] or model.startswith(("UDM", "UDR", "UDW", "UCG", "UXG", "USG", "UX", "DREAM"))
+
+
 def devices() -> list:
     """Every UniFi device on every site, with what it says about itself now."""
     found = []

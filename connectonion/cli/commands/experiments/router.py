@@ -209,11 +209,14 @@ def router_check(to: str = TO, provider: Optional[str] = PROVIDER,
         return
     if is_unifi:
         line = _ping(to)
-        uplink = next((one["uplink"] for one in unifi.devices() if "gateway" in one["features"]), None)
+        uplink = next((one["uplink"] for one in unifi.devices() if unifi.is_gateway(one)), None)
         traffic = {"down_mbps": uplink["rxRateBps"] / 1e6, "up_mbps": uplink["txRateBps"] / 1e6} if uplink else None
     else:
         before, pinged, after = _ssh(f"{SNAPSHOT}; echo '####'; ping -c 10 {to}; echo '####'; {SNAPSHOT}").split("####")
         line, traffic = _delays(pinged, 10), _traffic(_snapshot(before), _snapshot(after))
     full = line_mbps and traffic and traffic["down_mbps"] >= 0.8 * line_mbps
     answer["slow_step"] = HERE if _bad(here, 30) else FULL if full else LINE if _bad(line, 150) else None
-    emit({**answer, "router_to_internet": line, "traffic": traffic, "note": NOTES[answer["slow_step"]]})
+    note = NOTES[answer["slow_step"]]
+    if line_mbps and not traffic:
+        note = "The router did not tell its traffic, so --line-mbps could not be judged. " + note
+    emit({**answer, "router_to_internet": line, "traffic": traffic, "note": note})
