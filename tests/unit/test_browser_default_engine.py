@@ -135,3 +135,22 @@ class TestTheCommand:
         assert result.exit_code == 0, result.output
         assert written.get("CO_BROWSER_ENGINE") == "wtf"
         assert "paid" in result.output.lower() or "charge" in result.output.lower()
+
+    @pytest.mark.parametrize("chosen,open_now,next_step", [
+        ("system", "onion", "co browser close"),
+        ("wtf", "system", "co browser close"),
+        ("system", "system", "co browser status"),
+        ("system", None, "co browser status"),
+    ])
+    def test_a_browser_on_the_other_engine_has_to_close_first(
+        self, monkeypatch, chosen, open_now, next_step
+    ):
+        config = "connectonion.cli.commands.browser_config"
+        monkeypatch.setattr(f"{config}.upsert_env", lambda path, values: None)
+        monkeypatch.setattr("connectonion.cli.browser_agent.client._owner_alive",
+                            lambda address: open_now is not None)
+        monkeypatch.setattr("connectonion.cli.browser_agent.client._request",
+                            lambda line: (0, str({"resolved_engine": open_now})))
+        result = runner.invoke(app, ["browser", "config", chosen])
+        assert result.exit_code == 0, result.output
+        assert result.output.strip().endswith(f"Next: {next_step}")

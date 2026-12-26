@@ -3,6 +3,7 @@
 Everything here fakes Onionwright and the daemon; no session is started.
 """
 
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -66,6 +67,37 @@ def test_the_first_time_says_the_price_before_anything_is_sent(machine, capsys, 
     assert "co browser close" in notice
     after = capsys.readouterr().err
     assert "Opened the WTF Browser" in after and engine.price_line() in after
+
+
+@pytest.mark.asyncio
+async def test_the_way_back_to_chrome_works_when_typed_as_printed(machine, capsys, tmp_path):
+    """The notice is read with the WTF Browser open, which refuses --engine system."""
+    browser_commands.handle_browser(["-t", "mytab", "go_to", "example.com"])
+    notice = capsys.readouterr().err
+    steps = [line.split()[2:] for line in notice.splitlines() if line.startswith("  co browser ")]
+
+    def new_daemon():
+        server = BrowserDaemon(str(tmp_path / "browser.sock"), headless=True)
+        server.browser = CoreThatOpensNothing(headless=True)
+        return server
+
+    server = new_daemon()
+    opened_on(server, "onion")
+    server.browser._tab_meta["<tab>"] = {}
+    for step in steps:
+        wire = "auto"
+        if step[0] == "--engine":
+            wire, step = step[1], step[2:]
+        tab = None
+        if step[0] == "-t":
+            tab, step = step[1], step[2:]
+        line = " ".join(step).replace("<url>", "https://example.com")
+        code, reply = await server.dispatch_async(
+            json.dumps({"v": 1, "caller": "me", "tab": tab, "line": line, "engine": wire}))
+        assert code in (True, 0), reply
+        if line == "close":
+            server = new_daemon()
+    assert server.browser.went_to == ["https://example.com"]
 
 
 def test_the_second_time_is_one_line(machine, capsys):
@@ -165,8 +197,19 @@ def daemon(tmp_path):
     return server
 
 
+class CoreThatOpensNothing(core_module.AsyncBrowserCore):
+    live = False
+
+    async def is_alive(self):
+        return self.live
+
+    async def go_to(self, url: str) -> str:
+        self.went_to = [url]
+        return "ok"
+
+
 def opened_on(daemon, resolved):
-    daemon.live = True
+    daemon.live = daemon.browser.live = True
     daemon.browser._engine_resolution = SimpleNamespace(resolved=resolved)
 
 

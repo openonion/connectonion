@@ -1,8 +1,8 @@
 """
 Purpose: `co browser config` — which browser engine this machine uses by default
 LLM-Note:
-  Dependencies: imports from [sys, environment.py, env_file.py, useful_tools/browser_tools/engine.py] | imported by [cli/main.py via the browser command group] | tested by [tests/unit/test_browser_default_engine.py]
-  Data flow: no argument → read CO_BROWSER_ENGINE from the selected env file and say where it came from | an argument → normalize it, say what it costs, upsert_env into the selected file
+  Dependencies: imports from [sys, environment.py, env_file.py, browser_agent/client.py, useful_tools/browser_tools/engine.py] | imported by [cli/main.py via the browser command group] | tested by [tests/unit/test_browser_default_engine.py]
+  Data flow: no argument → read CO_BROWSER_ENGINE from the selected env file and say where it came from | an argument → normalize it, say what it costs, upsert_env into the selected file, ask the daemon whether a browser on the other engine is open
   State/Effects: writes one name to the selected env file; starts no browser and charges nothing
   Integration: the setting is read by engine.effective_mode(), which a `--engine` flag still overrides in both directions | `co env` shows the value and whether the shell overrides it, which is where a wrong engine gets diagnosed
   Errors: a name that is not an engine exits 2 and lists the ones that are
@@ -18,6 +18,7 @@ import sys
 
 from ...environment import display_path, process_environment, selected_env_file
 from ...env_file import upsert_env
+from ..browser_agent.client import running_engine
 from ...useful_tools.browser_tools.engine import (
     ACCEPTED_MODES,
     AUTO,
@@ -87,5 +88,12 @@ def handle_browser_config(engine: str | None = None) -> int:
         # way out that needs no file edited.
         print("  Every browser command now needs a paid session. "
               "Use --engine system for one that does not.")
+    running = running_engine()
+    if running is not None and normalize_mode(running["resolved_engine"]) != chosen:
+        # The open browser keeps its engine, so commands would be refused.
+        print("  A browser on the other engine is still open. Close it to switch; "
+              "that ends every open tab.")
+        print("Next: co browser close")
+        return 0
     print(f"Next: co browser status")
     return 0
