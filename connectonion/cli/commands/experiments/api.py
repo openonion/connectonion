@@ -68,7 +68,7 @@ def provider_reason(response, secrets) -> str:
         if isinstance(error, dict):
             candidates += [error.get("message"), error.get("code")]
         detail = data.get("detail")
-        candidates += [data.get("message"), data.get("error_description"), data.get("err"),
+        candidates += [data.get("message"), data.get("error_description"), data.get("err"), data.get("msg"),
                        detail.get("message") if isinstance(detail, dict) else detail,
                        data.get("description"), error if isinstance(error, str) else None]
         errors = data.get("errors")
