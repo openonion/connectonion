@@ -104,6 +104,8 @@ def _ai_scroll(page, times: int, description: str):
         (() => {
             const c = document.body.cloneNode(true);
             c.querySelectorAll('script,style,img,svg').forEach(e => e.remove());
+            // React copies what is typed, passwords included, into this attribute.
+            c.querySelectorAll('input').forEach(e => e.removeAttribute('value'));
             return c.innerHTML.substring(0, 5000);
         })()
     """)

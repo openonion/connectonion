@@ -188,9 +188,11 @@ def host(
 Upload limits (`max_file_size`, `max_files_per_request`) are `.co/host.yaml`
 keys, not parameters. See [host-config.md](host-config.md).
 
-The Host starts the handoff watcher only when its resolved `co_dir` equals
-the configured handoff directory (`$AGENT_CONFIG_PATH`, normally `~/.co`).
-A separate project Host does not inherit the operator's global pending
+The Host starts the handoff watcher only when it answers as the identity that
+sent the handoffs: the key in `$AGENT_CONFIG_PATH`, normally `~/.co`. That
+includes the Host `co init` leaves running, whose own folder is under
+`~/.co/runtime`, and a project without a key of its own. A Host with its own
+key does not inherit the operator's global pending
 handoffs or their automatic notification and reply behavior. This does not
 add a project handoff queue or change the owner's CLI watcher. Historical
 handoff state is retained; changing Host ownership must not replay it.
@@ -547,28 +549,11 @@ admin. Signed as for `GET /sessions/{session_id}` above.
 ```json
 {
   "sessions": [
-    {"session_id": "abc-123", "status": "done", "waiting": false, "created": 1702234567},
-    {"session_id": "def-456", "status": "running", "waiting": true, "created": 1702234570}
+    {"session_id": "abc-123", "status": "done", "created": 1702234567},
+    {"session_id": "def-456", "status": "running", "created": 1702234570}
   ]
 }
 ```
-
-`waiting` is true while the turn is stopped at a question that its owner has not
-answered.
-
-This answer holds every conversation, so do not ask for it every few seconds.
-`GET /sessions?live=1` gives only what is open now, from memory, with no
-conversation in it. `co light` uses it:
-
-```json
-{"admin": true, "sessions": [{"session_id": "def-456", "status": "running", "waiting": true}]}
-```
-
-For an admin it covers the open sessions of all the agent's admins, and those
-nobody signed for; everyone else gets their own. `status` is `running`, or `connected` once
-the turn is done and for up to ten minutes after the client has left.
-`session_id` is null for a session you may not read. Sign the query too:
-`sign_http_request(..., query="live=1")`.
 
 ### GET /
 

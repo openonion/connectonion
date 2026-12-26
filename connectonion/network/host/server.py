@@ -1002,10 +1002,14 @@ def _create_cleanup_lifespan(registry):
 
     return on_startup, on_shutdown
 
-def _create_handoff_lifespan(co_dir: Path):
-    """Only the Host owning the configured handoff directory watches it."""
+def _create_handoff_lifespan(identity_dir: Path):
+    """Only the Host that answers as the configured identity, which sent the handoffs, watches them.
+
+    By identity and not by co_dir: the Host co init leaves running keeps its own .co under ~/.co/runtime
+    and speaks with the key in ~/.co, so by co_dir it never watched and no question was mailed (#2470).
+    A Host with a key of its own still never sees the operator's handoffs (#2646)."""
     from ...environment import global_config_dir
-    if Path(co_dir).resolve() != global_config_dir():
+    if Path(identity_dir).resolve() != global_config_dir():
         return None, None
     from ...handoff import watch
     stop = []
@@ -1538,7 +1542,6 @@ def host(
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
-    route_handlers["registry"] = registry
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
@@ -1614,7 +1617,7 @@ def host(
     on_startup = _both(on_startup, cleanup_startup)
     on_shutdown = _both(cleanup_shutdown, on_shutdown)
     # Handoffs this agent sent get their questions answered whichever command started the host (#2453).
-    handoff_startup, handoff_shutdown = _create_handoff_lifespan(co_dir)
+    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir))
     on_startup = _both(on_startup, handoff_startup)
     on_shutdown = _both(handoff_shutdown, on_shutdown)
     rem_startup, rem_shutdown = _create_rem_upgrade_lifespan(route_handlers.get("rem_root"))
@@ -1725,7 +1728,6 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
         project_dir=replay_dir.parent,
     )
     _configure_admin_home(trust_agent, sample)
-    route_handlers["registry"] = registry
     balance_startup, balance_shutdown = _create_balance_lifespan(
         sample, agent_metadata
     )

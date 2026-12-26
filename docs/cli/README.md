@@ -48,34 +48,22 @@ The CLI automatically:
 Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
-- **Other calendars:** `co caldav` (iCloud, Fastmail, Nextcloud, or any [CalDAV](caldav.md) server)
 - **Maps in China:** `co amap` (高德地图), `co baidumap` (百度地图)
-- **Rides in China:** `co didi` (滴滴出行, price a ride and call the car)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
-- **Your website:** [`co wordpress`](wordpress.md) (a Markdown article becomes a draft on your own site)
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
-- **Any API:** `co http` (calls an address with a saved key that [never shows](http.md))
-- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only), `co postgres` ([ask a database](postgres.md), read-only)
-- **Around you:** `co planes` (which plane is overhead), `co almanac` ([sun, golden hour, moon and tides](almanac.md)), `co radio` ([live radio from anywhere](radio.md)), `co warnings` ([official fire warnings in New South Wales](warnings.md))
-- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window), `co footage` ([sort the video and photos](footage.md) of a drone or action camera)
-- **3D files:** `co blender` (look into a Blender file, change it with a script, render it)
-- **Your camera:** `co camera` (settings, photos, video and files of a camera on a USB cable, [guide](camera.md))
+- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Around you:** `co planes` (which plane is overhead)
+- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
-- **Your home:** `co hass` (Home Assistant), `co lan` ([what is on your home network](lan.md)), `co cast` (show a video, a picture or a page on a [Google TV](cast.md)), `co mqtt` (sensors, plugs and home-made gadgets on an [MQTT](mqtt.md) broker), `co router` ([who is online, and why the internet is slow](router.md)), `co sonos` (say a sentence on a [Sonos](sonos.md) speaker), `co light` (a [lamp](light.md) that shows what your agent is doing)
-- **Your car:** `co tesla` (battery, doors, climate, charging, lock)
-- **Personal:** `co ticktick`, `co anki`, `co health` ([Apple Health](health.md): workouts, sleep, steps and weight from the file the iPhone exports), [`co kindle`](kindle.md) (saved articles as one book on your Kindle), `co books` ([free books](books.md) from three libraries), [`co school`](school.md) (what is due, from Canvas or Moodle)
-- **Games:** `co minecraft` (build on your own [Minecraft](minecraft.md) server, and undo it)
-- **Robots:** `co ros` (read a ROS 2 robot, move it, stop it), `co reachy` ([Reachy Mini](reachy.md): look around, take a picture, play a sound)
-- **Circuit boards:** `co arduino`, `co esp32` ([build a program, put it on the board, read what it prints](arduino.md))
-- **Games:** `co godot` (check, run, picture, film and export a [Godot](godot.md) project)
+- **Your home:** `co hass` (Home Assistant)
+- **Personal:** `co ticktick`, `co anki`
+- **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
 - **Circuit boards:** `co pcb` ([check a KiCad board and pack it for the factory](pcb.md))
-- **Museums:** `co museum` ([3D models from the Smithsonian and pictures from The Met](museum.md))
-- **Your money:** `co bank` (read an OFX or CSV [bank statement](bank.md) you downloaded), `co up` (the Australian bank, read-only)
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 

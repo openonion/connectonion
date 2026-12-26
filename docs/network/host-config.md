@@ -235,12 +235,17 @@ through that other model first.
 
 ```yaml
 # Which provider the Trust Agent judges with. Same values as model:.
-# Default: what model: says. With neither set, you are asked.
+# Default: none. No model runs, and the question goes to you.
 trust_model: codex
 ```
 
-An agent's `ask_user` in your own session goes to the Trust Agent first. It
-answers from your rules, and asks you when none settles the question. The
+An agent's `ask_user` in your own session goes to the Trust Agent first. Without
+`trust_model:` it only checks what code can check, such as your "never" lines,
+and passes the rest to you at once. `model:` alone doesn't turn the model on.
+
+With `trust_model:` it answers from your rules, and asks you when none settles
+the question. Each question it reads takes one turn of that provider, and shows
+on your screen after that turn, 60 seconds later at most. The
 policies, principles and decisions that bear on the question, and the notebook
 pages of whoever it names, are sent to this provider. Private pages are not. Test it with
 [`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
