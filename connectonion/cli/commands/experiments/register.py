@@ -10,6 +10,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .expensify import expensify_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .jianying import jianying_app
@@ -71,6 +72,7 @@ APPS = {
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,
+    "expensify": expensify_app,
     "bluesky": bluesky_app,
     "mastodon": mastodon_app,
     "reddit": reddit_app,

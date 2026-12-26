@@ -63,7 +63,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Personal:** `co ticktick`, `co anki`
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only), `co expensify` ([send in a receipt](expensify.md))
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
