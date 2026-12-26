@@ -176,6 +176,9 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/env.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/secrets.svg" width="80" height="80" alt="Secrets" title="Secrets · co env"></a>
 <a href="docs/cli/README.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/credits.svg" width="80" height="80" alt="Credits" title="Credits · co transfer"></a></p>
 
+<p><b>Protocols</b><br>
+<a href="docs/cli/http.md"><code>co http</code></a> calls any API, with a saved key that never shows.</p>
+
 <p><a href="docs/cli/README.md">Every command</a> · <code>co commands</code> lists them all.</p>
 <!-- /connections -->
 

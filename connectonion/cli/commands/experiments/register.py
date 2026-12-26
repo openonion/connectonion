@@ -12,6 +12,7 @@ from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
+from .http import http_app
 from .jianying import jianying_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
@@ -89,6 +90,7 @@ APPS = {
     "cue": cue_app,
     "dots": dots_app,
     "zapier": zapier_app,
+    "http": http_app,
 }
 
 
