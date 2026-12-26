@@ -70,17 +70,15 @@ async def test_independent_tabs_make_progress_concurrently(daemon):
     await open_tab(daemon, "left", "left-agent")
     await open_tab(daemon, "right", "right-agent")
 
-    started = time.monotonic()
     results = await asyncio.gather(
         daemon.dispatch_async(envelope("slow 0.15", caller="left-agent", tab="left")),
         daemon.dispatch_async(envelope("slow 0.15", caller="right-agent", tab="right")),
     )
-    elapsed = time.monotonic() - started
 
     assert [result[0] for result in results] == [True, True]
-    assert elapsed < 0.26, "independent tabs were serialized by a global lane"
+    # Overlap, not elapsed time: a busy machine is slow without running them one after the other.
     left, right = daemon.browser.intervals
-    assert min(left[2], right[2]) > max(left[1], right[1]), "operations did not overlap"
+    assert min(left[2], right[2]) > max(left[1], right[1]), "independent tabs were serialized by a global lane"
 
 
 @pytest.mark.asyncio
