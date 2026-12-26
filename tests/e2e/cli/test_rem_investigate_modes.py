@@ -191,3 +191,35 @@ def test_a_step_that_does_not_fit_is_refused_before_any_work(tmp_path, monkeypat
     result = invoke(root, "investigate", *words)
     assert result.exit_code == 1 and said in json.loads(result.stdout)["data"], result.output
     assert calls == [] and Notebook(root).read(PAGE) == BEFORE
+
+
+def test_a_person_the_map_did_not_find_gets_a_page_and_is_investigated(tmp_path, monkeypatch):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    unknown = invoke(root, "investigate", "person", "Mei Lin")
+    assert unknown.exit_code == 1 and "--email ADDRESS" in json.loads(unknown.stdout)["data"]
+    assert calls == [] and not Notebook(root).exists("people/mei-lin.md")
+    made = invoke(root, "investigate", "person", "Mei Lin", "--email", "mei@harbourlabs.example")
+    assert made.exit_code == 0, made.output
+    assert calls == [("investigate", "")] and Notebook(root).exists("people/mei-lin.md")
+
+
+def test_the_words_that_start_a_page_leave_an_existing_one_alone_and_stub_only_makes_it(tmp_path, monkeypatch):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    assert invoke(root, "investigate", "person", "Avery Lin", "--email", "new@example.org").exit_code == 0
+    assert Notebook(root).read(PAGE) == APPENDED and Notebook(root).list("people") == [PAGE]
+    calls.clear()
+    old = invoke(root, "stub", "org", "Harbour Labs", "--domain", "harbourlabs.example")
+    assert old.exit_code == 0 and calls == [], old.output
+    assert json.loads(old.stdout)["data"] == {"record": "orgs/harbour-labs.md", "created": True}
+    assert "investigate org 'Harbour Labs' --domain harbourlabs.example`" in old.stderr
+
+
+@pytest.mark.parametrize("words", [["person", "Avery Lin", "--domain", "x.example"], ["people", "--email", "a@x.example"],
+                                   ["project", "Tide", "--person", "people/avery.md"]])
+def test_a_word_that_starts_another_kind_of_page_is_refused(tmp_path, monkeypatch, words):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    result = invoke(root, "investigate", *words)
+    assert result.exit_code == 1 and "goes with one" in json.loads(result.stdout)["data"] and calls == []
