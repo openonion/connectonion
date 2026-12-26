@@ -187,13 +187,17 @@ After the night has rewritten the pages of whoever had activity that day, its `p
 
 ## What your answers teach it
 
-An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. The agent's
+An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. It reads these
+rules only when `host.yaml` has [`trust_model:`](network/host-config.md#trust-agent). The agent's
 record (`co approvals`) keeps what he answered. When there is a new answer, the night's `answers` stage
 (`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
 level-2 turn:
 
 1. The model proposes rules. An answer that says it lasts ("yes, always") is enough for one; otherwise several
-   answers of the same kind have to agree. A plain yes stays a yes for that one time.
+   distinct answers to the same question with the same choices have to agree. A plain yes by itself applies once.
+   The judge checks the question and choices again before using a generated rule. Older records without a
+   choice fingerprint apply only to the original Yes/No options. A new answer to that question suspends an
+   earlier rule until the evidence supports it again. The policy file stays intact.
 2. Code checks each rule: it cites answers he really gave, stands nowhere yet, and is not about money, permanent
    deletion, passwords or trust.
 3. Code adds it to `policy.md`:
