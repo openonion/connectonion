@@ -193,6 +193,24 @@ co planes overhead "Bondi Beach"                 # a place name, looked up with 
 
 [adsb.lol API](https://www.adsb.lol/docs/open-data/api/), #4304.
 
+### hn
+
+Hacker News: the front page, a search, and one discussion. No account and no key. Read-only.
+
+```bash
+co hn top                                         # the front page, in its order
+co hn search "agent cli" --since 7d               # stories from the last week, newest first
+co hn search "connectonion" --since 1d --comments # who mentioned it since yesterday
+co hn show 8863 -n 5                              # a story and its first five comments
+```
+
+- **Search** finds these words as written, with no guessing at spelling. Every word must appear; put a phrase in `"double quotes"` inside the shell quotes. Without `--since` the best match comes first, with it the newest.
+- **A discussion** shows top-level comments in the order of the page. `top_level_left_out` counts the ones after `--limit`. Deleted and flagged comments are skipped. To read the replies to a comment, give its ID to `co hn show`.
+- **Every day:** with [`co schedule`](schedule.md), the third line becomes a daily check.
+- **Not offered:** posting, voting and replying. The official API has none of them.
+
+[Official API](https://github.com/HackerNews/API), [search](https://hn.algolia.com/api), #4237.
+
 ### hostaway
 
 Set `HOSTAWAY_ACCOUNT_ID` and `HOSTAWAY_API_KEY`. `listings`, `reservations [--from DATE] [--to DATE] [--listing ID]`, `reservation ID`; pages with `--limit` and `--offset`. Read-only (#1897).
