@@ -234,6 +234,13 @@ def _read_answer(said: str, options: list[str], found: list[tuple[str, str]]) ->
     return Verdict('answered', chosen, f'{source}: "{answer["rule"].strip()}"', by='policy')
 
 
+def _why(failure: Exception) -> str:
+    """What went wrong, in one line the owner can act on: a provider that is not installed or signed in says so."""
+    from ...approvals import short
+    said = next((line.strip() for line in str(failure).splitlines() if line.strip()), '')
+    return short(f'{type(failure).__name__}: {said}' if said else type(failure).__name__)
+
+
 def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir: Path, notebook: Path | None,
           who: str = None, level: str = None, model=None) -> Verdict:
     """Yes, no (or one of `options`), or `ask`, with the rule it rests on.
@@ -273,4 +280,4 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
         asked = f'{written}\n\nThe question: {question}{wants}\nThe options: {json.dumps(options, ensure_ascii=False)}'
         return _read_answer((model or _ask_model)(chosen, asked), options, found + decided)
     except Exception as failure:  # an unreadable notebook, or a provider that fails, stalls or rambles: never a yes
-        return Verdict(ASK, basis=f'the Trust Agent could not answer: {type(failure).__name__}', by='policy')
+        return Verdict(ASK, basis=f'the Trust Agent could not answer: {_why(failure)}', by='policy')
