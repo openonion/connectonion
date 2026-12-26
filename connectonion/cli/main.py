@@ -1796,7 +1796,7 @@ def trust_ask(
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
-    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Your rules are read only with trust_model: in host.yaml. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
     from .commands.trust_commands import handle_trust_ask, handle_trust_examples, trust_target
     if examples == bool(question):
         raise typer.BadParameter("give one question, or --examples")
