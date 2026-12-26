@@ -46,6 +46,13 @@ def _err(response) -> str:
 
 
 def _read_failure(exc, mailbox: str):
+    """Say why mail could not be read, name the next command and exit 1."""
+    _explain(exc, mailbox)
+    console.print(f"Next: co email {'sent' if mailbox == 'sent' else 'inbox'}", markup=False)
+    raise typer.Exit(1) from exc
+
+
+def _explain(exc, mailbox: str):
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         status = exc.response.status_code
         if status in (401,403):
@@ -182,7 +189,10 @@ def handle_email_inbox(
         return
 
     from ...useful_tools.get_emails import get_emails
-    emails = get_emails(last=last, offset=offset, address=address)
+    try:
+        emails = get_emails(last=last, offset=offset, address=address)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "received")
     page_is_full = len(emails) == last
     # Empty is also what /received returns for an address this account cannot
     # read. Only that case is an error; a local --unread filter of a real page
@@ -311,8 +321,6 @@ def handle_email_sent_read(email_id: str):
         match = get_sent_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "sent")
-        console.print("Next: co email sent", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]To:[/cyan]         {escape(str(match.get('to', '')))}\n"
@@ -339,8 +347,6 @@ def handle_email_read(email_id: str, mark_read: bool = False):
         match = get_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "received")
-        console.print("Next: co email inbox", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]From:[/cyan]    {escape(str(match.get('from', '')))}\n"
@@ -756,7 +762,10 @@ def handle_email_upgrade(
 def handle_email_attachments(email_id: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import get_email_attachments
-    files = get_email_attachments(email_id, sent)
+    try:
+        files = get_email_attachments(email_id, sent)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "sent" if sent else "received")
     table = Table("ID", "Filename", "Type", "Bytes")
     for file in files:
         table.add_row(str(file["id"]), file["filename"], file["content_type"], str(file["size"]))
@@ -767,5 +776,8 @@ def handle_email_attachments(email_id: str, sent: bool = False):
 def handle_email_download(email_id: str, attachment_id: str, to: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import download_email_attachment
-    result = download_email_attachment(email_id, attachment_id, to, sent)
+    try:
+        result = download_email_attachment(email_id, attachment_id, to, sent)
+    except (OSError, ValueError) as exc:    # OSError: offline, or a file of that name is already there
+        _read_failure(exc, "sent" if sent else "received")
     console.print(f"Saved {result['path']} ({result['size']} bytes; SHA256 verified)", markup=False)
