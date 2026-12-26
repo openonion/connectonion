@@ -150,6 +150,20 @@ class TestAnEventBecomesAMessage:
         assert (bot.to_message(photo).text, bot.to_message(photo).kind) == ("[image]", "image")
         assert bot.to_message(pdf).kind == "document"
 
+    @pytest.mark.parametrize("sent, read", [
+        ("if a &lt; b &amp;&amp; c see <https://x.com/a|the doc>", "if a < b && c see the doc (https://x.com/a)"),
+        ("<https://x.com/?a=1&amp;b=2>", "https://x.com/?a=1&b=2"),
+        ("<http://x.com|x.com> or <mailto:a@x.com|a@x.com>", "x.com or a@x.com"),
+        ("<https://evil.com|x.com>", "x.com (https://evil.com)"),
+        ("&lt;https://x.com|typed&gt; and &amp;lt;", "<https://x.com|typed> and &lt;"),
+        (f"<@{ME}> <!here> <#C0123456789|ops>", f"<@{ME}> <!here> <#C0123456789|ops>"),
+    ])
+    def test_links_and_symbols_read_as_they_were_typed(self, bot, sent, read):
+        assert bot.to_message({**DM, "text": sent}).text == read
+
+    def test_a_mention_somebody_typed_out_is_not_a_mention(self, bot):
+        assert bot.to_message({**CHANNEL, "text": f"&lt;@{ME}&gt;"}).mentioned is False
+
     def test_the_profile_name_is_used_when_slack_sends_one(self, bot):
         named = {**DM, "user_profile": {"real_name": "Ellis Yu", "display_name": "ellis"}}
         assert bot.to_message(named).sender_name == "ellis"
