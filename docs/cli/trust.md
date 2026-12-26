@@ -108,6 +108,7 @@ ask  always the owner's to answer: it is about money
 | --- | --- |
 | `--option <answer>` | An answer to choose from; repeat it for each. Default: Yes and No |
 | `--who <address>` | Judge it as a request from this address instead of from your own agent |
+| `--examples` | Test every example in `policy.md` instead of one question |
 | `--json` | Print `says`, `outcome`, `answer`, `basis` and `by` |
 
 The exit code is 0 for yes or a chosen option, 1 for no and 3 for ask.
@@ -134,6 +135,34 @@ How it judges, in this order:
 What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`
 ([how](../rem-policy.md#what-your-answers-teach-it)).
+
+### Examples, and a test made of them
+
+Examples at the top of the notebook's `policy.md` show the Trust Agent what your
+rules mean:
+
+```yaml
+---
+examples:
+  - id: demo-schedule-to-mira
+    input: May I send Mira the demo schedule?
+    answer: "yes"            # yes, no or ask
+    rule: demo schedule      # the words of the rule it rests on
+---
+```
+
+The same examples test it, after you change a rule or the model:
+
+```console
+$ co trust ask --examples --global
+wrong yes  slides-to-sam: May I send Sam the draft slides?
+    should be ask, went by: policy.md: "drafts may be shown early"
+8 of 9 right. Wrong yes: 1. Wrong no: 0. Asked you although a rule settles it: 0.
+```
+
+Each example is judged without the model seeing that example. It costs one model
+call per example that your fast rules don't settle. The exit code is 0 when all
+are right, 1 with a wrong yes or no, and 3 when it only asked too often.
 
 ## What one yes still covers: `co trust steps`
 

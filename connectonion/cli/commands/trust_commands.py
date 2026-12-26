@@ -34,6 +34,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from ...network.trust.tools import (
     LOCAL,
@@ -319,6 +320,34 @@ def handle_trust_ask(question: str, options=None, who: str = None, json_output: 
     else:
         console.print(f"{word}  {verdict.basis}", markup=False, soft_wrap=True)
     raise typer.Exit(3 if word == "ask" else 1 if word == "no" else 0)
+
+
+def handle_trust_examples(json_output: bool = False, co_dir=None) -> None:
+    """Put every example in policy.md to the Trust Agent. Exit 0 all right, 1 a wrong yes or no, 3 needless asks only."""
+    import json
+    from dataclasses import asdict
+
+    from ...network.host.config import load_host_config
+    from ...network.trust import TrustAgent, examples
+    resolved = _resolved(co_dir)
+    notebook = resolved / "rem"
+    found, broken = examples.read(notebook)
+    for line in broken:
+        console.print(f"[yellow]left out[/yellow]  {escape(line)}", soft_wrap=True)
+    if not found:
+        console.print(f"No examples in {notebook / 'policy.md'}. They go at its top:\n\n{examples.SAMPLE}", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+    results = examples.run(TrustAgent(str(load_host_config(resolved).get("trust") or "careful"), co_dir=resolved), notebook)
+    counts = {kind: sum(one.kind == kind for one in results) for kind in ("right", "wrong yes", "wrong no", "needless ask")}
+    if json_output:
+        print(json.dumps({"counts": counts, "left_out": broken, "results": [asdict(one) for one in results]}, ensure_ascii=False))
+    else:
+        for one in results:
+            if one.kind != "right":
+                console.print(f"{one.kind}  {one.id}: {one.input}\n    should be {one.answer}, went by: {one.basis}", markup=False, soft_wrap=True)
+        console.print(f"{counts['right']} of {len(results)} right. Wrong yes: {counts['wrong yes']}. Wrong no: {counts['wrong no']}. "
+                      f"Asked you although a rule settles it: {counts['needless ask']}.", markup=False, soft_wrap=True)
+    raise typer.Exit(1 if counts["wrong yes"] or counts["wrong no"] else 3 if counts["needless ask"] else 0)
 
 
 def handle_trust_add(address: str, whitelist: bool = False, co_dir=None):
