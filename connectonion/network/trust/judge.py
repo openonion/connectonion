@@ -207,11 +207,15 @@ def _described(notebook: Path, compiled: dict, text: str) -> list[tuple[str, str
 
 
 def provider(co_dir: Path) -> str | None:
-    """host.yaml's `trust_model:`, else its `model:`. None when the owner named neither, and then he is asked."""
+    """host.yaml's `trust_model:`. None when the owner did not write it: no model runs, and he is asked.
+
+    `model:` does not count. A judge is one more model turn before each question, and he chose that one for the
+    agent that answers him, not for this.
+    """
     path = Path(co_dir) / 'host.yaml'
     config = yaml.safe_load(path.read_text(encoding='utf-8')) if path.is_file() else None
     config = config if isinstance(config, dict) else {}
-    chosen = config.get('trust_model') or config.get('model')
+    chosen = config.get('trust_model')
     return chosen.strip() if isinstance(chosen, str) and chosen.strip() else None
 
 
@@ -303,7 +307,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
             return Verdict(ASK, basis='no policy, principle or decision of the owner\'s bears on it')
         chosen = provider(co_dir)
         if chosen is None:
-            return Verdict(ASK, basis='no provider is set for the Trust Agent (trust_model: in host.yaml)')
+            return Verdict(ASK, basis='no model judges it: host.yaml has no trust_model:')
         about = _described(notebook, compiled, text) + memory.background(
             notebook, _named(compiled, text)[0], BACKGROUND_CHARS) if notebook else []
         written = '\n\n'.join(f'<{tag} name="{name}">\n{body}\n</{tag}>' for tag, held in
