@@ -125,6 +125,10 @@ NEXT = {
     "co jianying export": HANDLER,    # an unfinished export names the --request-id to repeat
     "co jianying tools": HANDLER,
     "co jianying call": HANDLER,
+    "co nod setup": "co nod test",
+    "co nod status": "co nod test",
+    "co nod test": 'co nod ask "<question>"',
+    "co nod ask": HANDLER,            # one word is the answer
     "co ros topics": "co ros read <topic>",
     "co ros read": HANDLER,           # the message is the answer
     "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture

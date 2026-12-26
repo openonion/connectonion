@@ -18,6 +18,7 @@ from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
+from .nod import nod_app
 from .notes import airtable_app
 from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
@@ -47,6 +48,7 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "nod": nod_app,
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,

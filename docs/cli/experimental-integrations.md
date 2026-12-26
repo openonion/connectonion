@@ -522,6 +522,32 @@ co screen record --seconds 20 --clicks -o demo.mp4       # record 20 seconds and
 
 `co ai` sees the picture that `shot` takes, as it does with `co browser take_screenshot`.
 
+## Your AirPods
+
+### nod
+
+Your hands are full, and the agent needs a yes or no. It asks in your ear, and you nod or shake your head.
+
+```bash
+co nod setup                                # once: puts a small Mac app in co's own folder
+co nod test                                 # a voice asks for a nod, then a shake, and shows what it saw
+co nod ask "Send this email to Maya?"       # prints yes, no or unclear
+co nod status                               # does macOS allow motion, and are the AirPods sending it?
+```
+
+You need a Mac with macOS 14 or later and AirPods Pro, AirPods Max, or AirPods of the 3rd generation or later, connected to that Mac and chosen as its sound output. `status` asks macOS instead of trusting this list.
+
+- **The first time:** macOS asks on the screen whether ConnectOnion Nod may read motion. To change it later: System Settings > Privacy & Security > Motion & Fitness.
+- **Why there is an app:** macOS gives head movement only to an app that says why it reads it. When this copy of `co` has no ready-made app, `setup` builds it from the source in the package, which needs Apple's free Command Line Tools (`xcode-select --install`). It opens for one question and quits after the answer.
+- **A nod** is down and up, at your normal speed. **A shake** is to one side, the other side and back. Then keep your head still for a moment. Looking down at the table, turning to a noise, walking and moving along with music are not answers.
+- **Unclear** means nobody has answered. You get it after a half nod, after 8 seconds (`--seconds` changes that), or when the AirPods come out. Only movement after the question has ended counts.
+- **For scripts:** the exit code is 0 for yes, no and unclear, so read the word. `co nod ask "Send it?" && send` would send after a no.
+- **In your own voice:** make a recording with `co elevenlabs say` or `co minimax say`, and give it to `co nod ask --audio question.mp3`. Otherwise the Mac's voice says it, and a Chinese question gets a Chinese voice.
+- **During a call** the AirPods may stop sending movement while their microphone is on. Then the answer is `unclear`.
+- **Privacy:** head movement goes from the app to `co` on the same Mac, and is not saved or sent anywhere.
+
+For an agent, the `co-nod` skill (`co copy co-nod`) says how to put a question so that a nod means what you think it means.
+
 ## Servers in your home
 
 ### hass
