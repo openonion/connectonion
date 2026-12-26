@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 import requests
 from typer.testing import CliRunner
@@ -293,3 +294,16 @@ def test_a_name_is_looked_up_at_the_second_address_when_the_first_fails(monkeypa
 
 def test_half_a_place_is_refused(night):
     assert "both --ra and --dec" in failure("find", "--ra", 83.82, "--lat", 0, "--lon", 0)
+
+
+def test_a_name_reaches_the_catalogue_that_takes_it_after_the_question_mark(monkeypatch):
+    asked = []
+    answer = SimpleNamespace(is_success=True, text="%J 279.2347 +38.7837")
+
+    def send(method, url, **sent):
+        asked.append(str(httpx.Request(method, url, params=sent["params"]).url))
+        return answer
+
+    monkeypatch.setattr(httpx, "request", send)
+    assert sky._catalogue("Vega") == (279.2347, 38.7837)
+    assert asked[0].endswith("?Vega")

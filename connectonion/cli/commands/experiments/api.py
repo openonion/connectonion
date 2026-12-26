@@ -151,7 +151,8 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
     extra = {"data": form, "files": files} if files or form is not None else {"json": body}
-    response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=timeout, **extra)
+    response = httpx.request(method, url, headers=headers, params=params or None, auth=auth,
+                             timeout=timeout, **extra)  # an empty params drops a query that is part of the address
     if not response.is_success:
         status = response.status_code
         hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
