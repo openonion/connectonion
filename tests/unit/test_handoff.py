@@ -552,9 +552,7 @@ def test_a_planted_sk_test_key_is_refused(project, model, mailbox):
 
 
 def test_an_invite_code_is_refused_by_shape_and_by_value(project, model, mailbox, monkeypatch):
-    # A holder of the invite becomes a contact, and contacts may EXEC on the host.
-    from connectonion.network.host.server import EXEC_REQUIRES
-    assert "contact" in EXEC_REQUIRES
+    # A holder of the invite is let in as a contact, and may spend the owner's tokens.
     write_codex_session(project, extra=" the invite is ABCDE-FGHJK-MNPQR")
     result = _invoke("handoff", "send", SELF, "task", "--yes")
     assert result.exit_code == 1 and "ConnectOnion invite code" in result.output and mailbox == []

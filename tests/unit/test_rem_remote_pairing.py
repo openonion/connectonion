@@ -140,6 +140,18 @@ async def test_the_code_makes_this_browser_an_administrator_once(tmp_path, capsy
 
 
 @pytest.mark.asyncio
+async def test_the_code_from_co_ai_makes_this_browser_the_owners_without_a_notebook(tmp_path):
+    code = pairing.mint(pairing.own_browser(tmp_path))
+    handlers = {**_submit_handlers(None), "own_browser": pairing.own_browser(tmp_path)}
+
+    who, sent = await _submit(handlers, code)
+
+    assert who == STRANGER and sent[0]["level"] == "admin"
+    handlers["trust_agent"].add_admin.assert_called_once_with(STRANGER)
+    assert (await _submit(handlers, code))[0] is None, "the code is spent"
+
+
+@pytest.mark.asyncio
 async def test_a_blocked_browser_cannot_pair(tmp_path):
     code = pairing.mint(tmp_path)
     handlers = _submit_handlers(tmp_path, blocked=True)

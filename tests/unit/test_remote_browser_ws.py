@@ -9,7 +9,7 @@ from connectonion.network.host.ws_router.remote_browser import run_remote_browse
 
 
 class FakeTrust:
-    def __init__(self, level="contact", admin=False):
+    def __init__(self, level="whitelist", admin=False):
         self.level = level
         self.admin = admin
 
@@ -44,7 +44,7 @@ class RecordingService:
         }
 
 
-def test_contact_direct_request_uses_authenticated_owner():
+def test_whitelisted_direct_request_uses_authenticated_owner():
     service = RecordingService()
     handler = _make_remote_browser(service, FakeTrust())
     request = {"request_id": "req-1", "command": "status"}
@@ -55,11 +55,12 @@ def test_contact_direct_request_uses_authenticated_owner():
     assert service.calls == [(request, "0xauthenticated", "direct")]
 
 
-def test_stranger_is_rejected_before_browser_service():
+@pytest.mark.parametrize("level", ["stranger", "contact"])
+def test_nobody_below_whitelist_reaches_the_browser_service(level):
     service = RecordingService()
-    handler = _make_remote_browser(service, FakeTrust(level="stranger"))
+    handler = _make_remote_browser(service, FakeTrust(level=level))
 
-    result = handler({"request_id": "req-2"}, "0xstranger", "direct")
+    result = handler({"request_id": "req-2"}, "0xsomeone", "direct")
 
     assert result["code"] == "FORBIDDEN"
     assert service.calls == []

@@ -19,7 +19,7 @@ from rich.console import Console
 console = Console()
 
 
-def doors_that_open(onboard: dict, self_address) -> dict | None:
+def doors_that_open(onboard: dict, self_address, co_dir=None) -> dict | None:
     """Which onboarding methods a stranger could actually complete, or None.
 
     One rule, so that every place which tells a stranger how to get in reaches
@@ -31,9 +31,10 @@ def doors_that_open(onboard: dict, self_address) -> dict | None:
     fourth.
     """
     from .fast_rules import _resolve_codes, _resolve_payment
+    from .invites import any_open
 
     result = {"methods": []}
-    if _resolve_codes(onboard.get("invite_code", [])):
+    if _resolve_codes(onboard.get("invite_code", [])) or any_open(co_dir):
         result["methods"].append("invite_code")
 
     # A payment with nowhere to send it is not a way in: the client would be
@@ -56,10 +57,12 @@ def get_onboard_requirements(trust_agent) -> dict | None:
     Not what the policy mentions — what a stranger can complete. An agent with
     no way in says so, rather than offering a menu whose every item fails.
     """
-    onboard = trust_agent.config.get("onboard", {})
-    if not onboard:
+    from .invites import any_open
+
+    onboard, co_dir = trust_agent.config.get("onboard") or {}, getattr(trust_agent, "_co_dir", None)
+    if not onboard and not any_open(co_dir):
         return None
-    return doors_that_open(onboard, trust_agent.get_self_address())
+    return doors_that_open(onboard, trust_agent.get_self_address(), co_dir)
 
 
 def wrong_recipient(data, route_handlers) -> bool:
@@ -116,15 +119,18 @@ async def handle_onboard_submit(data, send_msg, route_handlers, conn=None):
     invite_code = payload.get("invite_code")
     payment = payload.get("payment", 0)
 
-    # The owner's one-time co rem code (#3699) is tried before invite codes: it makes this
-    # browser an administrator, which no invite does, and it is spent by this use.
+    # The owner's one-time codes, from co rem (#3699) or from co ai's start (#2506), are tried before
+    # invite codes: they make this browser an administrator, which no invite does, and are spent by this use.
     from ...rem.pairing import redeem
 
-    if redeem(route_handlers.get("rem_root"), invite_code):
+    own = redeem(route_handlers.get("own_browser"), invite_code)
+    if own or redeem(route_handlers.get("rem_root"), invite_code):
         trust_agent.add_admin(agent_address)
-        console.print(f"[green]✓[/green] Paired {agent_address} as an administrator with a co rem code")
+        console.print(f"[green]✓[/green] {agent_address} is now known as the owner's own browser. "
+                      f"Not yours? co trust admin remove {agent_address}", soft_wrap=True)
         await send_msg({"type": "ONBOARD_SUCCESS", "identity": agent_address, "level": "admin",
-                        "message": "This browser can now open co rem."})
+                        "message": "This agent now knows this browser as its owner's." if own
+                                   else "This browser can now open co rem."})
         return agent_address
 
     if invite_code:
