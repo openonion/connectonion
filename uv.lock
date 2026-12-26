@@ -406,6 +406,7 @@ asr = [
 dev = [
     { name = "mujoco" },
     { name = "openpyxl" },
+    { name = "paho-mqtt" },
     { name = "psutil" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -413,6 +414,9 @@ dev = [
     { name = "pytest-mock" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+]
+mqtt = [
+    { name = "paho-mqtt" },
 ]
 mujoco = [
     { name = "mujoco" },
@@ -466,6 +470,8 @@ requires-dist = [
     { name = "openpyxl", marker = "extra == 'rem'", specifier = ">=3.1.0" },
     { name = "openpyxl", marker = "extra == 'wiki'", specifier = ">=3.1.0" },
     { name = "packaging", specifier = ">=23.0" },
+    { name = "paho-mqtt", marker = "extra == 'dev'", specifier = ">=2.0,<3" },
+    { name = "paho-mqtt", marker = "extra == 'mqtt'", specifier = ">=2.0,<3" },
     { name = "paramiko", marker = "extra == 'synology'", specifier = ">=5.1.0" },
     { name = "patchright", specifier = "==1.61.2" },
     { name = "pillow", specifier = ">=13.0.0" },
@@ -504,7 +510,7 @@ requires-dist = [
     { name = "websockets", specifier = ">=14.0" },
     { name = "zstandard", specifier = ">=0.23.0" },
 ]
-provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "wiki", "dev"]
+provides-extras = ["asr", "wtf", "synology", "whatsapp", "rem", "mujoco", "mqtt", "wiki", "dev"]
 
 [[package]]
 name = "coverage"
@@ -1647,6 +1653,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a1/d4/1fc4078c65507b51b96ca8f8c3ba19e6a61c8253c72794544580a7b6c24d/packaging-25.0.tar.gz", hash = "sha256:d443872c98d677bf60f6a1f2f8c1cb748e8fe762d2bf9d3148b5599295b0fc4f", size = 165727, upload_time = "2025-04-19T11:48:59.673Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl", hash = "sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484", size = 66469, upload_time = "2025-04-19T11:48:57.875Z" },
+]
+
+[[package]]
+name = "paho-mqtt"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/66/bba39edaac853235385c59e1e30600cd104b8779164c181780742d8095fc/paho_mqtt-2.2.0.tar.gz", hash = "sha256:bcf706f03f1f49e0fc3ae166dc7b67ee35463496f8bdfd7c9c36181f6ba635c9", size = 133751, upload_time = "2026-11-04T20:10:51.405Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bf/af/fea4b0ee14cee6149f18d180430a14be0963b9a4fbc7875421a7de75f831/paho_mqtt-2.2.0-py3-none-any.whl", hash = "sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d", size = 77202, upload_time = "2026-11-04T20:10:50.148Z" },
 ]
 
 [[package]]
