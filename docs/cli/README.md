@@ -61,6 +61,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Your home:** `co hass` (Home Assistant)
 - **Personal:** `co ticktick`, `co anki`
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
+- **Circuit boards:** `co arduino`, `co esp32` ([build a program, put it on the board, read what it prints](arduino.md))
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
