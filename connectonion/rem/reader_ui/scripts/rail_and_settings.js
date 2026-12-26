@@ -143,10 +143,22 @@ function hubPage(title, groups, top = [], tail = []) {
   document.getElementById("main").replaceChildren(el("div", { class: "hub" }, [el("h1", { text: title }), ...top,
     ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
 }
+function nightNotice() {
+  const messages = {
+    failed: "The last background run did not finish.",
+    route_failed: "The last background run could not connect to the workspace.",
+    route_failed_again: "Run interrupted. Workspace still unreachable after one retry.",
+    retrying: "The background run is retrying the workspace connection.",
+    unconfirmed: "The last run ended. Task pickup was not confirmed."
+  };
+  const state = REM.status?.night_outcome;
+  return Object.hasOwn(messages, state)
+    ? el("p", { class: "reader-empty", role: "status", text: t(messages[state]) }) : null;
+}
 function memoryHub() {
   const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
-  const top = [];
+  const top = [nightNotice()].filter(Boolean);
   if (!REM.shared && !REM.records.length)
     top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
   hubPage(t("Memory"), MEMORY_SECTIONS, top);

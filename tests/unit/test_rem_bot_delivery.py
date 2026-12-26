@@ -181,11 +181,14 @@ def test_progress_is_live_private_and_independent_of_message_cursor(run):
     io = BotApprovalIO(routes["rem_root"], "bot-code")
     active = SimpleNamespace(status="running", io=io)
     routes["bot_registry"]["bot-code"] = active
-    assert io.bot_progress()["phase"] == "working"
+    initial = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
+    assert initial["progress"]["phase"] == "connecting"
+    assert not io.connecting_to_engine
     io.set_bot_phase("connecting")
+    assert io.connecting_to_engine
     first = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
     assert first["progress"]["phase"] == "connecting"
-    assert set(first["progress"]) == {"phase","elapsed_seconds"}
+    assert set(first["progress"]) == {"phase", "elapsed_seconds", "turn_id"}
     assert first["progress"]["elapsed_seconds"] >= 0
     io.set_bot_phase("tool")
     page = read(routes, op="bot_session", bot=bot, message_cursor=first["message_cursor"])["result"]
@@ -211,3 +214,130 @@ def test_bot_progress_crosses_only_a_live_tool_lease(tmp_path):
     lease.cancel()
     lease.set_bot_phase("tool")
     assert bot.bot_progress()["phase"] == "connecting"
+
+
+def test_stop_only_same_live_owner_turn(run):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    from connectonion.network.host.ws_router.rem import handle_rem_answer
+
+    routes = run(lambda folder: None)
+    bot = "bots/code"
+    io = BotApprovalIO(routes["rem_root"], "bot-code")
+    active = SimpleNamespace(status="running", io=io)
+    routes["bot_registry"]["bot-code"] = active
+    turn = bot_conversation(routes, bot)["progress"]["turn_id"]
+
+    def stop(address="owner", target=bot, sync=False, key=turn):
+        replies = []
+
+        async def send(frame):
+            replies.append(frame)
+
+        conn = dict(authenticated=True, signed_commands=True, agent_address=address, session_sync_only=sync)
+        cmd = dict(request_id="stop", type="REM_BOT_STOP", bot=target, turn_id=key)
+        asyncio.run(handle_rem_answer(cmd, send, conn, routes))
+        return replies[0]
+
+    assert not stop("other")["ok"]
+    assert not stop(sync=True)["ok"]
+    assert not stop(target="bots/research")["ok"]
+    assert not stop(key="bad")["ok"]
+    assert not io.take_interrupt()
+    assert stop()["result"]["requested"]
+    assert stop()["result"]["requested"]
+    assert io.take_interrupt() and not io.take_interrupt()
+    active.io = BotApprovalIO(routes["rem_root"], "bot-code")
+    assert not stop()["ok"]
+    assert not active.io.take_interrupt()
+    active.status = "connected"
+    assert not stop(key=active.io.turn_id)["ok"]
+    assert not active.io.take_interrupt()
+
+
+@pytest.mark.parametrize("consume", [False, True])
+def test_consumed_bot_stop_is_distinct_from_failure(run, consume):
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    routes = run(lambda folder: None)
+    io = BotApprovalIO(routes["rem_root"], "bot-code")
+    io.request_interrupt()
+
+    from types import SimpleNamespace
+
+    def failing_input(*args, **kwargs):
+        if consume:
+            assert io.take_interrupt()
+        raise RuntimeError("stopped")
+
+    with pytest.raises(RuntimeError):
+        input_handler(lambda: SimpleNamespace(input=failing_input), routes["bot_storage"], "Hi", 300,
+                      {"session_id": "bot-code"}, connection=io,
+                      requester={"address": "owner", "level": "admin"}, is_admin=True)
+    view = bot_conversation(routes, "bots/code")
+    assert view["failed"] and not view["running"]
+    assert bool(view.get("interrupted")) == consume
+
+
+def test_settings_inventory_owner_only(tmp_path, monkeypatch):
+    from connectonion.rem import connections, reader_api
+    routes = dict(rem_root=tmp_path, trust_agent=Trust())
+    monkeypatch.setattr(reader_api, "read", lambda *a, **k: {"connections": None})
+    monkeypatch.setattr(connections, "account_rows", lambda *a, **k: [
+        dict(id="gmail", name="Gmail", state="Read failed", credential="oauth", command="PRIVATE", token="PRIVATE")])
+    monkeypatch.setattr(connections, "local_rows", lambda *a: [])
+    monkeypatch.setattr(connections, "other_services", lambda: [])
+    monkeypatch.setattr(connections.service, "subscriptions", lambda root: {})
+    args = dict(op="reader", version=1, resource="settings")
+    assert not read(routes, "guest", **args)["ok"]
+    result = read(routes, **args)["result"]
+    assert result["connections"] == [dict(id="gmail", name="Gmail", state="Read failed", credential="oauth")]
+
+
+def test_ordinary_bot_input_cannot_trigger_a_draft_save(run, monkeypatch):
+    from connectonion.rem import mail_decisions
+    monkeypatch.setattr(mail_decisions, '_revised_body', lambda text: pytest.fail('No draft authority'))
+    routes = run(lambda folder: None, text='{"body":"Arbitrary reply"}')
+    assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == '{"body":"Arbitrary reply"}'
+
+
+def test_bot_connection_failure_is_scoped_to_one_attempt(run):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    routes = run(lambda folder: None)
+    for phase in ("connecting", "working"):
+        io = BotApprovalIO(routes["rem_root"], "bot-code")
+        io.set_bot_phase(phase)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("PRIVATE")
+
+        with pytest.raises(RuntimeError):
+            input_handler(lambda: SimpleNamespace(input=fail), routes["bot_storage"], "Hi", 300,
+                          {"session_id": "bot-code"}, connection=io,
+                          requester={"address": "owner", "level": "admin"}, is_admin=True)
+        view = bot_conversation(routes, "bots/code")
+        assert view.get("connection_failed", False) is (phase == "connecting")
+        assert "PRIVATE" not in str(view)
+
+@pytest.mark.parametrize("codex", [True, False])
+def test_bot_preparation_does_not_claim_connection_failure(run, codex):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    routes = run(lambda folder: None)
+    io = BotApprovalIO(routes["rem_root"], "bot-code")
+    seen = []
+
+    def fail(*args, **kwargs):
+        seen.append(io.bot_progress()["phase"])
+        raise RuntimeError("invalid input")
+
+    agent = SimpleNamespace(input=fail, ephemeral_codex=codex)
+    with pytest.raises(RuntimeError, match="invalid input"):
+        input_handler(lambda: agent, routes["bot_storage"], "Hi", 300,
+                      {"session_id": "bot-code"}, connection=io,
+                      requester={"address": "owner", "level": "admin"}, is_admin=True)
+    assert seen == ["connecting" if codex else "working"]
+    view = bot_conversation(routes, "bots/code")
+    assert view["failed"] and not view.get("connection_failed")

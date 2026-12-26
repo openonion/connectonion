@@ -3615,12 +3615,13 @@ def test_no_task_card_says_this_version_does_not_run_it():
 def test_the_empty_topic_list_says_rem_files_knowledge_on_its_night_run(language):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S)[0]
-                          for name in ['topicList', 'knowledgeHead', 'graphT'])
+                          for name in ['topicList', 'knowledgeHead', 'graphT', 'nightNotice'])
     zh = re.search(r'const GRAPH_UI_ZH = \{.*?\n\};', page, re.S)[0]
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     result = _run_reader_js(zh + '\n' + functions + '\nUI.zh = ' + ui + ';\nuiLanguage = ' + json.dumps(language) + ';\n' + r'''
       const el = (tag, attrs, children) => ({tag, ...attrs, children: (children || []).filter(c => c != null)});
       const label = () => t('Knowledge');
+      const REM = {status: {}};
       const topicRecords = () => [], remCommand = args => 'co rem ' + args, copyToClipboard = () => {};
       let view = null;
       const main = {set textContent(_) {}, appendChild: node => { view = node; }};
@@ -5461,3 +5462,36 @@ def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
     """)
     assert result == [False, [{"type": "oo-rem-bot", "bot": "bots/code"},
                               {"type": "oo-rem-bot-say", "bot": "bots/code", "text": "明天下午有空吗"}]]
+
+
+@pytest.mark.parametrize('public', [True, False])
+def test_night_outcome_keeps_details_local(tmp_path, public):
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+    prepare(tmp_path)
+    file = state_path(tmp_path, "last-turn.json")
+    write_json(file, dict(started_at="2026-12-22T01:00:00Z", result="failed", exit_code=1,
+                          reason="PRIVATE_EXAMPLE", route_retry=True))
+    assert 'PRIVATE_EXAMPLE' in snapshot(tmp_path, local=True)['status']['schedule_failure']['evidence']
+    for live in (False, True):
+        page = render(tmp_path, public_only=public, live=live)
+        assert 'PRIVATE_EXAMPLE' not in page
+    status = snapshot(tmp_path, public_only=public)['status']
+    assert ('schedule_failure' in status) == (not public)
+    assert status.get('night_outcome') == (None if public else 'failed')
+
+
+@pytest.mark.parametrize('receipt,expected', [
+    (dict(result='running', route_retry=True), 'retrying'),
+    (dict(result='failed', failure_code='workspace_routing', route_retry=True, exit_code=1), 'route_failed_again'),
+    (dict(result='failed', failure_code='workspace_routing', exit_code=1), 'route_failed'),
+    (dict(result='completed', reason='No co rem next was recorded in this turn'), 'unconfirmed'),
+    (dict(result='completed', accepted=1), None),
+    (dict(result='timed-out', accepted=1), None),
+])
+def test_night_outcome_from_receipt(tmp_path, receipt, expected):
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+    prepare(tmp_path)
+    write_json(state_path(tmp_path, "last-turn.json"), dict(receipt, started_at="2026-12-22T01:00:00Z"))
+    assert snapshot(tmp_path)['status'].get('night_outcome') == expected

@@ -101,10 +101,21 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # unexpected exception to one fixed -32603 response.
         result_holder[0] = exc
     finally:
+        revision = getattr(io, "draft_revision", None)
+        if revision and not (isinstance(result_holder[0], dict) and result_holder[0].get("status") == "done"):
+            try:
+                revision.failed(connection_failed=io.connecting_to_engine is True)
+            except Exception:
+                logger.exception("Failed to record draft status")
         # A failed run is finished too. Leaving it marked "running" routes the
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
+        if isinstance(io, BotApprovalIO) and io.internal_reply is not None:
+            io.finish_consultation(result_holder[0])
         io.mark_agent_done()
+        if session_id and session_id.startswith("bot-") and route_handlers.get("rem_root"):
+            from ....rem.work_supervisor import after_turn
+            after_turn(route_handlers, session_id)
 
 
 async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holder=None, conn=None, storage=None, start=None):
@@ -320,19 +331,62 @@ class BotApprovalIO(WebSocketIO):
     def __init__(self, root, session_id):
         super().__init__()
         self.root, self.session_id = root, session_id
+        self.accepted_message = None
+        self.internal_reply = self.mail = self.consulting = None
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
-        self._phase = "working"
+        self.turn_id = uuid.uuid4().hex
+        # Registration precedes agent creation. Only the provider can attribute
+        # a failure to connecting, even though the UI already shows setup.
+        self._phase = None
+
+    def take_interrupt(self, on_interrupt=None) -> bool:
+        if not super().take_interrupt(on_interrupt):
+            return False
+        self.bot_interrupt_consumed = True
+        return True
+
+    def start_bot_input(self, *, codex: bool) -> None:
+        # Codex publishes working after discovery. Never replace a provider phase.
+        if self._phase is None and not codex:
+            self._phase = "working"
+
+    def finish_consultation(self, result):
+        reply = self.internal_reply
+
+        def deliver():
+            if not reply.done():
+                reply.set_result(result)
+
+        try:
+            reply.get_loop().call_soon_threadsafe(deliver)
+        except RuntimeError:
+            # A late answer can outlive the Host loop. Still finish the session.
+            if not reply.get_loop().is_closed():
+                raise
+
+    def push_runtime_input(self, msg):
+        if self.internal_reply is not None:
+            return False
+        return super().push_runtime_input(msg)
 
     def set_bot_phase(self, phase: str) -> None:
-        if phase in ("connecting", "working", "tool"):
+        if phase in ("connecting", "reconnecting", "working", "tool"):
             self._phase = phase
+
+    @property
+    def connecting_to_engine(self) -> bool:
+        return self._phase in ("connecting", "reconnecting") and not self._interrupt_requested and not self.approval
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.
-        return {"phase": "approval" if self.approval else self._phase,
-                "elapsed_seconds": int(time.monotonic() - self._started)}
+        phase = "approval" if self.approval else (self._phase or "connecting")
+        progress = {"turn_id": self.turn_id, "phase": "stopping" if self._interrupt_requested else phase,
+                    "elapsed_seconds": int(time.monotonic() - self._started)}
+        if not self._interrupt_requested and not self.approval and (consulting := self.consulting):
+            progress.update(phase=consulting[0], target=consulting[1])
+        return progress
 
     def send(self, event):
         if event.get("type") == "approval_needed":
@@ -363,11 +417,45 @@ class BotApprovalIO(WebSocketIO):
 
 
 def launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address, *,
-                        images=None, files=None, origin=None):
+                        images=None, files=None, origin=None, internal_reply=None, consultation=None,
+                        client_message_id=None):
     session_id = session["session_id"]
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
+    from ....rem.mail_decisions import RevisionTurn
+    if isinstance(prompt, RevisionTurn):
+        if not isinstance(io, BotApprovalIO):
+            raise ValueError("Draft revisions require a Bot session")
+        io.draft_revision = prompt
+        prompt = prompt.message
+    if isinstance(io, BotApprovalIO):
+        def may_reconnect():
+            from ..session.storage import session_owner
+            trust = route_handlers.get("trust_agent")
+            active = registry.get(session_id)
+            if (not active or active.io is not io or active.status != "running"
+                    or io._interrupt_requested or not trust or not trust.is_admin(agent_address)
+                    or session_owner(storage.get(session_id)) != agent_address):
+                return False
+            draft = getattr(io, "draft_revision", None)
+            return draft is None or draft.renew()
+        io.may_reconnect = may_reconnect
+        io.internal_reply = internal_reply
+        io.consultation = consultation
+        io.client_message_id = client_message_id
+        if client_message_id and internal_reply is None:
+            from ....rem.work import display
+            io.accepted_message = {"role": "user", "text": display(prompt),
+                                   "client_message_id": client_message_id}
+        if not getattr(io, "draft_revision", None) and internal_reply is None and route_handlers.get("trust_agent"):
+            from .bot_mail import BotMail
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                pass  # Standalone synchronous callers have no Host dispatcher.
+            else:
+                io.mail = BotMail(loop, route_handlers, storage, registry, session_id, agent_address)
     result_holder = [None]
     phones = route_handlers.get("phones")
     if phones is not None:
@@ -396,25 +484,48 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     return io, result_holder
 
 
-def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, local=False):
+def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, local=False, client_message_id=None):
     """Submit to a seeded Bot on the Host event loop."""
     from ....rem.files import RemError
     from ..session.storage import session_owner
+    # A worker can finish during the disk read. Keep its accepted request
+    # until we have checked the durable history as well.
+    running = registry.get(session_id)
+    active = running if running and running.status == "running" else None
     record = storage.get(session_id)
     owner = session_owner(record)
     trust = routes.get("trust_agent")
     if not (session_id.startswith("bot-") and owner and trust and trust.is_admin(owner)
             and (local or requester and trust.is_admin(requester))):
         raise RemError("Bot turns require the Host admin who owns the session.")
-    running = registry.get(session_id)
+    tag = {"client_message_id": client_message_id} if client_message_id else {}
+    if active and active.owner != owner:
+        raise RemError("Bot session owner changed.")
+    if client_message_id:
+        # The Host loop checks and registers a turn without yielding. A second
+        # device can be replaying the same refusal, even after the reply landed.
+        accepted = getattr(active.io, "accepted_message", None) if active else None
+        if accepted and accepted.get("client_message_id") == client_message_id:
+            return accepted["text"] == prompt
+        for row in reversed(record.session.get("messages", [])):
+            if row.get("role") == "user" and row.get("rem_client_message_id") == client_message_id:
+                return row.get("content") == prompt
     if running and running.status == "running":
+        from ....rem.mail_decisions import RevisionTurn
+        if isinstance(prompt, RevisionTurn) or isinstance(getattr(running.io, "draft_revision", None), RevisionTurn):
+            return False
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
-        if isinstance(running.io, BotApprovalIO) and running.io.approval:
+
+        # Only the initial owner prompt can select a specialist. Steering an
+        # unrelated turn would both bypass routing and lose the retry identity.
+        if client_message_id and prompt.startswith("@bots/"):
+            return False
+        if isinstance(running.io, BotApprovalIO) and (running.io.approval or running.io.internal_reply is not None):
             return False
         return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),
-                                              "prompt": prompt}) is not False
-    launch_session_turn(routes, storage, registry, record.session, prompt, owner)
+                                              "prompt": prompt, **tag}) is not False
+    launch_session_turn(routes, storage, registry, record.session, prompt, owner, **tag)
     return True
 
 

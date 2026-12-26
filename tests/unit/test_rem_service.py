@@ -52,7 +52,9 @@ def test_status_today_surfaces_receipt_failures(rem, results, last_message, bloc
             assert output.startswith('Last scheduled turn did not finish:')
             assert 'run co rem start' in output
         assert line['evidence'] in output
-        assert snapshot(root)['status']['schedule_failure'] == line
+        assert snapshot(root, local=True)['status']['schedule_failure'] == line
+        shared = snapshot(root)['status']['schedule_failure']
+        assert shared['code'] == line['code'] and 'evidence' not in shared
 
 
 @pytest.mark.parametrize('message,blocked', [

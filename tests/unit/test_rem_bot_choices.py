@@ -379,3 +379,214 @@ def test_bot_attachment_batch_reaches_one_turn_with_exact_contents(choice):
     assert not turns and not list(root.rglob("chat-files"))
     assert submit("notes.txt")["result"]["sent"]
     assert turns == [("bot-code", "Compare both", [("Plan.txt", b"one"), ("notes.txt", b"two")])]
+
+
+def test_signed_say_keeps_message_id_outside_prompt(choice):
+    root, _ = choice
+    calls = []
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'),
+                  ensure_bot_owner=lambda sid: sid == 'bot-code',
+                  bot_turn=lambda sid, text, **kw: calls.append((sid, text, kw)))
+
+    def send(value):
+        replies = []
+
+        async def capture(msg):
+            replies.append(msg)
+
+        cmd = dict(type='REM_BOT_SAY', request_id='m1', bot='bots/code', text='Hello', client_message_id=value)
+        conn = dict(authenticated=True, signed_commands=True, agent_address='owner')
+        asyncio.run(rem.handle_rem_answer(cmd, capture, conn, routes))
+        return replies[0]
+
+    for bad in ('bad', 'f'*33, {}, 'x'*32, None):
+        assert not send(bad)['ok']
+    assert send('b'*32)['result']['sent']
+    assert calls == [('bot-code', 'Hello', dict(local=True, client_message_id='b'*32))]
+
+
+def test_signed_clarification_keeps_question_open_and_retry_identity(choice):
+    from connectonion.rem import work
+    root, card = choice
+    calls = []
+
+    def turn(sid, prompt, *, local, client_message_id):
+        calls.append((sid, prompt, local, client_message_id))
+        return True
+
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == "owner"),
+                  ensure_bot_owner=lambda session: session == "bot-code", bot_turn=turn)
+    packet = dict(task=card["task"], revision=card["revision"], message="Can we do Friday?",
+                  client_message_id="a" * 32, files=json.dumps([{"name": "brief.txt", "data": "YWJj"}]))
+
+    def send(who="owner", **changes):
+        replies = []
+
+        async def capture(msg):
+            replies.append(msg)
+
+        conn = dict(authenticated=True, signed_commands=True, agent_address=who)
+        frame = dict(type="REM_TASK_ANSWER", request_id="r1", choice={**packet, **changes})
+        asyncio.run(rem.handle_rem_answer(frame, capture, conn, routes))
+        return replies[0]
+
+    assert not send("other")["ok"]
+    for change in (dict(revision="old"), dict(option="Mon"), dict(client_message_id="bad"),
+                   dict(message=" "), dict(bot="bots/another"), dict(files="[]")):
+        assert not send(**change)["ok"]
+    assert not calls
+    routes["bot_registry"] = {"bot-code": SimpleNamespace(status="running", owner=True)}
+    busy = dict(task=card["task"], revision=card["revision"], sent=False, blocked="busy",
+                client_message_id="a"*32)
+    assert send()["result"] == busy
+    assert not send("other")["ok"]
+    assert not send(message="changed")["ok"]
+    routes["bot_registry"]["bot-code"].owner = "different"
+    assert not send(client_message_id="d"*32)["ok"]
+    routes["bot_registry"]["bot-code"].owner = True
+    assert send()["result"] == busy
+    assert not calls
+    routes["bot_registry"].clear()
+    result = send()["result"]
+    assert result == dict(task=card["task"], revision=card["revision"], sent=True, client_message_id="a"*32)
+    assert send()["result"] == result
+    assert not send(message="changed")["ok"]
+    (sid, prompt, local, mid), = calls
+    assert sid == "bot-code" and local and mid == "a"*32
+    assert card["task"] in prompt and "When?" in prompt and "Can we do Friday?" in prompt
+    assert not work.decision_reference(prompt)
+    assert work.display(prompt) == "Can we do Friday?\n📎 brief.txt"
+    assert task_questions.pending(root) == [card]
+    assert task_questions.bot_choices(root)[0]["can_clarify"]
+    task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+    assert send()["result"] == result
+    routes["ensure_bot_owner"] = lambda sid: "another"
+    assert not send()["ok"]
+    assert not send(client_message_id="b"*32)["ok"]
+    assert len(calls) == 1
+
+
+def test_clarification_rechecks_at_bot_admission(choice):
+    from connectonion.rem.files import RemError
+
+    root, card = choice
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="1"*32)
+
+    def delayed(sid, prompt, *, verify, message_id):
+        assert verify(None, None)
+        task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+        assert not verify(None, None)
+        return False
+
+    with pytest.raises(RemError, match="did not accept"):
+        task_questions.answer_choice(root, packet, bot_turn=delayed, ensure_owner=lambda sid: "owner")
+
+
+@pytest.mark.parametrize("sqlite",[False, True])
+def test_question_message_refs_survive_reopen_and_stay_bound(choice, sqlite):
+    from connectonion.rem import task_db
+    root, card = choice
+    if sqlite:
+        task_db.migrate(root, write=True)
+    other = task_records.create(root, "Unrelated")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="d"*32)
+    route = dict(bot_turn=lambda *a, **kw: kw["verify"](None,None), ensure_owner=lambda s:"owner")
+    for _ in range(2):
+        assert task_questions.answer_choice(root, packet, **route)["sent"]
+    rows = {row["task"]:row for row in task_questions.bot_choices(root)}
+    assert rows[card["task"]]["message_refs"] == [{"id":"d"*32, "files":False}]
+    assert "message_refs" not in rows[other]
+    assert "timezone" not in json.dumps(rows)
+    assert "timezone" not in str(task_records.read(root,card["task"])["history"])
+    task_records.ask(root, card["task"], "bots/code", "Another?", options=["Yes","No"], from_="bot-code")
+    assert not any("message_refs" in row for row in task_questions.bot_choices(root))
+
+
+def test_late_question_index_cannot_break_undo_or_reorder_messages(choice):
+    from connectonion.rem import task_clarification
+    root, card = choice
+    route = dict(bot_turn=lambda *a, **kw: kw["verify"](None,None), ensure_owner=lambda s:"owner")
+    packet = dict(task=card["task"],revision=card["revision"],message="Context")
+    for digit in ("f","a"):
+        receipt = task_questions.answer_choice(root, dict(**packet,client_message_id=digit*32), **route)
+    task_records.append(root, card["task"], "owner", "context", question_message="e"*32,
+                        revision=card["revision"], session="bot-code")
+    assert [r["id"] for r in task_questions.bot_choices(root)[0]["message_refs"]] == ["f"*32,"a"*32]
+    task_questions.mark(root, card["task"], card["revision"], "ignored")
+    before = task_records.read(root, card["task"])["history"]
+    task_clarification._record(root, {**receipt,"client_message_id":"b"*32}, "bot-code", False)
+    assert task_records.read(root, card["task"])["history"] == before
+
+
+@pytest.mark.parametrize("interruption", ["uncertain", "closed", "new_owner", "available"])
+def test_busy_clarification_revalidates_after_restart(choice, interruption):
+    from connectonion.network.host.rem_http import local_bot_sender
+    from connectonion.rem.files import RemError
+
+    root, card = choice
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="c"*32)
+    calls = []
+    routes = dict(bot_registry={"bot-code": SimpleNamespace(status="running", owner="me")},
+                  ensure_bot_owner=lambda sid: "me",
+                  bot_turn=lambda *a, **kw: calls.append(kw) or True)
+
+    async def submit():
+        return await asyncio.to_thread(task_questions.answer_choice, root, packet,
+                                       bot_turn=local_bot_sender(routes), ensure_owner=routes["ensure_bot_owner"])
+
+    assert asyncio.run(submit())["blocked"] == "busy"
+    assert not calls
+    active = routes["bot_registry"].pop("bot-code")
+    if interruption == "available":
+        assert asyncio.run(submit())["sent"]
+        routes["bot_registry"]["bot-code"] = active
+        assert asyncio.run(submit())["sent"]
+        assert len(calls) == 1
+        return
+    if interruption == "uncertain":
+        routes["bot_turn"] = lambda *a, **kw: False
+        with pytest.raises(RemError):
+            asyncio.run(submit())
+        routes["bot_registry"]["bot-code"] = active
+    elif interruption == "closed":
+        task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+    else:
+        routes["ensure_bot_owner"] = lambda sid: "new"
+    with pytest.raises(RemError):
+        asyncio.run(submit())
+    assert not calls
+
+
+def test_clarification_survives_task_migration_in_mail_notebook(choice):
+    """A busy decision can straddle migration of an existing mail-only database."""
+    from connectonion.rem import mail_store, task_db
+    from connectonion.rem.task_clarification import BusyBeforeAdmission
+
+    root, card = choice
+    mail_store.save(root, "gmail", "m1", {"subject": "Appendix"}, "Original", thread="a")
+    assert not task_db.active(root)
+    packet = dict(task=card["task"], revision=card["revision"], message="Keep the appendix",
+                  client_message_id="b" * 32)
+    attempts = []
+
+    def turn(sid, prompt, *, verify, message_id):
+        assert sid == "bot-code" and verify(None, None)
+        attempts.append(message_id)
+        if len(attempts) == 1:
+            raise BusyBeforeAdmission("busy")
+        return True
+
+    route = dict(bot_turn=turn, ensure_owner=lambda sid: "owner")
+    assert task_questions.answer_choice(root, packet, **route)["blocked"] == "busy"
+    task_db.migrate(root, write=True)
+    for _ in range(2):
+        assert task_questions.answer_choice(root, packet, **route)["sent"]
+    assert attempts == ["b" * 32] * 2
+    current, = task_questions.bot_choices(root)
+    assert current["revision"] == card["revision"]
+    assert current["message_refs"] == [{"id": "b" * 32, "files": False}]
+    assert mail_store.find(root, "gmail", "m1")["body"] == "Original"

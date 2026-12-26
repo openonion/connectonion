@@ -52,6 +52,13 @@ A rebuild brings back the mail that was there before 1.9.9, from the old files.
 Then run `co rem task verify` on the notebook. A folder containing only legacy
 files cannot be distinguished from an unmigrated notebook.
 
+Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
+If a transfer leaves out `notebook.db`, REM recognizes the marker or older
+generated Task copies and stops before reading or importing stale history.
+Restore the original database or a checked snapshot as `notebook.db` and
+run `co rem task verify` on the restored notebook. A folder containing
+only legacy files cannot be distinguished from an unmigrated notebook.
+
 ### Read-only Markdown for people and agents
 
 The SQLite preview reserves `markdown/tasks/<id>.md` inside the notebook
