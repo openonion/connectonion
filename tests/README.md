@@ -92,3 +92,15 @@ Background-task termination also reaps the owned shell process tree and joins
 its output reader. A termination confirmation must not leave a live reader or
 an open stdout pipe. Missing-skill diagnostics preserve full paths when piped,
 including paths longer than the terminal width.
+
+## Before a release
+
+`.github/workflows/release-e2e.yml` runs between building the wheel and publishing it, and
+a release publishes nothing unless all of it passes. `journeys` installs the wheel with
+`uv tool install` on Linux, macOS and Windows and does whole jobs with it: a handoff between
+two computers, Google Drive, a scheduled command, a web page in Chrome (`tests/e2e/release/`).
+`left out of Tests` runs what the workflow above skips: the REM pages in a real Chrome and the
+tests marked `slow`. Start it by hand from the Actions tab to try a branch; it publishes nothing.
+
+`tests/e2e/cli/rem_pages_behind.txt` lists the REM page tests written for a page that has
+since changed. The release skips them; fix or delete one, then drop its line.

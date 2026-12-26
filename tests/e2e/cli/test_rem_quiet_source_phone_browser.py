@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture   # not per module: only a test has a REM cache folder of its own
 def page_file(tmp_path_factory):
     from connectonion.rem import reader as rem_reader
     from rem_reader_notebook import build

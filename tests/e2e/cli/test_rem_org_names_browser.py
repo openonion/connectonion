@@ -56,8 +56,8 @@ def reader(tmp_path, monkeypatch):
         (root / path).write_text(text, encoding="utf-8")
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         return data
 

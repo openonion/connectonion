@@ -47,7 +47,7 @@ def _notebook(root, now):
     return root
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture   # not per module: only a test has a REM cache folder of its own
 def built(tmp_path_factory):
     from unittest import mock
     from connectonion.rem import reader as rem_reader

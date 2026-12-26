@@ -7,6 +7,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text()
 TESTS = (ROOT / ".github/workflows/tests.yml").read_text()
+END_TO_END = (ROOT / ".github/workflows/release-e2e.yml").read_text()
 WHEEL_ACCEPTANCE = (ROOT / "tests/e2e/test_the_wheel_works_when_installed.py").read_text()
 
 
@@ -16,7 +17,28 @@ def test_release_reuses_full_tests_and_waits_for_them_before_publication():
     build_job = RELEASE.split("  build:", 1)[1].split("  publish:", 1)[0]
     publish_job = RELEASE.split("  publish:", 1)[1].split("  finalize:", 1)[0]
     assert "needs: tests" not in build_job
-    assert "needs: [gate, tests, build]" in publish_job
+    assert "needs: [gate, tests, build, end-to-end]" in publish_job
+
+
+def test_nothing_is_published_before_the_built_wheel_passed_end_to_end_on_every_system():
+    jobs = yaml.safe_load(RELEASE)["jobs"]
+    assert jobs["end-to-end"]["uses"] == "./.github/workflows/release-e2e.yml"
+    assert jobs["end-to-end"]["with"]["wheel"] == "connectonion-${{ needs.build.outputs.version }}"
+    assert "needs.end-to-end.result == 'success'" in jobs["publish"]["if"]
+    journeys = yaml.safe_load(END_TO_END)["jobs"]["journeys"]
+    assert journeys["strategy"]["matrix"]["os"] == ["ubuntu-latest", "macos-latest", "windows-latest"]
+    assert "tests/e2e/release tests/e2e/test_the_wheel_works_when_installed.py" in str(journeys["steps"])
+
+
+def test_the_end_to_end_run_holds_no_secret():
+    assert "secrets" not in END_TO_END and "id-token" not in END_TO_END
+    assert yaml.safe_load(END_TO_END)["permissions"] == {"contents": "read"}
+
+
+def test_the_list_of_rem_pages_a_release_skips_names_only_tests_that_exist():
+    behind = (ROOT / "tests/e2e/cli/rem_pages_behind.txt").read_text().split()
+    assert behind == sorted(set(behind))
+    assert [name for name in behind if not (ROOT / name).is_file()] == []
 
 
 def test_ci_audits_the_exact_dependency_lock():
@@ -119,16 +141,6 @@ def test_preview_releases_are_not_advertised_as_latest():
     assert "--prerelease --latest=false" in RELEASE
 
 
-def test_artifact_job_installs_what_its_wheel_acceptance_test_needs():
-    build_job = RELEASE.split("  build:", 1)[1].split("  publish:", 1)[0]
-    install = 'python -m pip install --upgrade pip build twine ".[dev]"'
-    acceptance = "pytest tests/e2e/test_the_wheel_works_when_installed.py"
-
-    assert install in build_job
-    assert "requirements.txt" not in build_job
-    assert build_job.index(install) < build_job.index(acceptance)
-
-
 def test_wheel_acceptance_reinstalls_over_the_build_environment_copy():
     assert '"--force-reinstall"' in WHEEL_ACCEPTANCE
 
@@ -139,7 +151,7 @@ def test_announcements_cannot_fail_a_package_release():
 
 
 def test_external_actions_are_pinned_to_immutable_commits():
-    workflows = RELEASE + TESTS
+    workflows = RELEASE + TESTS + END_TO_END
     external_uses = [
         line.strip()
         for line in workflows.splitlines()
@@ -256,7 +268,7 @@ def test_release_gate_reads_actions_and_feeds_publish():
     jobs = _release()["jobs"]
     assert jobs["gate"]["permissions"]["actions"] == "read"
     assert "release_test_gate.py" in RELEASE
-    assert set(jobs["publish"]["needs"]) == {"gate", "tests", "build"}
+    assert set(jobs["publish"]["needs"]) == {"gate", "tests", "build", "end-to-end"}
     condition = jobs["publish"]["if"]
     assert "needs.gate.result == 'success'" in condition
     assert "needs.build.result == 'success'" in condition
