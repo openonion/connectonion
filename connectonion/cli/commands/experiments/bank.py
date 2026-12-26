@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import median
 from typing import List, Optional
+from urllib.parse import parse_qsl
 
 import typer
 
@@ -285,7 +286,8 @@ def up_transactions(
     if next_page:
         if not next_page.startswith(UP + "/"):
             raise ExperimentError(f"--next is not an address of Up's API. Next: copy links.next, which starts with {UP}/")
-        emit(request(next_page, token=key("UP_TOKEN")))
+        page, _, query = next_page.partition("?")  # httpx drops a query in the address when it is given params
+        emit(request(page, token=key("UP_TOKEN"), params=dict(parse_qsl(query))))
         return
     path = f"accounts/{segment(account)}/transactions" if account else "transactions"
     params = {"page[size]": limit, "filter[since]": _moment(since, "--since"), "filter[until]": _moment(until, "--until")}

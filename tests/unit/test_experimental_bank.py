@@ -86,6 +86,7 @@ def test_ofx_xml_takes_the_currency_of_the_payment_and_reports_what_it_cannot_re
 
 @pytest.mark.parametrize("content, says", [
     (SGML.format(payment("20261203", "-5.00", 1))[:300], "stops in the middle"),
+    (SGML.format(payment("20261203", "-5.00", 1)[:-10] + payment("20261204", "-7.00", 2)), "stops in the middle"),
     ("<OFX><INVSTMTRS></INVSTMTRS></OFX>", "no bank or credit card statement"),
     (b"PK\x03\x04rest", "spreadsheet"),
     ("a,b,c\nx,y,z\n", "1=a  2=b  3=c"),
@@ -227,7 +228,9 @@ def test_up_reads_one_account_from_a_day_with_the_token_in_the_header_only(up):
 
 
 def test_up_follows_only_its_own_next_page_so_the_token_goes_nowhere_else(up):
-    page = "https://api.up.com.au/api/v1/transactions?page[after]=abc"
-    assert co("up", "transactions", "--next", page)["data"] == []
+    page = "https://api.up.com.au/api/v1/transactions"
+    assert co("up", "transactions", "--next", page + "?page[size]=2&filter[since]=2026-12-01T00:00:00%2B11:00&page[after]=abc")["data"] == []
+    # httpx drops the query of an address when params is given, so the cursor has to travel in params
+    assert up[0][2]["params"] == {"page[size]": "2", "filter[since]": "2026-12-01T00:00:00+11:00", "page[after]": "abc"}
     assert "links.next" in failure("up", "transactions", "--next", "https://api.up.com.au.example.com/api/v1/x")
     assert [url for _, url, _ in up] == [page]

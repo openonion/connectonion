@@ -116,9 +116,10 @@ def _month(name: str) -> int:
 def _ofx(text: str) -> tuple:
     """OFX 1 leaves most tags open and OFX 2 is XML; in both, statements and transactions are closed."""
     text = re.sub(r"<!\[CDATA\[(.*?)\]\]>", lambda found: html.escape(found[1]), text, flags=re.S)
+    for tag in ("(?:CC)?STMTRS", "STMTTRN"):  # an open payment would swallow the next one
+        if len(re.findall(f"<{tag}>", text, re.I)) != len(re.findall(f"</{tag}>", text, re.I)):
+            raise ExperimentError("This OFX file stops in the middle of a statement or payment. Next: download it again")
     statements = re.findall(r"<(?:CC)?STMTRS>(.*?)</(?:CC)?STMTRS>", text, re.S | re.I)
-    if len(statements) != len(re.findall(r"<(?:CC)?STMTRS>", text, re.I)):
-        raise ExperimentError("This OFX file stops in the middle of a statement. Next: download it again")
     if not statements:
         raise ExperimentError("This OFX file holds no bank or credit card statement; investment accounts are not read. "
                               "Next: download the statement of a bank or card account")
