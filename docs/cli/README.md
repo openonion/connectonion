@@ -54,6 +54,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
+- **Giving:** [`co charity`](charity.md) (is this charity on Australia's national register, and who helps near a place)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
