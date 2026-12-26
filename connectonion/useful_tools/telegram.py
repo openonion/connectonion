@@ -1,16 +1,16 @@
 """
 Purpose: Send a Telegram message from your own bot — the cheapest channel that can interrupt a human
 LLM-Note:
-  Dependencies: imports from [os, requests] | imported by [useful_tools/__init__.py, cli/commands/telegram_commands.py] | tested by [tests/unit/test_telegram.py]
+  Dependencies: imports from [requests, environment.py (setting)] | imported by [useful_tools/__init__.py, cli/commands/telegram_commands.py] | tested by [tests/unit/test_telegram.py]
   Data flow: send_telegram(chat, message) → reads TELEGRAM_BOT_TOKEN → POST api.telegram.org/bot<token>/sendMessage → returns {success, message_id, chat, error}
   State/Effects: one HTTP POST per message | no local state | no credential of ours is involved — the bot belongs to the user
   Integration: exposed as an agent tool and as `co telegram send` | the token comes from the user's own @BotFather bot, like Gmail's OAuth token rather than like a carrier account
   Errors: returns {success: False, error, chat} for setup, transport, protocol, and Telegram refusals without exposing the token-bearing URL
 """
 
-import os
-
 import requests
+
+from ..environment import setting
 
 API = "https://api.telegram.org"
 
@@ -59,7 +59,7 @@ def send_telegram(chat: str, message: str) -> dict[str, object]:
     Returns:
         dict: {success, message_id, chat, error}
     """
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    token = setting("TELEGRAM_BOT_TOKEN")
     if not token:
         return _failure(chat, NO_TOKEN)
 
