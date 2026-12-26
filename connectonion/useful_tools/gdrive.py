@@ -521,7 +521,8 @@ class GDrive:
                 part.append(chunk)
                 meter.update(part.size)
 
-    def upload(self, path: str, name: str = None, progress=None) -> dict:
+    def upload(self, path: str, name: str = None, progress=None, folder: str = None,
+               keep_both: bool = False) -> dict:
         """Upload a local file to Drive.
 
         Args:
@@ -529,30 +530,43 @@ class GDrive:
             name: Name to give it in Drive (default: the file's own name)
             progress: optional callable given one status line at a time
                 (bytes, rate, ETA, retries) while a large file is sent
+            folder: id of the Drive folder to put it in (default: the top of My Drive)
+            keep_both: allow a second file of the same name in that folder
 
         The file goes up in UPLOAD_CHUNK pieces. After a dropped connection or a
         Drive server error, Drive is asked what it already holds and the upload
         carries on from there. A new call starts a new upload.
 
         Returns:
-            File dict for the created file
+            File dict for the created file, with the md5 Drive computed
+
+        Raises:
+            FileExistsError: `folder` already holds a file of that name
         """
         local = Path(path).expanduser()
         if not local.is_file():
             raise ValueError(f"File not found: {path}")
 
+        name = name or local.name
+        # Drive allows two files of one name, so a rerun would leave two (#4506).
+        same_name = [] if keep_both or not folder else self._list(_named(name, folder), None)
+        if same_name:
+            raise FileExistsError(f"{name} is already in that folder: {', '.join(f['id'] for f in same_name)}")
+
         say = progress or (lambda line: None)
         with self._media_session() as session, local.open("rb") as handle:
-            start = partial(self._start_upload, session, name or local.name, local)
+            start = partial(self._start_upload, session, name, local, folder)
             return self._file_dict(self._send(session, start, handle, local.stat().st_size, say))
 
     @staticmethod
-    def _start_upload(session, name: str, local: Path):
+    def _start_upload(session, name: str, local: Path, folder: str | None):
         """Open a resumable upload; its Location header is where the bytes go."""
         kind = mimetypes.guess_type(local.name)[0] or "application/octet-stream"
         return session.post(
-            DRIVE_UPLOAD_URL, json={"name": name}, timeout=(30, STALL_SECONDS),
-            params={"uploadType": "resumable", "supportsAllDrives": "true", "fields": FILE_FIELDS},
+            DRIVE_UPLOAD_URL, json={"name": name, **({"parents": [folder]} if folder else {})},
+            timeout=(30, STALL_SECONDS),
+            params={"uploadType": "resumable", "supportsAllDrives": "true",
+                    "fields": f"{FILE_FIELDS}, {CHECK_FIELDS}"},
             headers={"X-Upload-Content-Type": kind, "X-Upload-Content-Length": str(local.stat().st_size)})
 
     @staticmethod
@@ -642,11 +656,7 @@ class GDrive:
                 for chunk in iter(lambda: handle.read(1 << 20), b""):
                     digest.update(chunk)
             md5, size = digest.hexdigest(), local.stat().st_size
-            escaped = local.name.replace("\\", "\\\\").replace("'", "\\'")
-            query = f"name = '{escaped}' and trashed = false"
-            if folder:
-                query += f" and '{_quoted_id(folder)}' in parents"
-            same_name = self._list(query, None)
+            same_name = self._list(_named(local.name, folder), None)
             same = [f for f in same_name if f.get("md5") == md5 and f["size"] == size]
             owned = [f for f in same if f.get("owned_by_me")]
             status = ("on_drive" if owned else "shared_copy" if same
@@ -682,6 +692,12 @@ def _quoted_id(file_id: str) -> str:
     if not file_id or not all(ch.isalnum() or ch in "-_" for ch in file_id):
         raise ValueError(f"{file_id!r} is not a Drive folder id")
     return file_id
+
+
+def _named(name: str, folder: str | None) -> str:
+    """The files().list() query for files of exactly this name, in `folder` when given."""
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    return f"name = '{escaped}' and {_query(folder=folder)}"
 
 
 def _query(*, kind: str | None = None, folder: str | None = None, mine: bool = False) -> str:

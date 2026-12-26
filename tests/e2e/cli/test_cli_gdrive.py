@@ -1,5 +1,6 @@
 """CLI routing tests for `co gdrive`."""
 
+import pytest
 from unittest.mock import patch
 
 from typer.testing import CliRunner
@@ -71,6 +72,15 @@ def test_gdrive_put_routes_path_and_name():
 
     assert result.exit_code == 0
     handler.assert_called_once_with("report.pdf", name="Q3.pdf", quiet=False)
+
+
+@pytest.mark.parametrize("flag", ["--in", "--folder"])
+def test_gdrive_put_routes_the_folder(flag):
+    with patch("connectonion.cli.commands.gdrive_commands.handle_gdrive_put") as handler:
+        result = runner.invoke(app, ["gdrive", "put", "film.mp4", flag, "folder-1", "--keep-both", "--json"])
+
+    assert result.exit_code == 0
+    handler.assert_called_once_with("film.mp4", name=None, quiet=False, folder="folder-1", keep_both=True, as_json=True)
 
 
 def test_gdrive_rm_routes_id():

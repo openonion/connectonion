@@ -53,7 +53,7 @@ widen scopes, so an older token has everything except Drive.
 | `list_recent(last=20)` | `str` | Same as `list_files`, formatted for reading |
 | `search(query, last=20)` | `str` | Same as `search_files`, formatted for reading |
 | `download(file_id, dest=".", progress=None)` | `str` | Save a file locally; binary files stream into `NAME.part`, resume on a rerun, and are size- and md5-checked. `progress` is called with one status line at a time |
-| `upload(path, name=None, progress=None)` | `dict` | Send a local file to Drive in 8 MB chunks; a dropped connection continues from what Drive already has. `progress` is called with one status line at a time |
+| `upload(path, name=None, progress=None)` | `dict` | Send a local file to Drive in 8 MB chunks; a dropped connection continues from what Drive already has. `progress` is called with one status line at a time. `folder` is a Drive folder id; a name already in it raises `FileExistsError` unless `keep_both` |
 | `delete(file_id)` | `str` | Move to trash (recoverable) |
 
 The `list_*` methods return data for programmatic use; `list_recent`/`search`

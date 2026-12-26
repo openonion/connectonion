@@ -346,6 +346,7 @@ co gdrive search report -n 50
 co gdrive info <full-file-id> --json # metadata, unknown sizes and export format; no download
 co gdrive get 3 --listing <listing-id> --to ~/Downloads   # download row 3
 co gdrive put report.pdf --name "Q3 report.pdf"
+co gdrive put film.mp4 --in <folder-id>   # refused if that name is already there
 co gdrive rm 3 --listing <listing-id>                     # move to trash (recoverable)
 ```
 
