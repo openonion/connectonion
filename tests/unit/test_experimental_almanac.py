@@ -56,7 +56,7 @@ def sea(monkeypatch):
 
         def nearest(self, **where):
             sea.asked.append(where)
-            used = SimpleNamespace(licence=licence, fallback=sea.fallback)
+            used = SimpleNamespace(licence=licence, fallback=sea.fallback, source_type=SimpleNamespace(value="gauge"))
             return SimpleNamespace(distance_km=sea.km, station=SimpleNamespace(
                 name="Invented Wharf", station_id="OTC-00000001", recommended_set=used))
 
@@ -148,7 +148,8 @@ def test_a_name_that_is_no_city_goes_through_google_maps(monkeypatch):
 def test_tides_name_the_gauge_the_zero_the_licence_and_what_not_to_use_them_for(sea):
     answer = almanac("tides", "Sydney", "--date", "2027-01-02")
     assert answer["tides"] == [{"time": "2027-01-02T05:03+11:00", "type": "high", "height_m": 0.52}]
-    assert answer["gauge"] == {"name": "Invented Wharf", "distance_km": 2.2, "id": "OTC-00000001"}
+    assert answer["gauge"] == {"name": "Invented Wharf", "distance_km": 2.2, "id": "OTC-00000001",
+                               "constants_from": "gauge"}
     assert answer["zero"] == "mean_level" and answer["commercial_use"] is False
     assert "Non-commercial" in answer["credit"] and "Not for navigation" in answer["note"]
     assert "caution" not in answer

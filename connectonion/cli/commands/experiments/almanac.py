@@ -174,6 +174,8 @@ def _tides(spot: dict, day: date, days: int) -> dict:
                         "Inland that means there is no tide; on a coast, only that this dataset has no gauge there."}
             found = constants.extremes(near.station, start=start, stop=stop)
             credit, used = constants.attribution([near.station]), near.station.recommended_set
+            if used:  # a few thousand points come from an ocean model and never had an instrument
+                gauge["constants_from"] = str(used.source_type.value)
     except OpenTideConstantsError as error:
         raise ExperimentError(f"The tide data gave no answer: {error}. Next: check the internet connection and the date, "
                               "then repeat the command") from None

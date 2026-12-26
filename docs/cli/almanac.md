@@ -42,7 +42,7 @@ Hills and buildings hide the sun earlier than these times. The formulas hold fro
 
 ## Tides
 
-High and low water are predicted from published constants for the nearest gauge within 50 km. The answer names the gauge and its distance: a beach inside a bay can differ from the gauge outside it.
+High and low water are predicted from published constants for the nearest gauge within 50 km. The answer names the gauge and its distance: a beach inside a bay can differ from the gauge outside it. `constants_from` says what the numbers rest on: `gauge` or `official` measurements, or an ocean `model` for a point that never had an instrument.
 
 - **Not for navigation, diving or rock fishing.** Wind and air pressure move the real water.
 - **Heights count from mean sea level** (`"zero": "mean_level"`), so a low tide is negative. A printed tide table counts from a low-water mark. At Sydney's Fort Denison that is about 0.9 m lower, so the table's numbers are about 0.9 m higher.
