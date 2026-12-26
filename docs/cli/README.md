@@ -58,6 +58,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Speakers:** `co alexa` and `co xiaodu` (小度): [ask your own agent](alexa.md) through the speaker at home
+- **Glasses:** `co glasses` ([ask about what you see](glasses.md), Mentra Live)
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)

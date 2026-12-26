@@ -79,6 +79,8 @@ PROVIDERS = {
     # computer. send() leaves the answer for the listener to read out.
     "alexa": ("connectonion.inbox.speaker", "Alexa", {}),
     "xiaodu": ("connectonion.inbox.speaker", "Xiaodu", {}),
+    # Experimental (#4348): the same for smart glasses, from an app co glasses pair writes.
+    "glasses": ("connectonion.inbox.glasses", "Glasses", {}),
     # macOS only: polls the local Messages database read-only and sends through
     # the Messages app with osascript. Experimental, tested against a fake
     # chat.db and a fake osascript, never a real Apple ID (#1919).
