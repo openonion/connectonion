@@ -25,7 +25,7 @@ def new_task(title, question, options, *, who, source, about=(), at=None, from_=
 
 def _card(task):
     ask = task["asking"]
-    if task["status"] != "open" or not ask:
+    if task["status"] in task_records.CLOSED or not ask:
         return None
     event = next(event for event in reversed(task["history"])
                 if event["verb"] == "ask" and dict(event["keys"]).get("q") == ask["q"])
@@ -419,7 +419,7 @@ def mark(root, task_id, revision, state, *, device=None, with_receipt=False, dra
 
 
 def _reopen_mark(root, task, device):
-    if task["status"] == "open":
+    if task["status"] not in task_records.CLOSED:
         raise RemError("This question is already open.")
     last = next((event for event in reversed(task["history"])
                  if event["verb"] in ("done", "ignore") and event["who"] == "owner"), None)

@@ -334,7 +334,7 @@ under it; rows are at least 56px tall.
 
 **An empty place says what it will hold.** One component, `placeEmpty(place)`, for every place: the place's
 picture, one sentence ("Principles will hold the reasons that keep coming back, each drawn from at least three
-decisions."), and the command that fills it as text you can select: `co rem abstract` for Knowledge, Decisions
+decisions."), and the command that fills it as text you can select: `co rem catchup --only abstract` for Knowledge, Decisions
 and Principles; `co rem investigate` for People, Organisations and Projects; `co rem sync` for Opportunities,
 Works and Devices; `co rem map-skills` for Skills. "No pages yet" and "Explore memory →" are gone from places.
 It is what Principles, Decisions, Opportunities, Works, Devices and the People table show when empty;

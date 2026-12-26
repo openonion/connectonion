@@ -1,0 +1,15 @@
+{
+  "saved": true,
+  "project": "projects/harbour-search.md",
+  "now": {"status": "active", "health": "at_risk", "tasks": "1 of 3 done, 1 idea", "readings": ["Main site, Search position: 34 to 31, target 10", "Docs, Search position: 18 to 9, target 10 reached"]},
+  "attention": [
+    {"task": "t-01KD0000000000000000000002", "what": "\"Get search console access\" is blocked since 2026-12-21 and due in 7 days: Fernhill's admin has to approve it.", "do": "Look for another way forward. To remind people/fern.md, ask people/mara.md first."},
+    {"task": "t-01KD0000000000000000000003", "what": "\"Write one guide for the main site\" has no date, so it can never show as late.", "do": "Send its date, or \"unknown\" if nobody set one.", "send": {"id": "t-01KD0000000000000000000003", "due": "YYYY-MM-DD"}}
+  ],
+  "created": [
+    {"id": "t-01KD0000000000000000000003", "title": "Write one guide for the main site"},
+    {"id": "t-01KD0000000000000000000004", "title": "Offer the guide in Spanish"},
+    {"page": "decisions/where-the-guides-go-main-site-or-a-separate-blog.md"},
+    {"page": "principles/name-the-readers-problem-in-the-title-not-the-product.md"}
+  ]
+}

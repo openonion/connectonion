@@ -83,6 +83,10 @@ reads when it judges one message.
 | `edges` | Relations to other nodes: `manages`, `acts_for`, `talks_to`, `runs_on`, `belongs_to`, `can_log_in`, `member_of`, `is`, `uses`. `me` is the owner. |
 | body | The relationship, what they already know, what the owner corrected. |
 
+A project has a policy file too, but it is a subject and not a counterpart. Its `flow.open` lists who may read the
+project (`topic: people/mira-osei`), written by [`co project share`](cli/project.md#let-someone-read-a-project). An entry
+counts only when its `evidence` is the last decision about sharing that project with that reader.
+
 The notebook's own `policy.md` (at its root) holds the owner's global red lines under `never:`. They ask
 first, for everyone. Its body holds rules for any question, which the Trust Agent reads
 ([`co trust ask`](cli/trust.md#test-a-decision-co-trust-ask)).
@@ -113,7 +117,7 @@ so a wrong file narrows what flows and says so, and never widens it.
 | --- | --- |
 | `id` | `f-<UTC date>-<n>`: what an `open` entry cites |
 | `at` | ISO time, UTC |
-| `flow` | `tell`, `hand`, `store`, `process`; or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer`; `rule` is one the night learned |
+| `flow` | `tell`, `hand`, `store`, `process`, `share` (someone may read a project); or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer`; `rule` is one the night learned |
 | `what` | `[{title, page?, tags?, level?, about?}]` |
 | `to`, `reached` | the nodes asked for, and everyone who can see it once it is there |
 | `via` | the channel or tool it leaves by |
