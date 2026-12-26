@@ -19,6 +19,7 @@ WebSocket-only. Uses io.send/receive pattern:
 Rejection Modes (client sends mode field):
 - "reject_soft": Skip this tool, loop continues. LLM gets hint to use ask_user.
 - "reject_hard" (default): Skip remaining batch, stop loop, wait for user input.
+- "reject_one": Skip this tool, loop continues, nothing more is asked about it. A "no" on the owner's phone.
 - "reject_explain": Like soft, but instructs LLM to explain in simple terms.
 
 Tool Classification:

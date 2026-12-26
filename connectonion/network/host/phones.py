@@ -264,7 +264,8 @@ class Phones:
                 data.get("signature")):
             raise PhoneError("signature", "The signature doesn't belong to this question.")
         if kind == "approval":
-            response = {"type": "APPROVAL_RESPONSE", "request_id": question, "approved": not refusing, "scope": "once"}
+            response = {"type": "APPROVAL_RESPONSE", "request_id": question, "approved": not refusing, "scope": "once",
+                        **({"mode": "reject_one"} if refusing else {})}
         else:
             response = {"type": "ASK_USER_RESPONSE", "request_id": question, "answer": answer}
         if isinstance(active, owner_question.Asked):

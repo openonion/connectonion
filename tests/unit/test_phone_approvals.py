@@ -125,7 +125,7 @@ class TestAnswers:
         io = ask(host, APPROVAL)
         [question] = host.questions()
         host.answer(phone.address, {"question": question["id"], "answer": "deny"})
-        assert io.receive()["approved"] is False
+        assert io.receive() == {"approved": False, "scope": "once", "mode": "reject_one"}, "it stopped the whole turn"
 
     def test_a_choice_arrives_as_the_words_chosen(self, host, phone):
         io = ask(host, CHOICE)
