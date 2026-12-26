@@ -88,7 +88,7 @@ def _codex_onboarding_is_offline(request, monkeypatch):
     from connectonion import codex_cli
     from connectonion.cli import codex_setup
     monkeypatch.setattr(codex_cli, "BUNDLED_CODEX", ())
-    if request.module.__name__.endswith("test_init_codex"):
+    if request.module.__name__.endswith(("test_init_codex", "test_llm_do_uses_the_agent_running_it")):
         return
     monkeypatch.setattr(codex_setup, "claude_ready", lambda: False)
     from connectonion.rem.quota import _codex_auth

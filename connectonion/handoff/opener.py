@@ -31,6 +31,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..calling_agent import calling_agent
 from ..environment import global_config_dir
 from .bundle import brief_markdown, language, person_name, report
 
@@ -331,10 +332,8 @@ def _start_claude(prompt: str, cwd: Path, full_access: bool = False) -> dict:
     out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(full_access), prompt],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=cwd)
     _require_ok(out, "claude -p")
-    result = json.loads(out.stdout)
-    # Claude Code 2.1.290 prints the whole event list; older versions printed only the result object.
-    if isinstance(result, list):
-        result = [event for event in result if event.get("type") == "result"][-1]
+    from ..useful_tools.claude_code import printed_result
+    result = printed_result(out.stdout)
     where = shlex.quote(str(cwd))
     return {"session": result["session_id"], "reply": result.get("result", ""), "replayed": False,
             "resume": f"cd {where} && claude --resume {result['session_id']}",
@@ -387,8 +386,9 @@ def write_claude_replay(bundle: dict, cwd: Path, closing: bool = False) -> str:
 
 
 def inside() -> str | None:
-    """The coding agent this runs inside, from the variable each sets in its shell; None for any other."""
-    return "codex" if os.environ.get("CODEX_THREAD_ID") else "claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else None
+    """The coding agent this runs inside, by handoff's name for it; None for any other."""
+    agent = calling_agent()
+    return "claude" if agent == "claude-code" else agent
 
 
 def replay_here(bundle: dict, cwd: Path, agent: str) -> str:
