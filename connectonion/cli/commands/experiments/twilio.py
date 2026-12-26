@@ -17,7 +17,8 @@ from .api import ExperimentError, emit, group, mutation
 INSTALL = "npm install -g twilio-cli"
 twilio_app = group(
     "twilio",
-    "Twilio: read the messages and calls of your own Twilio account, and send a text message.",
+    "Twilio: read the messages and calls of your own Twilio account, send a text message, and wait in a "
+    "phone queue for you.",
     f"{INSTALL} (Node 22+), then twilio login with your own account; co stores no key. For texts that arrive on your "
     "Android phone, use co sms",
     "messages --limit 20",
