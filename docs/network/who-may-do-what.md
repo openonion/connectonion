@@ -123,7 +123,7 @@ person have it:
 
 With a rule, the call runs. Without one, it's refused. Nobody is prompted, and the
 guest isn't told what the rule says. Both are in `co approvals`, with the rule.
-It needs a model: `trust_model:` or `model:` in `.co/host.yaml`.
+It needs a model: `trust_model:` in `.co/host.yaml`.
 
 An agent that serves guests from one of these accounts needs such a rule, or the
 person on the whitelist. co's own commands (`co fetch`, `co search`, `co email` and
