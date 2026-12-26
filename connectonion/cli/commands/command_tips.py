@@ -480,6 +480,10 @@ NEXT = {
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    # co arxiv: the next command carries the id of the paper just printed.
+    "co arxiv search": HANDLER,
+    "co arxiv get": HANDLER,
+    "co arxiv pdf": HANDLER,
     "co trust phone list": HANDLER,  # handler retains the selected trust directory
     "co trust phone remove": HANDLER,  # handler retains the selected trust directory
     # co vault: the first entry that can be filled, or the tab that was signed in.
