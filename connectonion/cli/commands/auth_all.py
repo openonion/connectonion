@@ -3,20 +3,20 @@
 import typer
 
 READY = {"connected", "refresh available"}
-# Mail and calendar are what the first setup reads; the others are asked about but not suggested.
-SUGGESTED = {"Google OAuth", "Microsoft OAuth"}
+# Name, command to connect it alone, and what Enter answers: setup reads mail and calendar, so those are a yes.
+SERVICES = (("Google", "co auth google", True), ("Microsoft", "co auth microsoft", True), ("Notion", "co auth notion", False))
 
 
 def _states() -> dict:
     from .status_commands import _oauth_rows
-    return {row["provider"]: row["status"] for row in _oauth_rows()}
+    return {row["provider"].removesuffix(" OAuth"): row["status"] for row in _oauth_rows()}
 
 
-def _sign_in(provider: str) -> None:
-    if provider == "Google OAuth":
+def _sign_in(name: str) -> None:
+    if name == "Google":
         from .auth_commands import handle_google_auth
         handle_google_auth()
-    elif provider == "Microsoft OAuth":
+    elif name == "Microsoft":
         from .auth_commands import handle_microsoft_auth
         handle_microsoft_auth()
     else:
@@ -24,13 +24,13 @@ def _sign_in(provider: str) -> None:
         handle_notion_auth()
 
 
-def _attempt(provider: str) -> str:
+def _attempt(name: str) -> str:
     """Run one sign-in. A refusal, a timeout or Ctrl-C ends this one only; the saved state decides the result."""
     try:
-        _sign_in(provider)
+        _sign_in(name)
     except (typer.Exit, typer.Abort, KeyboardInterrupt):
         return "not connected"
-    return "connected now" if _states()[provider] in READY else "not connected"
+    return "connected now" if _states()[name] in READY else "not connected"
 
 
 def handle_auth_all() -> None:
@@ -38,7 +38,6 @@ def handle_auth_all() -> None:
     from .auth_commands import _interactive, handle_auth
     from .command_tips import print_tip
     from .project_cmd_lib import load_api_key
-    from .status_commands import OAUTH_CONNECTIONS
 
     if not _interactive():
         print("co auth all asks which services to connect and opens a browser, so it needs a terminal.")
@@ -50,19 +49,18 @@ def handle_auth_all() -> None:
 
     before = _states()
     results = {}
-    for provider, _prefix, _action in OAUTH_CONNECTIONS:
-        name = provider.removesuffix(" OAuth")
-        if before[provider] in READY:
-            results[provider] = "already connected"
-        elif typer.confirm(f"Connect {name}?", default=provider in SUGGESTED):
-            results[provider] = _attempt(provider)
+    for name, _command, suggested in SERVICES:
+        if before[name] in READY:
+            results[name] = "already connected"
+        elif typer.confirm(f"Connect {name}?", default=suggested):
+            results[name] = _attempt(name)
         else:
-            results[provider] = "skipped"
+            results[name] = "skipped"
 
     print("\nOpenOnion: connected")
-    for provider, _prefix, action in OAUTH_CONNECTIONS:
-        retry = f"   ({action})" if results[provider] in ("skipped", "not connected") else ""
-        print(f"{provider.removesuffix(' OAuth')}: {results[provider]}{retry}")
+    for name, command, _suggested in SERVICES:
+        retry = f"   ({command})" if results[name] in ("skipped", "not connected") else ""
+        print(f"{name}: {results[name]}{retry}")
     print("Others: co auth slack, asana, feishu or lark")
     print_tip("Next: co rem init")
     if "not connected" in results.values():

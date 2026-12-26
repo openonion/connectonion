@@ -10,7 +10,7 @@ from connectonion.cli.main import app
 @pytest.fixture
 def services(monkeypatch):
     """Three fake sign-ins over one state table; each records that it ran."""
-    state = {'Google OAuth': 'missing', 'Microsoft OAuth': 'missing', 'Notion OAuth': 'missing'}
+    state = {'Google': 'missing', 'Microsoft': 'missing', 'Notion': 'missing'}
     ran = []
 
     def flow(provider):
@@ -20,9 +20,9 @@ def services(monkeypatch):
         return run
     monkeypatch.setattr(auth_all, '_states', lambda: dict(state))
     monkeypatch.setattr(auth_commands, '_interactive', lambda: True)
-    monkeypatch.setattr(auth_commands, 'handle_google_auth', flow('Google OAuth'))
-    monkeypatch.setattr(auth_commands, 'handle_microsoft_auth', flow('Microsoft OAuth'))
-    monkeypatch.setattr(notion_auth, 'handle_notion_auth', flow('Notion OAuth'))
+    monkeypatch.setattr(auth_commands, 'handle_google_auth', flow('Google'))
+    monkeypatch.setattr(auth_commands, 'handle_microsoft_auth', flow('Microsoft'))
+    monkeypatch.setattr(notion_auth, 'handle_notion_auth', flow('Notion'))
     monkeypatch.setattr('connectonion.cli.commands.project_cmd_lib.load_api_key', lambda: 'token')
     return state, ran
 
@@ -34,13 +34,13 @@ def run(answers):
 def test_enter_connects_mail_and_leaves_notion(services):
     _state, ran = services
     result = run('\n\n\n')
-    assert result.exit_code == 0 and ran == ['Google OAuth', 'Microsoft OAuth']
+    assert result.exit_code == 0 and ran == ['Google', 'Microsoft']
     assert 'Google: connected now' in result.output and 'Notion: skipped   (co auth notion)' in result.output
 
 
 def test_what_works_already_is_not_asked_about(services):
     state, ran = services
-    state.update({'Google OAuth': 'connected', 'Microsoft OAuth': 'refresh available'})
+    state.update({'Google': 'connected', 'Microsoft': 'refresh available'})
     result = run('n\n')
     assert result.exit_code == 0 and ran == []
     assert 'Connect Google?' not in result.output and 'Google: already connected' in result.output
@@ -54,7 +54,7 @@ def test_one_refusal_does_not_stop_the_next(services, monkeypatch, stop):
         raise stop
     monkeypatch.setattr(auth_commands, 'handle_google_auth', refused)
     result = run('y\ny\nn\n')
-    assert ran == ['Microsoft OAuth'] and result.exit_code == 1
+    assert ran == ['Microsoft'] and result.exit_code == 1
     assert 'Google: not connected   (co auth google)' in result.output
     assert 'Microsoft: connected now' in result.output
 
