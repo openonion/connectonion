@@ -150,7 +150,7 @@ def _choose(wanted: Optional[str]) -> str:
         return named[0]["address"]
     if not found:
         raise ExperimentError("No scanner answered on this network. It may be off or asleep, on another network, or "
-                              "only able to print. If you know its address, give it: co scan letter.pdf --scanner "
+                              "only able to print. If you know its address, give it: co scan file letter.pdf --scanner "
                               "192.168.1.20. Next: co scan list")
     names = ", ".join(one["scanner"] for one in named or found)
     raise ExperimentError(f"{'Several scanners match' if named else 'No scanner matches ' + wanted}. Give --scanner "
@@ -315,7 +315,7 @@ def scan_file(
     color: str = typer.Option("color", "--color", help="color, gray or bw"),
     dpi: int = typer.Option(300, "--dpi", min=1, help="Dots per inch; 300 suits text, 600 a photo"),
 ):
-    """Scan what lies on the glass, or the stack in the feeder, and save it as one new file. The scanner starts at once."""
+    """Scan what lies on the glass, or the stack in the feeder. Starts the scanner at once and creates one new file."""
     if color not in COLORS:
         raise ExperimentError(f"--color {color} is not one of: {', '.join(COLORS)}. Next: co scan --help")
     path, address = _new_file(file, feeder), _choose(scanner)

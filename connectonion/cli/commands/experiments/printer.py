@@ -166,7 +166,7 @@ def print_file(
     option: List[str] = typer.Option([], "--option", "-o", help="A CUPS option such as media=A4, sides=two-sided-long-edge or print-color-mode=monochrome; repeat for more. The printer ignores one that it does not know"),
     yes: bool = typer.Option(False, "--yes", help="Print it; without this, only show what would print"),
 ):
-    """Print a file. Shows the file, pages, copies and printer; with --yes it prints, then says whether the job is still waiting."""
+    """Print a file. Shows the file, pages, copies and printer; with --yes it is printed. Sends the job to the printer, then says whether it is still waiting."""
     path = file.expanduser().absolute()
     if not path.is_file():
         raise ExperimentError(f"There is no file {path}. Next: co print --help")
