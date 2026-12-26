@@ -28,6 +28,7 @@ from ...project import project_co_dir
 from ...environment import global_config_dir
 
 console = Console()
+errors = Console(stderr=True)
 
 
 def user_skills_dir() -> Path:
@@ -293,17 +294,19 @@ def handle_skills_copy(
     index = _load_index()
     if not index:
         console.print("[yellow]No index found. Run `co skills discover` first.[/yellow]")
-        return
+        raise SystemExit(1)
 
     skills_dir = project_skills_dir() if to_project else user_skills_dir()
     skills_dir.mkdir(parents=True, exist_ok=True)
 
+    # The index is a snapshot: a skill deleted since then is not there to copy.
+    present = [s for s in index["skills"] if Path(s["path"]).is_file()]
     by_name: dict = {}
-    for s in index["skills"]:
+    for s in present:
         by_name.setdefault(s["name"], []).append(s)
 
     if all_:
-        candidates = [s for s in index["skills"] if not source or s["source"] == source]
+        candidates = [s for s in present if not source or s["source"] == source]
         # Dedupe by name using source priority order (co-project > co-user > claude > ...)
         priority = source_priority()
         chosen: dict = {}
@@ -327,18 +330,23 @@ def handle_skills_copy(
         console.print("[yellow]No skill names given. Use `co skills copy <name>` or `--all`.[/yellow]")
         return
 
+    failed = False
     for name in names:
         matches = by_name.get(name, [])
         if source:
             matches = [m for m in matches if m["source"] == source]
         if not matches:
-            console.print(f"[red]Not found: {escape(name)}[/red]")
+            failed = True
+            console.print(f"[red]Not found: {escape(name)}[/red]. Refresh the list with [bold]co skills discover[/bold]")
             continue
         if len(matches) > 1 and not source:
+            failed = True
             sources = ", ".join(m["source"] for m in matches)
             console.print(f"[yellow]{escape(name)} exists in: {sources}. Use --source to pick one.[/yellow]")
             continue
         _copy_entry(matches[0], force, skills_dir)
+    if failed:
+        raise SystemExit(1)
 
 
 def handle_skills_manifest(
@@ -369,7 +377,7 @@ def handle_skills_manifest(
         name = fm.get("name") or child.name
         desc = fm.get("description") or ""
         if not desc:
-            console.print(f"[yellow]Warning: {escape(str(name))} has no description[/yellow]")
+            errors.print(f"[yellow]Warning: {escape(str(name))} has no description[/yellow]")
         manifest.append({"name": name, "description": desc, "publish": False})
 
     if stdout:

@@ -117,6 +117,17 @@ def test_manifest_preserves_manual_listings_and_extra_metadata(isolated_skills_h
             "category": "my-work"} in saved
 
 
+def test_manifest_stdout_is_json_even_when_a_description_is_missing(isolated_skills_home, capsys):
+    """`co skills manifest --stdout | jq` got the warning before the JSON."""
+    _write_skill(skills.user_skills_dir(), "alpha", "alpha", "")
+
+    skills.handle_skills_manifest(stdout=True)
+
+    output = capsys.readouterr()
+    assert json.loads(output.out) == [{"name": "alpha", "description": "", "publish": False}]
+    assert "alpha has no description" in output.err
+
+
 @pytest.mark.parametrize("text", ["clips [final]", "a [/x] b"])
 def test_brackets_in_a_skill_stay(monkeypatch, capsys, text):
     """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
