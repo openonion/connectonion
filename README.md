@@ -66,6 +66,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <p><b>Social</b><br>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/linkedin.svg" width="80" height="80" alt="LinkedIn" title="LinkedIn · co linkedin"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/reddit.svg" width="80" height="80" alt="Reddit" title="Reddit · co reddit"></a>
+<a href="docs/cli/zhihu.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/zhihu.svg" width="80" height="80" alt="Zhihu 知乎" title="Zhihu 知乎 · co zhihu"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bluesky.svg" width="80" height="80" alt="Bluesky" title="Bluesky · co bluesky"></a>
 <a href="docs/cli/experimental-integrations.md#bluesky-mastodon-reddit-linkedin"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mastodon.svg" width="80" height="80" alt="Mastodon" title="Mastodon · co mastodon"></a></p>
 

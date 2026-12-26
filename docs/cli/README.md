@@ -64,7 +64,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`, `co zhihu` (search [Zhihu 知乎](zhihu.md) and find questions to answer, read-only)
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
