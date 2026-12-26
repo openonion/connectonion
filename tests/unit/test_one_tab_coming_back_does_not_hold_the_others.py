@@ -29,6 +29,7 @@ from connectonion.cli.browser_agent import daemon as daemon_module
 from connectonion.cli.browser_agent import transport
 from connectonion.cli.browser_agent.daemon import BrowserDaemon
 from connectonion.useful_tools.browser_tools import _async_browser as async_mod
+from connectonion.useful_tools.browser_tools import engine as engine_mod
 from connectonion.useful_tools.browser_tools._async_browser import AsyncBrowserCore
 
 
@@ -347,6 +348,8 @@ async def test_after_the_daemon_restarts_a_tab_comes_back_with_a_note(monkeypatc
             envelope(f"tab open {name} --who agent-{name} --for capture", caller=f"agent-{name}")
         )
         assert ok is True, payload
+    # The default engine fell back to system Chrome, and that Chrome died.
+    old.browser._engine_resolution = engine_mod.resolve("system")
     old.browser._pages["a"] = Page("https://a.example/report?page=3")
     old.browser._pages["b"] = Page("about:blank")
     old.browser.browser.dead = True
@@ -359,11 +362,15 @@ async def test_after_the_daemon_restarts_a_tab_comes_back_with_a_note(monkeypatc
     fresh = Context()
     fake_chrome(monkeypatch, tmp_path, fresh)
     new = BrowserDaemon(sock, headless=True)
+    asked_for = []
+    new.browser._engine_resolver = lambda mode: asked_for.append(mode) or engine_mod.resolve("system")
     new._adopt_saved_tabs()
     assert not os.path.exists(saved), "the board is taken once"
 
     ok, payload = await new.dispatch_async(envelope("get_current_url", caller="agent-a", tab="a"))
     assert ok is True, payload
+    # Free tabs come back on the free browser: the paid one is not even tried.
+    assert asked_for == ["system"]
     note, result = transport.split_note(payload)
     assert result == "https://a.example/report?page=3"
     assert "the browser restarted" in note and "by address only" in note
@@ -377,6 +384,37 @@ async def test_after_the_daemon_restarts_a_tab_comes_back_with_a_note(monkeypatc
     assert "no page to reopen" in note
     # The board still knows whose tab is whose: the guard keeps working.
     assert new.browser._tab_meta["b"]["opened_by"] == "agent-b"
+    await new.browser.close()
+
+
+@pytest.mark.asyncio
+async def test_on_the_default_a_paid_tab_waits_for_a_go_to(monkeypatch, tmp_path):
+    """Reading a tab whose WTF Browser died must not start a new paid session."""
+    sock = str(tmp_path / "b.sock")
+    old = BrowserDaemon(sock, headless=True)
+    old.browser = core_with_tabs()
+    await old.dispatch_async(envelope("tab open a --who agent --for capture", caller="agent"))
+    old.browser._engine_resolution = SimpleNamespace(resolved="onion")
+    old.browser._pages["a"] = Page("https://a.example/report")
+    old.browser.browser.dead = True
+    old._save_tabs_for_restart()
+
+    fake_chrome(monkeypatch, tmp_path, Context())
+    new = BrowserDaemon(sock, headless=True)
+    asked_for = []
+    new.browser._engine_resolver = lambda mode: asked_for.append(mode) or engine_mod.resolve("system")
+    new._adopt_saved_tabs()
+
+    ok, payload = await new.dispatch_async(envelope("get_current_url", caller="agent", tab="a"))
+    assert ok == 3 and "go_to" in payload, payload
+    assert asked_for == [], "a read asked for the paid browser"
+
+    # The tab is still the agent's, and a go_to opens the default browser.
+    ok, payload = await new.dispatch_async(
+        envelope("go_to https://a.example/report", caller="agent", tab="a")
+    )
+    assert ok is True, payload
+    assert asked_for == ["auto"]
     await new.browser.close()
 
 
