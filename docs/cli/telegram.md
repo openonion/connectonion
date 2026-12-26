@@ -16,6 +16,8 @@ OpenOnion credential.
    TELEGRAM_BOT_TOKEN=123456789:your-token
    ```
 
+   `co env set TELEGRAM_BOT_TOKEN <token> --secret` keeps it encrypted instead.
+
 3. Start a chat with the bot, add it to the destination group, or make it an
    administrator of the destination channel. Telegram will reject a message
    when the bot cannot write there.

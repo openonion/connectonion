@@ -50,3 +50,37 @@ def test_a_stored_value_that_will_not_open_says_so(co_dir):
 
     with pytest.raises(secret_store.Undecryptable):
         setting("DEMO_API_KEY")
+
+
+@pytest.mark.parametrize("platform, names", [
+    ("telegram", ["TELEGRAM_BOT_TOKEN"]),
+    ("discord", ["DISCORD_BOT_TOKEN"]),
+    ("discord", ["DISCORD_USER_TOKEN"]),
+    ("feishu", ["FEISHU_APP_ID", "FEISHU_APP_SECRET"]),
+    ("lark", ["LARK_APP_ID", "LARK_APP_SECRET"]),
+])
+def test_a_chat_platform_finds_its_saved_secrets(co_dir, monkeypatch, platform, names):
+    from connectonion.inbox import provider
+
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    assert provider(platform).missing()
+
+    for name in names:
+        secret_store.put(co_dir, name, "from-the-store")
+
+    assert provider(platform).missing() == []
+
+
+def test_a_telegram_message_goes_out_with_the_saved_token(co_dir, monkeypatch):
+    from connectonion.useful_tools import telegram
+
+    asked = []
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setattr(telegram.requests, "post",
+                        lambda url, **_: asked.append(url) or type("R", (), {
+                            "status_code": 200, "json": lambda self: {"ok": True, "result": {"message_id": 7}}})())
+    secret_store.put(co_dir, "TELEGRAM_BOT_TOKEN", "from-the-store")
+
+    assert telegram.send_telegram("42", "hello")["success"]
+    assert "/botfrom-the-store/" in asked[0]
