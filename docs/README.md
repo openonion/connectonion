@@ -71,7 +71,7 @@ you want to build and host an agent of your own.
 ## Installation & Setup
 
 ```bash
-pip install connectonion
+python3 -m pip install connectonion
 ```
 
 **Environment Setup (CLI):**
@@ -96,7 +96,7 @@ ConnectOnion includes a CLI for quickly scaffolding agent projects.
 ### Installation
 The CLI is automatically installed with ConnectOnion:
 ```bash
-pip install connectonion
+python3 -m pip install connectonion
 # Provides two commands: 'co' and 'connectonion'
 ```
 
