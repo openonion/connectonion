@@ -1,0 +1,47 @@
+name: Windows WTF probe
+on:
+  push:
+    branches: [claude/probe-windows-wtf]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12"}
+      - name: Machine
+        run: |
+          Get-ComputerInfo OsName,OsVersion,CsNumberOfLogicalProcessors,CsTotalPhysicalMemory | Format-List
+          Get-PSDrive C,D | Format-Table Name,Used,Free
+          python -c "import locale,sys;print(locale.getencoding(),sys.stdout.encoding)"
+      - name: Install like a user
+        run: |
+          pip install build; python -m build --wheel; pip install (Get-ChildItem dist\*.whl).FullName
+          pip install "onionwright>=0.0.18"; pip list | Select-String "onion|patchright"
+      - name: Bare co browser, a fresh Windows user with no account
+        continue-on-error: true
+        env: {CI: ""}
+        run: |
+          Remove-Item Env:CI -ErrorAction SilentlyContinue
+          Set-Content -Path t.html -Encoding utf8 -Value "<meta charset=utf-8><title>你好 WTF</title><h1>中文页面 🚀</h1>"
+          $u = "file:///" + ($PWD.Path -replace '\\','/') + "/t.html"
+          co browser tab open w --who ci --for "try"
+          co browser -t w go_to $u
+          co browser status
+          co browser -t w get_text > out.txt; Get-Content out.txt -Encoding utf8
+          co browser close
+          echo "--- asked by name"
+          co browser --engine wtf tab open w --who ci --for "try"
+          co browser --engine wtf -t w go_to $u
+          co browser close
+      - name: Who owns the key
+        continue-on-error: true
+        run: python probe/owner.py
+      - name: Pipes
+        continue-on-error: true
+        shell: bash
+        run: |
+          cd probe && gcc -municode -O1 wrapper.c -o plain.exe && gcc -municode -O1 -DFORWARD wrapper.c -o forward.exe && python pipes.py
