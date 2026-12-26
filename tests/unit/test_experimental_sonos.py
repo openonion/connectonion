@@ -1,6 +1,7 @@
 """`co sonos` (#4353), offline: a pretend Sonos cloud, and a speaker that fetches from this computer's own loopback."""
 
 import json
+import time
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, build_opener
 
@@ -101,7 +102,11 @@ def test_only_the_exact_address_gives_the_sound(home):
         with pytest.raises(OSError):
             fetch(address.rsplit("/", 1)[0] + "/hello.wav")
         assert fetched == []
-        assert fetch(address) == WAV and len(fetched) == 1
+        assert fetch(address) == WAV
+        deadline = time.monotonic() + 5  # the server notes the fetch just after the last byte is out
+        while not fetched and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(fetched) == 1
 
 
 def test_without_a_volume_the_speaker_keeps_its_own(home):
