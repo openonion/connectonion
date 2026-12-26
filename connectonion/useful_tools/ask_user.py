@@ -95,15 +95,12 @@ def may_run(agent, tool: str, args: dict) -> bool:
 
     Raises ValueError when a rule of his says no.
     """
+    if ((agent.current_session or {}).get('pending_tool') or {}).get('ruled'):
+        return True   # settled when a guest asked for it (may_have)
     trust = _trust_agent(agent)
     if trust is None:
         return False
-    from ..network.trust.judge import about_call
-    try:
-        where = Path.cwd().name
-    except OSError:  # the folder was deleted under the agent
-        where = ''
-    question = about_call(tool, args, where)
+    question = _about(tool, args)
     verdict = trust.answer(question, ['Yes', 'No'], call=(tool, args))
     if verdict.outcome == 'ask':
         return False
@@ -113,6 +110,32 @@ def may_run(agent, tool: str, args: dict) -> bool:
     if not yes:
         raise ValueError(_refused(verdict))
     return True
+
+
+def may_have(agent, tool: str, args: dict) -> bool:
+    """Whether one of the owner's rules lets the guest who asked have this from his accounts. Nobody is prompted, and
+    the guest is not told what the rule says: it is in the record, for the owner."""
+    trust = getattr(agent, '_host_trust', None)
+    requester = (agent.current_session or {}).get('requester') or {}
+    if trust is None or not requester.get('address'):
+        return False
+    question = _about(tool, args)
+    verdict = trust.answer(question, ['Yes', 'No'], who=requester['address'], level=requester.get('level'), call=(tool, args))
+    if verdict.outcome == 'ask':
+        return False
+    yes = verdict.outcome == 'answered' and verdict.answer == 'Yes'
+    _keep(agent, trust, question, 'Yes' if yes else 'No', f'Trust Agent, {verdict.basis}',
+          by='trust-agent', done=yes, tool=tool)
+    return yes
+
+
+def _about(tool: str, args: dict) -> str:
+    from ..network.trust.judge import about_call
+    try:
+        where = Path.cwd().name
+    except OSError:  # the folder was deleted under the agent
+        where = ''
+    return about_call(tool, args, where)
 
 
 def _refused(verdict) -> str:

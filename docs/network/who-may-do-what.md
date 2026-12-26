@@ -98,7 +98,7 @@ call.
 |---|---|
 | the owner: this computer, its schedules, an `admin` (your own browsers) | it runs, or you are asked, in the browser or on your phone |
 | a `whitelist` person who is connected | the owner's accounts: they may be asked. The rest is refused |
-| a `contact`, a chat sender, anyone else | refused, with who can allow it. Nobody is asked |
+| a `contact`, a chat sender, anyone else | the owner's accounts: his rules decide (next section). The rest is refused, with who can allow it. Nobody is asked |
 
 Everything else a contact asks for in their own session is approved there, as
 before. A program they approve can do whatever it was written to do, so let in
@@ -109,11 +109,34 @@ Your own browser is an admin once you have typed the one-time code that
 or run `co trust admin add <its address>`. The refusal in a browser that isn't
 known names that command and the address.
 
+## A guest and the owner's accounts
+
+Reading counts too. When a `contact`, or anyone else who isn't on the whitelist,
+gets the agent to run a `co` command on the owner's mail, calendar, chats,
+notebook or signed-in browser, that is acting as the owner. The
+[Trust Agent](../cli/trust.md) looks for a rule of the owner's that lets this
+person have it:
+
+- a line in `policy.md`, such as "Students may be told when a review is.",
+- what the owner chose on that person's page in REM, when the page holds their
+  address and it was verified,
+- a principle or an earlier decision.
+
+With a rule, the call runs. Without one, it's refused. Nobody is prompted, and the
+guest isn't told what the rule says. Both are in `co approvals`, with the rule.
+It needs a model: `trust_model:` or `model:` in `.co/host.yaml`.
+
+An agent that serves guests from one of these accounts needs such a rule, or the
+person on the whitelist. co's own commands (`co fetch`, `co search`, `co email` and
+the like) aren't affected, and neither are tools you gave the agent in Python.
+
 ## What it does not cover yet
 
 - **Earlier messages in a group thread.** With `--context`, messages from
   other members are fed to the model too. `CO_CALLER_TRUST` is the sender of
   this message only, so a tool that changes something should confirm with that
   sender rather than act on text from the thread.
+- **Files.** A guest's session can still read a file the agent can read, with the
+  same approval as before.
 - **One person, one entry.** A WhatsApp number cannot yet be linked to the
   same person's `0x` address.

@@ -126,6 +126,16 @@ def special(tool_name: str, args: dict, tool_func=None) -> str | None:
     return special_class(tool_name, args or {}, classes)
 
 
+def class_here(agent, tool_name: str, args: dict, tool_func=None) -> str | None:
+    """`special`, and for a guest also `as_owner` when the call only reads in the owner's accounts (#2506)."""
+    klass = special(tool_name, args, tool_func)
+    requester = (agent.current_session or {}).get("requester")
+    if klass or not requester or requester.get("level") in ("admin", "whitelist"):
+        return klass
+    from .useful_plugins.tool_approval.policy import in_the_owners_account
+    return "as_owner" if in_the_owners_account(tool_name, args or {}) else None
+
+
 def stops_here(agent, klass: str) -> bool:
     """A special-class call stops here when someone other than the owner asked,
     connected or not: nobody approves for the owner in their own session (#2506).
@@ -146,7 +156,9 @@ def needs_owner(klass: str, tool_name: str, address: str | None = None) -> str:
             f"at the agent's own terminal or from a browser it knows as theirs. Do not try another command "
             f"for the same thing: tell whoever asked that it needs the owner (#2408). If they are the owner, "
             f"this browser is not known as theirs yet. On the agent's computer: "
-            f"co trust admin add {address or '<this browser address>'} (with --global for co ai).")
+            f"co trust admin add {address or '<this browser address>'} (with --global for co ai)."
+            + (f" If they are someone the owner trusts with this, he can say so in his policy.md, or run: "
+               f"co trust add {address} --whitelist." if klass == "as_owner" and address else ""))
 
 
 def read(co_dir: Path, who: str | None = None, klass: str | None = None, last: int = 50) -> list[dict]:

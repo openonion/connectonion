@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from ..approvals import needs_owner, special, stops_here
+from ..approvals import class_here, needs_owner, stops_here
 from ..debug.xray import clear_xray_context, inject_xray_context, is_xray_enabled
 from .interrupt import InterruptibleIO, UserInterrupt, run_interruptible
 from .tool_result import ToolFailure
@@ -30,6 +30,13 @@ _async_loop_lock = threading.Lock()
 
 STRUCTURED_OUTPUT_MAX_DEPTH = 8
 STRUCTURED_OUTPUT_MAX_BYTES = 64 * 1024
+
+
+def _his_rules_let_them(agent, pending: dict) -> bool:
+    """Whether the Trust Agent finds a rule of the owner's that lets a guest have this in his accounts (#2506)."""
+    from ..useful_tools.ask_user import may_have
+    pending['ruled'] = may_have(agent, pending['name'], pending['arguments'])
+    return pending['ruled']
 
 
 def _structured_tool_output(value: Any) -> tuple[bool, Any]:
@@ -408,10 +415,10 @@ def execute_single_tool(
 
         # #2408: the special classes are decided by code, before any plugin
         # can approve the call, in every mode.
-        klass = special(tool_name, tool_args, tool_func)
+        klass = class_here(agent, tool_name, tool_args, tool_func)
         if klass:
             trace_entry["class"] = klass
-            if stops_here(agent, klass):
+            if stops_here(agent, klass) and not (klass == "as_owner" and _his_rules_let_them(agent, pending)):
                 agent.current_session.pop('pending_tool', None)
                 raise ValueError(needs_owner(klass, tool_name, agent.current_session['requester'].get('address')))
 
