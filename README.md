@@ -96,6 +96,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/search.svg" width="80" height="80" alt="Web search" title="Web search · co search"></a>
 <a href="docs/cli/search.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/fetch.svg" width="80" height="80" alt="Web fetch" title="Web fetch · co fetch"></a>
 <a href="docs/cli/experimental-integrations.md#screen"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/screen.svg" width="80" height="80" alt="Your screen" title="Your screen · co screen"></a>
+<a href="docs/cli/shortcuts.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/shortcuts.svg" width="80" height="80" alt="Apple Shortcuts" title="Apple Shortcuts · co shortcuts"></a>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/remote.svg" width="80" height="80" alt="Remote browser" title="Remote browser · co remote-browser"></a></p>
 
 <p><b>Issues &amp; feedback</b><br>
