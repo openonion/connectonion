@@ -85,7 +85,7 @@ to a WhatsApp sender answered by the Host.
 ## What only the owner may approve
 
 Five kinds of action are the owner's, whoever is connected: credentials, changes
-of who is trusted, money, what can't be undone, and acting as the owner in the
+of who is trusted (pairing a phone or a browser included), money, what can't be undone, and acting as the owner in the
 owner's own accounts. Code names the kind before any plugin or mode sees the
 call.
 

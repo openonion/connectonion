@@ -31,6 +31,10 @@ ADMIN = "0x" + "1" * 64
     ("bash", {"command": "co env get OPENAI_API_KEY"}, "credentials"),
     ("read_file", {"path": ".co/keys.env"}, "credentials"),
     ("bash", {"command": "ls && co trust add 0xab"}, "authority"),
+    # Pairing makes a phone or a browser the owner's.
+    ("bash", {"command": "co trust phone --global"}, "authority"),
+    ("bash", {"command": "co rem --root x open --live --pair"}, "authority"),
+    ("bash", {"command": "co rem open --live"}, None),
     ("write", {"path": ".co/host.yaml", "content": "x"}, "authority"),
     ("bash", {"command": "co transfer 0xab 5"}, "money"),
     ("bash", {"command": "co server new prod"}, "money"),
