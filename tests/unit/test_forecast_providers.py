@@ -100,7 +100,7 @@ def test_a_city_is_found_on_this_computer_the_largest_of_its_name(asked, name, c
 
 def test_coordinates_stand_in_for_a_place_the_list_lacks():
     assert cities.find("31.2345, -121.4") == {"name": "31.2345, -121.4", "latitude": 31.23, "longitude": -121.4,
-                                              "country_code": ""}
+                                              "country_code": "", "timezone": "America/Los_Angeles"}
     for wrong in ("Qwghlm", "95, 10", "10, 200"):
         with pytest.raises(PlaceNotFound):
             cities.find(wrong)
