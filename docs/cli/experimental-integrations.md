@@ -108,7 +108,7 @@ Set `HUBSPOT_TOKEN` from an app with contacts/deals access. `contacts`, `contact
 
 ### stripe
 
-Set `STRIPE_API_KEY`, preferably a restricted read key. `customers`, `invoices`, `subscriptions`, with `--limit` and `--after LAST_OBJECT_ID` when `has_more` is true. Read-only: this experiment cannot charge, refund or change subscriptions. The account's API version applies.
+Set `STRIPE_API_KEY`, preferably a restricted key. `customers`, `invoices`, `subscriptions`, `payments`, and an invoice in two steps: `invoice create`, then `invoice send`. It cannot charge, refund or change subscriptions. Everything about it: [stripe.md](stripe.md).
 
 [Stripe API](https://docs.stripe.com/api).
 

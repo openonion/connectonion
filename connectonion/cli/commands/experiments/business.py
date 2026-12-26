@@ -1,4 +1,4 @@
-"""Small CRM, billing, issue-tracker and support API experiments."""
+"""Small CRM, issue-tracker and support API experiments."""
 
 from typing import Optional
 
@@ -12,12 +12,6 @@ hubspot_app = group(
     "HubSpot: contacts, deals and contact creation.",
     "save HUBSPOT_TOKEN with co env set --secret",
     "contacts",
-)
-stripe_app = group(
-    "stripe",
-    "Stripe: read customers, invoices and subscriptions.",
-    "save STRIPE_API_KEY with co env set --secret; a restricted read key is enough",
-    "invoices",
 )
 confluence_app = group(
     "confluence",
@@ -87,26 +81,6 @@ def contact_create(
     body = json_file(input_file)
     if mutation(yes, "Create HubSpot contact", body):
         emit(hubspot("crm/v3/objects/contacts", method="POST", body=body))
-
-
-def register_stripe_list(kind: str):
-    @stripe_app.command(kind, epilog=f"Example: co stripe {kind} --limit 10")
-    def listing(
-        limit: int = typer.Option(20, min=1, max=100, help="Page size"),
-        after: Optional[str] = typer.Option(None, help="Last object ID from the previous page; starting_after"),
-    ):
-        """Read a Stripe object page; use has_more and after to continue. Read-only."""
-        emit(
-            request(
-                "https://api.stripe.com/v1/" + kind,
-                token=key("STRIPE_API_KEY"),
-                params={"limit": limit, "starting_after": after},
-            )
-        )
-
-
-for _kind in ("customers", "invoices", "subscriptions"):
-    register_stripe_list(_kind)
 
 
 @confluence_app.command("spaces", epilog="Example: co confluence spaces")
