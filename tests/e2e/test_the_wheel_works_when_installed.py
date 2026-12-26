@@ -86,7 +86,8 @@ def installed(tmp_path_factory):
         pytest.skip("no interpreter to build with")
 
     root = tmp_path_factory.mktemp("wheel")
-    wheel = _build_wheel(root / "dist")
+    # A release names the exact wheel it will upload; anywhere else, one is built here.
+    wheel = Path(os.environ.get("RELEASE_WHEEL") or _build_wheel(root / "dist"))
 
     env_dir = root / "venv"
     venv.EnvBuilder(with_pip=True, system_site_packages=False).create(env_dir)
