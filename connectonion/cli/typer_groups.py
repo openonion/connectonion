@@ -256,6 +256,29 @@ class NegativeIds(typer.core.TyperCommand):
 _NEGATIVE_NUMBER = re.compile(r"^-\d[\d.]*$")
 
 
+class PrivateValue(typer.core.TyperCommand):
+    """`co env set KEY VALUE`: the value may start with "-", and no usage error repeats it.
+
+    An Apple .p8 key starts with "-----BEGIN PRIVATE KEY-----". Click read it as
+    an option and answered "No such option: " followed by the whole key.
+    Register with allow_extra_args and ignore_unknown_options, so what Click
+    cannot place arrives here instead of in its message. A mistyped flag is
+    still refused; after `--` anything is a value.
+    """
+
+    def parse_args(self, ctx, args):
+        literal = "--" in args  # read first: parsing empties the list
+        extra = super().parse_args(ctx, args)
+        if extra or (not literal and _FLAG.match(ctx.params.get("value") or "")):
+            ctx.fail("Give one setting name and one value, in quotes if it has spaces. "
+                     "What was typed is not repeated here: it may be a secret.")
+        return extra
+
+
+# --secret, --secrt: shaped like an option name, so a typo rather than a value.
+_FLAG = re.compile(r"^--[a-z]+(-[a-z]+)*$")
+
+
 # Groups whose help is a reviewed page printed word for word, with its own
 # `Back:` lines and its own contract test (#1656).
 _OWN_PAGES = {"rem"}
