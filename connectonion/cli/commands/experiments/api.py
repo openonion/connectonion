@@ -150,6 +150,8 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {name: value for name, value in (params or {}).items() if value is not None}
+    if not params and urlparse(url).query:
+        params = None  # an empty dict would drop the query that is part of the address
     extra = {"data": form, "files": files} if files or form is not None else {"json": body}
     response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=timeout, **extra)
     if not response.is_success:
