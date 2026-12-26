@@ -32,6 +32,7 @@ from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
 from .zapier import zapier_app
+from .zhihu import zhihu_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -75,6 +76,7 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "zhihu": zhihu_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
