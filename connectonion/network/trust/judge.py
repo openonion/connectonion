@@ -140,7 +140,7 @@ def _entry(entry: dict, said: str) -> str:
     return f"- {entry.get('topic', '')}: {said}"
 
 
-def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[tuple[str, str]]:
+def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, question=None, choices=None) -> list[tuple[str, str]]:
     """(name, text) of every policy of the owner's that bears on this question.
 
     The three levels that ship say who may connect and nothing about a question, so only a policy he wrote counts.
@@ -153,6 +153,8 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
     general = notebook / 'policy.md'
     if general.is_file():
         config, body = parse_policy(general.read_text(encoding='utf-8'), source=str(general))
+        from ...rem.answers import for_question
+        body = for_question(notebook, body, question, choices)
         if body.strip():
             found.append(('policy.md', body.strip()))
     compiled = nodes.index(notebook)
@@ -254,7 +256,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
     if len(options) < 2:   # free text, or "I scanned it": something the owner says or does, not a choice
         return Verdict(ASK, basis='there is nothing to choose between, so only the owner can answer')
     try:
-        found = policies(trust, prompt, notebook, text)
+        found = policies(trust, prompt, notebook, text, question=question, choices=options)
         room = POLICY_CHARS - sum(len(body) for _, body in found)
         if room < 0:
             return Verdict(ASK, basis='too many policies bear on it to judge them in one go')

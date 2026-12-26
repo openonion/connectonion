@@ -675,22 +675,41 @@ class BrowserDaemon:
         (#1501, #1510).  A named engine that differs is a real conflict and
         still refuses.
 
-        The one case where `auto` must still ask is money.  A *running* paid
-        session is consent already given: while it is up, `auto` rides it and
-        nothing further is charged.  Once it has ended, serving `auto` would
-        silently open a new billing interval, so the caller has to say.
+        A daemon started by a bare command is on `auto` itself: whichever
+        engine it opened is the one it is pinned to, and naming that one is no
+        conflict. Until it opens one, it becomes what the caller names.
+
+        On a daemon someone started with --engine wtf, `auto` must still ask
+        once the session has ended.  A *running* paid session is consent
+        already given: while it is up, `auto` rides it and nothing further is
+        charged.
         """
         if requested_engine == self.engine_mode:
             return None
+        if self.engine_mode == "auto":
+            return await self._name_the_engine(requested_engine)
         if requested_engine == "system" and await self._fall_back_to_system():
             return None
         if requested_engine != "auto":
-            return self._engine_pin_refusal(requested_engine)
+            return self._engine_pin_refusal(requested_engine, self.engine_mode)
         if self.engine_mode != "onion":
             return None
         if await self._paid_browser_is_live():
             return None
         return self._paid_relaunch_refusal()
+
+    async def _name_the_engine(self, requested_engine: str) -> str | None:
+        """A command that names an engine, on a daemon that started on the default."""
+        if self.browser._lifecycle_lock.locked() or await self._browser_is_alive():
+            resolution = getattr(self.browser, "_engine_resolution", None)
+            running = resolution.resolved if resolution is not None else None
+            if requested_engine == running:
+                return None
+            # Still choosing: name the engine it tries first.
+            return self._engine_pin_refusal(requested_engine, running or "onion")
+        self.engine_mode = requested_engine
+        self.browser._engine_mode = requested_engine
+        return None
 
     async def _fall_back_to_system(self) -> bool:
         """Re-pin a paid daemon with no paid browser running to system Chrome.
@@ -748,14 +767,14 @@ class BrowserDaemon:
             "  co browser close"
         )
 
-    def _engine_pin_refusal(self, requested_engine: str) -> str:
+    def _engine_pin_refusal(self, requested_engine: str, running: str) -> str:
         """Say which engine is running, and name only commands that would work.
 
         Every `co browser ...` on this page is admitted by the guard above; a
         remedy the guard itself rejects sends the reader in a circle with the
         confidence of an instruction, which is how #1510 became unrecoverable.
         """
-        pinned = _engine_label(self.engine_mode)
+        pinned = _engine_label(running)
         return (
             f"browser daemon is pinned to engine={pinned}; this request asked for "
             f"engine={_engine_label(requested_engine)}.\n\n"
@@ -898,7 +917,7 @@ class BrowserDaemon:
             )
         if (
             verb in preparation.LAUNCH_VERBS
-            and getattr(self.browser, "_engine_mode", None) == "onion"
+            and getattr(self.browser, "_engine_mode", None) in ("onion", "auto")
             and self.browser.browser is None
         ):
             if getattr(self.browser, "_preparing_engine", False):
@@ -1123,12 +1142,14 @@ class BrowserDaemon:
             tabs.append(entry)
         if not tabs:
             return
+        running = getattr(self.browser, "_running_engine", None)
+        engine = running() if callable(running) else None
         path = Path(transport.tabs_path(self.sock_path))
         with contextlib.suppress(OSError):
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"saved_at": time.time(), "tabs": tabs}, handle)
+                json.dump({"saved_at": time.time(), "engine": engine, "tabs": tabs}, handle)
 
     def _adopt_saved_tabs(self) -> None:
         """Take back the tabs a daemon whose browser died left behind (#2884)."""
@@ -1156,7 +1177,8 @@ class BrowserDaemon:
             except (TypeError, ValueError):
                 meta["opened_at"] = datetime.now()
             kept[_key(entry["name"])] = (meta, str(entry.get("url") or ""))
-        adopt(kept)
+        engine = saved.get("engine")
+        adopt(kept, engine if isinstance(engine, str) else None)
 
     def _register_tab(self, key, caller: str) -> dict:
         """Return the tab's board entry, creating the shared main tab's on first use.
@@ -1412,7 +1434,9 @@ class BrowserDaemon:
         # browser is doing and costing.
         price = engine.get("interval_usd")
         cost = (
-            f" · ${price:.3f}/interval"
+            f" · {engine['price']}"
+            if engine.get("price")
+            else f" · ${price:.3f}/interval"
             if isinstance(price, (int, float))
             else ""
         )
@@ -1421,7 +1445,7 @@ class BrowserDaemon:
             if engine.get("paid_session_id")
             else ""
         )
-        preparing = (engine["requested_engine"] == "onion"
+        preparing = (engine["requested_engine"] != "system"
                      and getattr(self.browser, "_preparing_engine", False))
         if preparing:
             engine = dict(engine, resolved_engine="preparing", reason="preparing_wtf")

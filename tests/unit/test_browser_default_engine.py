@@ -29,8 +29,13 @@ class TestTheNameIsWtf:
             engine_module.normalize_mode("chrome")
 
 
+@pytest.fixture(autouse=True)
+def outside_ci(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+
+
 class TestTheConfiguredDefault:
-    def test_unset_means_system_chrome(self, monkeypatch):
+    def test_unset_is_no_choice(self, monkeypatch):
         monkeypatch.delenv("CO_BROWSER_ENGINE", raising=False)
         assert engine_module.configured_mode() is None
 
@@ -65,6 +70,18 @@ class TestWhichOneWins:
         monkeypatch.delenv("CO_BROWSER_ENGINE", raising=False)
         assert engine_module.effective_mode(None) == "auto"
 
+    def test_a_saved_auto_keeps_the_free_chrome_it_was_saved_for(self, monkeypatch):
+        monkeypatch.setenv("CO_BROWSER_ENGINE", "auto")
+        assert engine_module.effective_mode(None) == "system"
+
+    def test_a_ci_job_keeps_free_chrome_unless_it_chooses(self, monkeypatch):
+        monkeypatch.delenv("CO_BROWSER_ENGINE", raising=False)
+        monkeypatch.setenv("CI", "true")
+        assert engine_module.effective_mode(None) == "system"
+        assert engine_module.effective_mode("wtf") == "wtf"
+        monkeypatch.setenv("CO_BROWSER_ENGINE", "wtf")
+        assert engine_module.effective_mode(None) == "wtf"
+
     def test_system_can_always_be_asked_for(self, monkeypatch):
         # There has to be a way to not spend money that needs no file edit.
         monkeypatch.setenv("CO_BROWSER_ENGINE", "wtf")
@@ -89,11 +106,21 @@ class TestTheCommand:
         assert result.exit_code == 0, result.output
         assert "wtf" in result.output.lower()
 
-    def test_unset_says_so_rather_than_printing_nothing(self, monkeypatch):
+    def test_unset_says_what_that_opens_and_what_it_costs(self, monkeypatch):
         monkeypatch.delenv("CO_BROWSER_ENGINE", raising=False)
         result = runner.invoke(app, ["browser", "config"])
         assert result.exit_code == 0
-        assert "system" in result.output.lower()
+        assert "WTF Browser" in result.output
+        assert "$0.0" in result.output
+        assert "co browser config system" in result.output
+
+    def test_auto_goes_back_to_the_default(self, monkeypatch, tmp_path):
+        env = tmp_path / "keys.env"
+        env.write_text("CO_BROWSER_ENGINE=system\nOTHER=1\n")
+        monkeypatch.setattr("connectonion.cli.commands.browser_config.selected_env_file", lambda: env)
+        result = runner.invoke(app, ["browser", "config", "auto"])
+        assert result.exit_code == 0, result.output
+        assert env.read_text() == "OTHER=1\n"
 
     def test_a_bad_value_is_refused_with_the_ones_that_work(self):
         result = runner.invoke(app, ["browser", "config", "chrome"])

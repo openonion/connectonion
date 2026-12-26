@@ -48,12 +48,14 @@ The CLI automatically:
 Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
+- **Maps in China:** `co amap` (高德地图), `co baidumap` (百度地图)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)

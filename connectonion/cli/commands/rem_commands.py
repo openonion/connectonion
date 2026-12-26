@@ -669,20 +669,21 @@ def _investigate_page(root, notebook, record, *, handle=(), days=None, eval_dir=
         stage_progress=update, retry_refused=retry_refused, rounds=rounds, mode=mode), quiet=quiet)
 
 
-def _page_steps(root, record, *, enrich=False, rewrite=False, handle=(), days=None, eval_dir=(),
+def _page_steps(root, record, *, enrich=False, insights=False, rewrite=False, handle=(), days=None, eval_dir=(),
                 progress=None, retry_refused=False, quiet=False):
-    """`co rem investigate PAGE`: write or append, then enrich if asked (#3105).
+    """`co rem investigate PAGE`: write or append, then enrich, then study for insights, each if asked (#3105, #4165).
 
     The page before the run is kept for --undo; a rewrite is held as a draft and
-    the page put back. Enrich runs even when there was nothing new to append:
-    following a page's leads needs no new mail."""
+    the page put back. The later steps run even when there was nothing new to
+    append: following a page's leads or thinking it through needs no new mail."""
     from ...rem import page_versions
     from ...rem.files import Notebook, RemError
     from ...rem.investigate import NothingFound
     notebook = Notebook(root)
-    if rewrite and enrich:
-        raise RemError("--rewrite makes a draft; enrich the page after you accept it: "
-                       f"co rem investigate {record} --accept-rewrite, then --enrich")
+    if rewrite and (enrich or insights):
+        step = "--enrich" if enrich else "--insights"
+        raise RemError(f"--rewrite makes a draft; run {step} after you accept it: "
+                       f"co rem investigate {record} --accept-rewrite, then {step}")
     if rewrite and not record.startswith(("people/", "orgs/", "projects/")):
         raise RemError("--rewrite applies to people, orgs and projects pages")
     before = notebook.read(record)
@@ -695,49 +696,38 @@ def _page_steps(root, record, *, enrich=False, rewrite=False, handle=(), days=No
     except NothingFound as nothing:
         # Nothing new is a finished run, not a failure: it read every source and
         # made no model call. It printed "Error:", exited 1 and told the user to
-        # run the same command again (#2034). Enrich has sources of its own (the
-        # saved archive, the page's links), so it runs after either.
+        # run the same command again (#2034). The later steps have sources of their
+        # own (the saved archive, the page and its links), so they run after either.
         from ...rem.investigate import NothingNew
-        if not enrich and isinstance(nothing, NothingNew):
-            return str(nothing)
-        if not enrich:
+        if not (enrich or insights):
+            if isinstance(nothing, NothingNew):
+                return str(nothing)
             raise
         result = {"record": record, "investigate": str(nothing), "changed": []}
     if rewrite:
         result["rewrite"] = page_versions.hold_rewrite(root, record, before)
         return result
-    if enrich:
-        from ...rem import muse as muse_module
-        found = _logged(root, record, "enrich", lambda update: muse_module.enrich(root, record, stage_progress=update),
-                        quiet=quiet)
-        result["enrich"] = {"changed": "yes" if found["changed"] else "no",
-                            "page_chars": "{:,} -> {:,}".format(*found["page_chars"]), "leads": found["report"]}
-    page_versions.keep_previous(root, record, before, notebook.read(record))
+    try:
+        if enrich:
+            result["enrich"] = _step_result(_depth_stage(root, record, "enrich", quiet=quiet), "leads")
+        if insights:
+            result["insights"] = _step_result(_depth_stage(root, record, "muse", quiet=quiet), "result")
+    finally:
+        # A later step that fails leaves what the earlier ones saved, so --undo must still reach it.
+        page_versions.keep_previous(root, record, before, notebook.read(record))
     return result
 
 
-def _deepen_page(ctx, page, stage):
-    from ...rem import muse as muse_module
-    from ...rem.files import Notebook
-
-    def operation(root):
-        record = _resolve_page(Notebook(root), page)
-        function = muse_module.enrich if stage == "enrich" else muse_module.muse
-        result = _logged(root, record, stage, lambda update: function(root, record, stage_progress=update))
-        before, after = result["page_chars"]
-        value = {"page": record, "changed": "yes" if result["changed"] else "no",
-                 "page_chars": f"{before:,} -> {after:,}"}
-        value["leads" if stage == "enrich" else "result"] = result["report"]
-        return value, ["show", record]
-
-    retry = [stage, page]
-    _handle(ctx, operation, retry, retry=retry, resume=retry)
+def _step_result(found, report):
+    """What one step did to the page, as `investigate` prints it."""
+    return {"changed": "yes" if found["changed"] else "no",
+            "page_chars": "{:,} -> {:,}".format(*found["page_chars"]), report: found["report"]}
 
 
-def _depth_stage(root, record, name):
+def _depth_stage(root, record, name, *, quiet=True):
     from ...rem import muse as muse_module
     function = muse_module.enrich if name == "enrich" else muse_module.muse
-    return _logged(root, record, name, lambda update: function(root, record, stage_progress=update), quiet=True)
+    return _logged(root, record, name, lambda update: function(root, record, stage_progress=update), quiet=quiet)
 
 
 # The first run investigates the owner and every eligible mapped page. The
@@ -1832,6 +1822,8 @@ def make_rem_app(factory):
                          eval_dir: List[Path] = typer.Option([], "--eval-dir"),
                          retry_refused: bool = typer.Option(False, "--retry-refused"),
                          enrich: bool = typer.Option(False, "--enrich"),
+                         insights: bool = typer.Option(False, "--insights"),
+                         deepen: bool = typer.Option(False, "--deepen"),
                          rewrite: bool = typer.Option(False, "--rewrite"),
                          accept_rewrite: bool = typer.Option(False, "--accept-rewrite"),
                          discard_rewrite: bool = typer.Option(False, "--discard-rewrite"),
@@ -2012,16 +2004,35 @@ def make_rem_app(factory):
             return (report if ctx.obj["json"] else tag_nodes.summary(report)), (["logs"] if report["failed"] else ["open"]), \
                 bool(report["failed"])
 
+        def deepen_round(root, records):
+            """Enrich, then insights, on the pages named or on the ones that need it most (`all`)."""
+            from ...rem import depth
+            extra = {"--enrich": enrich, "--insights": insights, "--rewrite": rewrite, "--quick": quick,
+                     "--accept-rewrite": accept_rewrite, "--discard-rewrite": discard_rewrite, "--undo": undo,
+                     "--retry-refused": retry_refused, "--list": list_only, "--budget": budget, "--workers": workers,
+                     "--days": days, "--handle": handle, "--eval-dir": eval_dir, "--source": source,
+                     "--recent-days": recent_days, "--limit": records and limit}
+            wrong = [flag for flag, on in extra.items() if on]
+            if wrong:
+                raise RemError(f"--deepen does not take {wrong[0]}. It follows leads and adds insights by itself; "
+                               "with all it takes --limit N, the number of pages")
+            return depth.slot(root, records=records, pages=limit or None, stage=_depth_stage, say=rem_look.step), ["logs"]
+
         def run(root):
             nonlocal target
             from ...rem.named_pages import canonical
             target = canonical(target)  # topic and topics are the same words as tag and tags (#3140)
             config = read_config(root)
             effective_workers = workers if workers is not None else (1 if (limit or budget) else config["limits"]["workers"])
-            steps = {"--enrich": enrich, "--rewrite": rewrite, "--accept-rewrite": accept_rewrite,
+            steps = {"--enrich": enrich, "--insights": insights, "--rewrite": rewrite, "--accept-rewrite": accept_rewrite,
                      "--discard-rewrite": discard_rewrite, "--undo": undo}
             asked = [flag for flag, on in steps.items() if on]
             one_page = bool(name) or "/" in target
+            if deepen and not one_page:
+                if target != "all":
+                    raise RemError("--deepen needs one page or all: co rem investigate person \"NAME\" --deepen, "
+                                   "or co rem investigate all --deepen")
+                return deepen_round(root, None)
             if asked and not one_page:
                 raise RemError(f"{asked[0]} needs one page: co rem investigate person \"NAME\" {asked[0]}")
             if quick and not one_page and target != "me":
@@ -2071,6 +2082,10 @@ def make_rem_app(factory):
             # KIND NAME is one page (owner, 2026-11-19: a bare name is ambiguous); a path is the old form.
             record = (named_pages.resolve(root, target, name) if target in named_pages.KINDS
                       else _resolve_page(notebook, target, next_args=["investigate"]))
+            if (insights or deepen) and not record.startswith(("people/", "orgs/", "projects/")):
+                raise RemError(f"{'--deepen' if deepen else '--insights'} applies to people, orgs and projects pages")
+            if deepen:
+                return deepen_round(root, [record])
             slug = tag_nodes.topic_slug(root, record) if record.startswith("knowledge/") else ""
             if slug and not (accept_rewrite or discard_rewrite or undo):
                 # A tag page (#3140): the pages carrying the tag are its material; written when missing, appended to.
@@ -2080,13 +2095,13 @@ def make_rem_app(factory):
                 return ({**report, "tag": slug, "page": record} if ctx.obj["json"] else
                         f"Investigated the tag {slug}: {record}"), ["show", record]
             from ...rem import page_versions
-            if len(asked) > 1 and set(asked) - {"--enrich", "--rewrite"}:
+            if len(asked) > 1 and set(asked) - {"--enrich", "--insights", "--rewrite"}:
                 raise RemError("Use one of --accept-rewrite, --discard-rewrite and --undo at a time")
             if accept_rewrite or discard_rewrite or undo:
                 action = (page_versions.accept_rewrite if accept_rewrite else
                           page_versions.discard_rewrite if discard_rewrite else page_versions.undo)
                 return action(root, record), ["show", record]
-            result = _page_steps(root, record, enrich=enrich, rewrite=rewrite, handle=handle, days=days,
+            result = _page_steps(root, record, enrich=enrich, insights=insights, rewrite=rewrite, handle=handle, days=days,
                                  eval_dir=eval_dir, progress=progress, retry_refused=retry_refused)
             if isinstance(result, str):
                 return result, ["show", record]
@@ -2097,10 +2112,12 @@ def make_rem_app(factory):
                  *(["--days", str(days)] if days is not None else []),
                  *(["--quick"] if quick else []),
                  *(["--retry-refused"] if retry_refused else []),
-                 *(["--enrich"] if enrich else []), *(["--rewrite"] if rewrite else [])]
-        _handle(ctx, run, ["investigate"], retry=retry, resume=retry)
+                 *(["--enrich"] if enrich else []), *(["--insights"] if insights else []),
+                 *(["--deepen"] if deepen else []), *(["--rewrite"] if rewrite else [])]
+        from .rem_output import depth_summary
+        _handle(ctx, run, ["investigate"], retry=retry, resume=retry, draw=depth_summary if deepen else None)
 
-    @rem.command("enrich", cls=V("co rem enrich"))
+    @rem.command("enrich", help="Old name for `co rem investigate KIND NAME --enrich`; retained as a compatibility alias.")
     def enrich_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE")):
         from ...rem.files import Notebook
 
@@ -2115,11 +2132,20 @@ def make_rem_app(factory):
         retry = ["investigate", page, "--enrich"]
         _handle(ctx, operation, retry, retry=retry, resume=retry)
 
-    @rem.command("muse", cls=V("co rem muse"))
+    @rem.command("muse", help="Old name for `co rem investigate KIND NAME --insights`; retained as a compatibility alias.")
     def muse_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE")):
-        _deepen_page(ctx, page, "muse")
+        from ...rem.files import Notebook
 
-    @rem.command("deepen", cls=V("co rem deepen"))
+        def operation(root):
+            record = _resolve_page(Notebook(root), page)
+            _moved(ctx, "muse", ["investigate", record, "--insights"])
+            return ({"page": record, **_step_result(_depth_stage(root, record, "muse", quiet=False), "result")},
+                    ["show", record])
+
+        retry = ["muse", page]
+        _handle(ctx, operation, retry, retry=retry, resume=retry)
+
+    @rem.command("deepen", help="Old name for `co rem investigate all --deepen`; retained as a compatibility alias.")
     def deepen_pages(ctx: typer.Context,
                      page: Optional[List[str]] = typer.Argument(None, metavar="PAGE..."),
                      pages: int = typer.Option(None, "--pages", min=1)):
@@ -2130,8 +2156,10 @@ def make_rem_app(factory):
         def operation(root):
             notebook = Notebook(root)
             records = [_resolve_page(notebook, selector) for selector in page] if page else None
+            _moved(ctx, "deepen", ["investigate", records[0] if records else "all", "--deepen",
+                                   *(["--limit", str(pages)] if pages and not records else [])])
             return depth.slot(root, records=records, pages=pages, stage=_depth_stage, say=rem_look.step), ["logs"]
-        _handle(ctx, operation, ["deepen"], draw=depth_summary)
+        _handle(ctx, operation, ["investigate", "all", "--deepen"], draw=depth_summary)
 
     # ------------------------------------------------------------------- Read
 
@@ -2772,7 +2800,7 @@ def make_rem_app(factory):
         if only:
             # A stage that can run alone never gets here: RemGroup hands it to its own command.
             raise typer.BadParameter(f"--only takes {', '.join(NIGHT_STAGES[:-1])} or {NIGHT_STAGES[-1]}. "
-                                     "For the other two run co rem investigate or co rem deepen.")
+                                     "For the other two run co rem investigate or co rem investigate all --deepen.")
         if retry_wechat:
             if nights != 1:
                 raise typer.BadParameter("Use --retry-wechat for one page without multiple nights.")
@@ -3732,8 +3760,8 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map investigate deepen enrich muse headlines privacy-migrate catchup open list show search decisions start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map investigate headlines privacy-migrate catchup open list show search decisions start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
-             "collect abstract translate tag unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+             "collect abstract translate tag deepen enrich muse unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem

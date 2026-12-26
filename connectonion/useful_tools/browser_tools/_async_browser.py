@@ -299,6 +299,26 @@ def _clear_stale_profile_lock(profile_dir: Path) -> None:
         (profile_dir / name).unlink(missing_ok=True)
 
 
+def _free_profile_dir(policy, resolved: str) -> Optional[Path]:
+    """The directory this launch will open, once nothing else holds it."""
+    profile_dir = _lock_dir_for(policy, resolved)
+    if profile_dir is None:
+        return None
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    _clear_stale_profile_lock(profile_dir)
+    holder = _profile_lock_holder(profile_dir)
+    if holder is None:
+        return profile_dir
+    error = RuntimeError(
+        f"Browser profile is already in use by another process (PID {holder}).\n"
+        f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
+    )
+    if policy is not None:
+        log_egress_failure("profile lock", error)
+        raise native_egress_failure()
+    raise error
+
+
 def _profile_lock_holder(profile_dir: Path) -> Optional[int]:
     lock = profile_dir / "SingletonLock"
     if not lock.is_symlink():
@@ -591,7 +611,7 @@ class AsyncBrowserCore:
         use_mock_keychain: bool = False,
         launch_policy: BrowserLaunchPolicy | None = None,
         egress_gateway: object | None = None,
-        engine_mode: str = browser_engine.AUTO,
+        engine_mode: str = browser_engine.SYSTEM,
         engine_resolver=browser_engine.resolve,
     ) -> None:
         # Only read for its decision count, which is the preflight's positive
@@ -614,6 +634,9 @@ class AsyncBrowserCore:
         # Tabs that outlived their browser: it restarted, and each one's page
         # comes back by address on its next command (#2884).
         self._restarted: set = set()
+        # The engine those tabs were on. On the default, only tabs that were
+        # on system Chrome bring a browser back by themselves.
+        self._restarted_engine: Optional[str] = None
         # A tab whose page was just recreated and still has to be reopened at
         # its address: (address, why). Done outside the shared page lock.
         self._restore_due: Dict[Optional[str], tuple] = {}
@@ -744,12 +767,12 @@ class AsyncBrowserCore:
                     ensure_page
                     and self.browser is None
                     and key in self._restarted
-                    and self._engine_mode != browser_engine.ONION
+                    and self._tabs_come_back_free()
                 ):
                     # This tab outlived its browser: its command brings the
                     # free browser back, the way go_to on a fresh daemon
                     # does. A paid one is started only by a go_to, as before.
-                    await self._open_browser()
+                    await self._open_browser(engine=browser_engine.SYSTEM)
                 if ensure_page and self.browser is not None:
                     await self._ensure_page(key)
                     if restore:
@@ -870,12 +893,31 @@ class AsyncBrowserCore:
             kept[key] = (meta, url if _reopenable(url) else "")
         return kept
 
-    def _adopt_tabs_after_restart(self, kept: Dict[Optional[str], tuple]) -> None:
+    def _running_engine(self) -> Optional[str]:
+        """The engine that was opened, or the one asked for by name before any was."""
+        if self._engine_resolution is not None:
+            return self._engine_resolution.resolved
+        return None if self._engine_mode == browser_engine.AUTO else self._engine_mode
+
+    def _tabs_come_back_free(self) -> bool:
+        """May a command that is not a go_to reopen the browser its tab was on?
+
+        The default can open the paid browser, and nobody reading a tab asked
+        for a new paid session, so there it depends on what the tabs were on.
+        """
+        if self._engine_mode == browser_engine.AUTO:
+            return self._restarted_engine == browser_engine.SYSTEM
+        return self._engine_mode == browser_engine.SYSTEM
+
+    def _adopt_tabs_after_restart(
+        self, kept: Dict[Optional[str], tuple], engine: Optional[str] = None
+    ) -> None:
         """Give tabs that outlived their browser back their entries and addresses.
 
         Each comes back on its own next command, by address: in-page state is
-        gone, and that command's reply says so.
+        gone, and that command's reply says so. `engine` is what they were on.
         """
+        self._restarted_engine = engine
         for key, (meta, url) in kept.items():
             self._tab_meta[key] = meta
             if url:
@@ -991,7 +1033,8 @@ class AsyncBrowserCore:
             return await self._open_browser(headless=headless, force=force)
 
     async def _open_browser(
-        self, headless: Optional[bool] = None, force: bool = False
+        self, headless: Optional[bool] = None, force: bool = False,
+        engine: Optional[str] = None,
     ) -> str:
         if headless is None:
             headless = self._headless
@@ -1037,16 +1080,16 @@ class AsyncBrowserCore:
                         if self.browser is not None and not self._paid_session_ended()
                         else {}
                     )
+                    was_on = self._running_engine()
                     await self._teardown_unlocked()
-                    self._adopt_tabs_after_restart(kept)
+                    self._adopt_tabs_after_restart(kept, was_on)
 
             policy = self._launch_policy
             self._preparing_engine = True
             try:
-                with preparation.measure(self._engine_mode):
-                    resolution = await asyncio.to_thread(
-                        self._engine_resolver, self._engine_mode
-                    )
+                mode = engine or self._engine_mode
+                with preparation.measure(mode):
+                    resolution = await asyncio.to_thread(self._engine_resolver, mode)
             except BaseException as exc:
                 self._preparing_engine = False
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
@@ -1068,21 +1111,7 @@ class AsyncBrowserCore:
                 )
                 raise native_egress_failure()
 
-            profile_dir = _lock_dir_for(policy, resolution.resolved)
-            holder = None
-            if profile_dir is not None:
-                profile_dir.mkdir(parents=True, exist_ok=True)
-                _clear_stale_profile_lock(profile_dir)
-                holder = _profile_lock_holder(profile_dir)
-            if holder is not None:
-                error = RuntimeError(
-                    f"Browser profile is already in use by another process (PID {holder}).\n"
-                    f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
-                )
-                if policy is not None:
-                    log_egress_failure("profile lock", error)
-                    raise native_egress_failure() from None
-                raise error
+            profile_dir = _free_profile_dir(policy, resolution.resolved)
 
             if resolution.resolved == browser_engine.ONION:
                 manager = async_playwright()
@@ -1157,6 +1186,7 @@ class AsyncBrowserCore:
                     self.browser = None
                     self.playwright = None
                     self._paid_run = None
+                    never_opened = paid_run is None
                     if paid_run is not None:
                         try:
                             await _complete_cleanup(paid_run.close())
@@ -1174,20 +1204,27 @@ class AsyncBrowserCore:
                     if policy is not None:
                         log_egress_failure("WTF Browser launch", exc)
                         raise native_egress_failure() from None
-                    raise
-                if paid_run.closable is not self.browser:
-                    return "Attached to the existing WTF Browser session."
-                status = resolution.public_status()
-                price = status.get("interval_usd")
-                cost = (
-                    f", ${price:.3f} per interval"
-                    if isinstance(price, (int, float))
-                    else ""
-                )
-                return (
-                    "Onion Browser opened with a prepaid supervised session"
-                    f"{cost}: artifact={status['artifact_id']}"
-                )
+                    if not (self._engine_mode == browser_engine.AUTO and never_opened):
+                        raise
+                    # Nobody asked for the WTF Browser by name, so its refusal
+                    # to start is not the answer to their command.
+                    resolution = browser_engine.after_failed_start(resolution, exc)
+                    self._engine_resolution = resolution
+                    profile_dir = _free_profile_dir(policy, resolution.resolved)
+                else:
+                    if paid_run.closable is not self.browser:
+                        return "Attached to the existing WTF Browser session."
+                    status = resolution.public_status()
+                    price = status.get("interval_usd")
+                    cost = (
+                        f", ${price:.3f} per interval"
+                        if isinstance(price, (int, float))
+                        else ""
+                    )
+                    return (
+                        "Onion Browser opened with a prepaid supervised session"
+                        f"{cost}: artifact={status['artifact_id']}"
+                    )
 
             manager = async_playwright()
             playwright = None
