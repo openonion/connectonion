@@ -989,11 +989,15 @@ def workspace_policy_for_pending(agent: "Agent", pending: dict) -> dict | None:
         if granted is not None:
             result = granted
     if not agent.io and result["decision"] == "ask":
+        # Nobody is there to ask, so on a Host the owner's rules are all that can let it run (#4163).
+        from ...useful_tools.ask_user import may_run
+        ruled = may_run(agent, pending.get("name"), pending.get("arguments") or {})
         result = decision(
             result["effect_class"],
-            "deny",
-            f"{result['reason']}; no approval channel is available",
-            result["scope"],
+            "allow" if ruled else "deny",
+            "one of the owner's rules lets it run" if ruled
+            else f"{result['reason']}; no approval channel is available",
+            "call" if ruled else result["scope"],
         )
     if result["decision"] == "deny":
         # Every refusal the policy makes, not only the headless ones: a deny
