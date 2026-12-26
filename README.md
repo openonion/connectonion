@@ -121,6 +121,12 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a></p>
 
+<p><b>Personal agents</b><br>
+<a href="docs/cli/personal-agents.md#grokbot"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/grokbot.svg" width="80" height="80" alt="Grok Bot" title="Grok Bot · co grokbot"></a>
+<a href="docs/cli/personal-agents.md#muse"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/muse.svg" width="80" height="80" alt="Muse" title="Muse · co muse"></a>
+<a href="docs/cli/personal-agents.md#cue"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/cue.svg" width="80" height="80" alt="Cue" title="Cue · co cue"></a>
+<a href="docs/cli/personal-agents.md#dots"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dots.svg" width="80" height="80" alt="dots" title="dots · co dots"></a></p>
+
 <p><b>Models</b><br>
 <a href="docs/concepts/models.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/openai.svg" width="80" height="80" alt="OpenAI" title="OpenAI · gpt-…"></a>
 <a href="docs/concepts/models.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/anthropic.svg" width="80" height="80" alt="Anthropic" title="Anthropic · claude-…"></a>
