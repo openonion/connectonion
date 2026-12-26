@@ -406,6 +406,21 @@ def _retire_legacy_browser_workers(monkeypatch):
 
 
 @pytest.fixture
+def local_zone(monkeypatch):
+    """Call with an IANA name to put this computer's clock in that zone for one test."""
+    import time
+    if not hasattr(time, "tzset"):
+        pytest.skip("this system cannot change its zone inside a process")
+
+    def move(name):
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield move
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.fixture
 def default_backend_url(monkeypatch):
     """Undo the dead-port redirect for a test that is *about* URL resolution.
 

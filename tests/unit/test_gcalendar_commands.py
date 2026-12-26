@@ -58,7 +58,8 @@ def test_api_failure_is_sanitized(monkeypatch):
     ([{'start': {'date': '2026-09-05'}, 'end': {'date': '2026-09-06'}}], 'No free slots'),
     ([], '09:00 AM - 05:00 PM'),
 ])
-def test_free_slots_handles_timezone_and_all_day(monkeypatch, events, expected):
+def test_free_slots_handles_timezone_and_all_day(monkeypatch, local_zone, events, expected):
+    local_zone('UTC')
     monkeypatch.setenv('GOOGLE_SCOPES', 'calendar')
     client = GoogleCalendar()
     client._service = MagicMock()
