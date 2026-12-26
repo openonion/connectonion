@@ -4,6 +4,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import closing, contextmanager
 
 import pytest
 
@@ -154,3 +155,59 @@ def test_a_file_in_trouble_hides_no_other_question_and_holds_nobody_up(folder, h
     assert shown == ["Which day?"] and time.monotonic() - began < 2
     if lock:
         lock.close()
+
+
+@pytest.fixture
+def busy(folder):
+    """Another process writes to the file for as long as the block runs."""
+    @contextmanager
+    def writing():
+        with closing(sqlite3.connect(folder / owner_question.FILE)) as lock:
+            lock.execute("begin exclusive")
+            yield
+    return writing
+
+
+def test_a_file_that_is_busy_for_a_moment_closes_no_question_on_the_phone(folder, host, phone, busy):
+    ask(folder)
+    before = host.questions()
+    with busy():
+        assert before and host.questions() == before
+    assert host.questions() == before
+
+
+def test_a_yes_given_while_the_file_is_busy_still_arrives(folder, host, phone, busy):
+    ask(folder)
+    (question,) = host.questions()
+    with busy():
+        answering = threading.Thread(target=host.answer, args=(phone.address, phone.answer(question, "approve")))
+        answering.start()
+        time.sleep(0.5)      # longer than one look waits
+    answering.join(10)
+    assert ask(folder) == owner_question.YES
+
+
+@pytest.mark.parametrize("answer", ["approve", "deny"])
+def test_an_answered_question_doesn_t_come_back_while_the_file_is_busy(folder, host, phone, busy, answer):
+    ask(folder)
+    (question,) = host.questions()
+    host.answer(phone.address, phone.answer(question, answer))
+    with busy():
+        assert host.questions() == []
+
+
+def test_an_expired_question_doesn_t_stay_while_the_file_is_busy(folder, host, phone, busy, monkeypatch):
+    ask(folder)
+    assert host.questions()
+    now = time.time()
+    monkeypatch.setattr(owner_question.time, "time", lambda: now + owner_question.OPEN_FOR + 1)
+    with busy():
+        assert host.questions() == []
+
+
+def test_a_broken_file_keeps_no_question(folder, host, phone):
+    """No answer could be saved in it."""
+    ask(folder)
+    assert host.questions()
+    (folder / owner_question.FILE).write_bytes(b"not a database" * 100)
+    assert host.questions() == []
