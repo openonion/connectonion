@@ -274,9 +274,14 @@ def _draft_code(handoff_id: str) -> list:
 
 def _my_name() -> str:
     """The sender's git user.name, so a person reads a name and not only 0x… ("" when unset)."""
-    import subprocess
-    found = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True)
-    return _as_name(found.stdout.strip())
+    return _as_name(_git_config("user.name"))
+
+
+def _git_config(key: str) -> str:
+    """What git has saved for the person, or "" when it has nothing or is not installed (#4128)."""
+    if not shutil.which("git"):
+        return ""
+    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True).stdout.strip()
 
 
 def _as_name(name: str) -> str:
@@ -320,9 +325,7 @@ def _my_email() -> str:
     own = transport.own_mailbox()
     if own and own[1]:
         return own[1]
-    import subprocess
-    found = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True)
-    return found.stdout.strip()
+    return _git_config("user.email")
 
 
 def _edit(bundle: dict) -> dict:
@@ -983,6 +986,11 @@ def _unpack_code(entries: list, patches: list, folder: Path) -> list[str]:
                          f"clone it, check out {patch['base'][:12]}, then git am {saved / 'commits.mbox'}, "
                          f"git apply {saved / 'changes.diff'} and commit those as the sender's uncommitted changes, "
                          "so your own diff is only your work.")
+            continue
+        if not shutil.which("git"):   # the sender was already told, so the rest of accept must still print
+            lines.append(f"This computer has no git, so the code was saved and not rebuilt: {saved}. Install git, then "
+                         f"in a new folder: git init, git am {saved / 'commits.mbox'} and git apply "
+                         f"{saved / 'changes.diff'}, leaving out the one whose file is empty.")
             continue
         target = Path.cwd() / name
         target = target if not target.exists() else Path.cwd() / f"{name}-{entry['commit'][:7]}"
