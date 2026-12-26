@@ -323,7 +323,7 @@ class BotApprovalIO(WebSocketIO):
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
-        self._phase = "working"
+        self._phase = "connecting"
 
     def set_bot_phase(self, phase: str) -> None:
         if phase in ("connecting", "working", "tool"):

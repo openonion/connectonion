@@ -181,8 +181,6 @@ def test_progress_is_live_private_and_independent_of_message_cursor(run):
     io = BotApprovalIO(routes["rem_root"], "bot-code")
     active = SimpleNamespace(status="running", io=io)
     routes["bot_registry"]["bot-code"] = active
-    assert io.bot_progress()["phase"] == "working"
-    io.set_bot_phase("connecting")
     first = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
     assert first["progress"]["phase"] == "connecting"
     assert set(first["progress"]) == {"phase","elapsed_seconds"}
@@ -211,3 +209,28 @@ def test_bot_progress_crosses_only_a_live_tool_lease(tmp_path):
     lease.cancel()
     lease.set_bot_phase("tool")
     assert bot.bot_progress()["phase"] == "connecting"
+
+
+@pytest.mark.parametrize("harness, provider, phase", [
+    ("codex", "_run_codex", "connecting"),  # Codex reports working itself, once its turn starts
+    ("claude-code", "run_co_claude", "working"),
+    ("antigravity", "_run_antigravity", "working"),
+])
+def test_progress_never_says_working_before_the_engine_runs(tmp_path, monkeypatch, harness, provider, phase):
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    bots.provision(tmp_path)
+    bots.configure(tmp_path, "bots/code", harness, "", "")
+    io = BotApprovalIO(tmp_path, "bot-code")
+    agent = host_agent_factory(tmp_path, tmp_path, model="codex", rem_root=tmp_path)("bot-code")
+    agent.io = io
+    seen = [io.bot_progress()["phase"]]
+
+    def engine(**kwargs):
+        seen.append(io.bot_progress()["phase"])
+        raise RuntimeError("engine stopped")
+
+    monkeypatch.setattr(coding_agents, provider, engine)
+    with pytest.raises(RuntimeError):
+        agent.input("Hello")
+    assert seen == ["connecting", phase]

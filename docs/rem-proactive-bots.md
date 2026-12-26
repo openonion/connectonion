@@ -84,7 +84,8 @@ subject, body, address or token to disambiguate a row. Private envelopes
 keep their generic label, even when repeated. Do not edit draft storage.
 
 A running background Bot may include `progress` in the owner's bot_session response.
-Its `phase` is one of connecting, working, tool or approval. `elapsed_seconds`
+Its `phase` is one of connecting, working, tool or approval. A turn starts as
+connecting and becomes working when its engine starts. `elapsed_seconds`
 is measured from the Host's monotonic clock for this turn. The value is volatile,
 separate from message cursors, and absent for finished sessions. A consumer must
 not infer delivery from progress or replay a write. Raw provider events, tool
