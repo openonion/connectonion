@@ -404,7 +404,7 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 
 Preview 1.9.9a11 holds the finished work and fixes for 1.9.9, picked onto `release/1.9.9` from 1.9.9a10, with the paid WTF Browser as the default for `co browser`. Connections added to main after 1.9.9a10 wait for 1.9.10. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a11.md).
 
-- 1.9.9a11 (WTF Browser default #4044; default model #4336, #4432; password fields #4523; handoff #4418, #4421, #4520; Trust Agent opt-in #4517; `co schedule` #4441; REM #4338, #4420, #4424, #4437, #4521; LinkedIn #4226).
+- 1.9.9a11 (WTF Browser default #4044; default model #4336, #4432; password fields #4523; handoff #4418, #4421, #4520; Trust Agent opt-in #4517; `co schedule` #4441; REM #4338, #4420, #4424, #4437, #4521; LinkedIn #4226; mail and calendar #4563, #4564, #4565, #4569, #4571; REM #4535, #4537; `co transfer`, `co reset`, `co eval` #4581, #4577, #4578).
 
 ## Previous preview: 1.9.9a10
 
