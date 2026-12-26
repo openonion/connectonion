@@ -16,6 +16,7 @@ from .jianying import jianying_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
+from .meta import meta_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
@@ -57,6 +58,7 @@ APPS = {
     "todoist": todoist_app,
     "trello": trello_app,
     "hubspot": hubspot_app,
+    "meta": meta_app,
     "stripe": stripe_app,
     "confluence": confluence_app,
     "zendesk": zendesk_app,
