@@ -204,6 +204,10 @@ For `TFNSW_API_KEY`, make an account at [opendata.transport.nsw.gov.au](https://
 
 [KMB data](https://data.gov.hk/en-data/dataset/hk-td-tis_21-etakmb), [Trip Planner APIs](https://opendata.transport.nsw.gov.au/dataset/trip-planner-apis), [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route).
 
+#### Station car parks
+
+`co maps parking show "Tallawong"` says how many spaces are free at a commuter car park in New South Wales, and `co maps parking usual "Cherrybrook"` when it filled up on the past days. It uses `TFNSW_API_KEY`, with Car Park API in the key's application. See [co maps parking](parking.md).
+
 ### planes
 
 Which plane is that? `co planes` answers from what volunteers' receivers hear, through [adsb.lol](https://www.adsb.lol). No key and no sign-in.
