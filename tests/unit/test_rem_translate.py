@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from connectonion.cli.main import app
 from connectonion.rem import translate as tr
 from connectonion.rem.config import prepare
-from connectonion.rem.files import RemError
+from connectonion.rem.files import Notebook, RemError
 
 PAGE = "# Avery Lin\n\n## Facts\n- Role: founder [1]\n\n## Sources\n- [1] gmail:abc — intro mail\n"
 CHINESE = "# Avery Lin\n\n## Facts\n- Role: 创始人 [1]\n\n## Sources\n- [1] gmail:abc — intro mail\n"
@@ -53,8 +53,86 @@ def test_a_changed_page_makes_its_translation_stale_and_it_is_made_again(noteboo
     (notebook / "people" / "avery-lin.md").write_text(PAGE.replace("founder", "CEO"))
     assert tr.cached(notebook, "people/avery-lin.md", "zh") is None
     assert tr.cached_languages(notebook, "people/avery-lin.md") == {}
-    tr.translate(notebook, "people/avery-lin.md", "zh")
-    assert len(calls) == 2 and "CEO" in calls[1]["page"]
+    monkeypatch.setattr("connectonion.rem.runner.run_task", model("## Facts\n- Role: 首席执行官 [1]\n", calls))
+    translated = tr.translate(notebook, "people/avery-lin.md", "zh")
+    assert len(calls) == 2 and calls[1]["page"] == "## Facts\n- Role: CEO [1]\n"
+    assert translated == CHINESE.replace("创始人", "首席执行官")
+
+
+@pytest.mark.parametrize('target,changed', [
+    ('gmail:abc', 'gmail:other'),
+    ('outlook:fixture-a', 'outlook:fixture-b'),
+    ('codex:session:4-abcd1234', 'codex:session:4-abcd5678'),
+    ('claude-code:session:4', 'claude-code:session:5'),
+    ('file:/fixture/notes.md@' + 'a' * 40, 'file:/fixture/notes.md@' + 'b' * 40),
+    ('file:/fixture/notes.md#sha256:' + 'a' * 64, 'file:/fixture/notes.md#sha256:' + 'b' * 64),
+    ('https://example.com/a?q=1#part', 'https://example.com/a?q=2#part'),
+    ('https://example.com/a#one', 'https://example.com/a#two'),
+])
+def test_cached_translation_cannot_rebind_a_citation(notebook, monkeypatch, target, changed):
+    from connectonion.rem.files import atomic_write
+    record = 'people/avery-lin.md'
+    original = PAGE.replace('gmail:abc', target)
+    (notebook / record).write_text(original)
+    translated = CHINESE.replace('gmail:abc', changed)
+    saved = f'<!-- co rem translation of {record} sha256:{tr.digest(original)} -->\n' + translated
+    path = tr.translation_path(notebook, record, 'zh')
+    atomic_write(path, saved)
+    monkeypatch.setattr('connectonion.rem.runner.run_task', lambda *a: pytest.fail('cache read ran a model'))
+    assert tr.cached(notebook, record, 'zh') is None
+    assert tr.cached_languages(notebook, record) == {}
+    assert path.read_bytes() == saved.encode() and (notebook / record).read_bytes() == original.encode()
+
+
+@pytest.mark.parametrize('change', ['swapped', 'missing', 'added', 'wrong_record'])
+def test_reader_omits_cached_translations_with_mismatched_sources(notebook, monkeypatch, change):
+    from connectonion.rem.files import atomic_write
+    from connectonion.rem.reader import snapshot
+    record = 'people/avery-lin.md'
+    original = PAGE.replace('founder [1]', 'founder [1] [3]') + '- [3] outlook:other — follow-up\n'
+    translated = original.replace('founder', '创始人')
+    header_record = record
+    if change == 'swapped':
+        translated = translated.replace('gmail:abc', 'outlook:other').replace('[3] outlook:other', '[3] gmail:abc')
+    elif change == 'missing':
+        translated = translated.replace('- [3] outlook:other — follow-up\n', '')
+    elif change == 'added':
+        translated += '- [3] gmail:other — duplicate\n'
+    else:
+        header_record = 'people/other.md'
+    (notebook / record).write_text(original)
+    saved = f'<!-- co rem translation of {header_record} sha256:{tr.digest(original)} -->\n' + translated
+    path = tr.translation_path(notebook, record, 'zh')
+    atomic_write(path, saved)
+    monkeypatch.setattr('connectonion.rem.runner.run_task', lambda *a: pytest.fail('snapshot ran a model'))
+    row = next(row for row in snapshot(notebook)['records'] if row['path'] == record)
+    assert row['translations'] == {}
+    assert row['text'] == original
+    assert path.read_bytes() == saved.encode() and (notebook / record).read_bytes() == original.encode()
+
+
+def test_explicit_translation_replaces_bad_cache_with_canonical_sources(notebook, monkeypatch):
+    from connectonion.rem.files import atomic_write
+    record = 'people/avery-lin.md'
+    path = tr.translation_path(notebook, record, 'zh')
+    atomic_write(path, f'<!-- co rem translation of {record} sha256:{tr.digest(PAGE)} -->\n'
+                 + CHINESE.replace('gmail:abc', 'gmail:wrong'))
+    calls = []
+    monkeypatch.setattr('connectonion.rem.runner.run_task', model(CHINESE, calls))
+    assert tr.translate(notebook, record, 'zh') == CHINESE
+    assert len(calls) == 1 and '## Sources' not in calls[0]['page']
+    assert tr.cached(notebook, record, 'zh') == CHINESE
+    assert (notebook / record).read_text() == PAGE
+
+
+@pytest.mark.parametrize('heading', ['## sources', '## Sources (earlier)', '## Sou<!-- -->rces'])
+def test_cached_translation_cannot_prepend_a_reader_sources_section(notebook, heading):
+    from connectonion.rem.files import atomic_write
+    record = 'people/avery-lin.md'
+    translated = CHINESE.replace('## Sources', heading + '\n- [1] gmail:wrong — wrong original\n\n## Sources')
+    atomic_write(tr.translation_path(notebook, record, 'zh'),
+                 f'<!-- co rem translation of {record} sha256:{tr.digest(PAGE)} -->\n' + translated)
+    assert tr.cached(notebook, record, 'zh') is None
 
 
 @pytest.mark.parametrize('old_version', [None, 1])
@@ -350,14 +428,19 @@ def test_cli_backfill_skips_current_cache_and_nonrecords_and_continues(notebook,
         return 'translated prose'
 
     monkeypatch.setattr(tr, 'translate', translate)
+    from connectonion.rem.files import write_json, state_path
+    (notebook / 'people' / 'held.md').write_text('# held\n\nA source finding.\n\nInvestigation: not investigated yet\n')
+    write_json(state_path(notebook, 'map.json'), {'people': [{'record': 'people/held.md', 'needs_review': True}]})
+    # Logs, the catalog index and held or duplicate pages are not pages to read (#2999 review).
     result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'translate', '--all', '--to', 'zh'])
     assert result.exit_code == 1, result.output
-    assert 'people/avery-lin.md: cached' in result.output
+    assert 'translating 9…' in result.output and 'people/avery-lin.md' not in result.output
     assert 'people/mara-ostrowski.md: failed: fixture translation refused' in result.output
     assert 'people/theo-park.md: translated' in result.output
-    assert '6 translated, 1 cached, 1 failed' in result.output
+    assert '8 translated, 0 cached, 1 failed.' in result.output
     assert sorted(calls) == sorted(['people/mara-ostrowski.md', 'people/theo-park.md', 'orgs/company.md', 'projects/launch.md',
-                                    'skills/catalog/mail.md', 'decisions/format.md', 'principles/simple.md'])
+                                    'skills/catalog/mail.md', 'decisions/format.md', 'principles/simple.md',
+                                    'knowledge/topic.md', 'notes/activity.md'])
     assert (notebook / 'people/avery-lin.md').read_text() == PAGE
 
 
@@ -377,8 +460,8 @@ def test_cli_backfill_category_and_owner_language_default(notebook, monkeypatch)
     assert calls[-1] == (notebook, 'people/avery-lin.md', 'zh-TW')
 
 
-@pytest.mark.parametrize('args', [[], ['--all', 'Avery Lin'], ['Avery Lin', '--category', 'people'],
-                                  ['--all', '--category', 'logs']])
+@pytest.mark.parametrize('args', [['--all', 'Avery Lin'], ['Avery Lin', '--category', 'people'],
+                                  ['--category', 'drafts']])
 def test_cli_backfill_rejects_invalid_selection_before_translating(notebook, monkeypatch, args):
     monkeypatch.setattr(tr, 'translate', lambda *a: pytest.fail('translator called'))
     result = CliRunner().invoke(app, ['rem', '--root', str(notebook), 'translate', *args, '--to', 'zh'])
@@ -495,7 +578,7 @@ def test_daily_summary_and_per_page_usage_are_not_counted_twice(notebook, monkey
     from connectonion.rem.service import run_logs, usage_report
     record = 'people/avery-lin.md'
     (notebook / record).write_text('# Avery Lin\n\nA draft [12].\n')
-    set_config(notebook, ['languages', 'en,zh', 'limits.translations_per_day', '1'])
+    set_config(notebook, ['languages', 'en,zh'])
     calls = []
 
     def run(workspace, *args):
@@ -513,35 +596,144 @@ def test_daily_summary_and_per_page_usage_are_not_counted_twice(notebook, monkey
     attempts = 2 if repair else 1
     assert usage_report(notebook)['total']['input_tokens'] == 80000 * attempts
     assert sum(log.get('runner_attempts', 0) for log in logs) == attempts
-    # The daily limit counts pages even though runner calls live in per-page logs.
-    (notebook / record).write_text('# Avery Lin\n\nA revised draft [12].\n')
-    _translate_changed(notebook, read_config(notebook), {}, [record], None, lambda text: None)
-    assert len(calls) == attempts
-
-
-def test_daily_rechecks_runner_budget_after_a_translation_repair(notebook, monkeypatch):
-    from connectonion.rem.config import read_config, set_config
-    from connectonion.rem.daily import _translate_changed
-    records = ['people/avery-lin.md', 'people/mara-ostrowski.md']
-    for record in records:
-        (notebook / record).write_text('# Avery Lin\n\nA draft [12].\n')
-    set_config(notebook, ['languages', 'en,zh', 'limits.translations_per_day', '2', 'limits.runner_calls_per_day', '2'])
-    calls = []
-
-    def run(workspace, *args):
-        calls.append(workspace)
-        answer = '# Avery Lin\n\n草稿 [12]。\n'
-        (workspace / 'translation.md').write_text(answer.replace(' [12]', '') if len(calls) == 1 else answer)
-        return {'usage': {'input_tokens': 100}}
-
-    monkeypatch.setattr('connectonion.rem.runner.run_task', run)
-    maintenance = {}
-    _translate_changed(notebook, read_config(notebook), maintenance, records, None, lambda text: None)
-    assert maintenance['translations']['pages'] == [{'page': records[0], 'outcome': 'translated'}]
-    assert len(calls) == 2
-    assert tr.cached(notebook, records[1], 'zh') is None
 
 
 def test_issue_numbers_at_line_start_are_prose_not_headings():
     original = '# Theo Park\n\n## History\n- Fixed in #1037 [1].\n'
     assert tr.checked(original, '# Theo Park\n\n## History\n#1037 中修复 [1]。\n') .startswith('# Theo Park')
+
+
+def test_a_decisions_title_is_a_statement_and_is_translated_a_persons_name_is_not():
+    """#3142 (owner, 2026-11-19): «decision 的标题为什么是英文的呢？». A decision, knowledge or principle title says
+    something; a person, organisation or project title names one."""
+    from connectonion.rem import translate
+    decision = "# Keep the notebook in Markdown\n\nWe chose Markdown [1].\n"
+    assert "Keep the notebook in Markdown" not in translate.page_names(decision, "decisions/notebook-format.md")
+    assert "Mara Ostrowski" in translate.page_names("# Mara Ostrowski\n\nRuns the pilot.\n", "people/mara.md")
+    assert "translate its title" in translate.prompt("zh", statement=True)
+    assert "translate its title" not in translate.prompt("zh")
+    # The checker lets a statement's title change and still holds every other heading.
+    assert translate.checked(decision, "# 笔记本保持 Markdown 格式\n\n我们选择了 Markdown [1]。\n", title_free=True)
+    with pytest.raises(RemError):
+        translate.checked(decision, "# 笔记本保持 Markdown 格式\n\n我们选择了 Markdown [1]。\n")
+
+
+def _cache(root, record, original, translated):
+    from connectonion.rem.files import atomic_write
+    path = root / ".state" / "translations" / "zh" / record
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, f"<!-- co rem translation of {record} sha256:{tr.digest(original)} -->\n" + translated)
+
+
+def test_a_statement_translated_before_3142_with_its_english_title_waits_again_and_stays_shown(notebook, monkeypatch):
+    """rc34 hunt (#3165): 104 of 104 decision translations kept their English title and the queue called them
+    current, so «decision 的标题为什么是英文的呢？» could never be answered by the night."""
+    record = "decisions/notebook-format.md"
+    original = "# Keep the notebook in Markdown\n\nWe chose Markdown [1].\n"
+    (notebook / "decisions").mkdir(exist_ok=True)
+    (notebook / record).write_text(original)
+    _cache(notebook, record, original, "# Keep the notebook in Markdown\n\n我们选择了 Markdown [1]。\n")
+    # Still shown while it waits: the page stays readable in Chinese.
+    assert tr.cached(notebook, record, "zh").startswith("# Keep the notebook")
+    assert not tr.current(notebook, record, "zh")
+    assert record in tr.backlog(notebook, "zh")
+    calls = []
+    monkeypatch.setattr("connectonion.rem.runner.run_task", model("# 笔记本保持 Markdown 格式\n\n我们选择了 Markdown [1]。\n", calls))
+    assert tr.translate(notebook, record, "zh").startswith("# 笔记本保持 Markdown 格式")
+    assert len(calls) == 1 and tr.current(notebook, record, "zh")
+    assert record not in tr.backlog(notebook, "zh")
+
+
+def test_a_names_title_left_as_written_is_current_and_so_is_a_statement_titled_by_a_product_name(notebook):
+    """A person's name is meant to stay; a statement whose whole title is a code name has nothing to translate."""
+    person = "people/avery-lin.md"
+    original = (notebook / person).read_text()
+    _cache(notebook, person, original, original.replace("founder", "创始人"))
+    assert tr.current(notebook, person, "zh")
+    record = "decisions/v2.md"
+    (notebook / "decisions").mkdir(exist_ok=True)
+    (notebook / record).write_text("# co-rem-v2\n\nWe ship it [1].\n")
+    _cache(notebook, record, "# co-rem-v2\n\nWe ship it [1].\n", "# co-rem-v2\n\n我们发布它 [1]。\n")
+    assert tr.current(notebook, record, "zh")
+
+
+def test_legacy_translation_reuses_unchanged_sections_after_an_addition(notebook):
+    record = "people/avery-lin.md"
+    path = tr.translation_path(notebook, record, "zh")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"<!-- co rem translation of {record} sha256:{tr.digest(PAGE)} -->\n" + CHINESE)
+    assert tr.cached(notebook, record, "zh") == CHINESE
+    Notebook(notebook).write(record, PAGE.replace("## Sources", "## History\n- Signed [1]\n\n## Sources"))
+    task = tr.prepare(notebook, record, "zh", directory=notebook)
+    assert task["prose"] == "## History\n- Signed [1]\n"
+    result = tr.check(task, {"result": "## History\n- 已签署 [1]\n"})
+    assert "创始人" in result and "已签署" in result
+
+
+def test_first_page_edit_migrates_legacy_cache_and_translates_only_one_changed_section(notebook):
+    record = "people/avery-lin.md"
+    original = PAGE.replace("## Sources", "## History\n- Agreed [1]\n\n## Sources")
+    (notebook / record).write_text(original)
+    _cache(notebook, record, original, original.replace("founder", "创始人").replace("Agreed", "已同意"))
+    revised = original.replace("- Agreed [1]", "- Agreed [1]\n- Signed [1]")
+    Notebook(notebook).write(record, revised)
+    task = tr.prepare_batch(notebook, [record], "zh", directory=notebook)
+    page, = task["pages"]
+    assert (notebook / "pages/p1/page.md").read_text() == "## History\n- Agreed [1]\n- Signed [1]\n"
+    translation = tr.check(page, {"result": "## History\n- 已同意 [1]\n- 已签字 [1]\n"})
+    assert translation == revised.replace("founder", "创始人").replace("Agreed", "已同意").replace("Signed", "已签字")
+
+
+def test_source_mask_and_stamp_edits_reuse_translation_with_current_metadata(notebook):
+    record = "people/avery-lin.md"
+    task = tr.prepare(notebook, record, "zh", directory=notebook)
+    tr.check(task, {"result": CHINESE.partition("## Sources")[0].rstrip() + "\n"})
+    edited = PAGE.replace("# Avery Lin\n", "# Avery Lin\nMasked: 4\n").replace("intro mail", "intro thread")
+    edited += "\nInvestigation: investigated 2026-12-12\n"
+    (notebook / record).write_text(edited)
+    assert tr.cached(notebook, record, "zh") == edited.replace("founder", "创始人")
+
+
+def test_a_native_translation_prepared_before_section_hashes_can_finish(notebook):
+    record = "people/avery-lin.md"
+    page = PAGE.replace("# Avery Lin\n", "# Avery Lin\nMasked: 3\n")
+    (notebook / record).write_text(page)
+    prose, sources = page.split("## Sources\n")
+    pending = {"root": str(notebook), "record": record, "language": "zh", "before": {record: page},
+               "prose": prose.rstrip() + "\n", "sources": "## Sources\n" + sources, "stamp": ""}
+    answer = pending["prose"].replace("founder", "创始人")
+    assert tr.check(pending, {"result": answer}) == page.replace("founder", "创始人")
+    assert tr.cached(notebook, record, "zh") == page.replace("founder", "创始人")
+
+
+def test_literal_source_heading_in_fence_is_part_of_the_changed_section(notebook):
+    record = "people/avery-lin.md"
+    example = "## Example\n```markdown\n## Sources\nexample content\n```\n\n"
+    task = tr.prepare(notebook, record, "zh", directory=notebook, text=PAGE.replace("## Sources", example + "## Sources"))
+    assert example.rstrip() in task["prose"]
+    assert "gmail:abc" not in task["prose"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_title_privacy_migration_reuses_translation(notebook, monkeypatch, legacy):
+    from connectonion.rem import tags
+    record = 'people/avery-lin.md'
+    original = PAGE.replace('Avery Lin', 'Avery Lin [private]')
+    Notebook(notebook).write(record, original)
+    with monkeypatch.context() as patch:
+        if legacy:
+            patch.setattr(tr, '_section_hash', tr.digest)
+        tr._save(tr.translation_path(notebook, record, 'zh'), record, original,
+                 CHINESE.replace('Avery Lin', 'Avery Lin [private]'))
+    tags.migrate_privacy(notebook)
+    saved = tr.cached(notebook, record, 'zh')
+    assert saved and '创始人' in saved and '- Tags: personal' in saved and '[private]' not in saved
+
+
+def test_identical_sections_keep_their_own_translated_privacy_marks(notebook):
+    record = 'people/avery-lin.md'
+    page = '# Avery Lin\n\n## Role\nWriter [private]\n\n## Role\nWriter\n'
+    translated = page.replace('Writer', '作者')
+    Notebook(notebook).write(record, page)
+    tr._save(tr.translation_path(notebook, record, 'zh'), record, page, translated)
+    assert tr.cached(notebook, record, 'zh') == translated

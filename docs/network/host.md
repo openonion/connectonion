@@ -76,8 +76,22 @@ The host then waits for requests; nothing more is printed until one arrives.
 3. `~/.co/keys.env`
 
 A Google or Microsoft account record is taken whole from one of these, never
-mixed. The project `.env` is read by `host()`, so anything `agent.py` reads
-before calling it (at import) sees only 1 and 3.
+mixed. `co host --agent agent.py` applies this order before `agent.py` starts.
+With `python agent.py` the project `.env` is read by `host()`, so anything
+`agent.py` reads before calling it (at import) sees only 1 and 3. A file named
+with `co --env-file FILE host --agent agent.py` counts as 1.
+
+The order covers model keys too: an old `OPENAI_API_KEY` or `OPENONION_API_KEY`
+left in the project's `.env` is the one used, and the one billed. The startup
+banner names the file each comes from, never the value:
+
+```
+       model key: OPENAI_API_KEY in ~/my-agent/.env (set by the project)
+
+       Invite: set — CO_INVITE_CODE in ~/my-agent/.env (set by the project), not printed here
+```
+
+While the host runs, `co status` shows the same two lines under **Running Host**.
 
 `config:` names `.co/host.yaml` when the project has one. A plain `host()`
 needs none and runs on defaults; the banner then says where the file would go.
@@ -86,6 +100,18 @@ needs none and runs on defaults; the banner then says where the file would go.
 **Port already in use?** `host()` checks before printing the banner and stops
 with the port and how to move it: set `port:` in `.co/host.yaml` (creating the
 file if the project has none), or for one run `co host --port 8001`.
+
+**Address already served?** A second Host on this machine using the same
+identity exits with an error naming the existing Host's PID, working folder,
+name and port. Stop that process with the shown `kill <pid>` command, then
+restart. This also applies in the same folder and to `co ai` using `~/.co`.
+The `served_by.json` record beside the identity key tracks the serving process.
+Startup verifies that `http://127.0.0.1:<recorded port>/info` answers with the
+same address, with a one-second timeout for each network phase, not a one-second
+total deadline. Records that cannot be verified are replaced, even if their PID
+is alive. If the same address was last served from a different working folder,
+a short notice names the old and current folders without blocking startup.
+Restarting does not require generating or replacing your identity key.
 
 **`co host` or `python agent.py`?** The same thing. `co host` runs `./agent.py`
 with the Python co itself runs on, so it works however co was installed. After

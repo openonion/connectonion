@@ -6,7 +6,7 @@ from hashlib import sha256
 from connectonion.rem import investigate as inv
 from connectonion.rem.config import prepare, set_config
 from connectonion.rem.files import Notebook, state_path, write_json
-from connectonion.rem.mail_archive import message_path
+from tests.utils.rem_mail import save_mail
 
 
 def _notebook(root):
@@ -39,7 +39,7 @@ def _archive(root):
             ('unrelated', 'stranger@second.example', ['me@owner.example'], [], 1, 'Different contact, no canonical link.'),
             ('spoof', 'stranger@unrelated.example', ['me@owner.example'], [], 1, 'first.example was mentioned in prose.')]
     for key, sender, to, cc, ago, body in rows:
-        write_json(message_path(root, 'gmail', key), {'id': key, 'provider': 'gmail', 'date': (now-timedelta(days=ago)).isoformat(),
+        save_mail(root, 'gmail', key, {'id': key, 'provider': 'gmail', 'date': (now-timedelta(days=ago)).isoformat(),
                    'from': sender, 'to': to, 'cc': cc, 'subject': body, 'body': body})
 
 
@@ -117,4 +117,4 @@ def test_org_prompt_distinguishes_offer_acceptance_from_setup_and_identity():
     text = instructions('investigate', page_kind='org')
     assert 'shared page or display name is a lead, not identity proof' in text
     assert 'accepted credits/tier' in text and 'distinct free-month offer' in text
-    assert 'Do not merge legal entities' in text
+    assert 'Do not merge separately registered companies' in text

@@ -1,0 +1,38 @@
+<!-- A box on two legs with a knee-less hip each: small enough to read, and it falls when you push it. -->
+<mujoco model="hopper">
+  <option timestep="0.002"/>
+  <worldbody>
+    <light pos="0 0 3"/>
+    <camera name="side" pos="0 -1.5 0.4" xyaxes="1 0 0 0 0.2 1"/>
+    <geom name="floor" type="plane" size="5 5 0.1" rgba="0.8 0.8 0.8 1"/>
+    <body name="torso" pos="0 0 0.31">
+      <freejoint/>
+      <geom type="box" size="0.05 0.08 0.05" mass="1" rgba="0.9 0.4 0.1 1"/>
+      <site name="head" pos="0 0 0.05"/>
+      <body name="left_leg" pos="0 0.05 -0.05">
+        <joint name="left_hip" axis="0 1 0" range="-1 1" limited="true" damping="0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.02" mass="0.2"/>
+        <geom type="box" pos="0 0 -0.23" size="0.06 0.02 0.01" mass="0.05"/>
+      </body>
+      <body name="right_leg" pos="0 -0.05 -0.05">
+        <joint name="right_hip" axis="0 1 0" range="-1 1" limited="true" damping="0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.02" mass="0.2"/>
+        <geom type="box" pos="0 0 -0.23" size="0.06 0.02 0.01" mass="0.05"/>
+      </body>
+    </body>
+    <body name="ball" pos="0.6 0 0.05">
+      <freejoint/>
+      <geom type="sphere" size="0.05" mass="0.1"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="left_hip" joint="left_hip" kp="20" ctrlrange="-0.8 0.8"/>
+    <position name="right_hip" joint="right_hip" kp="20" ctrlrange="-0.8 0.8"/>
+  </actuator>
+  <sensor>
+    <gyro name="gyro" site="head"/>
+  </sensor>
+  <keyframe>
+    <key name="bent" qpos="0 0 0.31 1 0 0 0 0.3 0.3 0.6 0 0.05 1 0 0 0" ctrl="0.3 0.3"/>
+  </keyframe>
+</mujoco>

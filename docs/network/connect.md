@@ -124,7 +124,8 @@ LLM, no session — and returns the raw output (text or a base64 screenshot):
 ```python
 remote = connect("0x3d40...")
 print(remote.call("bash", command="co status").text)
-shot = remote.call("bash", command="co browser take_screenshot")   # .images extracts base64
+remote.call("bash", command="co browser tab open shot --who caller --for 'screenshot'")
+shot = remote.call("bash", command="co browser -t shot take_screenshot")   # .images extracts base64
 ```
 
 Gated by the host's `.co/host.yaml` whitelist. From the shell it's `co call
@@ -150,7 +151,7 @@ const agent = connect("0x3d4017c3...");
 
 ### Direct to Deployed Agent
 
-For agents deployed via `co deploy`, connect directly to their URL:
+For agents deployed with `co deploy --to`, connect directly to their URL:
 
 ```typescript
 // TypeScript - bypass relay
@@ -162,7 +163,7 @@ const agent = connect("agent-name", {
 ### Discovery & Smart Routing (Recommended for Custom Clients)
 
 The relay stores agent-provided endpoints and can return them for direct connections.
-The SDKs do **not** automatically probe endpoints yet; they use relay by default (Python) or `directUrl` when provided (TypeScript).
+The Python SDK already does this: `connect()` looks up the agent's endpoints, tries each direct one whose `/info` answers with the agent's address, and falls back to the relay. TypeScript uses the relay by default, or `directUrl` when provided.
 
 To implement smarter routing:
 1. **Lookup endpoints** for the agent via relay:

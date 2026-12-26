@@ -165,6 +165,12 @@ def main(
     if no_tips:
         from .commands.command_tips import suppress_tips
         suppress_tips()
+    # A deleted install (a throwaway venv that ran co init) leaves the skill
+    # links in ~/.claude and ~/.codex pointing at nothing; point them back at
+    # this install (#2390). Only broken links are written: a working setup is
+    # a few lstat calls and no writes.
+    from .commands.skills_commands import repair_broken_links
+    repair_broken_links()
     if ctx.invoked_subcommand is None:
         _show_help()
 
@@ -220,18 +226,41 @@ def _show_help():
     console.print()
 
 
-@app.command(epilog="Example:  co init  |  co init --background  |  co init ./ --template co-ai")
+def _start_background_host():
+    """Install and start the always-on Host; None when this platform has no user service, False on failure."""
+    from .host_service import HostServiceError, HostServiceUnavailable
+    from .mac_bootstrap import prepare_host
+    try:
+        result = prepare_host()
+    except HostServiceUnavailable as error:
+        console.print(f"Background Host skipped: {error}", markup=False)
+        return None
+    except HostServiceError as error:
+        console.print(f"The background Host did not start: {error}", markup=False)
+        return False
+    except OSError:
+        console.print('The background Host did not start: its files could not be written. Next: co host', markup=False)
+        return False
+    pid = f", pid {result['pid']}" if result.get('pid') else ''
+    console.print(f"Host running in the background (model: {result['model']}{pid}). "
+                  "Status: co host  ·  Stop: co host --stop", markup=False)
+    return result
+
+
+@app.command(epilog="Example:  co init  |  co init --no-host  |  co init ./ --template co-ai")
 def init(
     path: Optional[Path] = typer.Argument(None, exists=True, file_okay=False, resolve_path=True,
                                          help="Existing project directory; omit for global ~/.co/keys.env"),
     template: Optional[str] = typer.Option(None, "-t", "--template", help="Project template: co-ai, custom (default: config only)"),
-    yes: bool = typer.Option(False, "-y", "--yes", help="Skip prompts"),
+    yes: bool = typer.Option(False, "-y", "--yes", help="Skip project prompts; global setup always runs without questions"),
     key: Optional[str] = typer.Option(None, "--key", help="API key"),
     description: Optional[str] = typer.Option(None, "--description", help="Description for custom template"),
     force: bool = typer.Option(False, "--force", help="Overwrite existing files"),
-    background: bool = typer.Option(False, '--background', help='Global macOS setup: prepare a native Codex Host user service and REM storage; no source scan'),
+    background: bool = typer.Option(False, '--background', hidden=True, help='Kept for scripts: global init always starts the background Host now'),
+    no_rem: bool = typer.Option(False, '--no-rem', help='Skip REM setup during global initialization'),
+    no_host: bool = typer.Option(False, '--no-host', help='Do not install or start the background Host during global initialization'),
 ):
-    """Initialize local identity, profile and coding-agent skills, or use co init ./ for a project. Writes global keys.env and a missing agent.json, links bundled skills and refreshes the command index for installed Codex and Claude Code. Project init does this too. Re-run to repair omissions while keeping your edits."""
+    """Initialize local identity, profile, coding-agent skills and REM, and start the always-on Host, or use co init ./ for a project. Global setup never asks questions: it grants local session and connected mailbox access, installs upkeep, starts the background Host (launchd on macOS, systemd on Linux; the model is `model:` in its host.yaml) and builds the first REM notebook in the foreground. Use --no-host to skip the Host. The cost estimate is informational; --yes and no terminal behave the same. Future connected mailboxes join automatically. Ends with undo commands and the notebook path. Use --no-rem to skip it. Writes global keys.env and a missing agent.json, links bundled skills and refreshes the command index for installed Codex and Claude Code. Re-run to repair omissions while keeping your edits; existing REM is unchanged."""
     from .commands.init import handle_global_init, handle_init
     if path is None:
         from ..environment import explicit_env_file
@@ -241,26 +270,32 @@ def init(
         if template is not None or description is not None or force:
             console.print("[red]Project options require a path, for example: co init ./ --template co-ai[/red]")
             raise typer.Exit(2)
-        if background and sys.platform != 'darwin':
-            console.print('Background Mac setup requires macOS. Next: co init', markup=False)
-            raise typer.Exit(2)
+        from .codex_setup import setup_codex
+        codex = setup_codex()
         handle_global_init(key=key)
-        if background:
-            from .mac_bootstrap import prepare_mac_host
-            from .host_service import HostServiceError
-            import json
+        console.print(codex["summary"], markup=False, soft_wrap=True)
+        console.print(f"Undo Codex CLI: {codex['undo']}", markup=False, soft_wrap=True)
+        if not codex["ready"]:
+            console.print(f"Codex login pending. Run: {codex['next_action']}; then co rem start", markup=False, soft_wrap=True)
+        hosted = None if no_host else _start_background_host()
+        if not no_rem:
+            from .commands.rem_commands import init_global_rem
+            from ..rem.files import RemError
             try:
-                result = prepare_mac_host()
-                console.print(json.dumps(result), markup=False)
-            except (HostServiceError, OSError) as error:
-                console.print(str(error) if isinstance(error, HostServiceError) else 'Mac setup could not finish. Next: co init --background', markup=False)
+                init_global_rem(yes=yes, codex=codex)
+            except RemError as error:
+                # The one place co init calls REM outside _handle: say it in one line,
+                # not a traceback (#2758). Consent is recorded, so the retry is cheap.
+                console.print(f"{error}\nNext: co rem start", markup=False)
                 raise typer.Exit(1) from None
-            if not result['codex_ready']:
-                console.print(f"{result['codex_problem']}. Next: {result['next_action']}", markup=False)
-                raise typer.Exit(1)
+        if hosted is False:
+            raise typer.Exit(1)
+        if hosted and not hosted['model_ready']:
+            problem = hosted.get('model_problem') or hosted.get('codex_problem')
+            console.print(f"The Host's model ({hosted['model']}) cannot answer yet: {problem}. Next: {hosted['next_action']}", markup=False)
         return
-    if background:
-        console.print('--background prepares the global Mac profile; omit a project path. Next: co init --background', markup=False)
+    if background or no_host:
+        console.print('--background and --no-host belong to global setup; omit a project path. Next: co init', markup=False)
         raise typer.Exit(2)
     handle_init(ai=None, key=key, template=template, description=description, yes=yes, force=force, path=path)
 
@@ -282,19 +317,86 @@ def create(
         raise typer.Exit(1)
 
 
-@app.command(epilog="Example:  co host  |  co host --background  |  co host --status  |  co host --stop")
+def _in_terminal() -> bool:
+    """Whether a person is at this command, rather than a service manager."""
+    return sys.stdin.isatty()
+
+
+def _host_target() -> Path:
+    """Which Host a bare `co host` means: this project, or the always-on one `co init` started."""
+    from .mac_bootstrap import profile_dir
+    here = Path.cwd().resolve()
+    if (here/'agent.py').is_file() or ((here/'.co'/'host.yaml').is_file() and here != Path.home().resolve()):
+        return here
+    return profile_dir()
+
+
+def _print_host_status(target: Path) -> bool:
+    """The human summary `co host` prints: is it running, what it serves, how to stop it. Returns whether it runs."""
+    import yaml
+
+    from .co_ai.native_host import configured_model
+    from .host_service import HostServiceError, host_service
+    config_path = target/'.co'/'host.yaml'
+    if not config_path.is_file():
+        console.print("No Host is set up yet. Next: co init", markup=False)
+        return False
+    config = yaml.safe_load(config_path.read_text(encoding='utf-8')) or {}
+    agent = 'agent.py' if (target/'agent.py').is_file() else f"built-in, model {configured_model(target/'.co')}"
+    try:
+        state = host_service(target).status()
+    except HostServiceError as error:
+        console.print(f"Host: {target}\nServes: {agent}\n{error}", markup=False)
+        return False
+    if state['running']:
+        line = f"Running in the background (pid {state['pid']})"
+    elif state['configured']:
+        line = "Installed but not running. Next: co host --background"
+    else:
+        line = "Not running in the background. Next: co host --background"
+    console.print(f"Host: {target}\nServes: {agent}\nPort: {config.get('port', 8000)}\n{line}\n"
+                  "Stop: co host --stop  ·  Run in this terminal: co host --serve  ·  Details: co host --status",
+                  markup=False)
+    return bool(state['running'])
+
+
+def _show_host_or_fail(target: Path) -> None:
+    """Bare `co host`: print the status; exit 1 when it names a project nothing serves.
+
+    Before 1.9.7 a bare `co host` served the project, so a script or a Windows
+    logon task written then (run-host.cmd: `co host`) printed status, exited 0
+    and left the agent offline (#3297). A console window counts as a terminal,
+    so the TTY check alone cannot catch it; a non-zero exit and the replacement
+    command can.
+    """
+    from .mac_bootstrap import profile_dir
+    if _print_host_status(target) or target == profile_dir():
+        return
+    command = 'co host --agent agent.py' if (target/'agent.py').is_file() else 'co host --serve'
+    console.print(f"Not serving this project: since 1.9.7 a bare co host only shows status. To serve it: {command}",
+                  markup=False)
+    raise typer.Exit(1)
+
+
+@app.command(epilog="Example:  co host  |  co host --serve  |  co host --stop  |  co host --agent agent.py")
 def host(
     port: Optional[int] = typer.Option(None, "--port", "-p", help="Port, instead of the one in .co/host.yaml"),
-    background: bool = typer.Option(False, '--background', help='Install/start a macOS login service for this project; preserves foreground behavior'),
-    status: bool = typer.Option(False, '--status', help='Read-only: inspect this project service and process; no device-ready claim'),
-    stop: bool = typer.Option(False, '--stop', help='Stop and disable this project service across login'),
-    uninstall: bool = typer.Option(False, '--uninstall', help='Stop and remove this project service; preserve agent, identity, memory and logs'),
-    native_codex: bool = typer.Option(False, '--native-codex', help='Serve native Codex directly from this initialized profile; no agent.py or outer model'),
+    serve: bool = typer.Option(False, '--serve', help="Run the Host in this terminal with the built-in agent; host.yaml's model: picks codex, claude-code, antigravity or a model name"),
+    agent_file: Optional[Path] = typer.Option(None, '--agent', exists=True, dir_okay=False, help="Run your own agent.py as the Host instead of the built-in agent"),
+    background: bool = typer.Option(False, '--background', help='Install/start the background service (launchd on macOS, systemd on Linux); co init does this for you'),
+    status: bool = typer.Option(False, '--status', help='Read-only: print service and process status as JSON without running readiness checks'),
+    stop: bool = typer.Option(False, '--stop', help='Stop and disable the background service across login'),
+    uninstall: bool = typer.Option(False, '--uninstall', help='Stop and remove the background service; preserve agent, identity, memory and logs'),
+    native_codex: bool = typer.Option(False, '--native-codex', hidden=True, help='Pre-#3170: serve native Codex from this profile; set model: codex instead'),
 ):
-    """Serve the agent in this directory: runs ./agent.py with co's own Python, so it works however co was installed.
+    """Show the always-on Host that co init started, or manage it. With no option: its status. --serve runs it in this terminal; --agent runs your own agent.py.
 
-    One host serves everything: the agent over HTTP, WebSocket and the relay, REM for you, and the
-    channels in .co/host.yaml's listen:. Runs until stopped.
+    Upgrading from 1.9.6: a bare `co host` no longer serves a project. If no Host is running
+    for the project, bare `co host` exits 1 and prints the start command; use
+    `co host --serve` or `co host --agent agent.py` in scripts.
+
+    The Host exposes your agent over HTTP, WebSocket and the channels listed under listen: in
+    .co/host.yaml. It also serves REM, your private notebook of what you have worked on, to you only. The agent is the built-in one unless you pass --agent.
     """
     import os
     import subprocess
@@ -302,102 +404,194 @@ def host(
         if sum((background, status, stop, uninstall)) != 1 or (port is not None and not background):
             console.print('Choose one service action; --port applies to --background. Next: co host --help')
             raise typer.Exit(2)
-        from .host_service import HostService, HostServiceError
-        from ..environment import explicit_env_file
         import json
+
+        from ..environment import explicit_env_file
+        from .host_service import HostServiceError, host_service
+        from .mac_bootstrap import prepare_host, profile_dir
+        target = _host_target()
         try:
-            service = HostService(Path.cwd(), port=port, env_file=explicit_env_file(), native_codex=True if native_codex else None)
-            operation = service.start if background else service.status if status else service.stop if stop else service.uninstall
-            console.print(json.dumps(operation()), markup=False)
+            if background and target == profile_dir() and port is None:
+                result = prepare_host()
+            else:
+                service = host_service(target, port=port, env_file=explicit_env_file(),
+                                       builtin=True if native_codex else None)
+                operation = service.start if background else service.status if status else service.stop if stop else service.uninstall
+                result = operation()
+            console.print(json.dumps(result), markup=False)
         except (HostServiceError, OSError) as error:
             console.print(str(error) if isinstance(error, HostServiceError) else 'Cannot write the service files. Next: co host --status', markup=False)
             raise typer.Exit(1) from None
         return
-    if native_codex:
-        from .mac_bootstrap import serve_native_mac
+    if native_codex or serve:
         from .host_service import HostServiceError
+        from .mac_bootstrap import serve_native_mac, serve_project
         try:
-            serve_native_mac(Path.cwd(), port=port)
-        except HostServiceError as error:
+            (serve_native_mac if native_codex else serve_project)(Path.cwd(), port=port)
+        except (HostServiceError, ValueError) as error:
             console.print(str(error), markup=False)
             raise typer.Exit(1) from None
         return
-    if not Path("agent.py").exists():
-        console.print("[red]No agent.py in this directory.[/red] Make one: co create my-agent, then cd my-agent")
+    if agent_file is None and port is not None and _in_terminal():
+        console.print('--port goes with --serve, --agent or --background. Next: co host --serve --port '
+                      f'{port}', markup=False)
         raise typer.Exit(2)
+    if agent_file is None:
+        # A service installed before #3170 runs a bare `co host` in a project
+        # with agent.py, with no terminal; keep serving it. In a terminal, a bare
+        # `co host` shows status, and an agent.py needs --agent.
+        if Path("agent.py").is_file() and not _in_terminal():
+            agent_file = Path("agent.py")
+        else:
+            _show_host_or_fail(_host_target())
+            return
+    # The .env host() reads: the project's, which wins over ~/.co/keys.env (#2768).
+    from ..environment import agent_environment
+    from ..project import project_co_dir
+    env = agent_environment(project_co_dir().parent / ".env",
+                            **({"AGENT_PORT": str(port)} if port else {}))
     # install.sh puts co in a uv tool environment the system python cannot import from (#2438).
-    env = {**os.environ, **({"AGENT_PORT": str(port)} if port else {})}
-    raise typer.Exit(subprocess.call([sys.executable, "agent.py"], env=env))
+    script = str(agent_file)
+    if os.name == "nt":  # Windows' exec spawns a new process and returns the prompt early
+        raise typer.Exit(subprocess.call([sys.executable, script], env=env))
+    # Become agent.py rather than its parent: a child outlived `kill <co host pid>`,
+    # SIGHUP and launchd's stop, kept the port, and the next `co host` failed.
+    os.execve(sys.executable, [sys.executable, script], env)
 
 
-@app.command(epilog="Example:  co deploy  |  co deploy --to prod")
+@app.command(epilog="Example:  co server add prod --ssh ubuntu@203.0.113.10  |  co deploy --to prod")
 def deploy(
-    template: Optional[str] = typer.Option(None, "-t", "--template", help="Create and deploy a template project"),
-    skills: Optional[List[str]] = typer.Option(None, "--skills", help="Skill directory (contains SKILL.md) or directory of skills to bundle into .co/skills/ (repeatable: --skills a --skills b)"),
-    name: Optional[str] = typer.Option(None, "--name", help="Project name for template deploys (default: {template}-agent)"),
+    template: Optional[str] = typer.Option(None, "-t", "--template", help="Retired with ConnectOnion Cloud; use co create, then co deploy --to"),
+    skills: Optional[List[str]] = typer.Option(None, "--skills", help="Retired with ConnectOnion Cloud; put the skill in .co/skills/ and it travels with co deploy --to"),
+    name: Optional[str] = typer.Option(None, "--name", help="Retired with ConnectOnion Cloud; the name comes from .co/host.yaml"),
     to: Optional[str] = typer.Option(None, "--to", help="Deploy onto a server you own (see: co server ls)"),
     own_identity: bool = typer.Option(False, "--own-identity", help="With --to, let the agent mint its own identity instead of deriving it from your recovery phrase — for an agent you are handing to someone else"),
+    new: bool = typer.Option(False, "--new", help="With --to, start a separate agent even when this one already runs on the server from another folder"),
     push_trust_lists: bool = typer.Option(False, "--push-trust-lists", help="With --to, replace the server's .co/whitelist.txt and .co/blocklist.txt with your local copies. Without it the server's lists are kept, since blocks made on the server live there"),
 ):
-    """Deploy to ConnectOnion Cloud, or with --to onto a server you own. Deploys the project in this directory."""
+    """Deploys the project in this directory to your own server: co deploy --to <server>. Add the server first with co server add. ConnectOnion Cloud is retired; there is no hosted deploy."""
     if to:
         # A different destination, not a variant of the same one: this path holds
         # no container and never touches the server's .co/ state.
         if template or skills or name:
             console.print("[red]--to cannot be combined with --template, --skills or --name.[/red]")
-            console.print("[dim]Those belong to the cloud deploy. --to syncs the project you are in.[/dim]")
+            console.print("[dim]Those belonged to ConnectOnion Cloud, which is retired. --to syncs the project you are in.[/dim]")
             raise typer.Exit(2)
         from .commands.deploy_to_server import handle_deploy_to
-        if not handle_deploy_to(server=to, own_identity=own_identity,
+        if not handle_deploy_to(server=to, own_identity=own_identity, new=new,
                                 push_trust_lists=push_trust_lists):
             raise typer.Exit(1)
         return
 
     if own_identity:
         console.print("[red]--own-identity only applies with --to.[/red]")
-        console.print("[dim]A Cloud deploy does not carry an identity you derived.[/dim]")
+        console.print("[dim]Next: co deploy --to <server> --own-identity[/dim]")
+        raise typer.Exit(2)
+    if new:
+        console.print("[red]--new only applies with --to.[/red]")
+        console.print("[dim]Next: co deploy --to <server> --new[/dim]")
         raise typer.Exit(2)
     if push_trust_lists:
         console.print("[red]--push-trust-lists only applies with --to.[/red]")
         console.print("[dim]Next: co deploy --to <server> --push-trust-lists[/dim]")
         raise typer.Exit(2)
 
-    from .commands.deploy_commands import handle_deploy
-    # Every refusal and failure in handle_deploy returns False; 1.8.8b9 dropped
-    # it here, so "Entrypoint not found" exited 0.
-    if handle_deploy(template=template, skills=skills, name=name) is False:
-        raise typer.Exit(1)
+    # ConnectOnion Cloud was retired on 2026-12-21. Say so before anything is
+    # packaged or uploaded: the server only refused at the very end (#4029).
+    from .commands.server_commands import _load as registered_servers
+    unused = [flag for flag, value in (("--template", template), ("--skills", skills), ("--name", name)) if value]
+    console.print("[yellow]ConnectOnion Cloud is retired: we no longer host agents. "
+                  "Deploy to your own server instead.[/yellow]", soft_wrap=True)
+    if unused:
+        console.print(f"[dim]{', '.join(unused)} only worked with Cloud and did nothing here.[/dim]")
+    servers = sorted(registered_servers())
+    if servers:
+        console.print(f"Your servers: {', '.join(servers)}", markup=False)
+        console.print(f"Next: co deploy --to {servers[0] if len(servers) == 1 else '<server>'}", markup=False)
+    else:
+        console.print("  1. Add your server:  co server add prod --ssh you@your-server\n"
+                      "  2. Deploy to it:     co deploy --to prod", markup=False)
+        console.print("Next: co server add prod --ssh you@your-server", markup=False)
+    raise typer.Exit(1)
 
 
-@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth slack")
-def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, feishu, lark, slack"),
+@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
+def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
          scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: comma-separated limited scopes. Default: Gmail, Calendar, Drive and YouTube."),
-         app_id: Optional[str] = typer.Option(None, "--app-id", metavar="cli_…",
-                                              help="Feishu/Lark: authorize an application you already have, keeping its groups and permissions"),
+         app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
+                                              help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
+         tenant: Optional[str] = typer.Option(None, "--tenant", help="Microsoft directory ID for --read-only --app-id."),
+         read_only: bool = typer.Option(False, "--read-only",
+                                        help="Microsoft mail reader only. User.Read, Mail.Read, Mail.Read.Shared, offline_access. No send or write."),
          core: bool = typer.Option(False, "--core",
-                                   help="Microsoft: mail, calendar, contacts and people only, not OneNote, OneDrive, Teams and To Do")):
-    """Sign in to OpenOnion (login, status, logout) or connect a service. Writes tokens to the env file; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create. status is Read-only."""
+                                   help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
+         add: bool = typer.Option(False, "--add",
+                                  help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
+         transcripts: bool = typer.Option(False, "--transcripts",
+                                          help="Microsoft: add Teams meeting transcripts to your saved sign-in, "
+                                               "on its own. Your organisation's administrator may have to approve it once; "
+                                               "the normal sign-in never asks for it."),
+         excel: bool = typer.Option(False, "--excel",
+                                    help="Microsoft: add write access to your files (Files.ReadWrite) to your saved sign-in, on its own. "
+                                         "co excel needs it even to read."),
+         tasks: bool = typer.Option(False, "--tasks", help="Google: add Google Tasks to your saved sign-in, on its own."),
+         meet: bool = typer.Option(False, "--meet",
+                                   help="Google: add reading Google Meet records and transcripts to your saved sign-in, on its own."),
+         paste: bool = typer.Option(False, "--paste",
+                                    help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
+                                         "Notion: paste a token instead of the browser sign-in")):
+    """Sign in to OpenOnion (login, status, logout) or connect a service. Writes tokens to the env file; notion opens Notion to pick the pages co may use (through the OpenOnion sign-in service), or takes a pasted token when that is not available, saved encrypted; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create; asana makes a token in the co browser (it copies your Chrome cookies for asana.com into it for the run and removes them afterwards; an Asana sign-in it already had is left alone), falls back to pasting one, and saves it encrypted instead. status is Read-only."""
     if scopes is not None and service != "google":
         print("--scopes is only supported for Google. Next: co auth google --help")
         raise typer.Exit(2)
-    if app_id is not None and service not in ("feishu", "lark"):
+    if paste and service not in ("asana", "notion"):
+        print("--paste is only supported for Asana and Notion. Next: co auth asana --help")
+        raise typer.Exit(2)
+    if (tenant or read_only) and (service != "microsoft" or not read_only or core):
+        print("Use co auth microsoft --read-only without --core.")
+        raise typer.Exit(2)
+    if read_only and bool(app_id) != bool(tenant):
+        print("Supply both --app-id and --tenant for a Microsoft public client.")
+        raise typer.Exit(2)
+    if app_id is not None and service not in ("feishu", "lark") and not read_only:
         print("--app-id is only supported for Feishu and Lark. Next: co auth feishu --help")
         raise typer.Exit(2)
     if core and service != "microsoft":
         print("--core is only supported for Microsoft. Next: co auth microsoft --help")
         raise typer.Exit(2)
-    if service == "google":
+    if add and service != "microsoft":
+        print("--add is only supported for Microsoft. Next: co auth microsoft --add")
+        raise typer.Exit(2)
+    adding = [(owner, name) for owner, name, on in (
+        ("microsoft", "transcripts", transcripts), ("microsoft", "excel", excel),
+        ("google", "tasks", tasks), ("google", "meet", meet)) if on]
+    if adding and (len(adding) > 1 or service != adding[0][0] or core or read_only or add or app_id or scopes is not None):
+        print(f"Use co auth {adding[0][0]} --{adding[0][1]} on its own; it adds one permission to your saved sign-in.")
+        raise typer.Exit(2)
+    if service == "google" and adding:
+        from .commands.google_auth import handle_google_add
+        handle_google_add(adding[0][1])
+    elif service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
+    elif service == "microsoft" and adding:
+        from .commands.auth_commands import handle_microsoft_add
+        handle_microsoft_add(adding[0][1])
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
-        handle_microsoft_auth(core=core)
+        handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
     elif service in ("feishu", "lark"):
         from .commands.feishu_auth import handle_feishu_auth
         handle_feishu_auth(brand=service, app_id=app_id)
     elif service == "slack":
         from .commands.slack_auth import handle_slack_auth
         handle_slack_auth()
+    elif service == "notion":
+        from .commands.notion_auth import handle_notion_auth
+        handle_notion_auth(paste=paste)
+    elif service == "asana":
+        from .commands.asana_auth import handle_asana_auth
+        handle_asana_auth(paste=paste)
     elif service == "status":
         from .commands.auth_commands import handle_auth_status
         handle_auth_status()
@@ -413,7 +607,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
         # A word we do not know must not do the one thing that writes secrets.
         from .commands.command_tips import print_tip
         print(f"Unknown auth target: {service}. Use one of: login, status, logout, "
-              "google, microsoft, feishu, lark, slack.")
+              "google, microsoft, notion, feishu, lark, slack, asana.")
         print_tip("Next: co auth status")
         raise typer.Exit(2)
 
@@ -451,7 +645,7 @@ def status(
         help="Show full provider credential values",
     ),
 ):
-    """Show your credit balance, account, credential sources and deployments. Read-only."""
+    """Show your credit balance, account and credential sources. Read-only."""
     from .commands.status_commands import handle_status
     handle_status(reveal=reveal)
 
@@ -565,11 +759,24 @@ def claude_run(
     cwd: Path = typer.Option(Path("."), "--cwd", exists=True, file_okay=False, resolve_path=True, help="Workspace directory"),
     session_id: str = typer.Option("", "--session", help="Claude session ID to resume"),
     model: str = typer.Option("", "--model", help="Claude model override"),
-    timeout: int = typer.Option(600, "--timeout", min=1, help="Maximum run time in seconds"),
+    timeout: int = typer.Option(600, "--timeout", min=1, max=3600, help="Maximum run time in seconds"),
+    # acceptEdits by default (#2904): the person who typed the command is the
+    # only one who could approve, and nobody is asked mid-run, so "default"
+    # (ask, then refuse) changed nothing while reporting success. acceptEdits
+    # lets Claude change files inside --cwd and still refuses other commands,
+    # which are listed in permission_denials; bypassPermissions stays opt-in.
+    permission_mode: str = typer.Option(
+        "acceptEdits", "--permission-mode", metavar="acceptEdits|default|plan|...",
+        help="acceptEdits (the default) lets Claude change files in --cwd but not run other commands; "
+             "default asks before each edit or command and, with nobody to ask, refuses them; "
+             "plan only reads; bypassPermissions runs anything, so opt in only when you mean it. "
+             "Refused tools are listed in permission_denials."),
 ):
     """Experimental: send one prompt to Claude Code and print the result as JSON (reply, status, cost, session ID). Runs Claude Code in --cwd; --session resumes an earlier session."""
-    from ..useful_tools.claude_code import run_co_claude
+    from ..useful_tools.claude_code import PERMISSION_MODES, run_co_claude
 
+    if permission_mode not in PERMISSION_MODES:
+        raise typer.BadParameter(f"use one of {', '.join(PERMISSION_MODES)}", param_hint="--permission-mode")
     result = run_co_claude(
         prompt=prompt,
         cwd=str(cwd),
@@ -577,6 +784,7 @@ def claude_run(
         model=model,
         timeout=timeout,
         workspace=cwd,
+        permission_mode=permission_mode,
     )
     print(result)
     import json
@@ -615,16 +823,22 @@ class _BrowserCommand(typer.core.TyperCommand):
     """
 
     def parse_args(self, ctx, args):
+        if _browser_verb(args) == "history" and any(t in ("--help", "-h") for t in args):
+            from .commands.browser_history import history_parser
+            from .style import console, markup
+            console().print(markup(history_parser().format_help()))
+            ctx.exit(0)
         if _browser_verb(args) == "import" and any(t in ("--help", "-h") for t in args):
             from .commands.browser_import import IMPORT_HELP
-            print(IMPORT_HELP)
+            from .style import console, markup
+            console().print(markup(IMPORT_HELP))
             ctx.exit(0)
         return super().parse_args(ctx, args)
 
 
 @app.command(cls=_BrowserCommand,
              context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-             epilog='Example:  co browser go_to example.com  |  co browser "find the pricing page"')
+             epilog='Example:  co browser tab open mytask --who me --for "pricing"  |  co browser -t mytask go_to example.com  |  co browser -t mytask "find the pricing page"')
 def browser(
     headless: Optional[bool] = typer.Option(
         None, "--headless/--no-headless",
@@ -641,11 +855,18 @@ def browser(
 ):
     """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: your installed Chrome (free) unless you choose the WTF Browser, whose sessions are billed.
 
-    Run a function directly (co browser go_to x.com),
-    give a quoted task to the AI agent (co browser "..."), or `co browser help` to list functions.
+    Open your tab once (co browser tab open mytask --who me --for "..."), then run a
+    function directly (co browser -t mytask go_to x.com), give a quoted task to the AI
+    agent (co browser -t mytask "..."), or `co browser help` to list functions.
 
-    Also: -t TAB to target your own tab · tab open|ls|close · status · network ·
-    cookies · close · import (Chrome logins into this browser). `co browser help` shows how to use each one."""
+    Every page command needs -t TAB · tab open|ls|close · status · network ·
+    cookies · close. Local Chrome data: {history,import} — history lists visits;
+    import carries Chrome logins into this browser.
+    `co browser help` shows how to use each one."""
+    if args and args[0] == "history":
+        from .commands.browser_history import handle_browser_history
+        raise typer.Exit(handle_browser_history(args[1:]))
+
     # `config` is a setting, not a browser verb: it must not reach the daemon
     # or start anything, so it is answered before the engine is resolved.
     if args and args[0] == "config":
@@ -721,17 +942,22 @@ def proxy(
 
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-             epilog="Example:  co call 0x3d40... co status")
+             epilog="Example:  co call 0x3d40... co status  |  co call --global 0x3d40... co status")
 def call(
-    args: List[str] = typer.Argument(None, help="[--out F] [--timeout S] [--relay U] <address> <command...>"),
+    args: List[str] = typer.Argument(None, help="[--out F] [--timeout S] [--relay U] [--global | --co-dir DIR] <address> <command...>"),
 ):
     """Run one command on a remote agent and print the result (no LLM). Runs it there as bash.
+
+    Signs with the project key in .co/keys if there is one (and says so on stderr),
+    else with your key in ~/.co. Use --global to force ~/.co, or --co-dir DIR for
+    another folder. A refusal names the address it signed with and its folder.
 
     Everything after the address runs on the remote agent as a shell command,
     if the allow list in its .co/host.yaml permits it:
 
         co call 0x3d40... co status
-        co call --out shot.png 0x3d40... co browser take_screenshot
+        co call 0x3d40... co browser tab open shot --who caller --for "screenshot"
+        co call --out shot.png 0x3d40... co browser -t shot take_screenshot
 
     Type `co`, not a path like `.venv/bin/co`: the default allow list permits
     commands that start with `co `, so the path form is refused.
@@ -743,9 +969,44 @@ def call(
     raise typer.Exit(handle_call(args or []))
 
 
+@app.command(epilog="Examples:  co send 0x3d40... ./C2350.MP4  |  co send 0x3d40... ./footage/  |  co receive")
+def send(
+    address: str = typer.Argument(..., help="The receiving agent's address (0x...)"),
+    paths: List[str] = typer.Argument(..., help="Files or folders to send"),
+    relay: Optional[str] = typer.Option(None, "--relay", help="Relay used to look the agent up (default: configured backend)"),
+):
+    """Sends files to another agent, verified by sha256; an interrupted send resumes.
+
+    Files go directly to the receiver when it is online and reachable. When it
+    is not, a file of up to 10 MB is held on the server for 7 days, encrypted
+    so only the receiver can open it; `co receive` there takes it. Only a contact, a
+    whitelisted address or an admin of the receiver may send; files land in
+    its .co/inbox/files/<date>/ and never overwrite anything. A folder arrives
+    as the files inside it, under its own name.
+    """
+    from .commands.send_commands import handle_send
+    raise typer.Exit(handle_send(address, paths, relay))
+
+
+@app.command(epilog="Examples:  co receive  |  co receive --json")
+def receive(
+    json_output: bool = typer.Option(False, "--json", help="Print the list as JSON"),
+):
+    """Writes: takes files waiting for this agent, then lists every file received.
+
+    Files sent while this agent was unreachable are held on the server for 7
+    days; this downloads the ones from contacts, whitelisted addresses and
+    admins, verifies them, and deletes the server copies. Run it
+    in the folder where the receiving agent runs. Files are in its
+    .co/inbox/files/<date>/; `co send` on the other machine sends them.
+    """
+    from .commands.send_commands import handle_receive
+    raise typer.Exit(handle_receive(json_output))
+
+
 @app.command(epilog='Example:  co ai "explain what agent.py does"  |  co ai --port 8000')
 def ai(
-    prompt: Optional[str] = typer.Argument(None, help="One-shot prompt (runs and exits)"),
+    prompt: Optional[str] = typer.Argument(None, help="One-shot prompt (runs and exits); - reads it from stdin"),
     port: int = typer.Option(8000, "--port", "-p", help="Port for web server"),
     model: Optional[str] = typer.Option(
         None, "--model", "-m", show_default=DEFAULT_MODEL,
@@ -798,19 +1059,25 @@ def ai(
              "TMPDIR only; reads are unrestricted at every level.",
     ),
     harness: str = typer.Option(
-        "ours", "--harness", metavar="ours|codex|claude-code",
-        help="Which agent loop runs the task. codex and claude-code run on your own "
+        "ours", "--harness", metavar="ours|codex|claude-code|antigravity",
+        help="Which agent loop runs the task. codex, claude-code and antigravity run on your own "
              "subscription with their own tools; handing the task to them makes no "
              "ConnectOnion model call.",
     ),
     permission_mode: str = typer.Option(
         "default", "--permission-mode",
-        help="Claude Code headless permissions. The default is manual; select a broader mode explicitly.",
+        help="Claude Code headless permissions. The default is manual; select a broader mode explicitly. "
+             "Antigravity takes plan, acceptEdits or bypassPermissions; its default is auto.",
     ),
     timeout: int = typer.Option(600, "--timeout", min=1, help="Delegated harness task timeout, in seconds"),
     speed: Optional[str] = typer.Option(
         None, "--speed", metavar="fast|standard",
         help="Codex only: fast selects the Fast tier; standard leaves your configured tier unchanged.",
+    ),
+    effort: Optional[str] = typer.Option(
+        None, "--effort", metavar="minimal|low|medium|high|xhigh|max",
+        help=("Codex or Antigravity: the reasoning effort of this run. Codex takes minimal to max, "
+              "Antigravity low to max (which ones depends on the model). Without it each uses its own default."),
     ),
 ):
     """Start AI coding agent or run one-shot prompt. Runs an agent whose tools can edit files and run commands here, with approval."""
@@ -819,6 +1086,9 @@ def ai(
         raise typer.BadParameter("--listen and --no-listen contradict each other")
     channels = [] if no_listen else ([c.strip() for c in listen.split(",") if c.strip()]
                                      if listen else None)
+    if prompt == "-":
+        # A long prompt as argv passes Windows' 32K command-line limit (WinError 206).
+        prompt = sys.stdin.read()
     handle_ai(
         prompt=prompt,
         port=port,
@@ -838,6 +1108,7 @@ def ai(
         permission_mode=permission_mode,
         timeout=timeout,
         speed=speed,
+        effort=effort,
     )
 
 
@@ -1209,7 +1480,7 @@ def server_add(
 
 @server_app.command("ls", epilog="Example:  co server ls")
 def server_ls():
-    """Show what you can deploy to. Read-only."""
+    """Show what you can deploy to, and what each server costs as the backend reports it. Read-only."""
     from .commands.server_commands import handle_server_list
     handle_server_list()
 
@@ -1230,11 +1501,14 @@ def server_new(
     machine: Optional[str] = typer.Option(None, "--machine", help="Machine type (default: the smallest)"),
     region: Optional[str] = typer.Option(None, "--region",
                                          help="Where to provision (default: australia-southeast1)"),
+    disk: Optional[int] = typer.Option(None, "--disk", metavar="GB",
+                                       help="Disk size in GB, one of the sizes co server new lists "
+                                            "(default 20; larger ones add to the monthly price)"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the price confirmation"),
 ):
-    """Have a server created for you. Charges 12 months of credit up front."""
+    """Have a server created for you. Creates the machine and charges your credits for it; shows the price and how it is charged, then asks."""
     from .commands.server_commands import handle_server_new
-    if not handle_server_new(name=name, machine_type=machine, region=region, yes=yes):
+    if not handle_server_new(name=name, machine_type=machine, region=region, yes=yes, disk_gb=disk):
         raise typer.Exit(1)
 
 
@@ -1271,12 +1545,34 @@ def server_forget(
 
 @server_app.command("destroy", epilog="Example:  co server destroy prod")
 def server_destroy(
-    name: str = typer.Argument(..., help="Server to tear down"),
+    name: str = typer.Argument(..., help="The short name you gave the server, as co server ls lists it"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation"),
 ):
-    """Destroy the machine and stop the billing. Deletes the machine and its disk; the unused term is refunded."""
+    """Destroy the machine and stop the billing. Deletes the machine and its disk; refunds the unused part of this month, or of an old 12-month term."""
     from .commands.server_commands import handle_server_destroy
     if not handle_server_destroy(name=name, yes=yes):
+        raise typer.Exit(1)
+
+
+@server_app.command("invoice", epilog="Example:  co server invoice prod  |  co server invoice prod 1  |  co server invoice prod SRV-2026-12-000123 --pdf SRV-2026-12-000123.pdf  |  co server invoice --all --month 2026-12")
+def server_invoice(
+    name: Optional[str] = typer.Argument(None, help="Server name, as co server ls lists it (leave out with --all)"),
+    number: Optional[str] = typer.Argument(None, help="One invoice: its row (#) in the list, e.g. 1, or its number from the invoice email"),
+    month: Optional[str] = typer.Option(None, "--month", metavar="YYYY-MM",
+                                        help="The invoices issued in this UTC month, in full"),
+    every: bool = typer.Option(False, "--all", help="Every server's invoices for --month (default: this month)"),
+    pdf: Optional[Path] = typer.Option(None, "--pdf", metavar="FILE",
+                                       help="Write the chosen invoices to this PDF instead of printing them"),
+    as_json: bool = typer.Option(False, "--json", help="Print the backend's invoice JSON instead"),
+):
+    """Show the invoices for a server's monthly charges. With a name only, lists them; with a number or --month, prints them in full. Read-only, except that --pdf writes FILE."""
+    from .commands.server_commands import handle_server_invoice, invoice_usage_error
+    problem = invoice_usage_error(name, number, month, every, pdf, as_json)
+    if problem:
+        console.print(problem, style="red", markup=False)
+        raise typer.Exit(2)
+    if not handle_server_invoice(name=name, number=number, month=month, every=every,
+                                 pdf=str(pdf) if pdf else None, as_json=as_json):
         raise typer.Exit(1)
 
 
@@ -1344,6 +1640,11 @@ from .commands.rem_commands import make_rem_app
 
 app.add_typer(make_rem_app(_typer_app), name="rem",
               short_help="Experimental: co rem — map first, investigate next. Targets 1.9.0.")
+
+from .commands.project_commands import make_project_app
+
+app.add_typer(make_project_app(_typer_app), name="project",
+              short_help="Experimental: REM's projects: where one stands, search, and record progress.")
 
 
 @app.command("wiki", hidden=True, add_help_option=False,
@@ -1416,18 +1717,19 @@ def skills_manifest(
 
 @skills_app.command("list", epilog="Example:  co skills list")
 def skills_list():
-    """List skills currently installed in ~/.co/skills/. Read-only."""
+    """List visible skills, their sources, deployment status and warnings. Read-only."""
     from .commands.skills_commands import handle_skills_list
     handle_skills_list()
 
 
-@skills_app.command("link", epilog="Example:  co skills link")
+@skills_app.command("link", epilog="Example:  co skills link  |  co skills link --only co-discord")
 def skills_link(
+    only: Optional[str] = typer.Option(None, "--only", help="Link just this bundled skill by its exact name."),
     force: bool = typer.Option(False, "--force", help="Replace directories you own"),
 ):
     """Link ConnectOnion's bundled skills into Claude Code and Codex. Creates symlinks in ~/.claude/skills and ~/.codex/skills."""
     from .commands.skills_commands import handle_skills_link
-    handle_skills_link(force=force)
+    handle_skills_link(force=force, only=only)
 
 
 @skills_app.command("index", epilog="Example:  co skills index  |  co skills index --remove")
@@ -1444,10 +1746,12 @@ def skills_index(
 # Shortened on purpose: a full 64-hex address in help reads as a real one, and
 # could be one. `co trust list` prints the full address to paste.
 EXAMPLE_ADDRESS = "0x3f5a...c9e1"
+TRUST_DIR_HELP = "The .co folder whose trust lists to use, for example ~/.co for co ai (default: this project's .co)"
+TRUST_GLOBAL_HELP = "Use the lists in ~/.co, the global identity that co ai and co handoff use"
 trust_app = _typer_app(
-    help="Who may call your agent: contacts, whitelist, blocklist and admins, kept in this project's .co/. "
+    help="Who may call your agent: contacts, whitelist, blocklist and admins, kept in this project's .co/. Use --co-dir DIR or --global/-g on any command to select another identity. "
          "trust='careful' admits contacts and the whitelist; trust='strict' admits only the whitelist.",
-    epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust level {EXAMPLE_ADDRESS}",
+    epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust level {EXAMPLE_ADDRESS} --global  |  co trust list --co-dir /srv/agent/.co",
 )
 app.add_typer(trust_app, name="trust")
 
@@ -1461,74 +1765,157 @@ def trust_callback(ctx: typer.Context):
         handle_trust_list()
 
 
-@trust_app.command("list", epilog="Example:  co trust list --global")
-def trust_list(global_: bool = typer.Option(False, "--global", "-g",
-                                            help="The global identity in ~/.co, which co ai and co handoff use")):
+@trust_app.command("list", epilog="Example:  co trust list  |  co trust list --co-dir /srv/agent/.co  |  co trust list --global")
+def trust_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
     """List every address on each trust list. Read-only."""
-    from .commands.trust_commands import handle_trust_list
-    from ..environment import global_config_dir
-    handle_trust_list(global_config_dir() if global_ else None)
+    from .commands.trust_commands import handle_trust_list, trust_target
+    handle_trust_list(co_dir=trust_target(co_dir, global_))
 
 
-@trust_app.command("level", epilog=f"Example:  co trust level {EXAMPLE_ADDRESS}")
-def trust_level(address: str = typer.Argument(..., help="Address to check")):
+@trust_app.command("level", epilog=f"Example:  co trust level {EXAMPLE_ADDRESS}  |  co trust level {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust level {EXAMPLE_ADDRESS} --global")
+def trust_level(
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the address itself"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
     """Show whether an address is a stranger, contact, whitelisted or blocked. Read-only."""
-    from .commands.trust_commands import handle_trust_level
-    handle_trust_level(address)
+    from .commands.trust_commands import handle_trust_level, trust_target
+    handle_trust_level(address, co_dir=trust_target(co_dir, global_))
 
 
-@trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist")
+@trust_app.command("ask", epilog=f'Example:  co trust ask "May I send Mira the demo schedule?" --global  |  co trust ask "Which report?" --option Short --option Long  |  co trust ask "May they read the calendar?" --who {EXAMPLE_ADDRESS} --json')
+def trust_ask(
+    question: str = typer.Argument(..., help="The question, as an agent would put it to you"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    who: Optional[str] = typer.Option(None, "--who", help="Judge it as a request from this address instead of from your own agent"),
+    json_output: bool = typer.Option(False, "--json", help="Print outcome, answer, basis and by as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    from .commands.trust_commands import handle_trust_ask, trust_target
+    handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
+
+
+@trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
-    address: str = typer.Argument(..., help="Full 0x address of the agent to allow"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
     whitelist: bool = typer.Option(False, "-w", "--whitelist", help="Add to whitelist instead of contacts"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
     """Let an address call your agent: adds it to your contacts, or with --whitelist to the whitelist (needed when trust is 'strict'). Writes the trust list."""
-    from .commands.trust_commands import handle_trust_add
-    handle_trust_add(address, whitelist)
+    from .commands.trust_commands import handle_trust_add, trust_target
+    handle_trust_add(address, whitelist, co_dir=trust_target(co_dir, global_))
 
 
-@trust_app.command("remove", epilog=f"Example:  co trust remove {EXAMPLE_ADDRESS}")
-def trust_remove(address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it")):
+@trust_app.command("remove", epilog=f"Example:  co trust remove {EXAMPLE_ADDRESS}  |  co trust remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust remove {EXAMPLE_ADDRESS} --global")
+def trust_remove(
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
     """Stop trusting an address, so it is a stranger again. Removes it from contacts and the whitelist; blocks and admins are unchanged."""
-    from .commands.trust_commands import handle_trust_remove
-    handle_trust_remove(address)
+    from .commands.trust_commands import handle_trust_remove, trust_target
+    handle_trust_remove(address, co_dir=trust_target(co_dir, global_))
 
 
-@trust_app.command("block", epilog=f'Example:  co trust block {EXAMPLE_ADDRESS} --reason "spam"')
+@trust_app.command("block", epilog=f'Example:  co trust block {EXAMPLE_ADDRESS} --reason "spam"  |  co trust block {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust block {EXAMPLE_ADDRESS} --global')
 def trust_block(
-    address: str = typer.Argument(..., help="Address to block"),
+    address: str = typer.Argument(..., help="0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us, to block"),
     reason: str = typer.Option("", "-r", "--reason", help="Reason for blocking"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
     """Refuse every call from an address. Writes the blocklist."""
-    from .commands.trust_commands import handle_trust_block
-    handle_trust_block(address, reason)
+    from .commands.trust_commands import handle_trust_block, trust_target
+    handle_trust_block(address, reason, co_dir=trust_target(co_dir, global_))
 
 
-@trust_app.command("unblock", epilog=f"Example:  co trust unblock {EXAMPLE_ADDRESS}")
-def trust_unblock(address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it")):
-    """Accept calls from a blocked address again. Removes it from the blocklist."""
-    from .commands.trust_commands import handle_trust_unblock
-    handle_trust_unblock(address)
+@trust_app.command("unblock", epilog=f"Example:  co trust unblock {EXAMPLE_ADDRESS}  |  co trust unblock {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust unblock {EXAMPLE_ADDRESS} --global")
+def trust_unblock(
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Accept calls from a blocked address again. Removes it from the blocklist; its contacts, whitelist and your trust setting still decide access."""
+    from .commands.trust_commands import handle_trust_unblock, trust_target
+    handle_trust_unblock(address, co_dir=trust_target(co_dir, global_))
 
 
 # Admin subcommand group
 admin_app = _typer_app(help="Addresses that may command your agent (super admin only).",
-                       epilog=f"Example:  co trust admin add {EXAMPLE_ADDRESS}")
+                       epilog=f"Example:  co trust admin add {EXAMPLE_ADDRESS} --global  |  co trust admin remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co")
 trust_app.add_typer(admin_app, name="admin")
 
 
-@admin_app.command("add", epilog=f"Example:  co trust admin add {EXAMPLE_ADDRESS}")
-def admin_add(address: str = typer.Argument(..., help="Full 0x address of the new admin")):
+@admin_app.command("add", epilog=f"Example:  co trust admin add {EXAMPLE_ADDRESS}  |  co trust admin add whatsapp:+61400000000  |  co trust admin add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust admin add {EXAMPLE_ADDRESS} --global")
+def admin_add(
+    address: str = typer.Argument(..., help="Full 0x address of the new admin, or whatsapp:+<phone>"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
     """Let an address command your agent. Writes .co/admins.txt."""
-    from .commands.trust_commands import handle_admin_add
-    handle_admin_add(address)
+    from .commands.trust_commands import handle_admin_add, trust_target
+    handle_admin_add(address, co_dir=trust_target(co_dir, global_))
 
 
-@admin_app.command("remove", epilog=f"Example:  co trust admin remove {EXAMPLE_ADDRESS}")
-def admin_remove(address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it")):
+@admin_app.command("remove", epilog=f"Example:  co trust admin remove {EXAMPLE_ADDRESS}  |  co trust admin remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust admin remove {EXAMPLE_ADDRESS} --global")
+def admin_remove(
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
     """Stop an address from commanding your agent. Removes it from .co/admins.txt."""
-    from .commands.trust_commands import handle_admin_remove
-    handle_admin_remove(address)
+    from .commands.trust_commands import handle_admin_remove, trust_target
+    handle_admin_remove(address, co_dir=trust_target(co_dir, global_))
+
+
+# Phone subcommand group. `co trust phone` (no args) pairs one.
+phone_app = _typer_app(help="Your phones that may answer what this agent asks, with OpenOnion Auth. "
+                            "Bare 'co trust phone' shows a QR code to pair one.",
+                       epilog="Example:  co trust phone --global  |  co trust phone list  |  co trust phone remove 1")
+trust_app.add_typer(phone_app, name="phone")
+
+
+@phone_app.callback(invoke_without_command=True)
+def phone_callback(
+    ctx: typer.Context,
+    wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait until the phone has scanned the code"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Pair a phone: shows a QR code that works once, for ten minutes. Writes .co/phones.json when the phone answers."""
+    if ctx.invoked_subcommand is None:
+        from .commands.phone_commands import handle_phone_pair
+        from .commands.trust_commands import trust_target
+        handle_phone_pair(co_dir=trust_target(co_dir, global_), wait=wait)
+
+
+@phone_app.command("list", epilog="Example:  co trust phone list  |  co trust phone list --global")
+def phone_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the paired phones. Read-only."""
+    from .commands.phone_commands import handle_phone_list
+    from .commands.trust_commands import trust_target
+    handle_phone_list(co_dir=trust_target(co_dir, global_))
+
+
+@phone_app.command("remove", epilog="Example:  co trust phone remove 1  |  co trust phone remove 0x3f5a --global")
+def phone_remove(
+    phone: str = typer.Argument(..., help="Row number from 'co trust phone list', or the start of the phone's address"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Stop a phone from answering. Removes it from .co/phones.json; an open app is cut off within a second."""
+    from .commands.phone_commands import handle_phone_remove
+    from .commands.trust_commands import trust_target
+    handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
 
 
 # SMS command group. `co sms` (no args) shows the inbox without changing state.
@@ -1646,6 +2033,7 @@ def email_send(
     to: str = typer.Argument(..., help="Recipient email address"),
     subject: str = typer.Argument(..., help="Subject line"),
     message: str = typer.Argument(..., help="Body (plain text or HTML)"),
+    attach: Optional[list[str]] = typer.Option(None, "--attach", help="Attach a local file; repeat for more files (20 MiB total)"),
     idempotency_key: Optional[str] = typer.Option(
         None,
         "--idempotency-key",
@@ -1663,6 +2051,7 @@ def email_send(
     handle_email_send(
         to, subject, message,
         idempotency_key=idempotency_key, from_address=from_address,
+        **({"attachments": attach} if attach else {}),
         **({'max_cost_usd':max_cost} if max_cost not in ('0','0.0') else {}),
     )
 
@@ -1704,6 +2093,57 @@ def email_read(
     """Show one email's body without changing its unread state. Read-only unless --mark-read."""
     from .commands.email_commands import handle_email_read
     handle_email_read(email_id, mark_read=mark_read)
+
+
+@email_app.command("attachments", epilog="Example:  co email attachments 123")
+def email_attachments(
+    email_id: str = typer.Argument(..., help="Email ID from inbox or sent"),
+    sent: bool = typer.Option(False, "--sent", help="Use the sent mailbox"),
+):
+    """Read-only. List attachment IDs, names, types and sizes."""
+    from .commands.email_commands import handle_email_attachments
+    handle_email_attachments(email_id, sent)
+
+
+@email_app.command("download", epilog="Example:  co email download 123 456 --to ./orders")
+def email_download(
+    email_id: str = typer.Argument(..., help="Email ID"),
+    attachment_id: str = typer.Argument(..., help="ID from co email attachments"),
+    to: str = typer.Option(".", "--to", help="Output directory; existing files are never overwritten"),
+    sent: bool = typer.Option(False, "--sent", help="Use the sent mailbox"),
+):
+    """Writes one attachment to a new file after checking its SHA256 checksum."""
+    from .commands.email_commands import handle_email_download
+    handle_email_download(email_id, attachment_id, to, sent)
+
+
+@email_app.command("attachment-text", epilog="Example:  co email attachment-text 123 456 --to ./orders")
+def email_attachment_text(
+    email_id: str = typer.Argument(..., help="Email ID"),
+    attachment_id: str = typer.Argument(..., help="Attachment ID"),
+    to: str = typer.Option(".", "--to", help="Directory to keep the original file"),
+    sent: bool = typer.Option(False, "--sent", help="Use the sent mailbox"),
+):
+    """Writes the original file, then prints extractable text or reports that manual review is needed."""
+    from .commands.email_commands import _require_auth
+    from ..useful_tools.email_attachments import read_email_attachment
+    _require_auth()
+    result = read_email_attachment(email_id, attachment_id, to, sent)
+    print(result.get("text") or result.get("error"))
+    if not result["readable"]:
+        raise typer.Exit(1)
+
+
+@email_app.command("raw", epilog="Example:  co email raw 123 --output ./original.eml")
+def email_raw(
+    email_id: str = typer.Argument(..., help="Received email ID"),
+    output: str = typer.Option(..., "--output", help="New .eml file to write"),
+):
+    """Writes the retained original email, including its attachments, to a new .eml file."""
+    from .commands.email_commands import _require_auth
+    from ..useful_tools.email_attachments import download_raw_email
+    _require_auth()
+    print(download_raw_email(email_id, output))
 
 
 sent_app = _typer_app(
@@ -1762,6 +2202,7 @@ def email_mark_unread(email_ids: List[str] = typer.Argument(...,help="Message ID
 def email_reply(
     email_id: str = typer.Argument(...,help="Received message ID from co email inbox"),
     message: str = typer.Argument(...,help="Your plain-text reply"),
+    attach: Optional[list[str]] = typer.Option(None,"--attach",help="Attach a local file; repeat for more files"),
     from_address: Optional[str] = typer.Option(None,"--from",help="Owned or granted sender address"),
     idempotency_key: Optional[str] = typer.Option(None,"--idempotency-key",help="Reuse this key after a failed send"),
     max_cost: str = typer.Option('0','--max-cost',help='Maximum USD fee for this reply; 0 uses included sends only'),
@@ -1769,7 +2210,8 @@ def email_reply(
     """Sends a reply immediately with a Re: subject and quoted original. Does not add threading headers."""
     from .commands.email_workflows import handle_email_reply
     handle_email_reply(email_id,message,from_address=from_address,idempotency_key=idempotency_key,
-        **({'max_cost_usd':max_cost} if max_cost not in ('0','0.0') else {}))
+        **({'max_cost_usd':max_cost} if max_cost not in ('0','0.0') else {}),
+        **({'attachments':attach} if attach else {}))
 
 
 @email_app.command("forward", epilog='Example:  co email forward 3 you@example.com "For your review."')
@@ -1777,14 +2219,18 @@ def email_forward(
     email_id: str = typer.Argument(...,help="Received message ID from co email inbox"),
     to: str = typer.Argument(...,help="Recipient address"),
     message: str = typer.Argument('',help="Optional note above the forwarded message"),
+    attach: Optional[list[str]] = typer.Option(None,"--attach",help="Attach a local file; repeat for more files"),
     from_address: Optional[str] = typer.Option(None,"--from",help="Owned or granted sender address"),
     idempotency_key: Optional[str] = typer.Option(None,"--idempotency-key",help="Reuse this key after a failed send"),
     max_cost: str = typer.Option('0','--max-cost',help='Maximum USD fee for this forward; 0 uses included sends only'),
+    without_attachments: bool = typer.Option(False,'--without-attachments',help='Omit the original attachments'),
 ):
-    """Sends the original message and your note to another address immediately. Attachments are not included."""
+    """Sends the original message and your note to another address immediately. Includes the original attachments."""
     from .commands.email_workflows import handle_email_reply
     handle_email_reply(email_id,message,to=to,from_address=from_address,idempotency_key=idempotency_key,
-        **({'max_cost_usd':max_cost} if max_cost not in ('0','0.0') else {}))
+        **({'max_cost_usd':max_cost} if max_cost not in ('0','0.0') else {}),
+        **({'attachments':attach} if attach else {}),
+        **({'include_attachments':False} if without_attachments else {}))
 
 
 @email_app.command('status',epilog='Example:  co email status <send-id>  |  co email status <send-id> --json')
@@ -1885,34 +2331,36 @@ def email_domains():
     handle_email_domains()
 
 
-@email_app.command("setup", epilog="Example:  co email setup iron.share --domain steadmail.com  |  co email setup iron.share --domain steadmail.com --buy")
+@email_app.command("setup", epilog="Example:  co email setup iron.share --domain steadmail.com  |  co email setup iron.share --domain steadmail.com --buy  |  co email setup iron.share --domain steadmail.com --buy --default")
 def email_setup(
     alias: str = typer.Argument(..., help="Mailbox name before @, e.g. iron.share"),
     domain: str = typer.Option("mail.openonion.ai", "--domain", "-d", help="Hosted domain from co email domains"),
     buy: bool = typer.Option(False, "--buy", help="Add the address (charges the one-time price from credits)"),
+    make_default: bool = typer.Option(False, "--default", help="With --buy, also make the new address the default sender; without it the default stays as it is"),
 ):
     """Set up another mailbox on this account. Shows price; --buy Charges credits."""
     from .commands.email_commands import handle_email_setup
-    handle_email_setup(alias, domain=domain, buy=buy)
+    handle_email_setup(alias, domain=domain, buy=buy, make_default=make_default)
 
 
-@email_app.command("default", epilog="Example:  co email default you@mail.openonion.ai")
+@email_app.command("default", epilog="Examples:  co email default 1  |  co email default ellis@mail.openonion.ai  |  co email default 0x1234567890@mail.openonion.ai")
 def email_default(
-    address: str = typer.Argument(..., help="One of your own addresses, e.g. aaron@mail.openonion.ai"),
+    address: str = typer.Argument(..., help="Row number N = the Nth address co email addresses lists right now (its # column; same order in script output), or an address as it prints it, including the 0x… one derived from your key"),
 ):
     """Choose which of your addresses is the default sender. Changes your account's default."""
     from .commands.email_commands import handle_email_default
     handle_email_default(address)
 
 
-@email_app.command("name", epilog="Examples:  co email name aaron  |  co email name aaron --buy")
+@email_app.command("name", epilog="Examples:  co email name ellis  |  co email name ellis --buy  |  co email name ellis --buy --default")
 def email_name(
-    name: str = typer.Argument(..., help="Desired name, e.g. 'aaron' → aaron@mail.openonion.ai"),
+    name: str = typer.Argument(..., help="Desired name, e.g. 'ellis' → ellis@mail.openonion.ai"),
     buy: bool = typer.Option(False, "--buy", help="Claim it (deducts the price from your credits)"),
+    make_default: bool = typer.Option(False, "--default", help="With --buy, also make the name the default sender; without it the default stays as it is"),
 ):
     """Check a custom email name's availability, or --buy to claim it. Read-only; --buy Charges your credits."""
     from .commands.email_commands import handle_email_name
-    handle_email_name(name, buy=buy)
+    handle_email_name(name, buy=buy, make_default=make_default)
 
 
 @email_app.command("share", epilog="Examples:  co email share you@mail.openonion.ai --with teammate@example.com --can send,read  |  co email share --list")
@@ -1941,7 +2389,7 @@ def email_unshare(
 def email_upgrade(
     tier: str = typer.Argument(..., help="Tier: plus or pro"),
     domain: Optional[str] = typer.Option(None, "--domain", "-d", help="Sending domain (plus/pro)"),
-    alias: Optional[str] = typer.Option(None, "--alias", "-a", help="Mailbox alias, e.g. 'aaron'"),
+    alias: Optional[str] = typer.Option(None, "--alias", "-a", help="Mailbox alias, e.g. 'ellis'"),
     keep_address: bool = typer.Option(
         False,
         "--keep-address",
@@ -2005,37 +2453,106 @@ _INBOX_IDS = {
     "telegram": ("-1001234567890", "-1001234567890.42"),  # "<chat>.<message_id>"
     "discord": ("1180123456789012345", "1180123987654321098"),
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
+    "github": ("openonion/connectonion#2147",
+               "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
+    # A chat.guid has semicolons, so the example carries its shell quotes.
+    "imessage": ('"iMessage;-;+61412345678"', "8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B"),
 }
 
 
-# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack. One directory per provider under
+# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack, github, imessage. One directory per provider under
 # ~/.co/inbox/, the same nine verbs on each. The tool knows nothing about
 # agents; anything that can read a file consumes it (DD-063).
+# What `send` takes as its first argument where it is more than a chat id.
+_SEND_TO = {
+    "feishu": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
+    "lark": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
+    "whatsapp": "Chat id, a saved contact name, a group's name, or a phone number with its country code",
+    "imessage": "A chat id from `co imessage chats` (quote it: it has semicolons), or a phone number "
+                "with its country code or an email on iMessage",
+}
+_SEND_EXAMPLES = {
+    "feishu": 'co feishu send alex@example.com "Hello"  |  co feishu send "Ops Room" "Deploy done"  |  '
+              'co feishu send Alex "On my way"  |  echo "Hello" | co feishu send oc_5ce6d572455d361153b7cb51da133945',
+    "lark": 'co lark send alex@example.com "Hello"  |  co lark send "Ops Room" "Deploy done"  |  '
+            'co lark send Alex "On my way"  |  echo "Hello" | co lark send oc_5ce6d572455d361153b7cb51da133945',
+    "whatsapp": 'co whatsapp send 61412345678@s.whatsapp.net "Hello"  |  co whatsapp send "Alex Example" "Hello"  |  '
+                'co whatsapp send +61412345678 "Hello"  |  echo "Hello" | co whatsapp send 61412345678@s.whatsapp.net',
+    "imessage": 'co imessage send +61412345678 "Hello"  |  co imessage send alex@example.com "Hello"  |  '
+                'co imessage send "iMessage;+;chat123456789" "Lunch?"  |  echo "Hello" | co imessage send +61412345678',
+}
+
+
 def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = None,
-                 with_send: bool = True, writes: bool = False) -> typer.Typer:
+                 with_send: bool = True, writes: bool = False, media: bool = False,
+                 read_only: bool = False) -> typer.Typer:
     """The inbox verbs on a fresh group, or on an existing one that already has
     its own `send`: `co telegram send` shipped first, and its output is part of
     its contract, so Telegram gains the other verbs beside it.
 
     `writes`: the provider implements edit, delete and react. Only WhatsApp
     does; elsewhere the verbs stay (one set of verbs everywhere) but their help
-    says they refuse, instead of promising an id they never print."""
+    says they refuse, instead of promising an id they never print.
+
+    `media`: the provider sends pictures and files. Elsewhere --image and
+    --file stay, and their help says they are refused.
+
+    `read_only`: a source nothing may be posted to (GitHub). It gets the verbs
+    that read and empty the local queue, and no send, reply, edit, delete or
+    react; its consume keeps the command's output on this machine."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
+    brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
+    with_send = with_send and not read_only
+    not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
         help=help_text,
-        epilog=f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"')
+        epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
+                if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} done {msg}'
+                if read_only else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
     def refuses(what: str) -> Optional[str]:
-        return None if writes else (f"{what} Not implemented for {name.capitalize()} yet: it refuses, "
+        return None if writes else (f"{what} Not implemented for {brand} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
 
-    @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --raw")
-    def _listen(raw: bool = typer.Option(False, "--raw", help="Keep the provider payload in inbox.jsonl"),
-                restart: bool = typer.Option(False, "--restart",
-                                             help="Stop the running listener and start a new one in the background, "
-                                                  "on the installed code")):
-        """Hold the connection; write every message to the inbox. Ctrl-C stops. Runs in the foreground and writes to ~/.co/inbox/."""
-        from .commands.listen_commands import handle_listen
-        handle_listen(name, raw=raw, restart=restart)
+    if name == "whatsapp":
+        @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --phone +61412345678  |  {co} listen --transcribe")
+        def _listen(raw: bool = typer.Option(False, "--raw", help="Also save each message's full raw WhatsApp data in inbox.jsonl"),
+                    transcribe: bool = typer.Option(False, "--transcribe",
+                                                    help="Turn each voice note into text as it arrives, so an agent can "
+                                                         "answer it. Calls a model for every voice note, which costs "
+                                                         "credits; off unless set"),
+                    restart: bool = typer.Option(False, "--restart",
+                                                 help="Stop the running listener and start a new one in the background, "
+                                                      "using the co installed now"),
+                    phone: str = typer.Option("", "--phone",
+                                              help="Link by code instead of QR: the bot's number with its country code. "
+                                                   "Prints an 8-character code to type on that phone under Linked devices "
+                                                   "> Link with phone number instead; it lasts minutes and can be sent as text")):
+            """Hold the connection; write every message to the inbox. Ctrl-C stops. Runs in the foreground and writes to ~/.co/inbox/. Links this device by QR, or by code with --phone."""
+            from .commands.listen_commands import errors, handle_listen
+            digits = ""
+            if phone:
+                from ..inbox.whatsapp_contacts import phone_digits
+                if restart:
+                    errors.print("--phone shows its code in the foreground; run it without --restart", style="red")
+                    raise typer.Exit(2)
+                try:
+                    digits = phone_digits(phone)
+                except ValueError as exc:
+                    errors.print(str(exc), style="red")
+                    raise typer.Exit(2)
+            handle_listen(name, raw=raw, restart=restart, phone=digits, transcribe=transcribe)
+    else:
+        @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --raw")
+        def _listen(raw: bool = typer.Option(False, "--raw", help="Keep the provider payload in inbox.jsonl"),
+                    restart: bool = typer.Option(False, "--restart",
+                                                 help="Stop the running listener and start a new one in the background, "
+                                                      "on the installed code")):
+            """Hold the connection; write every message to the inbox. Ctrl-C stops. Runs in the foreground and writes to ~/.co/inbox/."""
+            from .commands.listen_commands import handle_listen
+            handle_listen(name, raw=raw, restart=restart)
+        if read_only:
+            _listen.__doc__ = (f"Poll what {co} watches and write each new item to the local inbox. Ctrl-C stops. "
+                               f"Read-only on {brand}; runs in the foreground and writes ~/.co/inbox/{name}.")
 
     @group.command("receive", epilog=f"Example:  {co} receive -t 60  |  {co} receive -t 0 --no-start  |  {co} receive --context 5")
     def _receive(
@@ -2049,68 +2566,86 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         handle_receive(name, timeout=timeout, start=not no_start, context=context)
 
     def _send(
-        chat: str = typer.Argument(..., help="Chat id"),
+        chat: str = typer.Argument(..., help=_SEND_TO.get(name, "Chat id")),
         text: Optional[str] = typer.Argument(None, help="The text; omitted means stdin"),
         reply_to: Optional[str] = typer.Option(None, "--reply-to", help="Message id to reply to"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         image: Optional[str] = typer.Option(None, "--image", metavar="PATH",
-                                            help="Send a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption"),
+                                            help="Send a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
-                                           help="Send any file as a document (up to 100 MB); the text becomes its optional caption"),
+                                           help="Send any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+        mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
+                                                    help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
         """Send text, or a picture or file, to a chat. Prints the new message id. Sends a message to the chat."""
         from .commands.listen_commands import handle_send
-        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file)
+        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file, **({"mentions": mention} if mention else {}))
 
+    if name == "discord":
+        _send.__doc__ = ("Sends text immediately as the linked personal account or, if unlinked, the bot. "
+                         "Check identity with co discord check. For a bot preview use co discord channel send.")
     if with_send:
         group.command("send", cls=NegativeIds,
-                      epilog=f'Example:  {co} send {chat} "Hello"  |  echo "Hello" | {co} send {chat}  |  '
-                             f'{co} send {chat} "Thanks" --reply-to {msg}')(_send)
+                      epilog="Example:  " + _SEND_EXAMPLES.get(
+                          name, f'{co} send {chat} "Hello"  |  echo "Hello" | {co} send {chat}  |  '
+                                f'{co} send {chat} "Thanks" --reply-to {msg}'))(_send)
 
     # Every verb that takes a chat or message id parses with NegativeIds:
     # Telegram ids start with "-" for groups and channels.
-    @group.command("reply", cls=NegativeIds,
-                   epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')
+    discord_reply = ("Sends a text reply immediately as the linked personal account or, if unlinked, "
+                     "the bot. Check identity with co discord check. Prints the new message ID.")
     def _reply(
         message_id: str = typer.Argument(..., help="Id of a received message"),
         text: Optional[str] = typer.Argument(None, help="The text; omitted means stdin"),
         again: bool = typer.Option(False, "--again", help="Reply even if this message was already answered"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         image: Optional[str] = typer.Option(None, "--image", metavar="PATH",
-                                            help="Answer with a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption"),
+                                            help="Answer with a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
-                                           help="Answer with any file as a document (up to 100 MB); the text becomes its optional caption"),
+                                           help="Answer with any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+        mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
+                                                    help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
         """Reply to a received message, in the chat it came from. Prints the new message id. Sends a message to that chat."""
         from .commands.listen_commands import handle_reply
-        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file)
+        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file, **({"mentions": mention} if mention else {}))
 
-    @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
-                   epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
-    def _edit(
-        message_id: str = typer.Argument(..., help="Id of a message this account sent"),
-        text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
-        plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
-    ):
-        """Replace the text of a message this account sent. Prints the edit's id. Changes it for everyone in the chat."""
-        from .commands.listen_commands import handle_edit
-        handle_edit(name, message_id, text, plain=plain)
+    if not read_only:
+        group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
+                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')(_reply)
 
-    @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
-    def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
-        """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
-        from .commands.listen_commands import handle_delete
-        handle_delete(name, message_id)
+    if name == "discord":
+        from .commands import discord_admin, discord_local, discord_backfill
+        discord_local.register(group)
+        discord_backfill.register(group)
+        discord_admin.register(group)
+    elif not read_only:  # nothing is posted to a read-only source, so nothing to edit, delete or react to
+        @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
+                       epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
+        def _edit(
+            message_id: str = typer.Argument(..., help="Id of a message this account sent"),
+            text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
+            plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
+        ):
+            """Replace the text of a message this account sent. Prints the edit's id. Changes it for everyone in the chat."""
+            from .commands.listen_commands import handle_edit
+            handle_edit(name, message_id, text, plain=plain)
 
-    @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
-                   epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
-    def _react(
-        message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
-        emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
-    ):
-        """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
-        from .commands.listen_commands import handle_react
-        handle_react(name, message_id, emoji)
+        @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
+        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
+            """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
+            from .commands.listen_commands import handle_delete
+            handle_delete(name, message_id)
+
+        @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
+                       epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
+        def _react(
+            message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
+            emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
+        ):
+            """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
+            from .commands.listen_commands import handle_react
+            handle_react(name, message_id, emoji)
 
     @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}")
     def _done(message_id: str = typer.Argument(..., help="Id of a taken message")):
@@ -2130,7 +2665,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_ls
         handle_ls(name)
 
-    @group.command("chats", epilog=f"Example:  {co} chats")
+    discord_chats = ("Read-only local conversations. Identifies direct, group-dm, server and bot-dm chats. "
+                     "Unclassified or older messages can appear as unknown.")
+    @group.command("chats", help=discord_chats if name == "discord" else None, epilog=f"Example:  {co} chats")
     def _chats():
         """List the chats this inbox has seen: chat id, group or direct, message count, how many were addressed to the bot, last activity. Read-only."""
         from .commands.listen_commands import handle_chats
@@ -2146,7 +2683,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         last: Optional[int] = typer.Option(None, "--last", "-n", min=1,
                                            help="Keep only the most recent N"),
     ):
-        """Every message ever received, one JSON line each. Changes nothing in the chat or the queue."""
+        """Every message ever received, one JSON line each; with a filter, what this account sent is included too, marked from_me. Changes nothing in the chat or the queue."""
         from .commands.listen_commands import handle_log
         handle_log(name, follow=follow, chat=chat, sender=sender, since=since, last=last)
 
@@ -2155,29 +2692,111 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     # consumer throughout, and what `lark-cli event consume` calls it too. A
     # verb an agent can guess is worth more than one it has to be told.
     @group.command("consume", context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-                   epilog=f"Example:  {co} consume python3 bot.py  |  {co} consume --once ./answer.sh  |  "
-                          f"{co} consume --workers 4 --context 5 python3 bot.py")
+                   epilog=(f"Example:  {co} consume --once cat  |  {co} consume ./route-event.sh  |  "
+                           f"{co} consume --workers 4 python3 triage.py" if read_only else
+                           f"Example:  {co} consume python3 bot.py  |  {co} consume --once ./answer.sh  |  "
+                           f"{co} consume --workers 4 --context 5 python3 bot.py"))
     def _consume(
-        command: List[str] = typer.Argument(..., help="Command run per message: message on stdin, reply on stdout"),
+        command: List[str] = typer.Argument(..., help=(
+            "Command run per message: the message's JSON on stdin; its stdout is printed here" if read_only
+            else "Command run per message: message on stdin, reply on stdout")),
         once: bool = typer.Option(False, "--once", help="Handle one message and exit"),
+        no_reply: bool = typer.Option(False, "--no-reply", help=(
+            "Always on here: nothing is ever posted back" if read_only else
+            "Print the command's stdout here instead of sending it as the reply; the chat sees nothing")),
         workers: int = typer.Option(1, "--workers", min=1,
                                     help="Conversations to answer at once (default 1, one after another)"),
         context: int = typer.Option(0, "--context", min=0, max=200, metavar="N",
                                     help="Also give the command the N turns before each message"),
     ):
-        """Answer incoming messages with your own program: for each one, run COMMAND with the message on stdin and send its stdout as the reply. Runs until Ctrl-C, or for one message with --once."""
+        """Answer incoming messages with your own program: for each one, run COMMAND with the message on stdin and send its stdout as the reply (with --no-reply, print it here). Runs until Ctrl-C, or for one message with --once."""
         from .commands.listen_commands import handle_consume
-        handle_consume(name, command, once=once, workers=workers, context=context)
+        handle_consume(name, command, once=once, workers=workers, context=context, no_reply=no_reply)
 
+    if read_only:
+        _consume.__doc__ = (f"Hand each queued {brand} record to your own program: JSON on stdin, "
+                            "its stdout printed here, never posted back. Changes the local queue only; "
+                            "a non-zero exit leaves the record to come back in an hour. Runs until Ctrl-C, "
+                            "or for one record with --once.")
     return group
 
 
-app.add_typer(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply. Sends as your bot."), name="feishu")
-app.add_typer(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply. Sends as your bot."), name="lark")
+def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
+    """Find who to send to on Feishu or Lark: a person by email or phone, the
+    groups the bot is in, and names saved for either (#3000)."""
+    co, brand = f"co {name}", name.capitalize()
+
+    @group.command("lookup", epilog=f"Example:  {co} lookup alex@example.com  |  {co} lookup +61412345678")
+    def _lookup(who: str = typer.Argument(..., help="An email, or a phone number with its +country code")):
+        """Find a person by email or phone: prints their user id (on_…), which send takes. Read-only. Needs the scope contact:user.id:readonly; without it, prints the link that grants it."""
+        from .commands.lark_commands import handle_lookup
+        handle_lookup(name, who)
+
+    @group.command("groups", epilog=f"Example:  {co} groups  |  {co} groups | grep -i ops",
+                   help=f"List the groups the bot is in, from {brand} itself: chat id and name. Read-only. "
+                        "Unlike `chats`, which lists only where messages arrived. Needs the scope "
+                        "im:chat:readonly; without it, prints the link that grants it.")
+    def _groups():
+        from .commands.lark_commands import handle_groups
+        handle_groups(name)
+
+    contacts = _typer_app(
+        help=f"Names for people and chats, so `{co} send Alex` works. Kept in this inbox's contacts.json; nothing changes on {brand}.",
+        epilog=f'Example:  {co} contacts add Alex alex@example.com  |  {co} contacts ls  |  {co} contacts rm Alex')
+
+    @contacts.command("add", epilog=f'Example:  {co} contacts add Alex alex@example.com  |  '
+                                    f'{co} contacts add "Sam Lee" +61412345678  |  {co} contacts add Ops oc_5ce6d572455d361153b7cb51da133945')
+    def _contacts_add(
+        contact: str = typer.Argument(..., help="The name you will send to"),
+        who: str = typer.Argument(..., help="An email, a +phone (looked up once, needs contact:user.id:readonly), or an id: oc_, ou_, on_"),
+    ):
+        """Save a name for a person or chat; replaces a name already saved. Prints the name and the id it stands for. Writes contacts.json only."""
+        from .commands.lark_commands import handle_contacts_add
+        handle_contacts_add(name, contact, who)
+
+    @contacts.command("ls", epilog=f"Example:  {co} contacts ls")
+    def _contacts_ls():
+        """List saved contacts, one name and id per line. Read-only."""
+        from .commands.lark_commands import handle_contacts_ls
+        handle_contacts_ls(name)
+
+    @contacts.command("rm", epilog=f"Example:  {co} contacts rm Alex")
+    def _contacts_rm(contact: str = typer.Argument(..., help="A saved name, from `contacts ls`")):
+        """Forget a saved name. Writes contacts.json only; nothing changes on the platform."""
+        from .commands.lark_commands import handle_contacts_rm
+        handle_contacts_rm(name, contact)
+
+    group.add_typer(contacts, name="contacts")
+    return group
+
+
+app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "feishu"), name="feishu")
+app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "lark"), name="lark")
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
-app.add_typer(_inbox_group("discord", "Experimental: Discord bot as an inbox: listen, receive, send, reply. Sends as your bot."), name="discord",
-              short_help="Experimental: Discord bot as an inbox: listen, receive, send, reply.")
+_discord_app = _inbox_group(
+    "discord", "Experimental: Read local Discord messages with inbox, read and search. "
+               "Preview a personal DM history import with co discord backfill. "
+               "Manage Discord servers with a bot. Start with co discord setup and "
+               "co discord server list. Server changes and edit/delete/react preview until --yes. "
+               "Inbox send and reply send text immediately as the linked personal account or bot. "
+               "Discord forbids automating personal accounts.")
+
+
+@_discord_app.command("link", epilog="Example:  co discord link --yes  |  co discord link --token --yes  |  "
+                                     "pbpaste | co discord link --token --yes")
+def _discord_link(
+    yes: bool = typer.Option(False, "--yes", "-y", help="Accept the terms-of-service warning without the prompt"),
+    token: bool = typer.Option(False, "--token",
+                               help="Paste a token instead of scanning a QR: hidden input, or stdin when piped"),
+):
+    """Experimental: link your own Discord account, so listen, receive, send and reply act as you. Shows a QR for the Discord phone app. Writes the token to ~/.co/inbox/discord/user-session.json (mode 0600). Automating a user account is against Discord's terms and can get it limited or terminated: try a throwaway account first."""
+    from .commands.discord_commands import handle_link
+    handle_link(yes=yes, token=token)
+
+
+app.add_typer(_discord_app, name="discord",
+              short_help="Experimental: Read local Discord DMs. Manage servers, channels, members and roles with a bot.")
 # Slack over Socket Mode: the same outbound-WebSocket shape as Discord, the same
 # dependency. Experimental for 1.8.9: tested against fakes, never a live workspace.
 # Beside the inbox, four read verbs on Slack's Web API (#2051), for what was said
@@ -2237,12 +2856,79 @@ def _slack_search(
 
 app.add_typer(_slack_app, name="slack",
               short_help="Experimental: Slack bot as an inbox, and a reader for its channels.")
+# iMessage on the Mac co runs on: the local Messages database, read-only, and
+# the Messages app through osascript. Experimental: never run against a real
+# Apple ID, only a fake chat.db and a fake osascript (#1919).
+_imessage_app = _inbox_group(
+    "imessage", "Experimental: iMessage on this Mac: read and search your chats (recent, read, search), and an "
+                "inbox: listen, receive, send, reply. "
+                "Reads the local Messages database (read-only). Sends through the Messages app "
+                "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
+                "then co imessage check. Problems? Write to aaron@openonion.ai or open "
+                "https://github.com/openonion/connectonion/issues")
+_IMESSAGE_READ = "Read the history on this Mac"
+_IMESSAGE_WHO = "a phone number, an email, a group's name, or a chat id from `co imessage recent` (quote it: it has semicolons)"
+
+
+@_imessage_app.command("recent", rich_help_panel=_IMESSAGE_READ,
+                       epilog="Example:  co imessage recent  |  co imessage recent -n 50 --json")
+def _imessage_recent(
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many chats, newest first"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """List your recent iMessage and SMS chats on this Mac, newest first: chat id, direct or group, local time, name, last message. Read-only. Unlike `chats`, which lists only what `listen` received."""
+    from .commands.imessage_commands import handle_recent
+    handle_recent(last, json_output)
+
+
+@_imessage_app.command("read", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage read +61412345678  |  co imessage read "Climbing" -n 100  |  '
+                              'co imessage read "iMessage;+;chat123456789" --since 7d --json')
+def _imessage_read(
+    who: str = typer.Argument(..., help="Which chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(30, "--last", "-n", min=1, max=10000, help="How many of the newest messages"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Show one chat's newest messages, oldest first: local time, sender (me is you), text. Read-only; needs no listener and leaves messages unread in Messages. Exits 1 when no chat, or more than one, fits."""
+    from .commands.imessage_commands import handle_read
+    handle_read(who, last, since, json_output)
+
+
+@_imessage_app.command("search", rich_help_panel=_IMESSAGE_READ,
+                       epilog='Example:  co imessage search "invoice"  |  '
+                              'co imessage search "invoice" --chat +61412345678 --since 30d  |  co imessage search 合同 --json')
+def _imessage_search(
+    words: str = typer.Argument(..., help="Text to look for, in messages and file names; upper and lower case match"),
+    chat: Optional[str] = typer.Option(None, "--chat", help="Only this chat: " + _IMESSAGE_WHO),
+    last: int = typer.Option(20, "--last", "-n", min=1, max=1000, help="How many matches, newest first"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only messages from this window"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON object per line"),
+):
+    """Find messages that contain your words, across all your chats on this Mac, newest first: local time, chat id, chat name, sender, text. Read-only. Says when some text could not be decoded, and searches only what is on this Mac."""
+    from .commands.imessage_commands import handle_search
+    handle_search(words, chat, last, since, json_output)
+
+
+app.add_typer(_imessage_app, name="imessage",
+              short_help="Experimental: iMessage on a Mac: read and search chats, and an inbox (macOS only).")
 _whatsapp_app = _inbox_group("whatsapp", "WhatsApp as an inbox: listen, receive, send, reply. Sends as your linked account.",
-                             writes=True)
+                             writes=True, media=True)
 _whatsapp_groups = _typer_app(
-    help="Start a group, or add people to one. One line per person. Creates or changes WhatsApp groups.",
-    epilog='Example:  co whatsapp group create "Acme onboarding" 61412345678 61498765432  |  '
+    help="List the groups this account is in, start a group, or add people to one.",
+    epilog='Example:  co whatsapp group ls --search acme  |  '
+           'co whatsapp group create "Acme onboarding" 61412345678 61498765432  |  '
            'co whatsapp group add 120363012345678901@g.us 61412345678')
+
+
+@_whatsapp_groups.command("ls", epilog='Example:  co whatsapp group ls  |  co whatsapp group ls --search acme --json')
+def _whatsapp_group_ls(
+    search: str = typer.Option("", "--search", help="Only groups whose name contains this text, ignoring case"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per group: chat, name, members"),
+):
+    """List the groups this account is in, live from WhatsApp: chat id, name and member count. Read-only. A group not listed is one this account is not in, so it cannot send there. `co whatsapp send "<group name>"` takes an exact or unique name."""
+    from .commands.whatsapp_commands import handle_group_ls
+    handle_group_ls(search=search, as_json=as_json)
 
 
 @_whatsapp_groups.command(
@@ -2258,7 +2944,7 @@ def _whatsapp_group_create(
 
 @_whatsapp_groups.command("add", epilog="Example:  co whatsapp group add 120363012345678901@g.us 61412345678 61498765432")
 def _whatsapp_group_add(
-    chat: str = typer.Argument(..., help="The group's chat id, from `co whatsapp chats`"),
+    chat: str = typer.Argument(..., help="The group's chat id, from `co whatsapp group ls`"),
     phones: List[str] = typer.Argument(..., help="Phone numbers with country code"),
 ):
     """Add people to a group this account administers. One line per person. Changes the group's members."""
@@ -2267,10 +2953,160 @@ def _whatsapp_group_add(
 
 
 _whatsapp_app.add_typer(_whatsapp_groups, name="group")
+_WA_COUNTRY = typer.Option(None, "--country", metavar="AU",
+                           help="Read local numbers (0412 345 678) as dialled in this country, by its two-letter code")
+
+
+@_whatsapp_app.command(
+    "lookup", epilog="Example:  co whatsapp lookup +61412345678  |  co whatsapp lookup 0412345678 0498765432 --country AU")
+def _whatsapp_lookup(
+    phones: List[str] = typer.Argument(..., help="Phone numbers, with the country code (+61412345678) or local with --country"),
+    country: Optional[str] = _WA_COUNTRY,
+):
+    """Check whether each number is on WhatsApp, and who it is: one JSON line per number with on_whatsapp, jid, name, business, about, has_photo. Exits 4 if any number is not on WhatsApp. Read-only: sends nothing to the person; runs through the listener, starting one if needed."""
+    from .commands.whatsapp_commands import handle_lookup
+    handle_lookup(phones, country)
+
+
+_whatsapp_contacts = _typer_app(
+    help="Names for WhatsApp numbers, shown in chats, log and ls and usable with send. Local only: nothing is sent to anyone.",
+    epilog='Example:  co whatsapp contacts add +61412345678 --name "Alex Example"  |  co whatsapp contacts ls  |  '
+           'co whatsapp contacts rm "Alex Example"')
+
+
+@_whatsapp_contacts.command(
+    "add", epilog='Example:  co whatsapp contacts add 61412345678@s.whatsapp.net --name "Alex Example" --note "Acme, new client"  |  '
+                  'co whatsapp contacts add 0412345678 --country AU --name "Alex Example"')
+def _whatsapp_contacts_add(
+    who: str = typer.Argument(..., help="The jid `lookup` printed, or a phone number"),
+    name: str = typer.Option(..., "--name", help="What to call them in chats, log and ls; send accepts it too"),
+    note: str = typer.Option("", "--note", help="Anything to remember about them; shown by contacts ls"),
+    country: Optional[str] = _WA_COUNTRY,
+):
+    """Save a name for a number. Prints the jid and the name. Writes contacts.json in the WhatsApp inbox; sends nothing."""
+    from .commands.whatsapp_commands import handle_contacts_add
+    handle_contacts_add(who, name, note, country)
+
+
+@_whatsapp_contacts.command("ls", epilog="Example:  co whatsapp contacts ls")
+def _whatsapp_contacts_ls():
+    """List saved contacts, one per line: jid, name, note. Read-only."""
+    from .commands.whatsapp_commands import handle_contacts_ls
+    handle_contacts_ls()
+
+
+@_whatsapp_contacts.command("rm", epilog='Example:  co whatsapp contacts rm "Alex Example"  |  co whatsapp contacts rm +61412345678')
+def _whatsapp_contacts_rm(
+    who: str = typer.Argument(..., help="The contact's name or phone number"),
+):
+    """Forget a saved contact. Prints what was removed. Changes contacts.json only; the chat and its history stay."""
+    from .commands.whatsapp_commands import handle_contacts_rm
+    handle_contacts_rm(who)
+
+
+_whatsapp_app.add_typer(_whatsapp_contacts, name="contacts")
+
+
+@_whatsapp_app.command(
+    "download", epilog="Example:  co whatsapp download 3EB0C127D8F1A2B4E5F6  |  co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files --max-size 2G")
+def _whatsapp_download(
+    message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`"),
+    to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
+    max_size: Optional[str] = typer.Option(None, "--max-size", metavar="SIZE",
+                                           help="Refuse files larger than this, e.g. 500M or 2G (default 2G, WhatsApp's own ceiling)"),
+):
+    """Fetch a received message's photo, video, voice note or document again, including ones shared as group history and files too large for the listener to fetch on arrival. Streams to disk and checks every hash. Prints the saved path. Exits 4 when WhatsApp no longer has the file. Writes one file; sends nothing."""
+    from .commands.whatsapp_commands import handle_download
+    handle_download(message_id, to, max_size)
 app.add_typer(_whatsapp_app, name="whatsapp")
 # Telegram keeps the `send` it shipped with and gains every other inbox verb on
 # the same group, with the same TELEGRAM_BOT_TOKEN.
 _inbox_group("telegram", "", group=telegram_app, with_send=False)
+
+
+# GitHub (#2147, #2153). Experimental: tested against fakes only. An inbox
+# that only reads: the listener polls the repositories named with `watch`
+# through gh's own login, and nothing in this group writes to GitHub.
+_GITHUB_REPO = "openonion/connectonion"
+github_app = _typer_app(
+    help="Experimental: GitHub issues, pull requests, comments and reviews as a local inbox, plus quick reads, "
+         "all through the gh CLI's own login. Read-only on GitHub: it never writes there, and Writes only "
+         "~/.co/inbox/github. Problems? Write to aaron@openonion.ai or open "
+         "https://github.com/openonion/connectonion/issues. Setup: gh auth login, then co github watch OWNER/REPO.",
+    epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO}  |  co github receive -t 60",
+)
+_inbox_group("github", "", group=github_app, read_only=True)
+app.add_typer(github_app, name="github")
+
+_STATES = {"issues": ("open", "closed", "all"), "pulls": ("open", "closed", "merged", "all")}
+
+
+def _github_state(kind: str, state: str) -> str:
+    if state not in _STATES[kind]:
+        raise typer.BadParameter(f"{state!r} is not one of: {', '.join(_STATES[kind])}", param_hint="--state")
+    return state
+
+
+@github_app.command("watch", rich_help_panel="Watch",
+                    epilog=f"Example:  co github watch {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO} --interval 300  |  "
+                           f"co github watch {_GITHUB_REPO} --since 2026-12-01T00:00:00Z")
+def github_watch(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository to follow; only named ones are read"),
+    host: Optional[str] = typer.Option(None, "--host", help="GitHub Enterprise hostname (default github.com); log in there first with gh auth login --hostname"),
+    interval: Optional[int] = typer.Option(None, "--interval", min=60, help="Seconds between scans, for every watched repository; at least 60 (default 60)"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="ISO-TIME", help="Also collect what happened since this time, with its timezone; default is from now on"),
+):
+    """Add a repository to the list the listener polls; a running listener picks it up at its next scan. Writes ~/.co/inbox/github/config.json only; reads nothing from GitHub. Prints the saved list as JSON."""
+    from .commands.github_commands import handle_watch
+    handle_watch(repo, host=host, interval=interval, since=since)
+
+
+@github_app.command("unwatch", rich_help_panel="Watch", epilog=f"Example:  co github unwatch {_GITHUB_REPO}")
+def github_unwatch(repo: str = typer.Argument(..., metavar="OWNER/REPO", help="A watched repository, from co github watches")):
+    """Stop polling a repository. Writes ~/.co/inbox/github/config.json only; what it already queued stays. Prints the saved list as JSON."""
+    from .commands.github_commands import handle_watch
+    handle_watch(repo, remove=True)
+
+
+@github_app.command("watches", rich_help_panel="Watch", epilog="Example:  co github watches")
+def github_watches():
+    """Print the watch list as JSON: host, repositories, interval, backfills, and how far each repository has been read. Read-only."""
+    from .commands.github_commands import handle_watches
+    handle_watches()
+
+
+@github_app.command("issues", rich_help_panel="Read",
+                    epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github issues {_GITHUB_REPO} --state all --limit 50")
+def github_issues(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="How many issues, newest first (default 20)"),
+    state: str = typer.Option("open", "--state", help="open, closed or all (default open)"),
+):
+    """List a repository's issues as gh prints them with --json (number, title, url, state, author, labels, updatedAt). Read-only; uses gh's login."""
+    from .commands.github_commands import handle_issues
+    handle_issues(repo, limit=limit, state=_github_state("issues", state))
+
+
+@github_app.command("pulls", rich_help_panel="Read",
+                    epilog=f"Example:  co github pulls {_GITHUB_REPO}  |  co github pulls {_GITHUB_REPO} --state merged -n 10")
+def github_pulls(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="How many pull requests, newest first (default 20)"),
+    state: str = typer.Option("open", "--state", help="open, closed, merged or all (default open)"),
+):
+    """List a repository's pull requests as gh prints them with --json (number, title, url, state, author, labels, updatedAt). Read-only; uses gh's login."""
+    from .commands.github_commands import handle_pulls
+    handle_pulls(repo, limit=limit, state=_github_state("pulls", state))
+
+
+@github_app.command("issue", rich_help_panel="Read", epilog=f"Example:  co github issue {_GITHUB_REPO} 2147")
+def github_issue(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    number: int = typer.Argument(..., min=1, help="The issue number"),
+):
+    """Show one issue with its body and comments, as gh prints it with --json. Read-only; uses gh's login."""
+    from .commands.github_commands import handle_issue
+    handle_issue(repo, number)
 
 
 # Gmail command group. `co gmail` (no args) shows the Gmail inbox.
@@ -2301,17 +3137,27 @@ def gmail_callback(ctx: typer.Context, json_output: bool = typer.Option(
 @gmail_app.command("inbox", cls=MailboxCommand,
                    epilog="Example:  co gmail inbox --unread -n 20  |  co gmail inbox --since 7d")
 def gmail_inbox(
-    last: int = typer.Option(10, "--last", "-n", min=1, max=500, help="How many emails to show"),
+    last: Optional[int] = typer.Option(
+        None, "--last", "-n", min=1, max=500,
+        help="Newest N. Defaults to 10; with --since, the whole window.",
+    ),
     unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails"),
     json_output: bool = typer.Option(False, "--json", help="Print JSON with full IDs and the account used"),
     cursor: Optional[str] = typer.Option(None, "--cursor", help="Continuation from the same account, query and limit (15 minute expiry)"),
     since: str = typer.Option(
         None, "--since", metavar="30d|2026-06-01",
-        help="Everything in a window instead of the last -n. Nd/Nw/Nm/Ny or a date.",
+        help=("Everything in a window: Nd/Nw/Nm/Ny or a date. -n still caps it. "
+              "A numbered list holds 500; --json pages 500 at a time (follow next_cursor)."),
     ),
     until: str = typer.Option(None, "--until", help="End of the window; defaults to now"),
 ):
     """List recent inbox emails, numbered for read/reply. Read-only."""
+    if last is None and not since:
+        last = 10
+    elif last is None and (json_output or cursor):
+        # No -n with --since is the whole window (#4048). The JSON envelope
+        # pages, so there it is its largest page, with next_cursor for the rest.
+        last = 500
     if json_output or cursor:
         # The window composes by narrowing the query the envelope already pages
         # through, so the cursor, the cap and `complete` keep the meanings they
@@ -2340,16 +3186,27 @@ def gmail_read(
     handle_gmail_read(email_id, mark_read=mark_read, listing=listing)
 
 
-@gmail_app.command("reply", epilog="Example:  co gmail reply <message-id> \"Sounds good\"  |  "
-                                    "co gmail reply 3 \"Sounds good\" --listing <listing-id>")
+@gmail_app.command("reply", epilog="Examples:  co gmail reply <message-id> \"Sounds good\"  |  "
+                                    "co gmail reply 3 \"Sounds good\" --listing <listing-id>  |  "
+                                    "co gmail reply <message-id> \"Signed copy attached\" --cc sam@example.com --attach signed.pdf  |  "
+                                    "co gmail reply <message-id> \"Thanks both\" --all  |  "
+                                    "co gmail reply <message-id> \"Draft for review\" --draft")
 def gmail_reply(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
     message: str = typer.Argument(..., help="Reply body, or '-' to read stdin"),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gmail inbox, sent or search; needed with a row number"),
+    cc: str = typer.Option(None, "--cc", help="CC recipients (comma-separated); the reply stays in its thread"),
+    bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
+    attach: list[str] = typer.Option(None, "--attach", "-a", help="File to attach (repeat for several)"),
+    reply_all: bool = typer.Option(False, "--all", help="Reply to everyone on the email (original To and Cc), not only the sender"),
+    draft: bool = typer.Option(False, "--draft", help="Save the reply as a draft in the same thread instead of sending; "
+                                                       "finish it with co gmail draft attach, review and send. Gmail has no "
+                                                       "scheduled send, so this is the way to hold a reply before it goes"),
 ):
-    """Reply to an email from the last listing. Sends immediately, without a preview."""
+    """Reply to an email in its thread. Sends immediately, without a preview, unless --draft saves it for review first."""
     from .commands.gmail_commands import handle_gmail_reply
-    handle_gmail_reply(email_id, message, listing=listing)
+    handle_gmail_reply(email_id, message, listing=listing, cc=cc, bcc=bcc, attachments=attach,
+                       reply_all=reply_all, draft=draft)
 
 
 @gmail_app.command("send", epilog="Examples:  co gmail send a@b.com \"Hi\" \"Quick note\"  |  "
@@ -2362,10 +3219,27 @@ def gmail_send(
     bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
     attach: list[str] = typer.Option(None, "--attach", "-a",
                                      help="File to attach (repeat for several)"),
+    at: Optional[str] = typer.Option(None, "--at", help="Send later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
+                                     "This computer sends it, so it goes late if the computer is asleep; "
+                                     "see or take it back with co gmail scheduled and co gmail cancel <id>"),
 ):
-    """Send an email from your Gmail account. Sends immediately, without a preview."""
+    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it."""
     from .commands.gmail_commands import handle_gmail_send
-    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach)
+    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+
+
+@gmail_app.command("scheduled", epilog="Example:  co gmail scheduled")
+def gmail_scheduled():
+    """List emails waiting to be sent by co gmail send --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
+    from .commands.gmail_commands import handle_gmail_scheduled
+    handle_gmail_scheduled()
+
+
+@gmail_app.command("cancel", epilog="Example:  co gmail cancel <id>")
+def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail scheduled")):
+    """Cancel an email scheduled with co gmail send --at. Removes it from this computer's queue, so it is never sent."""
+    from .commands.gmail_commands import handle_gmail_cancel
+    handle_gmail_cancel(job_id)
 
 
 @gmail_app.command("sent", cls=MailboxCommand, epilog="Example:  co gmail sent -n 5")
@@ -2396,6 +3270,50 @@ def gmail_search(
         return handle_mailbox("search", json_output=json_output, query=query, last=last, cursor=cursor)
     from .commands.gmail_commands import handle_gmail_search
     handle_gmail_search(query, last=last)
+
+
+# Google Contacts sit under `co gmail` the way Outlook's sit under
+# `co outlook contact`: the same three verbs and output shape, so an agent
+# that knows one knows the other (#813).
+gmail_contact_app = _typer_app(
+    help="Experimental: add, list, and search Google contacts. Problems? Write to aaron@openonion.ai or open "
+         "https://github.com/openonion/connectonion/issues. list and search are Read-only; search also finds people you wrote to.",
+    epilog="Example:  co gmail contact search sam",
+    no_args_is_help=True,
+)
+gmail_app.add_typer(gmail_contact_app, name="contact")
+
+
+@gmail_contact_app.command("add", epilog="Example:  co gmail contact add \"Sam Lee\" sam@example.com")
+def gmail_contact_add(
+    name: str = typer.Argument(..., help="Contact display name"),
+    email: str = typer.Argument(..., help="Contact email address"),
+    json_output: bool = typer.Option(False, "--json", help="Print the contact as JSON"),
+):
+    """Save a contact with a name and email address. Creates it in your Google contacts; an address already saved is left as it is."""
+    from .commands.google_contacts_commands import handle_gmail_contact_add
+    handle_gmail_contact_add(name, email, json_output=json_output)
+
+
+@gmail_contact_app.command("list", epilog="Example:  co gmail contact list -n 50  |  co gmail contact list --json")
+def gmail_contact_list(
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many contacts to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names"),
+):
+    """List saved Google contacts. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_list
+    handle_gmail_contact_list(last=last, json_output=json_output)
+
+
+@gmail_contact_app.command("search", epilog="Example:  co gmail contact search sam@example.com  |  co gmail contact search nadia --json")
+def gmail_contact_search(
+    query: str = typer.Argument(..., help="Name or email substring"),
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many matches to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names and where each came from"),
+):
+    """Search saved contacts, then people you wrote to, by name or email. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_search
+    handle_gmail_contact_search(query, last=last, json_output=json_output)
 
 
 _DRAFT_ID = "r-5419627513466803292"  # the shape Gmail gives draft IDs
@@ -2530,6 +3448,20 @@ def gmail_draft_send(
 register_mailbox_commands(gmail_app, _OneSuggestion)
 
 
+from .commands.agent_index import EXPERIMENTS_PANEL
+from .commands.gsc_commands import register as register_gsc
+
+gsc_app = _typer_app(
+    help="Manage Google Search Console and print JSON. Read-only except submit --yes. Uses Google Application Default Credentials "
+         "independently of Gmail. Set GOOGLE_APPLICATION_CREDENTIALS to a trusted Google credential "
+         "file with property access. See docs/cli/gsc.md.",
+    no_args_is_help=True,
+    epilog="Example: co gsc performance sc-domain:example.com --start 2026-01-01 --end 2026-01-31",
+)
+register_gsc(gsc_app)
+app.add_typer(gsc_app, name="gsc", rich_help_panel=EXPERIMENTS_PANEL)
+
+
 # Google Drive command group. `co gdrive` (no args) lists recent files.
 # Uses the GOOGLE_* OAuth tokens saved to .env by `co auth google`.
 gdrive_app = _typer_app(
@@ -2546,13 +3478,20 @@ def gdrive_callback(ctx: typer.Context):
         handle_gdrive_list()
 
 
-@gdrive_app.command("list", epilog="Example:  co gdrive list -n 50")
+@gdrive_app.command("list", epilog="Example:  co gdrive list -n 50  |  co gdrive list --all --type video --mine --json")
 def gdrive_list(
     last: int = typer.Option(20, "--last", "-n", help="How many files to show"),
+    every: bool = typer.Option(False, "--all", help="Every matching file, paging to the end; ignores --last"),
+    kind: Optional[str] = typer.Option(None, "--type", help="video, image, audio, pdf, folder, doc, sheet, slides, or a MIME type"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Only files directly in this folder"),
+    mine: bool = typer.Option(False, "--mine", help="Only files this account owns; a shared copy can vanish, so it is not a backup"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per file, with md5, sha256 and owned_by_me"),
 ):
     """List recently modified files, numbered for get/rm. Read-only."""
     from .commands.gdrive_commands import handle_gdrive_list
-    handle_gdrive_list(last=last)
+    options = {name: value for name, value in (("every", every), ("kind", kind), ("folder", folder),
+                                               ("mine", mine), ("as_json", as_json)) if value}
+    handle_gdrive_list(last=last, **options)
 
 
 @gdrive_app.command("search", epilog="Example:  co gdrive search \"Q3 report\" -n 10")
@@ -2581,15 +3520,59 @@ def gdrive_info(
 
 
 @gdrive_app.command("get", epilog="Example:  co gdrive get <file-id> --to ~/Downloads  |  "
-                                  "co gdrive get 2 --listing <listing-id>")
+                                  "co gdrive get 2 --listing <listing-id>  |  co gdrive get <file-id> --quiet")
 def gdrive_get(
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
     file_id: str = typer.Argument(..., help="Full Drive ID, or row with --listing"),
     dest: str = typer.Option(".", "--to", help="Destination directory or file path"),
+    quiet: bool = typer.Option(False, "--quiet", help="No progress lines on stderr"),
 ):
-    """Download a file (Google Docs/Sheets/Slides are exported). Writes a local file; Drive is unchanged."""
+    """Download a file (Google Docs/Sheets/Slides are exported). Writes a local file; Drive is unchanged.
+
+    A file streams into NAME.part, with a progress line (bytes, rate, time left)
+    on stderr every 5 seconds, and becomes NAME once its size and md5 match
+    Drive's. Interrupted? Run the same command again: it resumes from the
+    .part. After 60 seconds with no data it reconnects, up to 5 times, then
+    stops and says what is on disk.
+    """
     from .commands.gdrive_commands import handle_gdrive_get
-    handle_gdrive_get(file_id, dest=dest, listing=listing)
+    handle_gdrive_get(file_id, dest=dest, listing=listing, quiet=quiet)
+
+
+@gdrive_app.command("share", epilog=f"Example:  co gdrive share {_DRIVE_ID} intern@example.com --role writer  |  "
+                                    f"co gdrive share {_DRIVE_ID} intern@example.com --no-notify")
+def gdrive_share(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    email: str = typer.Argument(..., help="The person's Google account address"),
+    role: str = typer.Option("reader", "--role", help="reader, commenter or writer"),
+    no_notify: bool = typer.Option(False, "--no-notify", help="Grant access without Drive's sharing email"),
+):
+    """Give one person access to a file or folder. Changes who can open it at once, and Drive emails them unless --no-notify."""
+    from .commands.gdrive_commands import handle_gdrive_share
+    handle_gdrive_share(file_id, email, role=role, notify=not no_notify, listing=listing)
+
+
+@gdrive_app.command("access", epilog=f"Example:  co gdrive access {_DRIVE_ID}  |  co gdrive access 2 --listing <listing-id> --json")
+def gdrive_access(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per person"),
+):
+    """Show who can open a file or folder, and with which role. Read-only."""
+    from .commands.gdrive_commands import handle_gdrive_access
+    handle_gdrive_access(file_id, listing=listing, as_json=as_json)
+
+
+@gdrive_app.command("verify", epilog="Example:  co gdrive verify ~/video-work/*.mp4  |  co gdrive verify clip.mp4 --in <folder-id> --json")
+def gdrive_verify(
+    paths: List[str] = typer.Argument(..., help="Local files to check"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Only look in this Drive folder"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per file"),
+):
+    """Check whether each local file has a byte-identical copy on Drive that you own. Read-only; exits 1 unless every file is on_drive."""
+    from .commands.gdrive_commands import handle_gdrive_verify
+    handle_gdrive_verify(paths, folder=folder, as_json=as_json)
 
 
 @gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"")
@@ -2610,6 +3593,56 @@ def gdrive_rm(
     """Move a file to the Drive trash (recoverable). Removes it at once; Drive deletes it after 30 days."""
     from .commands.gdrive_commands import handle_gdrive_rm
     handle_gdrive_rm(file_id, listing=listing)
+
+
+_SHEET_ID = "1Bx9Kq3VbT7mR2pL8wN4cY6hJ0dF5sGaEz"  # the shape Sheets gives spreadsheet IDs
+gsheet_app = _typer_app(
+    help="Read and write Google Sheets row by row, keyed by the header row. Uses the co gdrive sign-in.",
+    epilog=f"Example:  co gsheet read {_SHEET_ID} --tab Videos  |  co gsheet update {_SHEET_ID} --row 7 --set status=published")
+app.add_typer(gsheet_app, name="gsheet")
+
+
+@gsheet_app.command("list", epilog="Example:  co gsheet list -n 20")
+def gsheet_list(last: int = typer.Option(50, "--last", "-n", help="How many Sheets to show")):
+    """List Sheets you can open: name, modified time and id. Read-only."""
+    from .commands.gsheet_commands import handle_gsheet_list
+    handle_gsheet_list(last=last)
+
+
+@gsheet_app.command("read", epilog=f"Example:  co gsheet read {_SHEET_ID} --tab Videos  |  "
+                                   f"co gsheet read \"Video tracker\" --where status=filming")
+def gsheet_read(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+    cells: Optional[str] = typer.Option(None, "--range", help="A1 range, such as A1:F50, read as plain rows"),
+    where: Optional[List[str]] = typer.Option(None, "--where", metavar="COLUMN=VALUE", help="Only rows where a column equals a value; repeatable"),
+):
+    """Print rows as JSON lines keyed by the header row, each with its _row number. Read-only."""
+    from .commands.gsheet_commands import handle_gsheet_read
+    handle_gsheet_read(sheet, tab=tab, cells=cells, where=where)
+
+
+@gsheet_app.command("append", epilog=f"Example:  co gsheet append {_SHEET_ID} --tab Videos --row '{{\"topic\":\"Launch\",\"status\":\"to film\"}}'")
+def gsheet_append(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    row: str = typer.Option(..., "--row", help="JSON object keyed by column names; an unknown column is refused"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+):
+    """Add one row after the data. Writes to the Sheet at once."""
+    from .commands.gsheet_commands import handle_gsheet_append
+    handle_gsheet_append(sheet, row, tab=tab)
+
+
+@gsheet_app.command("update", epilog=f"Example:  co gsheet update {_SHEET_ID} --tab Videos --row 7 --set status=published --set views_7d=1200")
+def gsheet_update(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    row_number: int = typer.Option(..., "--row", help="Row number, as _row in co gsheet read"),
+    sets: List[str] = typer.Option(..., "--set", metavar="COLUMN=VALUE", help="A cell to change; repeatable"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+):
+    """Change the named cells of one row; the rest of the row stays. Writes to the Sheet at once."""
+    from .commands.gsheet_commands import handle_gsheet_update
+    handle_gsheet_update(sheet, row_number, sets, tab=tab)
 
 
 _YOUTUBE_LOGIN = "Run co auth google once first; YouTube uses the same Google login as co gmail."
@@ -2735,15 +3768,329 @@ app.add_typer(gcalendar_app, name="gcalendar")
 from .commands.synology_cli import syno_app
 app.add_typer(syno_app, name="syno")
 
+# WeChat (#3146): read the owner's own WeChat for Mac history locally, read-only. macOS only.
+from .commands.wechat_commands import wechat_app
+app.add_typer(wechat_app, name="wechat")
+
 # Linear (#2049): our own commands on Linear's GraphQL API, with LINEAR_API_KEY.
 from .commands.linear_commands import linear_app
 app.add_typer(linear_app, name="linear")
+# The vault agents may use and never see. Experimental: tested with a made-up
+# Keychain and dialog, never yet with the real ones.
+from .commands.vault_commands import vault_app
+app.add_typer(vault_app, name="vault",
+              short_help="Experimental: sign in with a saved password the agent never sees.")
+# MuJoCo: a robot simulator an agent can work in, one small command at a time.
+from .commands.mujoco_commands import mujoco_app
+app.add_typer(mujoco_app, name="mujoco",
+              short_help="Experimental: move, film and test a robot in the MuJoCo physics simulator.")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")
+# Asana: our own commands on Asana's REST API, with ASANA_ACCESS_TOKEN.
+from .commands.asana_commands import asana_app
+app.add_typer(asana_app, name="asana")
+# Notion: read-only commands on Notion's REST API, with NOTION_API_KEY.
+from .commands.notion_commands import notion_app
+app.add_typer(notion_app, name="notion")
+# Granola (#3223, #3249): read-only personal meeting summaries on Granola's API v1, with GRANOLA_API_KEY.
+from .commands.granola_commands import granola_app
+app.add_typer(granola_app, name="granola")
 # MCP (#2048): the servers and account connectors Codex already has, called without a model turn.
 from .commands.mcp_commands import mcp_app
 app.add_typer(mcp_app, name="mcp")
+
+
+# Jira: read-only source commands, owned by the command module.
+from .commands.jira_commands import jira_app
+app.add_typer(jira_app, name="jira")
+
+
+# Obsidian: local Markdown notes with explicit folder selection.
+obsidian_app = _typer_app(
+    help="Browse Obsidian vaults, find changed notes, and read or search selected notes. "
+         "Preview changes before creating or appending to notes.\n\n"
+         "Run co obsidian on its own to list all registered vaults, including unavailable ones. "
+         "If a vault is available, the output suggests a command to browse it. "
+         "Use --folder to choose where to look for notes.\n\n"
+         "Writes: Numbered lists save row numbers outside the vault for 15 minutes. "
+         "JSON lists do not save row numbers. "
+         "create and append save a note only with --yes --expect from a preview.\n\n"
+         "All Obsidian commands work offline.\n\n"
+         "Exit 0 means the list loaded, even if it is empty. "
+         "Exit 1 means the list could not be read or its row numbers could not be saved. "
+         "Exit 2 means an argument is invalid. Check the error and this help.",
+    epilog='Example:  co obsidian\n\n'
+           'Example:\n\nco obsidian ls --vault Personal --folder Course',
+    invoke_without_command=True,
+)
+app.add_typer(obsidian_app, name="obsidian")
+
+
+@obsidian_app.command("changes", epilog="Example:  co obsidian changes --since 2026-11-20T00:00:00Z --folder Course --json")
+def _obsidian_changes(
+    since: str = typer.Option(..., "--since", help="List notes modified since this ISO date and time, including its timezone."),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; required when several vaults are available."),
+    folders: List[str] = typer.Option(..., "--folder", help="Selected vault-relative folder path; repeat for several folders. Use . only for the whole vault."),
+    json_output: bool = typer.Option(False, "--json", help="Print since, until and items as JSON; send the next command to stderr."),
+):
+    """List notes changed in selected folders, oldest first. Read-only.
+
+    Checks filenames and modification times without opening note bodies.
+    Writes no files or saved row numbers. Each item has an ID, title, time,
+    path, folder and link. Use its short path or ID with show and the same scope.
+
+    --since needs a timezone and cannot be in the future. The returned until
+    is the time this call started; use it as the next --since after processing
+    the result. A note at the boundary can appear again. Deleted notes are
+    absent; changes that preserve the file's modification time may be missed.
+
+    Exit 0 means the list is complete, possibly empty. Exit 1 means a file or
+    folder could not be checked; retry after checking access. Exit 2 means an
+    argument or scope is invalid. Errors go to stderr without partial JSON.
+    """
+    from .commands.obsidian_commands import handle_obsidian_changes
+    handle_obsidian_changes(since, vault=vault, folders=folders, json_output=json_output)
+
+
+@obsidian_app.command("show", epilog="Example:  co obsidian show Course/Note.md --folder Course\n\n"
+                                   "Example:  co obsidian show Course/Note.md --folder Course --json")
+def _obsidian_show(
+    identifier: str = typer.Argument(..., help="Path listed by changes, such as Course/Note.md, or a note ID."),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; required when several vaults are available."),
+    folders: List[str] = typer.Option(..., "--folder", help="Allowed vault-relative folder path; repeat for several folders. The ID does not grant access."),
+    json_output: bool = typer.Option(False, "--json", help="Print id, title, text, author, time, link, path, folder, properties, tags and links."),
+):
+    """Read one current Obsidian note. Read-only.
+
+    After co obsidian changes, copy the listed path, such as Course/Note.md.
+    Use the same vault and folders. Paths start at the vault root. You can
+    also paste the note ID from changes. For a citation, omit its obsidian:
+    prefix. Start a path with ./ if it starts with a dash or looks like an ID
+    or citation.
+
+    Reads only the selected Markdown file and saves nothing. Plain output is
+    the original Markdown. Use --json for its text, tags, properties and links.
+    It does not open linked notes or attachments. Hints and errors go to stderr.
+
+    Exit 0 means success. Exit 1 means the note could not be read or parsed.
+    Exit 2 means the path, ID or scope was invalid.
+    """
+    from .commands.obsidian_commands import handle_obsidian_show
+    handle_obsidian_show(identifier, vault=vault, folders=folders, json_output=json_output)
+
+
+@obsidian_app.callback(invoke_without_command=True)
+def _obsidian_default(ctx: typer.Context):
+    """List all registered vaults when no Obsidian subcommand is given."""
+    if ctx.invoked_subcommand is None:
+        from .commands.obsidian_commands import handle_obsidian_vaults
+        handle_obsidian_vaults()
+
+
+@obsidian_app.command("vaults", epilog="Example:  co obsidian vaults\n\nExample:  co obsidian vaults --json")
+def _obsidian_vaults(
+    json_output: bool = typer.Option(
+        False, "--json", help="Print all registered vaults as JSON and send the suggested next command to stderr."
+    ),
+):
+    """List registered vaults with their paths, availability and open status without changing notes.
+
+    Reads the vault registry and checks which vault folders exist without
+    opening notes. Writes temporary row numbers and vault paths outside the
+    vault when showing a numbered list. The numbers expire after 15 minutes.
+    --json does not save row numbers.
+    A closed vault can still be read. If a vault is available, the output
+    suggests a command to list its folders.
+    Use a number from the latest list, for example co obsidian ls --vault 1.
+    The number works for 15 minutes. A unique vault name or path also works.
+
+    Exit 0 means the list loaded, even if it is empty. If it is empty, open a
+    vault in Obsidian or give ls its path.
+    Exit 1 means the vault list could not be read or its row numbers could
+    not be saved. See the error message.
+    Exit 2 means an argument is invalid. Check this help for valid options.
+    """
+    from .commands.obsidian_commands import handle_obsidian_vaults
+    handle_obsidian_vaults(json_output=json_output)
+
+
+@obsidian_app.command("ls", short_help="List a vault's folders or the Markdown notes in selected folders. Read-only.",
+                      epilog='Example:  co obsidian ls --vault 1\n\n'
+                             'Example:  co obsidian ls --vault Personal --folder 1')
+def _obsidian_ls(
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault row, unique registered name, or path; omit when only one is available"),
+    folders: List[str] = typer.Option(None, "--folder", help="Folder row or vault-relative path; repeat to select several; '.' selects the whole vault"),
+    last: int = typer.Option(20, "--last", "-n", min=1, max=250, help="At most this many notes, most recently modified first"),
+    ids: bool = typer.Option(False, "--ids", help="Use relative note paths instead of row numbers"),
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON; no row numbers are saved"),
+):
+    """List a vault's folders or the Markdown notes in selected folders. Read-only.
+
+    With no --folder, the command lists folders and Markdown filenames at the
+    top of the vault. When folders are listed, the output suggests a command
+    to list notes in the first folder.
+    Pass a number from that vault's latest folder list or a path such as
+    Course to --folder. For a folder named 1, use --folder ./1.
+
+    With --folder, shows the latest 20 notes by default. Use -n up to 250.
+    Numbered rows show filenames, with a parent path when a name repeats.
+    Row numbers work for 15 minutes. JSON output does not save them.
+
+    Exit 0 means the list loaded. If it is empty, check the folder selection.
+    Exit 1 means a file or vault could not be read, or the list could not be
+    saved. The error message shows what to do next.
+    Exit 2 means the arguments or selection are invalid. Check this help or
+    choose a vault by its path if several vaults have the same name.
+    """
+    from .commands.obsidian_commands import handle_obsidian_ls
+    handle_obsidian_ls(vault=vault, folders=folders or (), last=last, ids=ids, json_output=json_output)
+
+
+@obsidian_app.command("read", epilog="Example:  co obsidian read 1\n\n"
+                                    "Example:  co obsidian read Course/Note.md --folder Course")
+def _obsidian_read(
+    ref: str = typer.Argument(..., help="Note path, exact filename title, or row number from ls or search"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path for an explicit scope"),
+    folders: List[str] = typer.Option(None, "--folder", help="Vault-relative folder; required for a note path or title; repeat to select several"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID shown by ls or search (lasts 15 minutes)"),
+    json_output: bool = typer.Option(False, "--json", help="Print the full note record as JSON"),
+    raw: bool = typer.Option(False, "--raw", help="Show original Markdown in a terminal"),
+):
+    """Read a note by row number, path or exact filename title. Read-only.
+
+    Use a row number from a note list (ls --folder or search), not a folder list.
+    Note rows last 15 minutes.
+    If the list suggests a read command with --listing, copy it to use those
+    same note numbers even after you list or search again.
+    You can read a row without giving its vault or folders again. If you
+    give --vault with a row, also give its --folder. Both must match the list.
+    For a path or title, give --folder and use --vault if several vaults are
+    available.
+
+    The terminal shows formatted Markdown. Use --raw for the original text
+    or --json for the full note record. Piped output is raw by default.
+    Follow-up command hints are sent to standard error so they stay separate
+    from the note text.
+
+    Exit 0 means the note was read.
+    Exit 1 means the note could not be found or read. Use its path if several
+    notes have the same title.
+    Exit 2 means the arguments or selection are invalid, or the row expired.
+    Check the vault and folders or list notes again.
+    """
+    from .commands.obsidian_commands import handle_obsidian_read
+    handle_obsidian_read(ref, vault=vault, folders=folders or (), listing=listing, json_output=json_output, raw=raw)
+
+
+@obsidian_app.command("search", epilog='Example:\n\nco obsidian search "logic lecture" --folder Course')
+def _obsidian_search(
+    query: str = typer.Argument(..., help="All terms must match; quote phrases inside the query for an exact phrase"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Registered vault name or path; omit only when one vault is available"),
+    folders: List[str] = typer.Option(..., "--folder", help="Vault-relative folder, repeat to select several; '.' selects the whole vault"),
+    last: int = typer.Option(20, "--last", "-n", min=1, max=250, help="At most this many matches, title matches first"),
+    ids: bool = typer.Option(False, "--ids", help="Use relative note paths instead of row numbers"),
+    json_output: bool = typer.Option(False, "--json", help="Print search hits as JSON; no row numbers are saved"),
+):
+    """Search selected notes across title, body, tags, properties and links. Read-only.
+
+    All query terms must match, ignoring case. The example finds notes matching
+    both logic and lecture. Quotes inside the query keep a phrase together.
+    A query can match any field. Use co obsidian read with --json to check
+    a tag, property or link in a matching note.
+
+    Shows at most 20 matches by default, with title matches first. Row numbers
+    work for 15 minutes. JSON output does not save them. Repeat --folder to
+    search several folders.
+
+    Exit 0 means the search completed. If nothing matched, try a simpler query
+    in the same folders.
+    Exit 1 means a file or vault could not be read, or the list of matches
+    could not be saved. The error message shows what to do next.
+    Exit 2 means the query, arguments or selection are invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_search
+    handle_obsidian_search(query, vault=vault, folders=folders, last=last, ids=ids, json_output=json_output)
+
+
+@obsidian_app.command("create", epilog="Example:\n\n"
+                                      "co obsidian create Lab/plan.md --folder Lab --content Draft")
+def _obsidian_create(
+    note_path: str = typer.Argument(..., help="Vault-relative .md path; parent folder must already exist"),
+    content: str = typer.Option(..., "--content", help="Exact UTF-8 text; '-' reads standard input"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Registered vault name or path; omit only when one vault is available"),
+    folders: List[str] = typer.Option(..., "--folder", help="Vault-relative folder, repeat to select several; '.' selects the whole vault"),
+    yes: bool = typer.Option(False, "--yes", help="Create with --expect from a preview; otherwise preview without writing"),
+    expect: Optional[str] = typer.Option(None, "--expect", help="Required with --yes: unchanged confirmation hash from the preview"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview or operation result as JSON; Next goes to stderr"),
+):
+    """Create a Markdown note in an existing folder. It previews until --yes --expect. Writes one note.
+
+    The path is relative to the vault and must be inside the selected folders.
+    An existing note stays as it is. Choose a folder that already exists.
+    Saving notes is only supported on macOS and Linux.
+    The command rejects paths in .obsidian, .trash and .git and paths through
+    symbolic links.
+    You can create an empty note. The command works offline.
+
+    --yes requires --expect from a preview; neither flag alone writes.
+    The preview shows a command under Next to save the note. Its --expect
+    value checks that the path, folders and text match the preview. If you
+    used --content -, pipe the same text into the command again.
+    --content - requires a pipe; it never waits for interactive typing.
+
+    Exit 0 means the preview or write succeeded. Use the suggested read
+    command to check a saved note.
+    Exit 1 means the file already exists, a file or folder could not be
+    opened or written, or the preview no longer matches. See the error
+    message. If anything changed since the preview, run it again.
+    Exit 2 means an argument or path is invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_write
+    handle_obsidian_write("create", note_path, content, vault=vault, folders=folders,
+                          yes=yes, expect=expect, json_output=json_output)
+
+
+@obsidian_app.command("append", epilog='Example:\n\nco obsidian ls --vault Personal --folder Course\n\n'
+                                      'Example:  co obsidian append 1 --content "Review complete"')
+def _obsidian_append(
+    note_path: str = typer.Argument(..., help="Note row number for a preview, or a vault-relative path"),
+    content: str = typer.Option(..., "--content", help="Exact UTF-8 text to append; '-' reads standard input"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; omit for a numbered row or when one vault is available"),
+    folders: List[str] = typer.Option(None, "--folder", help="Vault-relative folder, required for a note path; repeat to select several; '.' selects the whole vault"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Use the rows from a specific ls or search list (lasts 15 minutes)"),
+    yes: bool = typer.Option(False, "--yes", help="Write to a note path. For a row, preview and run the command shown after Next"),
+    expect: Optional[str] = typer.Option(None, "--expect", help="Required with --yes: unchanged confirmation hash from the preview"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview or operation result as JSON; Next goes to stderr"),
+):
+    """Append to an existing Markdown note. It previews until --yes --expect. Writes one note.
+
+    Pick a note number such as 1 from ls with --folder, or from
+    search. The list supplies the vault and folders for the preview.
+    Note rows last 15 minutes. Use --listing to choose a specific list.
+
+    Saving changes is only supported on macOS and Linux.
+    Keeps the original text and frontmatter. Adds a line break if needed,
+    using CRLF if present, otherwise LF. Empty input changes nothing.
+    Append replaces the file, keeping permission bits but not ownership,
+    extended attributes or ACLs. Pause other editors or sync tools while
+    confirming, because they can still write to the file and cause lost changes.
+
+    --yes requires --expect from a preview; neither flag alone writes.
+    The preview shows a command under Next to save the change. Its --expect
+    value checks that the note, folders and text match the preview. If you
+    used --content -, pipe the same text into the command again.
+    --content - requires a pipe; it never waits for interactive typing.
+
+    Exit 0 means the preview or write succeeded. Read the note to verify a
+    write or check an interrupted append.
+    Exit 1 means the note is missing, the write failed, or the preview no
+    longer matches. See the error message and preview again if needed.
+    Exit 2 means an argument or path is invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_write
+    handle_obsidian_write("append", note_path, content, vault=vault, folders=folders or (),
+                          yes=yes, expect=expect, json_output=json_output, listing=listing)
 
 
 # OneNote (#1887): the notebooks `co auth microsoft` grants since 1.8.9.
@@ -2798,21 +4145,199 @@ def _onenote_create(section: str = typer.Argument(..., help="Section number from
     handle_onenote_create(section, title, text, listing=listing)
 
 
+from .commands.onenote_source_commands import add_source_commands as _onenote_source_commands
+_onenote_source_commands(onenote_app)  # changes / show --json: the REM source contract (DD-081)
+
+
+# OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
+onedrive_app = _typer_app(
+    help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "
+         "Works from a personal Microsoft account when the link grants access.",
+    epilog="Example:  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
+    no_args_is_help=True,
+)
+app.add_typer(onedrive_app, name="onedrive")
+
+
+@onedrive_app.command("ls", epilog="Example:  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
+def _onedrive_ls(link: str = typer.Argument(..., help="The share link, as the person sent it")):
+    """List what a shared folder holds (name, size, last change), or the one file a file link points at. Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_ls
+    handle_onedrive_ls(link)
+
+
+@onedrive_app.command("get", epilog="Example:  co onedrive get <share-link> report.pdf --to ~/Downloads")
+def _onedrive_get(link: str = typer.Argument(..., help="The share link, as the person sent it"),
+                  name: str = typer.Argument("", help="File name inside a shared folder, as co onedrive ls shows it; omit for a link to one file"),
+                  to: str = typer.Option(".", "--to", help="Folder or file path to save to; an existing file is never overwritten")):
+    """Download a shared file to this machine. Writes one new local file; the share is only read."""
+    from .commands.onedrive_commands import handle_onedrive_get
+    handle_onedrive_get(link, name, to)
+
+
+@onedrive_app.command("put", epilog="Example:  co onedrive put signed-letter.pdf --to <share-link>  |  co onedrive put v2.pdf --to <share-link> --replace")
+def _onedrive_put(file: str = typer.Argument(..., help="Local file to upload"),
+                  to: str = typer.Option(..., "--to", help="Share link to the folder to upload into"),
+                  replace: bool = typer.Option(False, "--replace", help="Replace a file of the same name; without it, an existing file is kept and nothing is uploaded")):
+    """Upload a file into a folder shared by link. Writes to the shared folder; the link must allow editing. Undo by deleting it in OneDrive."""
+    from .commands.onedrive_commands import handle_onedrive_put
+    handle_onedrive_put(file, to, replace=replace)
+
+
+# Microsoft Teams (#1907): chats, joined teams and channels on work/school sign-ins.
+teams_app = _typer_app(
+    help="Your Microsoft Teams chats and joined teams (work or school accounts). Bare 'co teams' lists recent chats (Read-only); send previews by default and Sends only with --yes.",
+    epilog="Example:  co teams chats  |  co teams read 1",
+    invoke_without_command=True,
+)
+app.add_typer(teams_app, name="teams")
+
+
+@teams_app.callback(invoke_without_command=True)
+def _teams_default(ctx: typer.Context):
+    """List recent Teams chats when no subcommand is given."""
+    if ctx.invoked_subcommand is None:
+        from .commands.teams_commands import handle_teams_chats
+        handle_teams_chats()
+
+
+@teams_app.command("check", epilog="Example:  co teams check  |  co teams check --json")
+def _teams_check(
+    json_output: bool = typer.Option(False, "--json", help="Print structured token, tenant and scope status as JSON"),
+):
+    """Check the Microsoft sign-in, tenant kind and granted Teams scopes. Read-only."""
+    from .commands.teams_commands import handle_teams_check
+    handle_teams_check(json_output=json_output)
+
+
+@teams_app.command("chats", epilog="Example:  co teams chats  |  co teams chats --since 7d --unread  |  co teams chats --ids  |  co teams chats --json")
+def _teams_chats(
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="At most this many chats, newest message first"),
+    since: Optional[str] = typer.Option(None, "--since", help="Only chats with activity since 24h, 7d, 2w, 1m or an ISO date"),
+    unread: bool = typer.Option(False, "--unread", "-u", help="Only chats with unread messages"),
+    show_ids: bool = typer.Option(False, "--ids", help="Also show full chat IDs for scripts"),
+    json_output: bool = typer.Option(False, "--json", help="Print chats as JSON (IDs included); no row numbers are saved"),
+):
+    """List recent 1:1, group and meeting chats with numbers and unread status. Read-only."""
+    from .commands.teams_commands import handle_teams_chats
+    handle_teams_chats(limit=limit, since=since, unread_only=unread, show_ids=show_ids, json_output=json_output)
+
+
+@teams_app.command("ls", epilog="Example:  co teams ls  |  co teams ls --ids")
+def _teams_ls(
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="At most this many chats, newest message first"),
+    since: Optional[str] = typer.Option(None, "--since", help="Only chats with activity since 24h, 7d, 2w, 1m or an ISO date"),
+    unread: bool = typer.Option(False, "--unread", "-u", help="Only chats with unread messages"),
+    show_ids: bool = typer.Option(False, "--ids", help="Also show full chat IDs for scripts"),
+    json_output: bool = typer.Option(False, "--json", help="Print chats as JSON (IDs included); no row numbers are saved"),
+):
+    """List recent 1:1, group and meeting chats with numbers (alias for chats). Read-only."""
+    from .commands.teams_commands import handle_teams_chats
+    handle_teams_chats(limit=limit, since=since, unread_only=unread, show_ids=show_ids, json_output=json_output)
+
+
+@teams_app.command("read", epilog="Example:  co teams read 1  |  co teams read 1 --limit 50 --listing 0123456789abcdef0123456789abcdef  |  co teams read 19:abc@thread.v2 --json")
+def _teams_read(
+    chat: Optional[str] = typer.Argument(None, help="Chat row number from co teams chats, or full chat ID; omit to list chats"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=50, help="At most this many recent messages, shown oldest first"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID from co teams chats to pin a row number"),
+    json_output: bool = typer.Option(False, "--json", help="Print messages as JSON in chronological order"),
+):
+    """Read messages from a numbered chat as plain text, in chronological order. Read-only."""
+    from .commands.teams_commands import handle_teams_read
+    handle_teams_read(chat, limit=limit, listing=listing, json_output=json_output)
+
+
+@teams_app.command("send", epilog='Example:  co teams send 1 "On my way"  |  co teams send 19:abc@thread.v2 "On my way" --yes')
+def _teams_send(
+    chat: str = typer.Argument(..., help="Chat row number from co teams chats, or full chat ID"),
+    text: Optional[str] = typer.Argument(None, help="Message text, or '-' / omit to read from standard input"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID from co teams chats to pin a row number"),
+    yes: bool = typer.Option(False, "--yes", help="Actually send the message; without --yes this prints a preview and sends nothing"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview, or the sent message, as JSON"),
+):
+    """Send a plain-text message to a Teams chat as you. Previews target chat and text by default; Sends only with --yes."""
+    from .commands.teams_commands import handle_teams_send
+    handle_teams_send(chat, text, listing=listing, yes=yes, json_output=json_output)
+
+
+@teams_app.command("teams", epilog="Example:  co teams teams  |  co teams teams --ids  |  co teams teams --json")
+def _teams_joined(
+    show_ids: bool = typer.Option(False, "--ids", help="Also show full team IDs for scripts"),
+    json_output: bool = typer.Option(False, "--json", help="Print joined teams as JSON (IDs included); no row numbers are saved"),
+):
+    """List the Microsoft Teams you have joined, numbered for channels. Read-only."""
+    from .commands.teams_commands import handle_teams_teams
+    handle_teams_teams(show_ids=show_ids, json_output=json_output)
+
+
+@teams_app.command("channels", epilog="Example:  co teams channels 1  |  co teams channels 1 --ids  |  co teams channels 02bd9fd6-8f93-4758-87c3-1fb73740a315 --json")
+def _teams_channels(
+    team: str = typer.Argument(..., help="Team row number from co teams teams, or full team ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID from co teams teams to pin a row number"),
+    show_ids: bool = typer.Option(False, "--ids", help="Also show full channel IDs for scripts"),
+    json_output: bool = typer.Option(False, "--json", help="Print channels as JSON"),
+):
+    """List channels in a joined team (list-only; reading channel messages needs tenant admin consent for ChannelMessage.Read.All). Read-only."""
+    from .commands.teams_commands import handle_teams_channels
+    handle_teams_channels(team, listing=listing, show_ids=show_ids, json_output=json_output)
+
+
 # Outlook command group. `co outlook` (no args) shows the Outlook inbox.
 # Uses the MICROSOFT_* OAuth tokens saved to .env by `co auth microsoft`.
 outlook_app = _typer_app(
-    help="Your Outlook account: mail, scheduled sends, contacts and calendar. Bare 'co outlook' shows the inbox (Read-only).",
-    epilog="Example:  co outlook inbox --unread",
+    help="Your Outlook accounts: mail, scheduled sends, contacts and calendar. Bare 'co outlook' shows the default account's inbox (Read-only). "
+         "--account EMAIL, before the command, uses another account connected with co auth microsoft --add.",
+    epilog="Example:  co outlook inbox --unread  |  co outlook accounts",
 )
 app.add_typer(outlook_app, name="outlook")
 
 
 @outlook_app.callback(invoke_without_command=True)
-def outlook_callback(ctx: typer.Context):
+def outlook_callback(ctx: typer.Context,
+                     account: Optional[str] = typer.Option(None, "--account", metavar="EMAIL",
+                         help="Use this connected Microsoft account instead of the default; put it before the command. See co outlook accounts.")):
     """With no subcommand, show the Outlook inbox."""
+    if account:
+        from ..microsoft_accounts import AccountError, use
+        try:
+            use(account)
+        except AccountError as error:
+            print(error)
+            raise typer.Exit(2) from None
     if ctx.invoked_subcommand is None:
         from .commands.outlook_commands import handle_outlook_inbox
         handle_outlook_inbox()
+
+
+outlook_accounts_app = _typer_app(
+    help="List the connected Microsoft accounts, pick the default or remove one. Bare 'co outlook accounts' lists them (Read-only).",
+    epilog="Example:  co outlook accounts  |  co outlook accounts default sam@partner.example",
+)
+outlook_app.add_typer(outlook_accounts_app, name="accounts", rich_help_panel="Accounts")
+
+
+@outlook_accounts_app.callback(invoke_without_command=True)
+def outlook_accounts_callback(ctx: typer.Context,
+                              json_output: bool = typer.Option(False, "--json", help="One JSON object per account")):
+    """List connected Microsoft accounts and mark the default. Read-only."""
+    if ctx.invoked_subcommand is None:
+        from .commands.outlook_commands import handle_outlook_accounts
+        handle_outlook_accounts(json_output=json_output)
+
+
+@outlook_accounts_app.command("default", epilog="Example:  co outlook accounts default sam@partner.example")
+def outlook_accounts_default(email: str = typer.Argument(..., metavar="EMAIL", help="A connected account (see co outlook accounts)")):
+    """Make a connected account the default for every co outlook command. Changes which account the env file holds."""
+    from .commands.outlook_commands import handle_outlook_accounts_default
+    handle_outlook_accounts_default(email)
+
+
+@outlook_accounts_app.command("remove", epilog="Example:  co outlook accounts remove sam@partner.example")
+def outlook_accounts_remove(email: str = typer.Argument(..., metavar="EMAIL", help="A connected account that is not the default")):
+    """Disconnect one extra account and keep the others. Removes its saved sign-in from this computer."""
+    from .commands.outlook_commands import handle_outlook_accounts_remove
+    handle_outlook_accounts_remove(email)
 
 
 outlook_contact_app = _typer_app(
@@ -2860,7 +4385,8 @@ def outlook_contact_search(
 
 @outlook_app.command("send", rich_help_panel="Send", epilog="Examples:  co outlook send a@b.com \"Hi\" \"Quick note\"  |  "
                                     "cat body.txt | co outlook send a@b.com \"Report\" -  |  "
-                                    "co outlook send a@b.com \"Invoice\" \"Attached\" --attach invoice.pdf --at +2h")
+                                    "co outlook send a@b.com \"Invoice\" \"Attached\" --attach invoice.pdf --at +2h  |  "
+                                    "co outlook send a@b.com \"Intro\" \"Draft for you to edit\" --draft")
 def outlook_send(
     to: str = typer.Argument(..., help="Recipient email address (comma-separated for multiple)"),
     subject: str = typer.Argument(..., help="Subject line"),
@@ -2869,19 +4395,33 @@ def outlook_send(
     bcc: Optional[str] = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
     attach: Optional[List[str]] = typer.Option(None, "--attach", "-a", help="File to attach (repeat for multiple)"),
     at: Optional[str] = typer.Option(None, "--at", help="Schedule delivery: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z); cancel before it goes out with co outlook cancel <#>"),
+    draft: bool = typer.Option(False, "--draft", help="Save it to your Outlook Drafts instead of sending, to finish and send yourself; prints a link that opens it"),
 ):
-    """Send an email from your Outlook account, now or scheduled with --at. Sends as you."""
+    """Send an email from your Outlook account, now, scheduled with --at, or saved with --draft. Sends as you."""
     from .commands.outlook_commands import handle_outlook_send
-    handle_outlook_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+    handle_outlook_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at, draft=draft)
 
 
-@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20")
+@outlook_app.command("folders", rich_help_panel="Mail", epilog="Example:  co outlook folders --mailbox quotes@example.com --json")
+def outlook_folders(
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address."),
+    json_output: bool = typer.Option(False, "--json", help="Folder paths, IDs and counts."),
+):
+    """List folders and subfolders. Read-only."""
+    from .commands.outlook_commands import handle_outlook_folders
+    handle_outlook_folders(mailbox, json_output)
+
+
+@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20  |  co outlook inbox --mailbox quotes@example.com --folder Inbox/Quotes --since 1d --json")
 def outlook_inbox(
-    last: int = typer.Option(10, "--last", "-n", help="How many emails to show"),
+    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Newest N. Defaults to 10; with --since, the whole window."),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address (read only)."),
+    folder: Optional[str] = typer.Option(None, "--folder", help="Path from co outlook folders, e.g. Inbox/Quotes."),
     unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails"),
     since: str = typer.Option(
         None, "--since", metavar="30d|2026-06-01",
-        help="Everything in a window instead of the last -n. Nd/Nw/Nm/Ny or a date.",
+        help=("Everything in a window: Nd/Nw/Nm/Ny or a date. -n still caps it. "
+              "A numbered list holds 500; --json has no limit."),
     ),
     until: str = typer.Option(None, "--until", help="End of the window; defaults to now"),
     json_output: bool = typer.Option(
@@ -2890,41 +4430,47 @@ def outlook_inbox(
 ):
     """List recent emails in your Outlook inbox. Read-only."""
     from .commands.outlook_commands import handle_outlook_inbox
-    handle_outlook_inbox(last=last, unread=unread, since=since, until=until,
-                         json_output=json_output)
+    options = {"mailbox": mailbox, "folder": folder} if mailbox is not None or folder is not None else {}
+    if last is None and not since:
+        last = 10
+    handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
 
 @outlook_app.command("read", rich_help_panel="Mail", epilog="Example:  co outlook read 3 --listing <listing-id>")
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    mark_read: bool = typer.Option(False, "--mark-read", help="Mark the email as read after showing it"),
+    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
+    mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
     """Show one email's body without changing its unread state. Read-only unless --mark-read."""
     from .commands.outlook_commands import handle_outlook_read
-    handle_outlook_read(email_id, mark_read=mark_read, listing=listing)
+    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output)
 
 
 @outlook_app.command("download", rich_help_panel="Mail", epilog="Example:  co outlook download 3 --listing <listing-id> --to ./attachments")
 def outlook_download(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    out_dir: str = typer.Option(".", "--to", help="Directory to save attachments into"),
+    out_dir: str = typer.Option(".", "--to", "--dir", help="Directory to save attachments into"),
     include_inline: bool = typer.Option(
         False, "--include-inline",
         help="Also save embedded signature images and logos (skipped by default)",
     ),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
     """Save an email's attachments to disk. Writes files into --to (default: this directory)."""
     from .commands.outlook_commands import handle_outlook_download
-    handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing)
+    handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing, mailbox=mailbox)
 
 
 @outlook_app.command("reply", rich_help_panel="Send", epilog="Examples:  co outlook reply 3 \"Sounds good\" --listing <listing-id>  |  "
                                      "cat notes.txt | co outlook reply <message-id> -  |  "
                                      "co outlook reply 3 \"Looping in Sam\" --listing <listing-id> --cc sam@example.com  |  "
                                      "co outlook reply <message-id> \"Thanks both\" --all  |  "
-                                     "co outlook reply <message-id> \"Signed copy attached\" --attach signed.pdf")
+                                     "co outlook reply <message-id> \"Signed copy attached\" --attach signed.pdf  |  "
+                                     "co outlook reply 3 \"Draft reply\" --listing <listing-id> --draft")
 def outlook_reply(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
     message: str = typer.Argument(..., help="Reply body (plain text, or '-' to read from stdin)"),
@@ -2934,11 +4480,101 @@ def outlook_reply(
     at: Optional[str] = typer.Option(None, "--at", help="Schedule delivery: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z); cancel before it goes out with co outlook cancel <#>"),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
     reply_all: bool = typer.Option(False, "--all", help="Reply to everyone on the email (original To and Cc), not only the sender"),
+    draft: bool = typer.Option(False, "--draft", help="Save the reply to your Outlook Drafts, in the same thread, instead of sending, to finish and send yourself; prints a link that opens it"),
 ):
-    """Reply to an email (threaded), now or scheduled with --at. Sends from your Outlook account."""
+    """Reply to an email (threaded), now, scheduled with --at, or saved with --draft. Sends from your Outlook account."""
     from .commands.outlook_commands import handle_outlook_reply
     handle_outlook_reply(email_id, message, attachments=attach, at=at, cc=cc, bcc=bcc, listing=listing,
-                         reply_all=reply_all)
+                         reply_all=reply_all, draft=draft)
+
+
+# Outlook as an inbox, beside co telegram and co whatsapp (#1733): the same
+# queue directory and handlers, so receive, ls, log and done behave the same.
+# Not the full inbox group: co outlook already has send and reply, and its
+# reply marks a listened message done.
+_OUTLOOK_ID = "AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0A"
+
+
+@outlook_app.command("listen", rich_help_panel="Listen",
+                     epilog="Example:  co outlook listen  |  CO_OUTLOOK_MAILBOX=quotes@example.com co outlook listen --raw")
+def outlook_listen(
+    raw: bool = typer.Option(False, "--raw", help="Keep Graph's message JSON in inbox.jsonl"),
+    restart: bool = typer.Option(False, "--restart", help="Stop the running listener and start one on this version"),
+):
+    """Follow new mail with Graph's delta query and queue each email for receive. Read-only in Outlook: it never marks, moves or deletes mail. Writes the local queue in ~/.co/inbox/outlook. Environment: CO_OUTLOOK_MAILBOX (a shared mailbox), CO_OUTLOOK_FOLDERS (default Inbox), CO_OUTLOOK_FROM (only these senders; also reads Junk Email), CO_OUTLOOK_EVERY (default 60s), CO_OUTLOOK_SINCE (default now)."""
+    from .commands.listen_commands import handle_listen
+    handle_listen("outlook", raw=raw, restart=restart)
+
+
+@outlook_app.command("receive", rich_help_panel="Listen",
+                     epilog="Example:  co outlook receive -t 60  |  co outlook receive -t 0 --no-start")
+def outlook_receive(
+    timeout: Optional[float] = typer.Option(None, "--timeout", "-t", help="Seconds to wait; 0 looks once. Exit 124 if none."),
+    no_start: bool = typer.Option(False, "--no-start", help="Do not start a background listener"),
+):
+    """Print the next queued email as one JSON line, taking it from the queue. Changes the local queue; starts a background listener unless --no-start."""
+    from .commands.listen_commands import handle_receive
+    handle_receive("outlook", timeout=timeout, start=not no_start)
+
+
+@outlook_app.command("ls", rich_help_panel="Listen", epilog="Example:  co outlook ls")
+def outlook_ls():
+    """List queued emails (id, sender, subject) without taking them. Read-only."""
+    from .commands.listen_commands import handle_ls
+    handle_ls("outlook")
+
+
+@outlook_app.command("log", rich_help_panel="Listen", epilog="Example:  co outlook log -n 20  |  co outlook log --since 7d")
+def outlook_log(
+    follow: bool = typer.Option(False, "--follow", "-f", help="Keep printing new emails"),
+    sender: Optional[str] = typer.Option(None, "--sender", help="Only this sender address"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only what arrived in this window"),
+    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Keep only the most recent N"),
+):
+    """Every email the listener has queued, one JSON line each. Read-only."""
+    from .commands.listen_commands import handle_log
+    handle_log("outlook", follow=follow, chat=None, sender=sender, since=since, last=last)
+
+
+@outlook_app.command("done", rich_help_panel="Listen", epilog=f"Example:  co outlook done {_OUTLOOK_ID}")
+def outlook_done(message_id: str = typer.Argument(..., help="Id of an email you took with receive")):
+    """Mark a received email handled without replying; otherwise it returns to the queue after an hour. Changes the local queue; nothing in Outlook."""
+    from .commands.listen_commands import handle_done
+    handle_done("outlook", message_id)
+
+
+@outlook_app.command("check", rich_help_panel="Listen", epilog="Example:  co outlook check")
+def outlook_check():
+    """Check the listener's sign-in, mailbox, folders and queue. Read-only; exits 3 on a problem."""
+    from .commands.listen_commands import handle_check
+    handle_check("outlook")
+
+
+@outlook_app.command("drafts", rich_help_panel="Drafts", epilog="Example:  co outlook drafts -n 10")
+def outlook_drafts(last: int = typer.Option(25, "--last", "-n", help="How many drafts to show")):
+    """List unsent drafts, newest first, numbered, each with a link that opens it in Outlook. Read-only."""
+    from .commands.outlook_commands import handle_outlook_drafts
+    handle_outlook_drafts(last=last)
+
+
+@outlook_app.command("send-draft", rich_help_panel="Drafts",
+                     epilog="Examples:  co outlook send-draft 1  |  co outlook send-draft 1 --at +2h")
+def outlook_send_draft(
+    number: str = typer.Argument(..., help="Draft # from 'co outlook drafts' (or a full message ID)"),
+    at: Optional[str] = typer.Option(None, "--at", help="Schedule delivery: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z); cancel before it goes out with co outlook cancel <#>"),
+):
+    """Send a draft as it now reads in Outlook, or schedule it with --at. Sends as you."""
+    from .commands.outlook_commands import handle_outlook_send_draft
+    handle_outlook_send_draft(number, at=at)
+
+
+@outlook_app.command("delete-draft", rich_help_panel="Drafts", epilog="Example:  co outlook delete-draft 2")
+def outlook_delete_draft(
+    number: str = typer.Argument(..., help="Draft # from 'co outlook drafts' (or a full message ID)"),
+):
+    """Delete a draft. Deletes the numbered draft from Drafts; refuses any message that is not a draft."""
+    from .commands.outlook_commands import handle_outlook_delete_draft
+    handle_outlook_delete_draft(number)
 
 
 @outlook_app.command("scheduled", rich_help_panel="Scheduled sends", epilog="Example:  co outlook scheduled")
@@ -3057,6 +4693,12 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
+# Experimental connectors (#2153): small commands whose help says they are
+# experimental and names who to tell about a problem.
+from .commands.experiments.register import register as register_experiments  # noqa: E402
+
+register_experiments(app)
+
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 
 name_the_way_back(app)
@@ -3067,10 +4709,21 @@ def cli():
     from ..environment import EnvironmentError
     from ..credentials import AmbientCredentialError
     from ..provider_credentials import ProviderCredentialError
+    from .commands.experiments.api import ExperimentError
+    import httpx
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
         console.print(str(error), markup=False)
+        raise SystemExit(1) from None
+    except ExperimentError as error:
+        Console(stderr=True, highlight=False).print(str(error), markup=False, soft_wrap=True)
+        raise SystemExit(1) from None
+    except httpx.HTTPError:
+        # Uncaught httpx failures (the experimental connectors use it directly); the
+        # message carries no URL, so no token in a query string reaches a log.
+        Console(stderr=True, highlight=False).print(
+            "API connection failed. Inspect provider state before retrying a write.", markup=False)
         raise SystemExit(1) from None
 
 

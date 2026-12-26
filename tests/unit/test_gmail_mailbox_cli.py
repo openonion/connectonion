@@ -100,6 +100,22 @@ def test_a_window_narrows_the_query_the_cursor_is_bound_to(client):
     assert query == 'in:inbox after:1780272000 before:1782864000'
 
 
+def test_a_window_without_a_count_pages_the_whole_window(client):
+    # #4048: no -n with --since is the whole window. The envelope pages, so
+    # that is its largest page, and next_cursor carries the rest.
+    CliRunner().invoke(app, ['gmail','inbox','--since','2026-06-01','--json'])
+
+    assert client.message_page.call_args.kwargs['last'] == 500
+
+
+def test_a_count_still_caps_a_window_and_no_window_keeps_ten(client):
+    CliRunner().invoke(app, ['gmail','inbox','--since','2026-06-01','-n','25','--json'])
+    assert client.message_page.call_args.kwargs['last'] == 25
+
+    CliRunner().invoke(app, ['gmail','inbox','--json'])
+    assert client.message_page.call_args.kwargs['last'] == 10
+
+
 def test_a_window_composes_with_unread_rather_than_replacing_it(client):
     CliRunner().invoke(app, ['gmail','inbox','--unread','--since','2026-06-01','--json'])
 

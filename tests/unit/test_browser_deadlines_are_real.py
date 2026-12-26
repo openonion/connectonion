@@ -34,8 +34,15 @@ from connectonion.network.oip.framing import encode_frame
 from connectonion.useful_tools.browser_tools._async_browser import AsyncBrowserCore
 
 
+# Every page command names its tab (#2297); the tests' page lives in this one.
+TAB = "work"
+
+
 def envelope(line: str, *, caller: str = "tester", tab=None) -> str:
     return json.dumps({"v": 1, "caller": caller, "account": "", "tab": tab, "line": line})
+
+
+OPEN_TAB = envelope(f"tab open {TAB} --who tester --for test")
 
 
 class FakePage:
@@ -70,7 +77,8 @@ class KeychainStalledContext:
 def stalled_core() -> AsyncBrowserCore:
     core = AsyncBrowserCore(headless=True)
     core.browser = KeychainStalledContext()
-    core._pages[None] = core.browser.pages[0]
+    # The one page is the named tab's; browser-wide reads (no -t) find it too.
+    core._pages[None] = core._pages[TAB] = core.browser.pages[0]
     return core
 
 
@@ -89,15 +97,29 @@ def quick(monkeypatch):
     monkeypatch.setattr(daemon_module, "DISCONNECT_POLL", 0.02, raising=False)
 
 
+def wait_until_serving(server, seconds=5.0):
+    """Until the daemon takes commands, which is later than its socket file.
+
+    _bind_posix creates the path at bind(), then writes the pid file, then
+    listens; a read verb sent in between is answered "the browser is not open"
+    by the client itself, which reads the pid file before it connects. That was
+    the first of forty commands on a loaded CI runner (run 43309838543). The
+    asyncio server serving is after all three.
+    """
+    deadline = time.monotonic() + seconds
+    while not getattr(server._srv, "is_serving", lambda: False)():
+        assert time.monotonic() < deadline, "the browser daemon never started serving"
+        time.sleep(0.02)
+
+
 def serve(sock: str, monkeypatch) -> tuple:
     monkeypatch.setenv("CO_BROWSER_SOCK", sock)
     server = BrowserDaemon(sock, headless=True)
     server.browser = stalled_core()
+    assert server.dispatch(OPEN_TAB)[0] is True
     thread = threading.Thread(target=server.serve, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 5
-    while not os.path.exists(sock) and time.monotonic() < deadline:
-        time.sleep(0.02)
+    wait_until_serving(server)
     return server, thread
 
 
@@ -157,9 +179,10 @@ async def test_a_stalled_cookie_store_is_a_timeout_that_names_it(line, quick, mo
     monkeypatch.setattr(daemon_module, "OPERATION_TIMEOUT", 0.3, raising=False)
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
+    await server.dispatch_async(OPEN_TAB)
 
     started = time.monotonic()
-    ok, payload = await asyncio.wait_for(server.dispatch_async(envelope(line)), 10)
+    ok, payload = await asyncio.wait_for(server.dispatch_async(envelope(line, tab=TAB)), 10)
 
     assert time.monotonic() - started < 3
     assert ok == 1, payload
@@ -167,9 +190,19 @@ async def test_a_stalled_cookie_store_is_a_timeout_that_names_it(line, quick, mo
     assert "cookie store" in payload and "Keychain" in payload
     assert "Next:" in payload and "co browser close" in payload
     # It let go of the tab: nothing on the board, and the next command runs.
-    assert "active_requests" not in server.browser._tab_meta.get(None, {})
-    ok, url = await asyncio.wait_for(server.dispatch_async(envelope("get_current_url")), 5)
+    assert "active_requests" not in server.browser._tab_meta.get(TAB, {})
+    ok, url = await asyncio.wait_for(server.dispatch_async(envelope("get_current_url", tab=TAB)), 5)
     assert (ok, url) == (True, "https://example.com/")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["open_browser", "go_to https://example.com"])
+async def test_timeout_before_wtf_context_exists_names_attachment(verb):
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    code, message = await server._deadline_report(envelope(verb), "test", 120)
+    assert code == 1
+    assert "before WTF Browser opened or attached" in message
+    assert "approval prompt" in message
 
 
 @pytest.mark.asyncio
@@ -196,7 +229,7 @@ def test_a_client_that_disconnects_frees_its_request_and_its_tab(short_dir, quic
 
         assert wait_until(lambda: active(server) == [], timeout=5), active(server)
         code, url = browser_client._request_with_identity(
-            "get_current_url", caller="tester", account=""
+            "get_current_url", caller="tester", account="", tab=TAB
         )
         assert (code, url) == (0, "https://example.com/")
     finally:
@@ -367,7 +400,7 @@ class RaisingCore(AsyncBrowserCore):
 async def test_a_driver_timeout_reads_as_a_sentence_and_keeps_the_tab():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = RaisingCore(headless=True)
-    await server.dispatch_async(envelope("tab open U"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("get_text", tab="U"))
 
@@ -381,8 +414,9 @@ async def test_a_driver_timeout_reads_as_a_sentence_and_keeps_the_tab():
 async def test_a_script_error_names_the_script_not_the_driver():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = RaisingCore(headless=True)
+    await server.dispatch_async(OPEN_TAB)
 
-    ok, payload = await server.dispatch_async(envelope("run_page_script x.js"))
+    ok, payload = await server.dispatch_async(envelope("run_page_script x.js", tab=TAB))
 
     assert ok is False
     assert payload.startswith("run_page_script failed in the page: SyntaxError")
@@ -399,8 +433,9 @@ async def test_a_script_error_names_the_script_not_the_driver():
 async def test_wrong_arguments_are_a_usage_error_with_the_signature(line, expected):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
+    await server.dispatch_async(OPEN_TAB)
 
-    ok, payload = await server.dispatch_async(envelope(line))
+    ok, payload = await server.dispatch_async(envelope(line, tab=TAB))
 
     assert ok == 2, payload
     assert expected in payload
@@ -410,7 +445,7 @@ async def test_wrong_arguments_are_a_usage_error_with_the_signature(line, expect
 @pytest.mark.asyncio
 async def test_a_refused_address_keeps_the_tab_in_its_next_step():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
-    await server.dispatch_async(envelope("tab open U"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("go_to htp://example.com", tab="U"))
 
@@ -425,7 +460,7 @@ async def test_a_refused_address_keeps_the_tab_in_its_next_step():
 async def test_closing_an_unknown_tab_says_there_is_nothing_to_close():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open A"))
+    await server.dispatch_async(envelope("tab open A --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("tab close Y"))
 
@@ -504,7 +539,7 @@ async def test_no_browser_open_is_one_sentence_everywhere():
 async def test_the_board_shows_what_was_typed():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open A"))
+    await server.dispatch_async(envelope("tab open A --who tester --for test"))
     await server.dispatch_async(envelope("tab close A"))
 
     assert server.last_command["line"] == "tab close A"
@@ -514,7 +549,7 @@ async def test_the_board_shows_what_was_typed():
 async def test_the_rival_tab_error_quotes_nothing_it_does_not_have():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open U", caller="alice"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test", caller="alice"))
 
     ok, payload = await server.dispatch_async(envelope("tab close U", caller="bob"))
 
@@ -541,3 +576,52 @@ def test_a_closed_page_future_is_not_logged_as_never_retrieved():
     daemon_module._quiet_closed_targets(Loop(), other)
 
     assert logged == [other]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowance", [0.1, 2.0])
+async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick, allowance):
+    monkeypatch.setattr(daemon_module.preparation, "ALLOWANCE", allowance)
+    # #3183: the first `--engine wtf go_to` spent its 120 s on the one-time
+    # browser download and was reported as "waiting on the page to load".
+    import threading
+
+    monkeypatch.setattr(daemon_module, "OPERATION_TIMEOUT", 0.3, raising=False)
+    release = threading.Event()
+
+    def downloading(mode):
+        release.wait(0.65 if allowance > 1 else 10)
+        raise RuntimeError("released")
+
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    server.browser = AsyncBrowserCore(headless=True, engine_mode="onion", engine_resolver=downloading)
+    ok, _ = await server.dispatch_async(json.dumps({
+        "v": 1, "caller": "t", "account": "", "tab": None,
+        "line": f"tab open {TAB} --who t --for test", "engine": "onion"}))
+    assert ok is True
+    try:
+        code, message = await asyncio.wait_for(
+            server.dispatch_async(json.dumps({"v": 1, "caller": "t", "account": "", "tab": TAB,
+                                              "line": "go_to https://example.com",
+                                              "engine": "onion"})), 10
+        )
+    finally:
+        release.set()
+
+    if allowance > 1:
+        assert code is False and "released" in message
+        return
+    assert code == 1
+    assert "still being prepared" in message and "one-time browser download" in message
+    assert "page to load" not in message
+
+
+@pytest.mark.asyncio
+async def test_status_during_wtf_download_never_reports_system_chrome():
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    server.browser = AsyncBrowserCore(headless=True, engine_mode="onion")
+    server.browser._preparing_engine = True
+    ok, message = await server._status_async()
+    assert ok and "Preparing WTF Browser" in message
+    assert "resolved=preparing" in message
+    assert "patchright install chromium" not in message

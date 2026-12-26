@@ -9,7 +9,6 @@ menu offers these first, so a Chinese-and-English owner switches between 中文
 and English, not a list of eight.
 """
 
-import json
 import re
 import sqlite3
 from collections import Counter
@@ -54,17 +53,16 @@ def own_words(body: str) -> str:
 
 def sent_mail(root: Path, addresses: list[str]) -> list[str]:
     path = state_path(root, "rem.db")
-    if not addresses or not path.is_file():
+    from .store_messages import archived_message, has_message_index
+    if not addresses or not has_message_index(path, required={"sender", "source"}):
         return []
     mine = {address.casefold() for address in addresses}
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    rows = db.execute("select sender, body_path from messages where body_path is not null").fetchall()
+    rows = db.execute("select id, source, sender from messages where source in ('gmail', 'outlook')").fetchall()
     db.close()
-    bodies = []
-    for sender, body_path in rows:
-        if (sender or "").casefold() in mine and (file := state_path(root, body_path)).is_file():
-            bodies.append(own_words(str(json.loads(file.read_text(encoding="utf-8")).get("body") or "")))
-    return bodies
+    saved = (archived_message(root, {"id": key, "source": source}) for key, source, sender in rows
+             if (sender or "").casefold() in mine)
+    return [own_words(mail["body"]) for mail in saved if mail]
 
 
 def typed(root: Path) -> list[str]:
@@ -121,7 +119,7 @@ def refresh(root: Path, report: dict | None = None) -> dict | None:
 def _fill_language_fact(root: Path, record: str, languages: list[str]) -> None:
     from .files import Notebook
     notebook = Notebook(root)
-    if not languages or not notebook.path(record).is_file():
+    if not languages or not notebook.exists(record):
         return
     text = notebook.read(record)
     names = ", ".join(native_name(language) for language in languages)
@@ -150,6 +148,24 @@ NATIVE = {"zh": "中文", "en": "English", "ja": "日本語", "ko": "한국어",
 
 def native_name(language: str) -> str:
     return NATIVE.get(language, language)
+
+
+def owner_language(root: Path) -> str | None:
+    """The one language the owner reads REM's own words in. Drafts (gist, why, slots), the
+    reader's interface and the first language translated at night all use this, never a pick
+    of their own: three rules once made the same `en, zh` owner an English draft under a 中文
+    reader.
+
+    A configured list: its first non-English tag. The reader appends what he chooses, so `en`
+    often comes first there by accident; only a list with no other language means English.
+    A detected list is ordered by how much he writes each language, so its first tag is his:
+    someone who writes 88% English and the odd Chinese line reads English. None while nothing
+    is set or detected."""
+    chosen = owner_languages(root)
+    tags = chosen["languages"]
+    if not chosen["from"].startswith("set"):
+        return next(iter(tags), None)
+    return next((tag for tag in tags if tag.split("-")[0].lower() != "en"), next(iter(tags), None))
 
 
 def owner_languages(root: Path) -> dict:

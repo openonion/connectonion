@@ -1,9 +1,15 @@
-"""Resolve the 1.8 browser engine once, before a browser session can charge."""
+"""Resolve the 1.8 browser engine once, before a browser session can charge.
+
+Onionwright installs and verifies the app before launch. Status is read-only.
+"""
 
 from __future__ import annotations
 
+import os
+import plistlib
 import sys
 from dataclasses import dataclass
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any, Callable
 
@@ -21,16 +27,12 @@ MODES = (AUTO, SYSTEM, ONION)
 # What a person or an agent may type. `onion` is kept and answered.
 ACCEPTED_MODES = (AUTO, SYSTEM, WTF, ONION)
 ENGINE_SETTING = "CO_BROWSER_ENGINE"
-# 154 carries the headless identity fix (openonion/browser#139): a headless
-# session sends the same UA, Client Hints and headers as a headed one. Artifact
-# keys are immutable per revision, so the fix could only ship by moving the pin.
-# Every platform listed here must be in oo-api's catalogue at this revision
-# before this ships: a client asks for exactly this revision and nothing else.
-# macOS moved to .100 for the renewal fix (openonion/browser#145): before it,
-# every macOS renewal reused one Idempotency-Key and paid sessions ended after
-# 15 minutes. Linux renews through Onionwright, never had that bug, and stays.
-BROWSER_REVISION = "154.0.8037.100" if sys.platform == "darwin" else "154.0.8037.58"
-MIN_ONIONWRIGHT_VERSION = "0.0.14"
+# Onionwright selects a compatible release from the signed catalogue on each
+# new WTF launch. Older clients do not have latest_revision().
+MIN_ONIONWRIGHT_VERSION = "0.0.19" if sys.platform == "darwin" else "0.0.18"
+APPLICATIONS = Path("/Applications")
+APP_NAME = "WTF Browser.app"
+BUNDLE_ID = "ai.openonion.browser"
 
 
 class Reason:
@@ -102,7 +104,7 @@ class Resolution:
     resolved: str
     reason: str
     next_action: str
-    browser_revision: str = BROWSER_REVISION
+    browser_revision: str | None = None
     client: Any | None = None
     prepared: Any | None = None
 
@@ -213,10 +215,21 @@ def _unavailable(requested: str, reason: str, next_action: str) -> Resolution:
     return _system(requested, reason, next_action)
 
 
+def _prepare_browser(client, revision):
+    """Retry one interrupted transfer. Both attempts run the driver's checks before billing."""
+    try:
+        prepared = client.prepare(revision)
+    except (IncompleteRead, ConnectionError, TimeoutError):
+        return client.prepare(revision)
+    if getattr(getattr(prepared, "capability", None), "reason", None) == "download_failed":
+        return client.prepare(revision)
+    return prepared
+
+
 def resolve(
     requested: str = AUTO,
     *,
-    browser_revision: str = BROWSER_REVISION,
+    browser_revision: str | None = None,
     token_loader: Callable[[], str] = _default_token,
     client_factory: Callable[[str, Path], Any] = _default_client,
     home: Path | None = None,
@@ -298,11 +311,21 @@ def resolve(
         )
 
     try:
-        prepared = client.prepare(browser_revision)
+        if browser_revision is None:
+            browser_revision = client.latest_revision()
+        if not browser_revision:
+            raise BrowserEngineError(
+                "artifact_unavailable",
+                "No compatible WTF Browser is available for this host and driver.",
+            )
+        prepared = _prepare_browser(client, browser_revision)
+    except BrowserEngineError:
+        raise
     except Exception as exc:
         reason = getattr(exc, "code", Reason.PREFLIGHT_FAILED)
         message = getattr(exc, "message", None) or (
-            "Paid browser preflight failed before session creation; use system Chrome."
+            f"Paid browser preflight failed before session creation ({type(exc).__name__}). "
+            "Retry or use system Chrome."
         )
         return _unavailable(requested, reason, message)
 
@@ -323,6 +346,38 @@ def resolve(
         client=client,
         prepared=prepared,
     )
+
+
+def applications_app_line(
+    executable: str | None, applications: Path, *, running: bool = False,
+) -> str | None:
+    """Name the actual bundle even for older drivers and custom homes.
+
+    Before a launch, report the installed app offline. Only the driver can
+    decide if it matches the signed catalogue.
+    """
+    if sys.platform != "darwin":
+        return None
+    if executable:
+        path = Path(executable)
+        app = next((parent for parent in path.parents if parent.name == APP_NAME), None)
+        if app is None:
+            return None
+        candidates = (app,)
+    else:
+        candidates = (applications / APP_NAME, Path.home() / "Applications" / APP_NAME)
+    for app in candidates:
+        if app.is_symlink() or app.parent.is_symlink():
+            continue
+        try:
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            continue
+        if isinstance(info, dict) and info.get("CFBundleIdentifier") == BUNDLE_ID:
+            version = info.get("CFBundleShortVersionString", "unknown")
+            state = "running" if running and executable else "installed"
+            return f"WTF Browser app: {app} ({version}, {state})"
+    return None
 
 
 def launch(

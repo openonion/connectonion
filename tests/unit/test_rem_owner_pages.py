@@ -201,7 +201,7 @@ def test_owner_promotion_drops_an_unknown_forbidden_section(owner_page, tmp_path
 
 def test_owner_promotion_refuses_a_substantive_forbidden_section_without_discarding_it(owner_page, tmp_path):
     notebook, record, original, page, items = owner_page
-    cited = '- Opens with “你好” and signs the notes “Aaron”. [1]'
+    cited = '- Opens with “你好” and signs the notes “Ellis”. [1]'
     page = page.replace('## How the user writes to them\n- Unknown',
                         '## How the user writes to them\n' + cited)
     candidate = tmp_path / 'candidate.md'
@@ -220,12 +220,12 @@ def test_owner_maintenance_drops_unknown_and_a_person_keeps_the_section(owner_pa
     working = Notebook(tmp_path / 'working')
     for name, text in before.items():
         working.write(name, text)
-    changed = page.replace('- Builds reporting tools. [1]', '- Builds reporting tools for the team. [1]')
+    changed = page.replace('- Builds reporting tools. [1]', '- Builds reporting tools. [1]\n- Maintains the team dashboard. [1]')
     working.write(record, changed)
     assert runner._promote_maintenance(notebook, working, before, items, tmp_path, None, False) == []
     saved = notebook.read(record)
     assert '## How the user writes to them' not in saved
-    assert 'Builds reporting tools for the team. [1]' in saved
+    assert 'Maintains the team dashboard. [1]' in saved
 
     write_json(state_path(notebook.root, 'map.json'), {'owner': {'record': 'people/theo.md'}})
     notebook.write(record, page)

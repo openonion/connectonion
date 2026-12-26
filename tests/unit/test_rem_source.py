@@ -10,14 +10,15 @@ from connectonion.rem.files import RemError
 from connectonion.rem.source import collect, pending_metadata
 
 
-def rollout(path, messages, *, project="/work/demo", originator="codex_cli_rs", session=""):
+def rollout(path, messages, *, project="/work/demo", originator="codex_cli_rs", session="",
+            timestamp="2026-09-07T05:00:00Z"):
     # The session id defaults to the file's own name: an item is identified by
     # kind:session:offset-hash; copied messages at the same offset deduplicate.
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = [{"type": "session_meta", "payload": {
         "id": session or path.stem, "cwd": project, "originator": originator}}]
     for role, text in messages:
-        rows.append({"timestamp": "2026-09-07T05:00:00Z", "type": "response_item",
+        rows.append({"timestamp": timestamp, "type": "response_item",
                      "payload": {"type": "message", "role": role,
                                  "content": [{"type": "input_text", "text": text}]}})
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -532,3 +533,143 @@ def test_source_files_still_refuses_hidden_and_linked_rollouts(tmp_path):
     rollout(tmp_path / ".hidden/rollout-b.jsonl", [("user", "x")])
     with pytest.raises(RemError, match="Hidden"):
         source_files(subscription(tmp_path))
+
+
+def test_codex_metadata_maps_windows_cwd_to_the_runtime_path(monkeypatch, tmp_path):
+    from connectonion.rem import source
+
+    project = tmp_path / "Projects" / "PROJECT_NAME"
+    project.mkdir(parents=True)
+    windows_cwd = r"D:\Projects\PROJECT_NAME"
+    monkeypatch.setattr(source, "local_path", lambda value: str(project), raising=False)
+
+    meta = source._codex_meta({"type": "session_meta", "payload": {"cwd": windows_cwd}})
+
+    assert meta["cwd"] == str(project)
+
+
+def test_windows_drive_paths_use_wslpath_without_shell_interpolation(monkeypatch):
+    import types
+
+    from connectonion.rem import source
+
+    calls = []
+    path = r"D:\Projects\PROJECT_NAME"
+    source.local_path.cache_clear()
+    monkeypatch.setattr(source, "os", types.SimpleNamespace(name="posix"))
+    monkeypatch.setattr(source.shutil, "which", lambda name: "/usr/bin/wslpath")
+
+    def convert(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return types.SimpleNamespace(returncode=0, stdout="/mnt/d/Projects/PROJECT_NAME\n")
+
+    monkeypatch.setattr(source.subprocess, "run", convert)
+    try:
+        assert source.local_path(path) == "/mnt/d/Projects/PROJECT_NAME"
+        assert calls == [(["/usr/bin/wslpath", "-u", path], {"capture_output": True, "text": True, "timeout": 5})]
+    finally:
+        source.local_path.cache_clear()
+
+
+def test_wslpath_execution_errors_are_not_hidden(monkeypatch):
+    import types
+
+    from connectonion.rem import source
+
+    source.local_path.cache_clear()
+    monkeypatch.setattr(source, "os", types.SimpleNamespace(name="posix"))
+    monkeypatch.setattr(source.shutil, "which", lambda name: "/usr/bin/wslpath")
+
+    def fail(*args, **kwargs):
+        raise OSError("could not launch wslpath")
+
+    monkeypatch.setattr(source.subprocess, "run", fail)
+    try:
+        with pytest.raises(OSError, match="could not launch wslpath"):
+            source.local_path(r"D:\Projects\PROJECT_NAME")
+    finally:
+        source.local_path.cache_clear()
+
+
+@pytest.mark.parametrize("path", [r"\\server\share\project", r"D:relative", "/home/project", "relative"])
+def test_non_drive_paths_do_not_invoke_wslpath(monkeypatch, path):
+    import types
+    from connectonion.rem import source
+
+    source.local_path.cache_clear()
+    monkeypatch.setattr(source, "os", types.SimpleNamespace(name="posix"))
+    monkeypatch.setattr(source.shutil, "which", lambda name: pytest.fail("unexpected wslpath lookup"))
+    try:
+        assert source.local_path(path) == path
+    finally:
+        source.local_path.cache_clear()
+
+
+@pytest.mark.parametrize("returncode,stdout", [(1, "/mnt/d/project\n"), (0, "relative\n"), (0, "")])
+def test_wslpath_invalid_result_preserves_original(monkeypatch, returncode, stdout):
+    import types
+    from connectonion.rem import source
+
+    source.local_path.cache_clear()
+    monkeypatch.setattr(source, "os", types.SimpleNamespace(name="posix"))
+    monkeypatch.setattr(source.shutil, "which", lambda name: "/usr/bin/wslpath")
+    monkeypatch.setattr(source.subprocess, "run", lambda *args, **kwargs: types.SimpleNamespace(returncode=returncode, stdout=stdout))
+    try:
+        assert source.local_path(r"D:\project") == r"D:\project"
+    finally:
+        source.local_path.cache_clear()
+
+
+@pytest.mark.parametrize("platform,converter", [("nt", "/usr/bin/wslpath"), ("posix", None)])
+def test_windows_paths_are_unchanged_without_wsl_conversion(monkeypatch, platform, converter):
+    import types
+    from connectonion.rem import source
+
+    source.local_path.cache_clear()
+    monkeypatch.setattr(source, "os", types.SimpleNamespace(name=platform))
+    monkeypatch.setattr(source.shutil, "which", lambda name: converter)
+    monkeypatch.setattr(source.subprocess, "run", lambda *args, **kwargs: pytest.fail("unexpected conversion"))
+    try:
+        assert source.local_path(r"D:\project") == r"D:\project"
+    finally:
+        source.local_path.cache_clear()
+@pytest.mark.parametrize('vanish_at', ['stat', 'open'])
+def test_rem_vanished_rollout_is_skipped_without_losing_other_sessions(tmp_path, monkeypatch, vanish_at):
+    missing = tmp_path / 'rollout-a.jsonl'
+    rollout(missing, [('user', 'ephemeral')])
+    rollout(tmp_path / 'rollout-b.jsonl', [('user', 'safe later session')])
+    original = getattr(Path, vanish_at)
+
+    def vanish(path, *args, **kwargs):
+        if path == missing:
+            path.unlink(missing_ok=True)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, vanish_at, vanish)
+    batch = collect(subscription(tmp_path), {}, 20, 10000)
+    assert [item['text'] for item in batch.items] == ['safe later session']
+    assert batch.missing_files == ['rollout-a.jsonl']
+    assert 'rollout-a.jsonl' not in batch.progress
+
+
+def test_rem_about_scoped_checkpoint_uses_open_file_if_rollout_vanishes(tmp_path, monkeypatch):
+    import hashlib
+    from contextlib import contextmanager
+    from connectonion.rem import source
+
+    path = tmp_path / 'rollout-a.jsonl'
+    rollout(path, [('user', 'Atlas first'), ('user', 'Atlas second')])
+    raw = path.read_bytes()
+    read = source._read_rollout
+
+    @contextmanager
+    def unlink_after_open(file, *args):
+        with read(file, *args) as opened:
+            file.unlink()
+            yield opened
+
+    monkeypatch.setattr(source, '_read_rollout', unlink_after_open)
+    batch = collect(subscription(tmp_path, about='Atlas'), {}, 1, 10000)
+    assert [item['text'] for item in batch.items] == ['Atlas first']
+    checkpoint = batch.progress[path.name]
+    assert checkpoint['digest'] == hashlib.sha256(raw[:checkpoint['offset']]).hexdigest()

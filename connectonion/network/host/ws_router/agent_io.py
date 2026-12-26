@@ -11,6 +11,8 @@ LLM-Note:
 import asyncio
 import logging
 import threading
+import time
+import uuid
 
 from rich.console import Console
 
@@ -160,13 +162,13 @@ async def forward_agent_msgs_to_client(send_msg, io, session_id, *, result_holde
     else:
         await send_msg({"type": "ERROR", "message": "Agent completed without result"})
 
-    # Dashboard delivery is connection state: CONNECT sends the initial snapshot
+    # Control Center delivery is connection state: CONNECT sends the initial snapshot
     # and records its stamp, then a completed run may replace it. Callers without
     # a connection are forwarding only the OIP agent stream and must not acquire
-    # an unrelated Home frame from process-global dashboard state.
+    # an unrelated Home frame from process-global page state.
     if conn is not None:
-        from .dashboard import send_dashboard
-        await send_dashboard(send_msg, session_id, conn)
+        from .control_center import send_control_center_page
+        await send_control_center_page(send_msg, session_id, conn)
 
 
 def resume_forwarding(send_msg, active, registry, session_id, storage, conn=None, last_msg_id=None):
@@ -305,8 +307,71 @@ async def start_agent(data, send_msg, conn, route_handlers, storage, registry):
     if attachments:
         console.print(f"  [dim]↑ {', '.join(attachments)}[/dim]")
 
-    io = WebSocketIO()
+    io, result_holder = launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address,
+                                            images=images, files=files, origin=conn)
+    task = asyncio.create_task(
+        forward_agent_msgs_to_client(send_msg, io, session_id, result_holder=result_holder, conn=conn)
+    )
+    return io, task
+
+
+class BotApprovalIO(WebSocketIO):
+    """Mirror a background Bot's live approval in the owner's To-do."""
+    def __init__(self, root, session_id):
+        super().__init__()
+        self.root, self.session_id = root, session_id
+        self.approval = None
+        self.last_approval_id = None
+        self._started = time.monotonic()
+        self._phase = "working"
+
+    def set_bot_phase(self, phase: str) -> None:
+        if phase in ("connecting", "working", "tool"):
+            self._phase = phase
+
+    def bot_progress(self) -> dict:
+        # The roster needs a stage, never a command, provider text or approval body.
+        return {"phase": "approval" if self.approval else self._phase,
+                "elapsed_seconds": int(time.monotonic() - self._started)}
+
+    def send(self, event):
+        if event.get("type") == "approval_needed":
+            from ....rem.task_questions import runtime_ask
+            self.last_approval_id = event.setdefault("id", str(uuid.uuid4()))
+            self.approval = runtime_ask(self.root, self.session_id, event)
+        super().send(event)
+
+    def decide(self, card, option):
+        if self.approval != card or option not in ("Approve once", "Deny"):
+            return False
+        delivered = super().answer_request({"type": "APPROVAL_RESPONSE", "request_id": card["request"],
+                                             "approved": option == "Approve once"}) is None
+        if delivered and self.approval == card:
+            self.approval = None
+        return delivered
+
+    def answer_request(self, response, **kwargs):
+        card = self.approval
+        refused = super().answer_request(response, **kwargs)
+        if not refused and card and response.get("type") == "APPROVAL_RESPONSE":
+            from ....rem.task_questions import record_chat_answer
+            if self.approval == card:
+                self.approval = None
+            approved = self._normalized_legacy_permission(response)["approved"]
+            record_chat_answer(self.root, card, "Approve once" if approved else "Deny")
+        return refused
+
+
+def launch_session_turn(route_handlers, storage, registry, session, prompt, agent_address, *,
+                        images=None, files=None, origin=None):
+    session_id = session["session_id"]
+    existing = registry.get(session_id)
+    io = (BotApprovalIO(route_handlers["rem_root"], session_id)
+          if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
     result_holder = [None]
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     agent_thread = threading.Thread(
         target=_agent_thread_body,
@@ -324,14 +389,33 @@ async def start_agent(data, send_msg, conn, route_handlers, storage, registry):
         registry.register(session_id, io, agent_thread, owner=agent_address)
     agent_thread.start()
 
-    task = asyncio.create_task(
-        forward_agent_msgs_to_client(send_msg, io, session_id, result_holder=result_holder, conn=conn)
-    )
     fan_out_turn(
         route_handlers.get("viewers"), session_id, io, result_holder, prompt,
-        origin_conn=conn, owner=agent_address,
+        origin_conn=origin, owner=agent_address,
     )
-    return io, task
+    return io, result_holder
+
+
+def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, local=False):
+    """Submit to a seeded Bot on the Host event loop."""
+    from ....rem.files import RemError
+    from ..session.storage import session_owner
+    record = storage.get(session_id)
+    owner = session_owner(record)
+    trust = routes.get("trust_agent")
+    if not (session_id.startswith("bot-") and owner and trust and trust.is_admin(owner)
+            and (local or requester and trust.is_admin(requester))):
+        raise RemError("Bot turns require the Host admin who owns the session.")
+    running = registry.get(session_id)
+    if running and running.status == "running":
+        if running.owner != owner:
+            raise RemError("Bot session owner changed.")
+        if isinstance(running.io, BotApprovalIO) and running.io.approval:
+            return False
+        return running.io.push_runtime_input({"type": "RUNTIME_INPUT", "id": str(uuid.uuid4()),
+                                              "prompt": prompt}) is not False
+    launch_session_turn(routes, storage, registry, record.session, prompt, owner)
+    return True
 
 
 async def forward_provider_workroom_msgs_to_client(send_msg, io, session_id):
@@ -383,6 +467,9 @@ async def start_provider_workroom_turn(
     if existing and existing.status == "running":
         return None, "not_active"
     io = WebSocketIO()
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     def worker() -> None:
         try:

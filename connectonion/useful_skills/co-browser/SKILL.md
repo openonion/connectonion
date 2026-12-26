@@ -17,23 +17,18 @@ and only the page (a screenshot, `get_text`) can tell you that.
 ## Step 1: Identity — who are you?
 
 The daemon attributes every tab to a caller and uses that identity to stop two
-agents from silently driving the same page. **Set `CO_WHO` explicitly** — shell
-state does not survive between your tool calls, so a lone `export` is lost.
-Either prefix every command:
+agents from silently driving the same page. **You name yourself once, with
+`--who`, when you open your tab** — it is required, and nothing identifies you
+automatically (Claude Code sessions included):
 
 ```bash
-CO_WHO=alice co browser go_to example.com
+co browser tab open scrape --who alice --for "scrape pricing"
 ```
 
-or keep the export and the commands in the SAME shell invocation:
-
-```bash
-export CO_WHO=alice && co browser go_to example.com && co browser get_text
-```
-
-(Some environments — e.g. Claude Code background jobs — are auto-identified,
-but setting `CO_WHO` is always safe and never worse.) An anonymous caller still
-works but gets **no contention protection**.
+Every later `co browser -t scrape <verb>` acts for whoever opened `scrape`, so it
+needs no environment variable. `CO_WHO` still works as a name if you set it —
+but if it is set to a different name than the tab's opener, the command is
+refused.
 
 ## Step 2: Check the board, then claim a tab
 
@@ -44,29 +39,33 @@ co browser status      # browser state, headless flag, last command, the board
 co browser tab ls      # every tab: who owns it, purpose, last command (--json for scripting)
 ```
 
-**Solo (nobody else on the board)** — bare commands run on the shared `main` tab, no ceremony:
+**Always open your own tab — solo or not** — and add `-t <name>` to EVERY page
+command, including a quoted task. A page command without `-t` stops with exit 2
+and prints the command that opens a tab. Pick an explicit literal tab name — a
+`NAME=$(...)` capture is lost between tool calls:
 
 ```bash
-co browser go_to example.com     # runs on 'main'
-co browser get_text              # still 'main'
+co browser tab open scrape --who alice --for "scrape pricing" --needs 10m
+co browser -t scrape go_to example.com/pricing
+co browser -t scrape "extract every plan and its monthly price"
+co browser tab close scrape       # release when done
 ```
 
-**Concurrent (another agent or a second parallel task exists)** — open your own tab
-and add `-t <name>` to EVERY command, including a quoted task. Pick an explicit literal tab
-name — a `NAME=$(...)` capture is lost between tool calls:
-
-```bash
-CO_WHO=alice co browser tab open scrape --for "scrape pricing" --needs 10m
-CO_WHO=alice co browser -t scrape go_to example.com/pricing
-CO_WHO=alice co browser -t scrape "extract every plan and its monthly price"
-CO_WHO=alice co browser tab close scrape       # release when done
-```
+If another agent's `--who` already holds the name, `tab open` fails with exit 4
+and prints a ready command that opens a tab of your own — run that.
 
 `--needs` is your estimate of how long you will hold the tab (`30s`, `10m`, `2h`).
 Say it: other agents leave your tab alone until then, and `co browser tab ls`
 shows them when you expect to finish. Without it, two minutes of silence is
 enough for another agent to take your tab — which is wrong when you are waiting
 on a slow page or a human.
+
+When a task needs several tabs, give them all the same `--for`: they share one tab
+group in the window, and one command closes them:
+
+```bash
+co browser tab close --for "scrape pricing" --who alice
+```
 
 When delegating browser work to subagents, write each subagent's tab name into its
 prompt — parallel agents share the one logged-in browser through separate tabs.
@@ -95,15 +94,15 @@ Two ways to drive the browser — pick per command, mix freely:
 **Direct functions** (deterministic, instant, free — no LLM). Use for every step you can spell out:
 
 ```bash
-co browser go_to https://example.com/login        # https:// assumed if omitted
-co browser get_text                               # visible page text
-co browser get_links_from_page                    # every link, one per line
-co browser take_screenshot /tmp/page.png          # saves a PNG, prints its path
-co browser click_element_by_selector "button" --index=0 --text="Send message"
-co browser type_text_by_selector "#email" "user@example.com"
-co browser fill_text_by_selector "#invite" --stdin < invite.txt
-co browser scroll                                 # scroll the page (scroll 3 = fewer steps)
-co browser get_current_url
+co browser -t mytab go_to https://example.com/login        # https:// assumed if omitted
+co browser -t mytab get_text                               # visible page text
+co browser -t mytab get_links_from_page                    # every link, one per line
+co browser -t mytab take_screenshot /tmp/page.png          # saves a PNG, prints its path
+co browser -t mytab click_element_by_selector "button" --index=0 --text="Send message"
+co browser -t mytab type_text_by_selector "#email" "user@example.com"
+co browser -t mytab fill_text_by_selector "#invite" --stdin < invite.txt
+co browser -t mytab scroll                                 # scroll the page (scroll 3 = fewer steps)
+co browser -t mytab get_current_url
 ```
 
 `co browser help` prints the live list of every function with its arguments —
@@ -173,7 +172,7 @@ prompt, a log or a message. Only use `--raw` when the user asked for the values.
 the steps). Use for judgment, not for steps you already know:
 
 ```bash
-co browser "log in with the saved credentials and open my notifications"
+co browser -t mytab "log in with the saved credentials and open my notifications"
 ```
 
 Describe the **end state**, not the steps. A quoted task is a full agent run — many LLM
@@ -183,13 +182,13 @@ does not stop the run, it only orphans it (you pay for an answer nobody reads).
 For state checks, prefer the free text probes first (exit 0 = matched):
 
 ```bash
-co browser get_current_url | grep "/feed"
+co browser -t mytab get_current_url | grep "/feed"
 ```
 
 Only when the state is visually ambiguous, fall back to a short quoted task:
 
 ```bash
-co browser "Look at the current page. Reply EXACTLY one of: STATE: feed | STATE: login | STATE: error"
+co browser -t mytab "Look at the current page. Reply EXACTLY one of: STATE: feed | STATE: login | STATE: error"
 ```
 
 ## Step 4: Verify with evidence
@@ -203,14 +202,14 @@ co browser "Look at the current page. Reply EXACTLY one of: STATE: feed | STATE:
 - Long pages: dump once and read locally instead of re-extracting per chunk:
 
   ```bash
-  co browser get_text > /tmp/page.txt    # one daemon round-trip
+  co browser -t mytab get_text > /tmp/page.txt    # one daemon round-trip
   sed -n '1,200p' /tmp/page.txt
   ```
 
 - To find stable selectors, save the DOM and grep it:
 
   ```bash
-  co browser save_page_context li_composer
+  co browser -t mytab save_page_context li_composer
   grep -o 'aria-label="[^"]*"' ~/.co/browser_context/*li_composer*/page.html | sort -u
   ```
 
@@ -218,7 +217,7 @@ co browser "Look at the current page. Reply EXACTLY one of: STATE: feed | STATE:
   (the daemon resolves relative paths against its own cwd, not yours):
 
   ```bash
-  co browser run_page_script /path/to/project/.co/skills/<skill>/scripts/extract-items.js
+  co browser -t mytab run_page_script /path/to/project/.co/skills/<skill>/scripts/extract-items.js
   ```
 
 ## Step 5: React to failures
@@ -253,22 +252,28 @@ is not.
 ## Logging in
 
 The default is a **visible** window — exactly what you want for a first login.
-Never automate credentials: open the login page, tell the user, then check with
+Never type a password yourself and never ask the user for one. On a Mac, if
+`co vault find <site>` lists the login, open the sign-in page and run
+`co vault fill <name> -t <tab> --for "<why>"`: the user says yes on their phone,
+and co types it in (experimental). A no is final: don't look for another way in.
+
+Otherwise open the login page, tell the user, then check with
 short waits — one short check per tool call, not one long blocking loop (a long
 loop hits the tool timeout, and every poll refreshes your claim on the tab,
 locking other agents out for its whole duration):
 
 ```bash
-co browser go_to https://site.com/login
+co browser tab open login --who alice --for "log in to site.com"
+co browser -t login go_to https://site.com/login
 # tell the user to log in in the visible window, then per check-in:
-sleep 15 && co browser get_current_url | tail -1
+sleep 15 && co browser -t login get_current_url | tail -1
 ```
 
 Repeat the check a handful of times; if the URL is still the login page after
 that, stop and ask the user instead of looping forever. Logins live in the profile (`~/.co/browser_profile/`),
 not the daemon — they survive `close` and restarts. Log in once, stay logged in.
 
-Headless: `co browser --headless go_to ...` — the mode is fixed by whichever
+Headless: `co browser --headless -t mytab go_to ...` — the mode is fixed by whichever
 command **starts** the daemon (`status` shows `headless=true/false`). To switch:
 `co browser close`, then relaunch.
 
@@ -312,9 +317,9 @@ command **starts** the daemon (`status` shows `headless=true/false`). To switch:
 
 ## Done checklist
 
-- [ ] Identity attached to every command (`CO_WHO=... co browser ...`)
 - [ ] Board checked (`status` / `tab ls`) before claiming a tab
-- [ ] Own tab used if any other agent/task shares the browser (`-t` on every command)
+- [ ] Own tab opened with `--who` and `--for`, even when working alone
+- [ ] `-t <name>` on every page command
 - [ ] Output text read on every command, not just exit codes
 - [ ] Irreversible actions performed exactly once, with before/after screenshots
 - [ ] Tab closed (`co browser tab close <name>`) when the task is done

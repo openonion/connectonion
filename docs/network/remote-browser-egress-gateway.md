@@ -1,9 +1,9 @@
 # Remote Browser egress gateway
 
-Remote Browser navigation is not exposed yet. Before it can be, the Host must
-own the last security decision before a destination socket is opened. The
-internal `EgressGateway` is that boundary: an authenticated HTTP/CONNECT proxy
-bound to one ephemeral IPv4 loopback port.
+The Host owns the last security decision before a destination socket is
+opened. The internal `EgressGateway` is that boundary: an authenticated
+HTTP/CONNECT proxy bound to one ephemeral IPv4 loopback port. Every page the
+Host-private browser opens goes through it.
 
 The design and threat model live in [DD-056](../design-decisions/056-remote-browser-egress-gateway.md).
 This page records the executable contract of the first gateway implementation.
@@ -25,9 +25,25 @@ bounded request headers -> normalized authority -> one bounded DNS lookup
                                 numeric family + sockaddr -> TCP socket
 ```
 
-Chromium does not consume this component in this PR. There is no public OIP
-command, daemon launch flag, or fallback path. A disabled or failed gateway
-therefore leaves navigation unavailable.
+The Host-private browser uses this gateway. `BrowserDaemon --remote-egress`
+starts it before binding its own endpoint, gives its credential to the WTF
+Browser through a private file rather than the command line, and runs the
+native preflight (`remote-egress-v1`) before the browser serves a command. Once
+the preflight passes, the browser opens pages, and every connection it makes
+leaves through the gateway. There is no fallback path: if the gateway stops,
+the daemon answers `EGRESS_GATEWAY_UNAVAILABLE`, and a failed preflight answers
+`EGRESS_PREFLIGHT_FAILED`.
+
+What a remote caller can send over OIP is still lifecycle only: `start`,
+`sessions`, `status`, `stop` and `diagnose`. Page commands such as `open` or
+`do` for a remote session are not exposed yet.
+
+The reply to the caller is always the one stable code, so it says nothing about
+the Host's engine, keys or network. The Host's operator gets the real cause:
+each `EGRESS_PREFLIGHT_FAILED` writes one line to the private runtime's own
+`browser.log` (under `remote-browser-runtime/` beside the Host's Remote Browser
+state) naming the stage and the reason, for example a missing engine key, a
+refused payment authorization, or which preflight check failed.
 
 ## Authentication and lifetime
 
@@ -39,10 +55,9 @@ resolution or dialing. `Proxy-Authorization` and `Proxy-Connection` are never
 forwarded upstream.
 
 Credentials live only with the gateway instance. A restarted Host-private
-daemon creates a different gateway and credential. The later BrowserDaemon
-integration must pass these values directly to the private browser context and
-must not write them into the session registry, logs, diagnosis, or command
-results.
+daemon creates a different gateway and credential. BrowserDaemon passes these
+values to the private browser through a mode-`0600` file and never writes them
+into the session registry, logs, diagnosis, or command results.
 
 ## Accepted protocol
 
@@ -142,6 +157,7 @@ overload, and cancellation failures; exact header/body forwarding; CONNECT and
 WebSocket byte flow; numeric-only socket creation; retry only inside one frozen
 answer set; byte limits; and deterministic task/socket cleanup.
 
-The next child must give BrowserDaemon a Host-private namespace/profile and
-prove Chromium cannot bypass this gateway. Until that native preflight passes,
-Remote Browser remains lifecycle-only.
+The Host-private namespace and profile are described in
+[Remote Browser private runtime](remote-browser-private-runtime.md). The native
+preflight that proves Chromium cannot bypass this gateway runs every time that
+browser starts; until it passes, the browser serves no page.

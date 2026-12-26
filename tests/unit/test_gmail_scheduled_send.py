@@ -1,0 +1,146 @@
+"""co gmail send --at: this computer holds the message and sends it once (#934, #814).
+
+Gmail's API has no scheduled send, so a scheduled email is a file here until it
+is due. These tests use a fake Gmail and a fake clock.
+"""
+
+import base64
+import json
+import os
+import time
+
+import pytest
+
+from connectonion.useful_tools import gmail_scheduled as gs
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "co"))
+
+
+class FakeGmail:
+    def __init__(self, account="me@example.com", fail=0):
+        self.account, self.fail, self.sent = account, fail, []
+
+    def get_account_email(self):
+        return self.account
+
+    def compose_raw(self, to, subject, body, cc=None, bcc=None, attachments=None):
+        return base64.urlsafe_b64encode(f"To: {to}\nSubject: {subject}\n\n{body}".encode()).decode()
+
+    def send_raw(self, raw):
+        if self.fail:
+            self.fail -= 1
+            raise ConnectionError("network down")
+        self.sent.append(raw)
+        return f"msg{len(self.sent)}"
+
+
+def _due(seconds_from_now, now):
+    return gs._iso(now + seconds_from_now)
+
+
+def test_a_scheduled_email_waits_until_it_is_due_then_is_sent_once():
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(3600, now))
+    assert gs.send_due(gmail, now=now) == [] and gmail.sent == []
+    [result] = gs.send_due(gmail, now=now + 3601)
+    assert result["state"] == "sent" and len(gmail.sent) == 1
+    assert gs.send_due(gmail, now=now + 7200) == [] and len(gmail.sent) == 1
+    [record] = gs.jobs()
+    assert record["state"] == "sent" and record["id"] == job["id"] and record["message_id"] == "msg1"
+
+
+def test_the_message_is_kept_until_sent_and_dropped_after():
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    assert "raw" in json.loads((gs.directory() / f"{job['id']}.json").read_text())
+    gs.send_due(gmail, now=now + 61)
+    assert "raw" not in json.loads((gs.directory() / f"{job['id']}.sent.json").read_text())
+
+
+def test_a_late_send_says_how_late():
+    now = time.time()
+    gmail = FakeGmail()
+    gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    [result] = gs.send_due(gmail, now=now + 60 + 7200)
+    assert result["late_seconds"] >= 7200
+
+
+def test_a_cancelled_email_is_never_sent():
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    gs.cancel(job["id"])
+    assert gs.send_due(gmail, now=now + 61) == [] and gmail.sent == []
+    assert gs.jobs()[0]["state"] == "cancelled"
+
+
+def test_cancel_after_the_sender_claimed_it_is_refused():
+    now = time.time()
+    job = gs.schedule(FakeGmail(), "alice@example.com", "Quote", "Attached.", _due(60, now))
+    (gs.directory() / f"{job['id']}.json").rename(gs.directory() / f"{job['id']}.sending")
+    with pytest.raises(RuntimeError, match="already being sent"):
+        gs.cancel(job["id"])
+    with pytest.raises(LookupError):
+        gs.cancel("nosuchjob")
+
+
+def test_two_senders_send_one_job_once():
+    now = time.time()
+    first, second = FakeGmail(), FakeGmail()
+    gs.schedule(first, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    gs.send_due(first, now=now + 61)
+    gs.send_due(second, now=now + 61)
+    assert len(first.sent) + len(second.sent) == 1
+
+
+def test_a_job_for_another_account_is_not_sent_from_this_one():
+    now = time.time()
+    gs.schedule(FakeGmail("me@example.com"), "alice@example.com", "Quote", "Attached.", _due(60, now))
+    other = FakeGmail("someone-else@example.com")
+    [result] = gs.send_due(other, now=now + 61)
+    assert result["state"] == "failed" and other.sent == []
+    assert "someone-else@example.com" in gs.jobs()[0]["error"]
+
+
+def test_a_failed_send_is_retried_then_given_up():
+    now = time.time()
+    gmail = FakeGmail(fail=1)
+    gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    [first] = gs.send_due(gmail, now=now + 61)
+    assert first["state"] == "pending" and "network down" in gs.jobs()[0]["error"]
+    assert gs.send_due(gmail, now=now + 62) == []          # waiting for its retry time
+    [second] = gs.send_due(gmail, now=now + 61 + 61)
+    assert second["state"] == "sent" and len(gmail.sent) == 1
+
+    broken = FakeGmail(fail=99)
+    gs.schedule(broken, "bob@example.com", "Hi", "x", _due(60, now))
+    moment = now + 61
+    for _ in range(gs.MAX_TRIES):
+        gs.send_due(broken, now=moment)
+        moment += 3600
+    assert [job["state"] for job in gs.jobs() if job["to"] == "bob@example.com"] == ["failed"]
+
+
+def test_a_send_interrupted_midway_is_reported_not_repeated():
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    claimed = gs.directory() / f"{job['id']}.sending"
+    (gs.directory() / f"{job['id']}.json").rename(claimed)
+    old = time.time() - gs.STUCK_SECONDS - 5
+    os.utime(claimed, (old, old))
+    assert gs.jobs()[0]["state"] == "stuck"
+    assert gs.send_due(gmail, now=now + 61) == [] and gmail.sent == []
+
+
+def test_the_sender_exits_when_nothing_is_left():
+    now = time.time()
+    gmail = FakeGmail()
+    gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", gs._iso(now - 1))
+    gs.run_sender(lambda: gmail, sleep=lambda s: None)
+    assert len(gmail.sent) == 1 and gs.pending() == []

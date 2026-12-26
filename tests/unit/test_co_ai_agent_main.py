@@ -229,7 +229,8 @@ def test_start_server_hosts_provided_agent(monkeypatch):
     main_mod.start_server(agent, port=1234)
 
     assert called["port"] == 1234
-    assert called["trust"] == "careful"
+    # host() reads the level from .co/host.yaml; co ai no longer outranks it (#3564).
+    assert called["trust"] is None
     assert called["relay_url"] is None
     assert called["agent"] is agent
     assert "acp_agent_factory" not in called
@@ -395,3 +396,18 @@ def test_start_server_no_launch_never_schedules_extra_browser(monkeypatch):
     monkeypatch.setattr(main_mod, "host", lambda *a, **k: None)
     monkeypatch.setattr(main_mod.threading, "Thread", lambda **k: pytest.fail("extra browser thread"))
     main_mod.start_server(SimpleNamespace(name="agent"), launch=False)
+
+
+def test_start_server_builds_the_invite_trust_at_the_host_yaml_level(monkeypatch, tmp_path):
+    """#3564: an invite code built TrustAgent("careful") even when host.yaml said strict."""
+    (tmp_path / "host.yaml").write_text("trust: strict\n")
+    hosted = {}
+    monkeypatch.delenv("CO_INVITE_CODE", raising=False)
+    monkeypatch.setattr("connectonion.project.selected_identity_dir", lambda: tmp_path)
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.ensure_global_config", lambda: None)
+    monkeypatch.setattr(main_mod, "host", lambda value, **kwargs: hosted.update(kwargs))
+
+    main_mod.start_server(SimpleNamespace(name="agent"), invite_code="RUN-ONLY", launch=False)
+
+    assert hosted["co_dir"] == tmp_path
+    assert hosted["trust"].trust == "strict"

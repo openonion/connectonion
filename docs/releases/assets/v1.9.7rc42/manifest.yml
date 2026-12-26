@@ -1,0 +1,16 @@
+version: v1.9.7rc42
+images:
+- file: published.webp
+  alt: Terminal output showing one project summary applied and acknowledged
+  caption: A second notebook prints the published project Markdown after acknowledging its revision.
+  scenario: Exchange one encrypted summary between two synthetic notebooks by local file.
+  viewport: terminal transcript, light
+  commit: 01559757650e8aacc549c8b29a36bd781fa7d25b
+  source_run: https://github.com/openonion/connectonion/commit/01559757650e8aacc549c8b29a36bd781fa7d25b
+- file: unchanged.webp
+  alt: Two repeat publish and export cycles each report unchanged and zero export
+  caption: Both explicit cycles skip publishing and write no bundle after acknowledgment.
+  scenario: Repeat publish and export twice with the same reviewed inputs in the synthetic notebooks.
+  viewport: terminal transcript, light
+  commit: 01559757650e8aacc549c8b29a36bd781fa7d25b
+  source_run: https://github.com/openonion/connectonion/commit/01559757650e8aacc549c8b29a36bd781fa7d25b

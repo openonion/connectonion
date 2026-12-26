@@ -9,6 +9,8 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
+from .source import ABSOLUTE_PATH, local_path
+from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, keep_privacy, page_tags, privacy_marks
 
 
 # The owner's own page has no "How the user writes to them" (#2008, #2156):
@@ -46,6 +48,8 @@ def headings(record: str, owner: bool = False) -> tuple[str, ...]:
         return ('Domains', 'Facts', *Notebook.ORG_SECTIONS, 'Sources')
     if record.startswith('skills/catalog/'):
         return SKILL_CORE
+    if record.startswith('knowledge/'):
+        return Notebook.TOPIC_SECTIONS
     return ()
 
 
@@ -178,18 +182,18 @@ def compact_page(record: str, text: str) -> str:
 
 def _local_reference(value: str, original: str, items: list[dict]) -> bool:
     """Existence in a supplied source directory is identifiable, not proof of reading."""
-    roots = [Path(m[1]).expanduser().resolve() for m in re.finditer(r'^- `?(/[^`\n]+?)`?\s*$', original, re.M)]
-    roots += [Path(m[1]).resolve() for m in re.finditer(r'^- `(/[^`]+)`', original, re.M)]
+    roots = [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `?({ABSOLUTE_PATH}[^`\n]+?)`?\s*$', original, re.M)]
+    roots += [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `({ABSOLUTE_PATH}[^`]+)`', original, re.M)]
     roots += [Path(i['project']).resolve() for i in items if i.get('project')]
     roots += [Path(i['file']).resolve().parent for i in items if i.get('file')]
     supplied_files = {Path(unquote(urlparse(i['reference']).path)).resolve() for i in items
                       if str(i.get('reference', '')).startswith('file:///')}
     supplied_files.update(Path(unquote(urlparse(ref).path) if ref.startswith('file:///') else ref).resolve()
                           for i in items for ref in i.get('references', [])
-                          if isinstance(ref, str) and (ref.startswith('/') or ref.startswith('file:///')))
-    candidates = re.findall(r'`(/[^`]+)`', value) + re.findall(r'/[^\s`]+', value)
+                          if isinstance(ref, str) and re.match(rf'{ABSOLUTE_PATH}|file:///', ref))
+    candidates = re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) + re.findall(rf'{ABSOLUTE_PATH}[^\s`]+', value)
     for candidate in candidates:
-        path = Path(candidate).resolve()
+        path = Path(local_path(candidate)).resolve()
         if (path in supplied_files or any(path == root or root in path.parents for root in roots)) and path.exists():
             return True
     return False
@@ -236,7 +240,7 @@ def repair_project_overview(record: str, text: str) -> tuple[str, bool]:
     return text[:heading.end()] + '\n- Unknown\n\n' + text[end:], True
 
 
-SOURCE_ID = re.compile(r'\b(?:codex|claude-code|gmail|outlook|whatsapp|email|reflection|review|project-source)'
+SOURCE_ID = re.compile(r'\b(?:codex|claude-code|gmail|outlook|whatsapp|wechat|email|reflection|review|project-source)'
                        r'(?:-summary)?:[\w.:+-]+')
 
 
@@ -302,32 +306,161 @@ def subject_scope_changed(record: str, original: str, candidate: str) -> bool:
     return bool(renamed and not (_subject_handles(record, original) & _subject_handles(record, candidate)))
 
 
-def restore_missing_facts(record: str, candidate: str, original: str) -> str:
-    """A Facts label the turn left out comes back from the page before it, or as Unknown.
+def fact_removals(record: str, candidate: str, original: str, report: str) -> set[str]:
+    """Recognize explicit retirements and legacy ledger corrections with removed evidence."""
+    reasons = {label.strip() for label, reason in
+               re.findall(r'(?m)^- Removed fact: ([^\n—]+) — ([^\n]+)$', report) if reason.strip()}
+    before, sources = _cited_sources(original), set(_cited_sources(candidate).values())
+    removed = retired_facts(original, candidate)
+    for label, raw in facts._lines(original).items():
+        values = facts.values(raw)
+        cited = {before.get(number) for value in values for number in value['citations']}
+        if label in reasons and cited and None not in cited and not cited & sources:
+            removed.add(label)
+    return removed
+
+
+def retired_facts(original, candidate):
+    """Facts whose prior value has an explicit, cited retirement inside Facts."""
+    retired = {_line_key(match[1]) for section, line in _body_rows(candidate)
+               if section == 'Facts' and (match := SUPERSEDED.fullmatch(line.strip()))}
+    return {label for label, raw in facts._lines(original).items()
+            if _line_key(f'- {label}: {raw}') in retired}
+
+
+def missing_cited_facts(original, proposed, computed=None):
+    """Check the model's omitted Facts values before schema cleanup can fill them back in.
+
+    A `computed` field is the program's to write, even when newer sources moved its value (#3742)."""
+    after = facts._lines(proposed)
+    old = '\n'.join(f'- {label}: {raw}' for label, raw in facts._lines(original).items()
+                    if (CITATION.search(raw) or PRIVATE_MARK.search(raw)) and not facts.values(after.get(label, ''))
+                    and not (computed or {}).get(label))
+    return retention_errors('## Facts\n' + old, proposed) if old else []
+
+
+def fact_regressions(record: str, candidate: str, original: str, removed=frozenset()) -> list[str]:
+    """Check the final page too: later cleanup must not silently empty supported fields."""
+    if not facts.fields(record) or subject_scope_changed(record, original, candidate):
+        return []
+    before, after = facts._lines(original), facts._lines(candidate)
+    removed = set(removed) | retired_facts(original, candidate)
+    return [f'Filled fact became Unknown: {label}; restore its supported value or explain its citation removal'
+            for label, value in before.items()
+            if facts.values(value) and not facts.values(after.get(label, '')) and label not in removed]
+
+
+def restore_missing_facts(record: str, candidate: str, original: str, removed=frozenset()) -> str:
+    """Restore omitted fields and supported values accidentally replaced with Unknown.
 
     2026-10-20 upkeep A/B: a turn dropped `Location` and the whole update was
     refused for a missing field, twice in three runs.
     """
-    labels = facts.fields(record)
+    before, after = facts._lines(original), facts._lines(candidate)
+    labels = tuple(dict.fromkeys((*facts.fields(record), *before)))
     span = re.search(r'(?ms)^## Facts[ \t]*\n(.*?)(?=^## |\Z)', candidate)
     if not labels or not span:
         return candidate
     body = span[1].rstrip('\n').split('\n')
+    same_subject = not subject_scope_changed(record, original, candidate)
     for at, label in enumerate(labels):
-        if any(line.startswith(f'- {label}:') for line in body):
+        present = next((n for n, line in enumerate(body) if line.startswith(f'- {label}:')), None)
+        if present is not None and (facts.values(after.get(label, '')) or not facts.values(before.get(label, ''))
+                                    or not same_subject or label in removed):
             continue
-        kept = re.search(rf'^- {re.escape(label)}:.*$', original, re.M)
-        line, candidate_with = _restore_citations(kept[0], candidate, original) if kept else ('', candidate)
+        kept = f'- {label}: {before[label]}' if label in before and same_subject and label not in removed else ''
+        line, candidate_with = _restore_citations(kept, candidate, original) if kept else ('', candidate)
         if line:
             candidate = candidate_with
             span = re.search(r'(?ms)^## Facts[ \t]*\n(.*?)(?=^## |\Z)', candidate)
+        if present is not None:
+            body[present] = line or body[present]
+            continue
         later = next((n for n, row in enumerate(body) for after in labels[at + 1:] if row.startswith(f'- {after}:')),
                      len(body))
         body.insert(later, line or f'- {label}: Unknown')
     return candidate[:span.start(1)] + '\n'.join(body) + '\n\n' + candidate[span.end(1):].lstrip('\n')
 
 
-def restore_runner_fields(record: str, candidate: str, original: str) -> str:
+# Offline, deliberately bounded: countries with several zones are not defaults.
+LOCATION_ZONES = {
+    'Australia/Sydney': r'Sydney|NSW|New South Wales|Canberra|ACT',
+    'Australia/Melbourne': r'Melbourne|VIC',
+    'Australia/Brisbane': r'Brisbane|QLD|Queensland|Gold Coast|Sunshine Coast|Cairns|Townsville',
+    'Australia/Perth': r'Perth|Western Australia',
+    'Australia/Adelaide': r'Adelaide|South Australia',
+    'Australia/Hobart': r'Hobart|TAS|Tasmania|Launceston',
+    'Australia/Darwin': r'Darwin|NT|Northern Territory|Alice Springs',
+    'Asia/Shanghai': r'Beijing|Shanghai|China',
+    'Asia/Hong_Kong': r'Hong Kong',
+    'Asia/Singapore': r'Singapore',
+    'Asia/Tokyo': r'Tokyo',
+    'Europe/London': r'London|UK|United Kingdom',
+    'America/New_York': r'New York|NYC|Boston|Massachusetts',
+    'America/Los_Angeles': r'Los Angeles|San Francisco|California|Seattle',
+    'America/Chicago': r'Chicago|Illinois',
+    'America/Toronto': r'Toronto|Ottawa|Montreal',
+    'America/Vancouver': r'Vancouver',
+}
+LOCATION_SUFFIXES = {
+    'Australia/': r'Australia|AU|NSW|VIC|WA|SA|QLD|NT|TAS|ACT|Victoria',
+    'Asia/Shanghai': r'China|CN', 'Asia/Hong_Kong': r'China|HK',
+    'Asia/Singapore': r'SG', 'Asia/Tokyo': r'Japan|JP',
+    'Europe/London': r'UK|United Kingdom|England|GB',
+    'America/New_York': r'USA?|United States|NY|MA',
+    'America/Los_Angeles': r'USA?|United States|CA|WA|Washington',
+    'America/Chicago': r'USA?|United States|IL',
+    'America/Toronto': r'Canada|ON|QC|Ontario|Quebec',
+    'America/Vancouver': r'Canada|BC|British Columbia',
+}
+
+
+def _location_zone(location: str) -> str:
+    location = re.sub(r'\[([^]]+)\]\([^)]+\)', r'\1', location)
+    # Hong Kong, China names the special region; Beijing / Hong Kong still conflicts.
+    if re.search(r'\bHong Kong\b', location, re.I):
+        location = re.sub(r'\bChina\b', '', location, flags=re.I)
+    zones = {zone for zone, names in LOCATION_ZONES.items()
+             if re.search(rf'\b(?:{names})\b', location, re.I)}
+    # London, Ontario and Melbourne, Florida are not the default cities above.
+    north_america = re.search(r'\b(?:USA?|United States|Canada|Ontario|Florida)\b', location, re.I)
+    if north_america and any(not zone.startswith('America/') for zone in zones):
+        return ''
+    if len(zones) != 1:
+        return ''
+    zone = next(iter(zones))
+    matches = list(re.finditer(rf'\b(?:{LOCATION_ZONES[zone]})\b', location, re.I))
+    if re.search(r'[,/;]|\b(?:or|and)\b', location[:matches[0].start()], re.I):
+        return ''
+    # Permit familiar region/country/postcode suffixes, not another unmapped place.
+    suffix = location[matches[0].end():]
+    allowed = LOCATION_SUFFIXES.get(zone, LOCATION_SUFFIXES['Australia/'])
+    suffix = re.sub(rf'\b(?:{LOCATION_ZONES[zone]}|{allowed})\b', '', suffix, flags=re.I)
+    return zone if not re.search(r'[^\d\s,./()\-]', suffix) else ''
+
+
+def timezone_from_location(record: str, text: str) -> str:
+    """Fill an Unknown person time zone only from a cited, unambiguous Facts location."""
+    if not record.startswith('people/'):
+        return text
+    raw = facts._lines(text)
+    locations = facts.values(raw.get('Location', ''))
+    if facts.values(raw.get('Time zone', '')) or not locations:
+        return text
+    zones = {_location_zone(row['value']) for row in locations}
+    if '' in zones or len(zones) != 1 or any(not row['citations'] for row in locations):
+        return text
+    citations = ''.join(f'[{number}]' for number in dict.fromkeys(
+        number for row in locations for number in row['citations']))
+    span = facts._bounds(text, 'Facts')
+    if not span:
+        return text
+    body = re.sub(r'(?m)^- Time zone:[^\n]*$',
+                  f'- Time zone: {next(iter(zones))} (from location) {citations}', text[span[0]:span[1]])
+    return text[:span[0]] + body + text[span[1]:]
+
+
+def restore_runner_fields(record: str, candidate: str, original: str, removed=frozenset()) -> str:
     """Put back the lines the runner owns, instead of refusing the page for them.
 
     The Investigation status line and a project's mapped Sessions / First seen /
@@ -345,6 +478,8 @@ def restore_runner_fields(record: str, candidate: str, original: str) -> str:
         if before and after:
             body = after[1]
             for label in ('First contact', 'Last contact'):
+                if label in removed:
+                    continue
                 # "(earliest mail found)" is part of the value since 1.9.3rc8.
                 kept = re.search(r'^- ' + label + r': \d{4}-\d{2}-\d{2}(?: \([^()\n]+\))?(?:[ \t]*\[W?\d+\])+$',
                                  before[1], re.M)
@@ -425,6 +560,31 @@ def renumber_sources(text: str) -> str:
         parts += [swap(text[last:code.start()]), code[0]]
         last = code.end()
     return ''.join(parts) + swap(text[last:])
+
+
+LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*(\S[^\n]*?)'
+                          r'((?:[ \t]*\[\d+\])*)[ \t]*$', re.M | re.I)
+
+
+def trail_privacy_marks(text: str) -> str:
+    """Write a line-opening privacy mark where marks go: after the words it labels (#3410).
+
+    "- [sensitive] Health detail. [1]" becomes "- Health detail [sensitive]. [1]". A line of one sentence only: on a
+    line of several the leading mark labels them all, and moving it would label only the last, so it stays (the
+    reader hides a leading mark's whole line). Code is left alone.
+    """
+    def move(m):
+        words = m[3].rstrip()
+        end = words[-1] if words and words[-1] in '.!?。！？' else ''
+        body = words[:-1].rstrip() if end else words
+        if re.search(r'[.!?。！？]\s', body):
+            return m[0]
+        return f'{m[1]}{body} {m[2]}{end}{m[4]}'
+    parts, last = [], 0
+    for code in CODE.finditer(text):
+        parts += [LEADING_MARK.sub(move, text[last:code.start()]), code[0]]
+        last = code.end()
+    return ''.join(parts) + LEADING_MARK.sub(move, text[last:])
 
 
 def collapse_repeated_markers(text: str) -> str:
@@ -529,13 +689,52 @@ def merge_duplicate_definitions(text: str) -> str:
     for line, shown in zip(lines, section[1].splitlines(keepends=True)):
         match = re.match(r'^[ \t]*(?:- )?\[(W?\d+)\][ \t]*:?[ \t]+(.+)', shown)
         if match:
-            source = re.split(r'\s+[—–]\s+', match[2].strip(), 1)[0].strip('`')
+            source = re.split(r'\s+[—–]\s+', match[2].strip(), maxsplit=1)[0].strip('`')
             key = match[1], source
             if key in seen:
                 continue
             seen.add(key)
         kept.append(line)
     return text[:section.start(1)] + ''.join(kept) + text[section.end(1):]
+
+
+def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
+    """A grouped definition would give the reviewer only the first message."""
+    from .reader_model import SOURCE
+    entry = r'wechat:[0-9a-f]{12}(?:[ \t]+[—–][ \t]+\d{4}-\d{2}-\d{2})?'
+    grouped = re.compile(rf'(?m)^([ \t]*- \[(\d+)\] )({entry}(?:;[ \t]*{entry})+)[ \t]*$')
+    if not grouped.search(sources):
+        return head, sources
+    labels = {key: n for n, key in SOURCE.findall(sources)}
+    labels.update({m[3].split(';')[0].split()[0]: m[2] for m in grouped.finditer(sources)})
+    visible = CODE.sub(lambda m: ' ' * len(m[0]), prose(head))
+    citations = list(re.finditer(r'\[(\d{1,3})\](?!\()', visible))
+    used = set(labels.values()) | {m[1] for m in citations} | set(re.findall(r'\[(\d{1,3})\]', sources))
+    counter = (str(n) for n in range(1, 1000) if str(n) not in used)
+    replacements = {}
+
+    def split(match):
+        first, *rest = re.split(r';[ \t]*', match[3])
+        lines, markers = [match[1] + first], [match[2]]
+        for definition in rest:
+            source = definition.split()[0]
+            if source not in labels:
+                label = next(counter, None)
+                if label is None:
+                    raise RemError("No free WeChat citation numbers. Split the page before retrying.")
+                labels[source] = label
+                lines.append(f'- [{labels[source]}] {definition}')
+            markers.append(labels[source])
+        replacements[match[2]] = ''.join(f'[{n}]' for n in dict.fromkeys(markers))
+        return '\n'.join(lines)
+
+    sources = grouped.sub(split, sources)
+
+    parts, last = [], 0
+    for match in citations:
+        parts.extend((head[last:match.start()], replacements.get(match[1], match[0])))
+        last = match.end()
+    return ''.join(parts) + head[last:], sources
 
 
 def normalize_numbered_sources(text: str) -> str:
@@ -557,6 +756,7 @@ def normalize_numbered_sources(text: str) -> str:
     sources = re.sub(r'(?m)^([ \t]*)(\d+)\.[ \t]+', r'\1- [\2] ', sources)
     # `- [3] \`git:…\`` is the same id: 7 real git citations were dropped for the backticks (v192b3).
     sources = re.sub(r'(?m)^([ \t]*- (?:\[W?\d+\][ \t]*:?[ \t]*)?)`([^`\n]+)`', r'\1\2', sources)
+    head, sources = _split_wechat_sources(head, sources)
     return number_inline_sources(head + marker + sources + rest)
 
 
@@ -605,6 +805,49 @@ def number_inline_sources(text: str) -> str:
         at = status.start() if status else len(head)
         return head[:at].rstrip('\n') + '\n\n## Sources\n' + sources + ('\n' + head[at:] if status else '')
     return head + marker + sources + ('\n' + rest if rest else '')
+
+
+ENTITY_IDENTIFIER = re.compile(
+    r'\b(?:ABN|ACN|company (?:number|no\.?)|registration number)[:# \t]*'
+    r'([A-Z]?\d(?:[ \t-]?\d){5,13})(?!\d)', re.I)
+
+
+def drop_foreign_identifiers(notebook, record: str, text: str) -> tuple[str, list[str]]:
+    """An organisation's registered identifiers belong only on its own page."""
+    from .investigate import company_owner, org_domains
+
+    foreign = set()
+    for other in notebook.list('orgs'):
+        if other == record:
+            continue
+        legal = re.search(r'^- Legal entity: (.*)$', notebook.read(other), re.M)
+        if legal:
+            foreign.update(re.sub(r'\W', '', m[1]).casefold() for m in ENTITY_IDENTIFIER.finditer(legal[1]))
+    if record.startswith('orgs/') and notebook.exists(record):
+        current = notebook.read(record)
+        legal = re.search(r'^- Legal entity: (.*)$', current, re.M)
+        if legal and company_owner(notebook, org_domains(current)):
+            # A pre-existing wrong copy must not strip the rightful owner's page.
+            foreign.difference_update(re.sub(r'\W', '', m[1]).casefold()
+                                      for m in ENTITY_IDENTIFIER.finditer(legal[1]))
+    head, marker, sources = text.partition('\n## Sources\n')
+    kept, removed = [], []
+    for line in head.splitlines(keepends=True):
+        matches = [m[0] for m in ENTITY_IDENTIFIER.finditer(line)
+                   if re.sub(r'\W', '', m[1]).casefold() in foreign]
+        if not matches:
+            kept.append(line)
+            continue
+        removed.extend(matches)
+        for value in matches:
+            line = line.replace(value, '')
+        line = re.sub(r'[ \t]*;[ \t]*(?=\[W?\d+\]|$)', ' ', line)
+        content = CITATION.sub('', line).strip(' -*;\r\n')
+        if content == 'Legal entity:':
+            line = '- Legal entity: Unknown\n'
+        if content:
+            kept.append(line)
+    return ''.join(kept) + marker + sources, sorted(set(removed))
 
 
 IDENTITY_LINE = re.compile(r'^(- (?:Email|Phone|Handles|Also known as): )(.*)$', re.M)
@@ -679,13 +922,13 @@ def _source_item(root: Path, source: str, items: list[dict]) -> dict | None:
     short, _, name = rest.partition(":")
     if given or provider not in ("gmail", "outlook") or not re.fullmatch(r"[0-9a-f]{12}", short):
         return given
-    from .files import read_json, state_path
+    from .files import state_path
     from .mail_archive import _material_item
-    path = next((path for folder in ("messages", "observed")
-                 for path in sorted(state_path(root, f"mail/{folder}/{provider}").glob(short + "*.json"))), None)
-    if path is None:
+    from .mail_store import cited
+    saved = cited(root, f"{provider}:{short}")
+    if saved is None:
         return None
-    item = _material_item(read_json(path, {}), set())
+    item = _material_item(saved, set())
     if not name:
         return item
     from .attachments import extract_text
@@ -790,20 +1033,21 @@ def verify_contacts(root: Path, record: str, text: str, items: list[dict], origi
 
 # What an investigation hands the model about itself, not about the subject.
 # A page that cites only these was written from nothing (#1974).
-CONTEXT_SOURCES = ("investigation:page", "investigation:coverage", "investigation:quick-scope",
+CONTEXT_SOURCES = ("investigation:page", "investigation:coverage", "investigation:attachments-index", "investigation:quick-scope",
                    "investigation:project-inventory", "investigation:project-repositories",
                    "investigation:original-evidence", "investigation:timeline", "investigation:earlier-insights",
                    "investigation:org-pages", "investigation:facts", "investigation:skill-records")
 
 
 def _known_sources(items: list[dict]) -> set:
-    known = {i['source'] for i in items if i.get('source') and i['source'] != 'investigation:page'}
+    known = {i['source'] for i in items if i.get('source') and i['source'] not in ('investigation:page', 'wechat')
+             and i.get('role') != 'attachments-index'}
     # Fact extraction reads all gathered mail before a quick turn samples it.
     # A restored field may cite mail outside that sample; its provenance is in
     # the facts item even though the raw mail is absent from this turn.
     known.update(row['source'] for item in items if item.get('role') == 'facts'
                  for row in item.get('facts', []) if row.get('source'))
-    derived = [source for i in items if i.get("role") in ("reflection-summary", "extract", "evidence-index", "owner-work-evidence")
+    derived = [source for i in items if i.get("role") in ("reflection-summary", "extract", "evidence-index", "owner-work-evidence", "captured-decisions")
                for source in i.get("sources", [])]
     known.update(derived)
     # Numbered pieces are one original record. A citation to the whole record
@@ -820,10 +1064,10 @@ def _known_sources(items: list[dict]) -> set:
 # An assistant's memory and transcript folders hold its own notes, not material.
 # Osric's page cited the owner's Claude memory file, which sat beside a supplied
 # transcript (1.9.2b1). A session is cited by its id, `claude-code:<id>`.
-PRIVATE_STORE = re.compile(r'/\.claude/projects/|/\.codex/(?:sessions|archived_sessions|memories)/')
+PRIVATE_STORE = re.compile(r'[\\/]\.claude[\\/]projects[\\/]|[\\/]\.codex[\\/](?:sessions|archived_sessions|memories)[\\/]')
 
 
-PINNED_FILE = re.compile(r'^file:(/[^\s#]+)#sha256:([0-9a-f]{64})\b')
+PINNED_FILE = re.compile(rf'^file:({ABSOLUTE_PATH}[^\s#]+)#sha256:([0-9a-f]{{64}})\b')
 
 
 def _pinned_file(value: str) -> bool:
@@ -837,7 +1081,7 @@ def _pinned_file(value: str) -> bool:
 
 
 def archived(root: Path, source: str) -> bool:
-    """rem itself holds this message: in rem.db, or as mail kept under .state/mail.
+    """rem itself holds this message: in rem.db, or as mail saved in the notebook.
 
     Only the turn's own items used to count. Corin's 2.04M-token investigation
     was refused for [27][28], real mail in .state/mail that supported the
@@ -853,15 +1097,14 @@ def archived(root: Path, source: str) -> bool:
             db.row_factory = sqlite3.Row
             if _cited_row(db, source) is not None:
                 return True
-    mail = re.fullmatch(r'(gmail|outlook):([0-9a-f]{12})', source)
-    return bool(mail) and any(next(state_path(root, f'mail/{folder}/{mail[1]}').glob(mail[2] + '*.json'), None)
-                              for folder in ('messages', 'observed'))
+    from .mail_store import cited
+    return cited(root, source) is not None
 
 
 def _archived_sources(root: Path | None, definitions) -> set[str]:
     if root is None:
         return set()
-    ids = {re.split(r'\s+[—–]\s+', value.strip(), 1)[0] for _, value in definitions}
+    ids = {re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0] for _, value in definitions}
     return {source for source in ids if archived(root, source)}
 
 
@@ -875,7 +1118,7 @@ def _mail_digest(root: Path, source: str) -> str:
     return digest if archived(root, digest) else source
 
 
-SHORT_PIN = re.compile(r'file:(/[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{7,64})')
+SHORT_PIN = re.compile(rf'file:({ABSOLUTE_PATH}[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{{7,64}})')
 
 
 def _repin(record: str, source: str) -> str:
@@ -910,11 +1153,11 @@ def resolve_sources(root: Path, record: str, text: str) -> str:
 
 
 def _identifiable(value: str, *, known, record, original, old_sources, items, pages) -> bool:
-    if PRIVATE_STORE.search(value):
+    if PRIVATE_STORE.search(value) or value.strip().startswith('investigation:attachments-index:'):
         return False
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if _pinned_file(value):
         return True
@@ -939,7 +1182,7 @@ def _material(value: str, *, known, record, original, old_sources, items) -> boo
     """Does this Sources entry name something about the subject, not the run's own context?"""
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if '.state/map.json' in value or 'Enumeration metadata' in value:
         return False
@@ -1051,7 +1294,7 @@ def hedged_lines(text: str) -> list[tuple[str, str]]:
         if line.startswith("## "):
             section = line[3:].strip()
             continue
-        if section in ("Uncertainties", "Sources") or line.startswith("Investigation:"):
+        if section in ("Uncertainties", "Sources") or line.startswith(("Investigation:", "- Superseded:")):
             continue
         if HEDGE.search(line):
             found.append((section, line.strip()))
@@ -1203,8 +1446,95 @@ def size_errors(candidate: str, original: str) -> list[str]:
     if len(candidate) <= PAGE_REFUSED or len(candidate) <= len(original):
         return []
     return [f'Page is {len(candidate):,} characters (was {len(original):,}), over the {PAGE_LIMIT:,} limit; '
-            'keep it near 15,000: fold the oldest History into dated one-line summaries with their '
-            'citations, and keep the lead and the current state']
+            'keep it near 15,000: say the lead and the current state shortly and merge repeated lines; '
+            'the program moves the oldest History to the page\'s archive, so do not drop cited lines']
+
+
+# An append (#3105) keeps every cited line, so a page already near the limit could never grow: on
+# 2026-11-19 a 22,670-character person page appended to 32,360 and was refused on every repair, each
+# asked to fold History it was also forbidden to drop. Over the limit, the program moves the oldest
+# dated History lines, word for word with the sources they cite, to an archive beside the page in
+# logs/ (run records, never read back as material), and the page says so in one linked line.
+ARCHIVE_DIR = 'logs/history'
+ARCHIVE_KEEP = 4  # the newest dated History lines always stay on the page
+ARCHIVE_LINE = re.compile(r'^- Earlier history: \d+ (?:entry|entries) moved to \[[^\]]*\]\([^)]*\)\.?[ \t]*$')
+_SOURCE_LINE = re.compile(r'^[ \t]*[-*][ \t]*\[(W?\d+)\][ \t]+(.+?)[ \t]*$')
+
+
+def archive_record(record: str) -> str:
+    """Where a page's moved History lives: logs/history/<the page's own path>."""
+    return f'{ARCHIVE_DIR}/{record}'
+
+
+def _relative(from_record: str, to_record: str) -> str:
+    return '../' * from_record.count('/') + to_record
+
+
+def _sources(text: str) -> dict[str, str]:
+    """{id: what follows it} for each definition under ## Sources."""
+    section = text.partition('\n## Sources\n')[2].split('\n## ', 1)[0]
+    return {m[1]: m[2] for line in section.splitlines() if (m := _SOURCE_LINE.match(line))}
+
+
+def _archived(archive: str) -> list[str]:
+    section = archive.partition('\n## History\n')[2].split('\n## ', 1)[0]
+    return [line for line in section.splitlines() if DATED.match(line)]
+
+
+def archive_history(record: str, text: str, archive: str = '') -> tuple[str, str, list[str]]:
+    """(page, archive, moved lines): over PAGE_LIMIT, the page's oldest dated History lines move to the
+    archive, oldest first, until the page is under the limit or only ARCHIVE_KEEP remain. A moved line
+    keeps its words; its citation numbers are the archive's own, defined in the archive's Sources by the
+    same source the page cited, so a later renumbering of the page cannot point it elsewhere. The page
+    keeps its Sources and gains one line linking the archive. Under the limit nothing changes."""
+    span = re.search(r'(?ms)^## History[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', text)
+    if len(text) <= PAGE_LIMIT or not span:
+        return text, archive, []
+    lines = span[1].split('\n')
+    dated = sorted((line for line in lines if DATED.match(line)), key=lambda line: DATED.match(line)['date'])
+    moved, size = [], len(text)
+    for line in dated[:max(0, len(dated) - ARCHIVE_KEEP)]:
+        if size <= PAGE_LIMIT:
+            break
+        moved.append(line)
+        size -= len(line) + 1
+    if not moved:
+        return text, archive, []
+    page_sources, kept_sources = _sources(text), _sources(archive)
+    number = {value: key for key, value in kept_sources.items()}
+
+    def renumber(match):
+        source = page_sources.get(match[1])
+        if source is None:
+            return match[0]
+        if source not in number:
+            number[source] = str(1 + max((int(key) for key in kept_sources if key.isdigit()), default=0))
+            kept_sources[number[source]] = source
+        return f'[{number[source]}]'
+    history = sorted([*_archived(archive), *(CITATION.sub(renumber, line) for line in moved)],
+                     key=lambda line: DATED.match(line)['date'], reverse=True)
+    title = (re.search(r'(?m)^# (.+)$', text) or [None, record])[1].strip()
+    target = archive_record(record)
+    archive = (f'# {title}: earlier history\n\n'
+               f'Moved from [{title}]({_relative(target, record)}) when the page passed {PAGE_LIMIT:,} characters. '
+               'Each line is as it was written; its numbers cite the sources below.\n\n'
+               '## History\n' + '\n'.join(history) + '\n\n## Sources\n'
+               + '\n'.join(f'- [{key}] {value}' for key, value in sorted(kept_sources.items(), key=lambda kv: int(kv[0].lstrip('W') or 0))) + '\n')
+    total = len(history)
+    note = (f'- Earlier history: {total} {"entry" if total == 1 else "entries"} moved to '
+            f'[archive]({_relative(record, target)}).')
+    body = [line for line in lines if line not in moved and not ARCHIVE_LINE.match(line)]
+    last = max((i for i, line in enumerate(body) if line.startswith('- ')), default=len(body) - 1)
+    body.insert(last + 1, note)
+    return text[:span.start(1)] + '\n'.join(body) + text[span.end(1):], archive, moved
+
+
+def with_moved(text: str, moved: list[str]) -> str:
+    """The page as the loss checks read it: lines moved to the archive count as kept, with the page's numbers."""
+    if not moved:
+        return text
+    head, sep, tail = text.partition('\n## Sources\n')
+    return head.rstrip('\n') + '\n' + '\n'.join(moved) + '\n' + sep + tail if sep else text + '\n' + '\n'.join(moved)
 
 
 def size_note(page_chars: int) -> str:
@@ -1215,25 +1545,48 @@ def size_note(page_chars: int) -> str:
     the same mail (#2026 for project pages, #2041 for the others)."""
     if page_chars <= PAGE_LIMIT * 3 // 4:
         return f"The page must stay under {PAGE_LIMIT:,} characters. "
-    return (f"The page is {page_chars:,} characters; it must end under {PAGE_LIMIT:,}, or at least not grow: "
-            "first fold the oldest History into dated one-line summaries with their citations, then add. ")
+    return (f"The page is {page_chars:,} characters; it should end under {PAGE_LIMIT:,}: keep every cited line, "
+            "write what you found in full, and leave the oldest History where it is; the program moves it to "
+            "the page's archive. ")
 
 
 def validate(record: str, candidate: str, original: str, items: list[dict], pages=frozenset(),
-             owner: bool = False, root: Path | None = None) -> list[str]:
+             owner: bool = False, root: Path | None = None, removed_facts=frozenset(),
+             abstract: bool = False, retained=(), supplement=False) -> list[str]:
     """Structural checks only; citation existence does not prove factual entailment."""
+    from .reader_model import source_definitions
     body = prose(candidate)
-    errors = size_errors(candidate, original) + history_errors(candidate, original)
+    errors = size_errors(candidate, original)
+    if not supplement:
+        errors += history_errors(candidate, original)
+    errors += retention_errors(original, with_moved(candidate, retained))
+    from .org_links import org_errors
+    errors += org_errors(record, candidate, original)  # a person's organisations are pages (#3141)
+    # A secret never enters a page, a keys page least of all (#3137): its value lives in the OS vault.
+    from .keys import key_shape_errors
+    errors += key_shape_errors(record, candidate)
     if len(re.findall(r'^# .+', body, re.M)) != 1:
         errors.append('Expected exactly one page title')
+    if record.startswith('knowledge/') and not abstract:
+        from .reader_model import PRIVATE, REFERENCE, _destination
+        if PRIVATE.search(original.split('\n', 1)[0]) and not PRIVATE.search(candidate.split('\n', 1)[0]):
+            errors.append('Preserve topic privacy on the title line')
+        if any(_destination(record, raw).startswith(('sessions/', 'skills/')) for _, raw in REFERENCE.findall(body)):
+            errors.append('Topic sessions and skills are counted, not linked')
     if record.startswith('skills/catalog/'):
         old_title = re.search(r'^# (.+)$', prose(original), re.M)
         new_title = re.search(r'^# (.+)$', body, re.M)
         if old_title and new_title and old_title[1] != new_title[1]:
             errors.append('Preserve the exact skill invocation name as the page title')
     counts = Counter(re.findall(r'^## (.+)$', body, re.M))
+    if supplement:
+        # A patch targets the first occurrence and leaves existing sections in place.
+        prior = Counter(re.findall(r'^## (.+)$', prose(original), re.M))
+        for heading, count in counts.items():
+            if 1 < count <= prior[heading]:
+                counts[heading] = 1
     errors += [f'Missing section: {h}' if counts[h] == 0 else f'Section must occur once: {h}'
-               for h in headings(record, owner) if counts[h] != 1]
+               for h in (() if abstract and record.startswith('knowledge/') else headings(record, owner)) if counts[h] != 1]
     errors += [f'Duplicate section: {h}' for h, n in counts.items() if n > 1]
     if owner and re.search(rf'^## {re.escape(NOT_ON_OWNER_PAGE)}[ \t]*$', body, re.M):
         errors.append(f'Section does not belong on the owner page: {NOT_ON_OWNER_PAGE}; '
@@ -1242,34 +1595,61 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         errors.append('Investigation status belongs to the runner')
     content, _, sources = body.partition('\n## Sources\n')
     refs = set(re.findall(r'\[(W?\d+)\](?!\()', content))
-    definitions = re.findall(r'^\s*(?:- )?\[(W?\d+)\]\s*:?(.*)$', sources, re.M)
+    definitions = source_definitions(sources)
     defined = Counter(key for key, _ in definitions)
     errors += [f'Missing or duplicate citation: {key}' for key in refs if defined[key] != 1]
+    if record.startswith('decisions/') and any(defined[key] != 1 for key in refs):
+        errors.append('Under ## Sources, define each [n] exactly once as '
+                      '- [1] source-id — originating page: `sessions/example.md`; '
+                      'copy the supplied original source ID. Do not add [n]: Markdown link definitions.')
     known = _known_sources(items) | _archived_sources(root, definitions)
+    if record.startswith('people/') and 'wechat:' in sources and any(i.get('one_page') for i in items):
+        from .chat import WECHAT_CITATION, retry_material
+        from .leads import direct_wechat_ids
+        allowed = direct_wechat_ids(record, original, retry_material(items))
+        if allowed:
+            prior = original.partition('\n## Sources\n')[2]
+            new = set(WECHAT_CITATION.findall(sources)) - set(WECHAT_CITATION.findall(prior))
+            errors += [f'Citation outside this WeChat conversation: {source}' for source in sorted(new - allowed)]
     if record.startswith('projects/'):
-        from .project_pages import live_source_snapshot
+        from .project_pages import live_source_snapshot, outside_project
         carried = original.partition('\n## Sources\n')[2]
         for _, value in definitions:
-            source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+            source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
             if source.startswith(('file:', 'git:')) and value.strip() not in carried:
                 if live_source_snapshot(original, source):
                     known.add(source)
+                elif outside_project(original, source):
+                    # A right hash was answered with "needs a hash" (#2482), so the repair hunted for a better one.
+                    errors.append(f"Cited file is outside this project's folders: {source}")
                 else:
                     errors.append(f'Cited file needs a hash or exact Git commit in a mapped repository: {source}')
     if record.startswith('projects/'):
         if any(item.get('role') == 'project-input-scope' and item.get('inputs_read') == 0 for item in items):
+            external = {item['source'] for item in items if item.get('source') and item.get('text')
+                        and not item['source'].startswith(('investigation:', 'codex:', 'claude-code:'))}
+            if root is not None:
+                external.update(source for source in cited_texts(root, candidate, items)
+                                if not source.startswith(("investigation:", "codex:", "claude-code:")))
+            numbers = _cited_sources(candidate)
+            # A line the page already had is not this run's claim: the 2026-11-18 append A/B was refused
+            # for keeping onionwright's existing Open threads when no new session had arrived (#3105).
+            carried = {_line_key(line) for line in prose(original).splitlines()}
             for heading in ('Insight', 'Open threads'):
                 section = re.search(rf'(?ms)^## {heading}\n(.*?)(?=^## |\Z)', body)
                 if section and not re.fullmatch(r'-?\s*Unknown', section[1].strip(), re.I):
-                    errors.append(f'No assigned project session inputs: keep {heading} Unknown')
+                    lines = [line for line in section[1].splitlines() if line.strip() and _line_key(line) not in carried]
+                    if not all(any(numbers.get(n) in external for n in CITATION.findall(line)) for line in lines):
+                        errors.append(f'No assigned project session inputs: keep {heading} Unknown')
         for label in ('Sessions', 'First seen', 'Last seen'):
             pattern = r'^- ' + re.escape(label) + r': [0-9-]+$'
             previous = re.findall(pattern, prose(original), re.M)
             if previous and re.findall(pattern, body, re.M) != previous:
                 errors.append(f'Preserve mapped project metadata: {label}')
     old_sources = original.partition('\n## Sources\n')[2]
+    carried_definitions = set(source_definitions(old_sources)) if supplement else set()
     for key, value in definitions:
-        if record.startswith('projects/') and value.strip().startswith('/') and value.strip() not in old_sources:
+        if record.startswith('projects/') and re.match(ABSOLUTE_PATH, value.strip()) and value.strip() not in old_sources:
             errors.append(f'Cited local file needs a file: source ID and SHA-256: {key}')
         if record.startswith('projects/') and value.strip().startswith('investigation:project-inventory'):
             errors.append(f'Candidate file inventory is not a citable original: {key}')
@@ -1285,10 +1665,10 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
             errors.append(f'Earlier insights are a reading guide, not a citable original: {key}')
         if record.startswith('skills/') and value.strip().startswith(('skill-runs:', 'investigation:page')):
             errors.append(f'Skill run summaries and carried pages are not citable originals: {key}')
-        files = {path for path in re.findall(r'`(/[^`]+)`', value) if Path(path).is_file()}
+        files = {path for path in re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) if Path(path).is_file()}
         if len(files) > 1:
             errors.append(f'Citation bundles multiple files: {key}')
-        if key not in refs:
+        if key not in refs and (key, value) not in carried_definitions:
             errors.append(f'Unused citation: {key}')
         if not _identifiable(value, known=known, record=record, original=original, old_sources=old_sources,
                              items=items, pages=pages):
@@ -1303,7 +1683,34 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         # from the page and the coverage note -- nothing about the subject.
         errors.append('Page cites only the page itself and the coverage note; nothing about the subject was read')
     errors += fact_errors(record, candidate, original)
+    errors += fact_regressions(record, candidate, original, removed=removed_facts)
     return errors
+
+
+def review_abstract_knowledge(notebook, record, candidate, accepted):
+    """Review learning in the batch's usual page review, preserving topic text exactly."""
+    from .captured_decisions import quote_errors
+    from .decision_authorship import review as review_authorship
+    from .reader_model import REFERENCE, SOURCE, _destination
+    drawn = re.search(r'(?ms)^## Drawn from\n(.*?)(?=^## |\Z)', prose(candidate))
+    records = {_destination(record, raw) for _, raw in REFERENCE.findall(drawn[1])} if drawn else set()
+    allowed = set(notebook.list()) | set(accepted)
+    records = {path for path in records if path in allowed and path.startswith(('decisions/', 'sessions/', 'projects/'))}
+    errors = [] if drawn else ['Knowledge needs a Drawn from section']
+    if len(records) < 2:
+        errors.append('Knowledge must be drawn from at least two notebook pages in decisions/, sessions/ or projects/')
+    items = []
+    cited = {source for _, source in SOURCE.findall(candidate.partition('\n## Sources\n')[2])}
+    for path in sorted(records):
+        page = accepted[path] if path in accepted else notebook.read(path)
+        sources = {source for _, source in SOURCE.findall(page.partition('\n## Sources\n')[2])}
+        items.append({'role': 'captured-decisions', 'record': path, 'text': page, 'sources': list(sources)})
+        if not sources & cited:
+            errors.append(f'Knowledge must cite an original source from Drawn from page: {path}')
+    candidate, authorship_errors = review_authorship(notebook.root, candidate)
+    errors += validate(record, candidate, '', items, pages=allowed, root=notebook.root, abstract=True)
+    errors += unquoted_decisions(candidate, decision_page=True) + quote_errors(candidate, items) + authorship_errors
+    return candidate, errors
 
 
 def fact_errors(record: str, candidate: str, original: str) -> list[str]:
@@ -1355,13 +1762,14 @@ def drop_unresolved(record: str, text: str, original: str, items: list[dict],
     goes (a contact field keeps its label and says Unknown), its Sources entry
     goes. What remains is validated as usual.
     """
+    from .reader_model import source_definitions
     nothing = {'citations': [], 'lines': 0}
     head, marker, tail = text.partition('\n## Sources\n')
     if not headings(record) or not marker:
         return text, nothing
     after = re.search(r'^(?:## |Investigation:)', tail, re.M)
     sources, rest = (tail[:after.start()], tail[after.start():]) if after else (tail, '')
-    definitions = re.findall(r'^\s*(?:- )?\[(W?\d+)\]\s*:?(.*)$', sources, re.M)
+    definitions = source_definitions(sources)
     defined = Counter(key for key, _ in definitions)
     old_sources = original.partition('\n## Sources\n')[2]
     known = _known_sources(items) | _archived_sources(root, definitions)
@@ -1408,6 +1816,29 @@ def _placeholder(body: str) -> bool:
     return not body.strip() or bool(re.fullmatch(r'(?:- )?(?:Unknown|None)\b[^\n]*', body.strip()))
 
 
+def merge_insight_shapes(text: str) -> str:
+    """One bullet per Insight prefix, preserving each finding and its citations."""
+    span = re.search(r'(?ms)^## Insight[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', text)
+    if not span:
+        return text
+    prefixes = '|'.join(re.escape(kind) for kind in facts.INSIGHT_KINDS)
+    first, blocks, seen = {}, [], set()
+    # A bullet's indented continuation (including quoted evidence) moves with it.
+    for block in re.split(r'(?m)(?=^- )', span[1]):
+        match = re.fullmatch(rf'- ({prefixes}):[ \t]*(.*)', block.rstrip(), re.S)
+        if not match:
+            blocks.append(block)
+            continue
+        key, finding = match.groups()
+        if key not in first:
+            first[key] = len(blocks)
+            blocks.append(block)
+        elif (key, finding) not in seen:
+            blocks[first[key]] = blocks[first[key]].rstrip() + '\n  ' + finding + '\n'
+        seen.add((key, finding))
+    return text[:span.start(1)] + ''.join(blocks).rstrip() + '\n\n' + text[span.end(1):]
+
+
 def merge_duplicate_sections(record: str, text: str, owner: bool = False) -> str:
     """One section per heading, settled by code instead of refusing the page.
 
@@ -1449,22 +1880,23 @@ def _fill_emptied_sections(head: str) -> str:
 
 def person_names(notebook, owner: str = '') -> dict:
     """{full name: record} for people pages a sentence can safely link: two words or more, one page each."""
-    seen, first_names = {}, {}
-    for person in notebook.list('people'):
-        page = notebook.read(person)
-        title = next((line[2:].strip() for line in page.splitlines() if line.startswith('# ')), '')
-        if person == owner or '@' in title:
+    people, claimed, first_counts = notebook.people(), Counter(), Counter()
+    for person in people:
+        keys = [person['title'], *person['aliases'], *re.findall(r'\(([^()]*)\)', person['title'])]
+        keys = {re.sub(r'\s*\([^()]*\)$', '', name).strip().casefold() for name in keys}
+        claimed.update(keys)
+        first_counts.update({name.split()[0] for name in keys if name})
+    names = {}
+    for person in people:
+        record, title = person['path'], person['title']
+        plain = re.sub(r'\s*\([^()]*\)$', '', title).strip().casefold()
+        if record == owner or '@' in title:
             continue
-        if len(title.split()) >= 2 and len(title) >= 5:
-            seen.setdefault(title, []).append(person)
-        elif re.fullmatch(r'[A-Z][a-z]{2,}', title):
-            email = (re.search(r'^- Email: (.*)$', page, re.M) or [None, ''])[1]
-            first_names.setdefault(title, []).append((person, email.split('@')[0].casefold()))
-    names = {name: records[0] for name, records in seen.items() if len(records) == 1}
-    # A page titled by a first name, as the mail's display name gave it ("Lucan"): a
-    # full name in a sentence ("Lucan Novak") is that page when it is the only "Lucan"
-    # and its address carries the surname (lucannovak@). Two Harrys link neither.
-    names.update({f'{first} *': pages[0] for first, pages in first_names.items() if len(pages) == 1})
+        if len(title.split()) >= 2 and len(title) >= 5 and claimed[plain] == 1:
+            names[title] = record
+        elif re.fullmatch(r'[A-Z][a-z]{2,}', title) and first_counts[plain] == 1:
+            email = next(iter(person['emails']), '')
+            names[f'{title} *'] = (record, email.split('@')[0].casefold())
     return names
 
 
@@ -1621,13 +2053,27 @@ def _plain(text: str) -> str:
     return re.sub(r'\s+', '', text).casefold()
 
 
+QUOTE_UNSPACED = r'\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uf900-\ufaff\U00020000-\U000323af'
+
+
+def _quote_plain(text: str) -> str:
+    """Fold layout without turning 'not able' into 'notable'."""
+    text = re.sub(r'(?m)^[ \t]*>+', '', text)
+    text = re.sub(r'\*\*|__|\\(?=[^\s\w])', '', text.translate(FOLD))
+    text = re.sub(r'\s+', ' ', text).casefold()
+    # Han/kana can wrap between characters; Hangul word spaces stay meaningful.
+    text = re.sub(rf'(?<=[{QUOTE_UNSPACED}]) (?=[{QUOTE_UNSPACED}])', '', text)
+    return re.sub(r' *([,.;:!?()\[\]]) *', r'\1', text).strip()
+
+
 def _quoted_in(quote: str, original: str) -> bool:
     """Each part between ellipses appears, in order, in the original."""
     # “Best.” and “sounds great,”: punctuation the page put inside the marks,
     # and a link the page added to a name, are not the speaker's.
     quote = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', quote).rstrip(' ,.;:!?，。；：！？')
+    original = _quote_plain(original)
     at = 0
-    for part in filter(None, (_plain(part) for part in re.split(r'…|\.\.\.', quote))):
+    for part in filter(None, (_quote_plain(part) for part in re.split(r'…|\.\.\.', quote))):
         at = original.find(part, at)
         if at < 0:
             return False
@@ -1656,8 +2102,8 @@ def unverified_quotes(root: Path, record: str, text: str, items: list[dict]) -> 
                      for quote in quotes('“' + error.split('“', 1)[1]))
 
 
-def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
-    """Quotes that are not, word for word, in any source their line cites.
+def misquotes(root: Path, record: str, text: str, items: list[dict]) -> list[dict]:
+    """Each quote that is not, word for word, in any source its line cites: quote, line, originals by source id.
 
     Only a quote whose cited originals are all here and complete is judged;
     one resting on an unavailable or truncated original is left to the claim audit.
@@ -1667,15 +2113,20 @@ def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str
         return []
     head, _, sources = prose(text).partition('\n## Sources\n')
     numbers = dict(SOURCE.findall('\n' + sources))
-    originals = {source: (_plain(body), whole) for source, (body, whole) in cited_texts(root, text, items).items()}
-    errors = []
+    originals = cited_texts(root, text, items)
+    found = []
     for line in head.splitlines():
         cited = [numbers[n] for n in CITATION.findall(line) if n in numbers]
         checkable = cited and all(originals.get(source, ('', False))[1] for source in cited)
         for quote in QUOTE.findall(line) if checkable else ():
             if not any(_quoted_in(quote, originals[source][0]) for source in cited):
-                errors.append(f'Quote is not in its cited source: “{quote[:120]}”')
-    return errors
+                found.append({'quote': quote, 'line': line,
+                              'originals': {source: originals[source][0] for source in dict.fromkeys(cited)}})
+    return found
+
+
+def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
+    return [f'Quote is not in its cited source: “{row["quote"][:120]}”' for row in misquotes(root, record, text, items)]
 
 
 def _claim_key(text: str) -> str:
@@ -1753,7 +2204,7 @@ def source_dates(root: Path, text: str, items: list[dict], zone) -> dict[str, st
             if re.fullmatch(r'\d{4}-\d{2}-\d{2}T[^\s]*(?:Z|[+-]\d{2}:?\d{2})', str(stamp))}
 
 
-def settle_sources(text: str, dates: dict[str, str]) -> str:
+def settle_sources(text: str, dates: dict[str, str], *, preserve_numbers=False) -> str:
     """One number per source, dated by its original rather than by the writer.
 
     The audit found the same mail listed twice with two dates, and dates the
@@ -1763,8 +2214,10 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     if not marker:
         return text
     first, merge = {}, {}
-    for _, number, source, _ in SOURCE_LINE.findall(tail):
-        if source in first:
+    marks = collections.defaultdict(list)
+    for _, number, source, suffix in SOURCE_LINE.findall(tail):
+        marks[source].extend(m[0] for m in PRIVATE_MARK.finditer(suffix))
+        if source in first and not preserve_numbers:
             merge[number] = first[source]
         else:
             first[source] = number
@@ -1772,11 +2225,16 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     def line(match):
         if match[2] in merge:
             return '\0'
+        value = match[0]
         if match[3] in dates:
-            return f'{match[1]}{match[3]} — {dates[match[3]]}'
-        return match[0]
+            value = f'{match[1]}{match[3]} — {dates[match[3]]}'
+            if preserve_numbers:
+                value += re.sub(r'^[ \t]+—[ \t]+\d{4}-\d{2}-\d{2}\b', '', match[4])
+        return keep_privacy(' '.join(marks[match[3]]), value)
 
     tail = SOURCE_LINE.sub(line, tail).replace('\0\n', '').replace('\0', '')
+    if not merge:
+        return head + marker + tail
     swap = lambda part: re.sub(r'\[(\d+)\](?!\()', lambda m: f'[{merge.get(m[1], m[1])}]', part)  # noqa: E731
     parts, last = [], 0
     for code in CODE.finditer(head):
@@ -1798,6 +2256,15 @@ SHRINK_FLOOR = 1000
 
 def _listed_sources(text: str) -> set[str]:
     return set(re.findall(r'(?m)^\s*- \[W?\d+\]\s*:?\s*(\S+)', text.partition('\n## Sources\n')[2]))
+
+
+def _evidence_sources(text: str) -> set[str]:
+    """The source ids a page had as evidence: listed, and cited by a sentence.
+
+    2026-11-17: the retention check counted every listed id. One that no sentence cites
+    (left by an older page, or cited only inside a diagram) is removed from every
+    candidate as uncited, so its removal should not count as a loss of evidence."""
+    return _listed_sources(drop_uncited_sources(text))
 
 
 def quotes(text: str) -> set[str]:
@@ -1827,7 +2294,7 @@ def _quote_bindings(text: str) -> list[tuple[str, frozenset[str] | None]]:
     for line in head.splitlines():
         for quote in QUOTE.finditer(line):
             refs = re.match(
-                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[(?:personal|sensitive)\])*'
+                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[#?(?:personal|sensitive|private)\])*'
                 r'((?:\[W?\d+\](?!\()[ \t]*)+)', line[quote.end():])
             numbers = CITATION.findall(refs[1]) if refs else []
             binding = (frozenset(unique[n] for n in numbers)
@@ -1855,105 +2322,233 @@ def _lost_quotes(before: str, after: str, exempt=frozenset()) -> set[str]:
     return lost
 
 
-def dropped(before: str, after: str, exempt=frozenset()) -> list[str]:
+def _line_key(line: str) -> str:
+    """A line's words without citation numbers, links or layout: renumbering is not a change."""
+    words = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', line)
+    words = re.sub(r'\[W?\d+\](?!\()', '', PRIVATE_MARK.sub('', words))
+    return ' '.join(words.strip().lstrip('-*').split()).rstrip(' .;').casefold()
+
+
+PATCH_FORMAT = """For an existing page, write only a Markdown patch. Under each ## section heading, write
+only new cited bullets. Read the existing lines first. Omit any fact already present, even if you
+would phrase it differently. To retire a line, write "- Superseded: <line key> — <reason> [n]"
+under its heading, followed by the new cited fact if there is one. Use the old line's words as
+the key (omit its bullet, citations and privacy marks). Use ## Lead for the opening paragraph.
+In ## Facts, fill Unknown with its cited value. Supersede a populated field before changing it.
+Keep privacy marks on corrections. Omit the title, unchanged lines and metadata. An empty patch means no change."""
+PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
+
+SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
+# The program writes a project's Last activity from the newest dated source (#2952), so a
+# quote round that cites a newer message moves it; that is not a dropped claim (#3742).
+COMPUTED_FACT = re.compile(r'^- Last activity:', re.M)
+METADATA = re.compile(r'^(?:- )?(?:Tags|Investigation|Masked):')
+
+
+def _body_rows(text):
+    section = 'Lead'
+    for line in prose(text).splitlines():
+        if line.startswith('## '):
+            section = line[3:].strip()
+        elif section != 'Sources' and not line.startswith('#') and line.strip() and not METADATA.match(line):
+            yield section, line
+
+
+def retention_errors(before, after):
+    """Name dropped cited lines and privacy downgrades, including lead and History."""
+    rows = collections.defaultdict(list)
+    retired = collections.defaultdict(list)
+    for section, line in _body_rows(after):
+        rows[_line_key(line)].append(line)
+        if match := SUPERSEDED.fullmatch(line.strip()):
+            retired[section, _line_key(match[1])].append(line)
+    errors = []
+    if (PRIVACY_LABELS.keys() & page_tags(before)) - set(page_tags(after)):
+        errors.append("Preserve the page privacy tags")
+    old_title, new_title = before.split("\n", 1)[0], after.split("\n", 1)[0]
+    if (_line_key(old_title) == _line_key(new_title)
+            and privacy_marks(old_title) - privacy_marks(new_title)):
+        errors.append('Preserve privacy marks on line: ' + old_title)
+    for section, line in _body_rows(before):
+        marks = privacy_marks(line)
+        if not marks and not CITATION.search(line):
+            continue
+        if section == 'Facts' and COMPUTED_FACT.match(line) and COMPUTED_FACT.search(after):
+            continue
+        key = _line_key(line)
+        kept = rows.get(key, [])
+        if CITATION.search(line):
+            kept = [row for row in kept if CITATION.search(row)]
+        if not kept:
+            kept = retired.get((section, key), [])
+        if not kept:
+            errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
+        elif any(marks - privacy_marks(row) for row in kept):
+            errors.append('Preserve privacy marks on line: ' + line)
+    return errors
+
+
+def _addition_key(line):
+    # Introductory time/place phrases can also follow the same sentence verbatim.
+    key = _line_key(line)
+    intro = re.match(r'^((?:on|in|at|during|after|before) [^,]+), (.+)$', key)
+    return f'{intro[2]} {intro[1]}' if intro else key
+
+
+def _word_signature(line):
+    # Same words in a different order can change who did what. Ask the writer
+    # to disambiguate instead of accepting or silently discarding either claim.
+    words = re.findall(r"\w+", _line_key(line))
+    return tuple(sorted(word for word in words if word not in {"was", "were", "by"}))
+
+
+def _patch_sections(text):
+    """Group exact bytes under real headings, ignoring headings inside fenced examples."""
+    sections = {}
+    heading = 'Lead'
+    for line, visible in zip(text.splitlines(keepends=True), prose(text).splitlines(keepends=True)):
+        if visible.startswith('## '):
+            heading = visible[3:].strip()
+            if heading in sections:
+                heading = (heading, len(sections))
+        elif visible.startswith('Investigation:'):
+            heading = ('footer', len(sections))
+        sections.setdefault(heading, []).append(line)
+    return sections
+
+
+def _patch_bullets(patch):
+    heading = ''
+    for raw in patch.splitlines():
+        line = raw.strip()
+        if line.startswith('## '):
+            heading = line[3:].strip()
+        elif line:
+            if not heading or not line.startswith('- ') or not CITATION.search(line) or METADATA.match(line[2:]):
+                raise RemError('Expected a section heading and a cited patch bullet: ' + line)
+            yield heading, line
+
+
+def _retire(rows, line):
+    match = SUPERSEDED.fullmatch(line)
+    visible = prose(''.join(rows)).splitlines()
+    matches = [i for i, row in enumerate(visible) if match and row.strip() and not row.startswith('#')
+               and not METADATA.match(row) and _line_key(row) == _line_key(match[1])]
+    if len(matches) != 1:
+        raise RemError('Superseded must name one existing line in its section with a reason and citation: ' + line)
+    index = matches[0]
+    old_line = rows[index]
+    original = PRIVATE_MARK.sub('', old_line).strip().removeprefix('- ').rstrip()
+    line = '- Superseded: ' + original + line[match.end(1):]
+    rows[index] = keep_privacy(old_line, line) + '\n'
+    return old_line
+
+
+def _append_bullet(rows, line):
+    at = next((i for i, row in enumerate(rows) if row.startswith('Investigation:')), len(rows))
+    while at and not rows[at - 1].strip():
+        at -= 1
+    prefix = '\n' if at and not rows[at - 1].endswith(('\r', '\n')) else ''
+    rows.insert(at, prefix + line + '\n')
+
+
+def _fill_fact(rows, line):
+    field = CONTACT_LINE.match(line)
+    if not field:
+        return False
+    for index, row in enumerate(rows):
+        if row.startswith(field[0]):
+            if row.strip() == field[0] + ' Unknown':
+                rows[index] = line + '\n'
+                return True
+            if field[1] not in (*facts.REPEATABLE, 'Parent'):
+                raise RemError('Supersede the existing Facts line before replacing its value: ' + row.strip())
+    return False
+
+
+def merge_patch(before, patch):
+    """Insert new bullets at section boundaries. Only an explicit retirement replaces bytes."""
+    if not patch.strip():
+        return before
+    if patch.lstrip().startswith('# '):
+        losses = retention_errors(before, patch)
+        raise RemError('\n'.join(losses) or 'Existing page needs a section patch, without a title')
+    sections = _patch_sections(before)
+    known = {_addition_key(line) for _, line in _body_rows(before)}
+    signatures = {_word_signature(line): line for _, line in _body_rows(before)}
+    protected = {}
+    for heading, line in _patch_bullets(patch):
+        if heading not in sections:
+            at = next((i for i, key in enumerate(sections) if key == 'Sources' or
+                       isinstance(key, tuple) and key[0] == 'footer'), len(sections))
+            entries = list(sections.items())
+            gap = [] if not at or ''.join(entries[at - 1][1]).endswith('\n\n') else ['\n']
+            entries.insert(at, (heading, [*gap, f'## {heading}\n', '\n']))
+            sections = dict(entries)
+        rows = sections[heading]
+        if heading == 'Sources':
+            definition = re.match(r'^- \[(W?\d+)\]\s+\S', line)
+            if not definition:
+                raise RemError('Expected a numbered source definition: ' + line)
+            if any(row.strip() == line for row in rows):
+                continue
+            if any(row.startswith(f'- [{definition[1]}] ') for row in rows):
+                raise RemError('Source number already defined: ' + line)
+        elif line.startswith('- Superseded:'):
+            incoming = SUPERSEDED.fullmatch(line)
+            if incoming and any((old := SUPERSEDED.fullmatch(row.strip())) and
+                                _line_key(old[1]) == _line_key(incoming[1]) and old.group(2, 3) == incoming.group(2, 3)
+                                for row in rows):
+                continue
+            old_line = _retire(rows, line)
+            field = CONTACT_LINE.match(old_line) if heading == 'Facts' else None
+            if field and not any(row.startswith(field[0]) for row in rows):
+                _append_bullet(rows, field[0] + ' Unknown')
+            known.discard(_addition_key(old_line))
+            signatures.pop(_word_signature(old_line), None)
+            protected.setdefault(heading, set()).update(m[0] for m in PRIVATE_MARK.finditer(old_line))
+            continue
+        else:
+            if _addition_key(line) in known:
+                continue
+            similar = signatures.get(_word_signature(line))
+            if similar and set(CITATION.findall(similar)) & set(CITATION.findall(line)):
+                raise RemError('Possible paraphrase of an existing line: ' + similar
+                               + '. Omit repeated facts or cite what changed in a Superseded entry.')
+            known.add(_addition_key(line))
+            signatures[_word_signature(line)] = line
+            for mark in sorted(protected.pop(heading, set())):
+                if not privacy_marks(mark) <= privacy_marks(line):
+                    line += ' ' + mark
+        if heading == "Facts" and _fill_fact(rows, line):
+            continue
+        _append_bullet(rows, line)
+    return ''.join(line for rows in sections.values() for line in rows)
+
+
+def dropped(before: str, after: str, exempt=frozenset(), *, claims=False) -> list[str]:
     """Name each loss so a resumed writer can restore it exactly.
 
     `exempt` are quotes the page had that are not in their cited source: guarding one put a broken
     quote back over the writer's correction, and the round was refused (2026-10-20).
+    `claims`: an append (#3105) also keeps every cited line, or marks it corrected.
     """
     return ([f'Dropped quote the page had: “{quote}”'
              for quote in sorted(_lost_quotes(before, after, exempt))]
             + [f'Dropped source id the page had: {source}'
-               for source in sorted(_listed_sources(before) - _listed_sources(after))])
+               for source in sorted(_evidence_sources(before) - _listed_sources(after))]
+            + (retention_errors(before, after) if claims else []))
 
 
-def restore_dropped(before: str, after: str, exempt=frozenset()) -> str:
-    """Restore missing evidence beside a rewrite that keeps every non-lost quote and source.
-
-    Never replace a line carrying a new source or quote. Insert the original immediately after
-    that rewrite only while its lost items are still absent elsewhere on the page.
-    2026-10-20: restoring a cut-down line replaced the writer's new work.
-    """
-    sources = dict(re.findall(r'(?m)^\s*- \[(W?\d+)\]\s*:?\s*(\S+)',
-                              before.partition('\n## Sources\n')[2]))
-    section, seen = '', set()
-    for line, visible in zip(before.splitlines(), prose(before).splitlines()):
-        if visible.startswith('## '):
-            section = visible[3:]
-            continue
-        if section == 'Sources' or line in seen:
-            continue
-        lost_quotes = _lost_quotes(before, after, exempt)
-        lost_sources = _listed_sources(before) - _listed_sources(after)
-        cited = {sources.get(number) for number in re.findall(r'\[(W?\d+)\](?!\()', visible)}
-        if not (quotes(visible) & lost_quotes or cited & lost_sources):
-            continue
-        seen.add(line)
-        restored, after = _restore_citations(line, after, before)
-        # A quote the cited source does not hold comes back as plain words: restored in
-        # quotation marks, it refused the whole update ("Quote is not in its cited source").
-        for quote in exempt:
-            restored = restored.replace(f'“{quote}”', quote)
-        if restored and restored not in after.splitlines():
-            after = _insert_restored_line(after, section, restored, lost_quotes, lost_sources)
-    return after
-
-
-def _shorter_version(text: str, line: str) -> str:
-    """Find the candidate's rewrite by its words, independent of citation numbering.
-
-    A Facts line is only ever rewritten by the same label: "- Location: Unknown"
-    once stood in for a dropped First contact line and was replaced (2026-10-20).
-    """
-    clean = re.sub(r'\[W?\d+\](?!\()', '', line)
-    label = CONTACT_LINE.match(line)
-    if label:
-        # The same field, emptied: the restored value takes its place.
-        emptied = next((row for row in text.splitlines() if row.strip() == label[0] + ' Unknown'), '')
-        if emptied:
-            return emptied
-    # Only prose rows at least a third of the line's length: on 2026-10-20 a diagram's one-character
-    # row inside a code fence matched, the lost quote replaced it there, and the page was refused.
-    return next((row for row, visible in zip(text.splitlines(), prose(text).splitlines())
-                 if visible.strip() and not row.startswith('#')
-                 and (not label and not CONTACT_LINE.match(row) or label and row.startswith(label[0]))
-                 and len(words := re.sub(r'\[W?\d+\](?!\()', '', row).strip()) * 3 >= len(clean)
-                 and _contained(words, clean) >= 0.8), '')
+# Citation marks such as [3] or [W2] (not a [text](link)), stripped from a dropped claim line.
+# A module constant, not inline: a backslash inside an f-string is a SyntaxError before Python 3.12.
+_CITATION_MARKS = re.compile(r"[ ]*(?:\[W?\d+\](?!\()[ ]*)+")
 
 
 def _contained(row: str, line: str) -> float:
     """How much of the shorter row is in the line."""
     blocks = difflib.SequenceMatcher(None, row, line, autojunk=False).get_matching_blocks()
     return sum(block.size for block in blocks) / len(row)
-
-
-def _insert_restored_line(text: str, section: str, line: str, lost_quotes: set[str], lost_sources: set[str]) -> str:
-    if not section:
-        # Introductory prose stays above the first section, even if a similar
-        # sentence exists under History or Uncertainties. Keep the new lead too.
-        heading = re.search(r'^## ', prose(text), re.M)
-        at = heading.start() if heading else len(text)
-        return text[:at].rstrip('\n') + '\n\n' + line + '\n\n' + text[at:]
-    shorter = _shorter_version(text.partition('\n## Sources\n')[0], line)
-    if shorter and CONTACT_LINE.match(shorter) and shorter.strip().endswith(': Unknown'):
-        return text.replace(shorter, line, 1)
-    if shorter:
-        sources = dict(re.findall(r'(?m)^\s*- \[(W?\d+)\]\s*:?\s*(\S+)',
-                                  text.partition('\n## Sources\n')[2]))
-        cited = lambda row: {sources.get(n) for n in re.findall(r'\[(W?\d+)\](?!\()', row)}  # noqa: E731
-        old, new = cited(line), cited(shorter)
-        if (new - old or quotes(shorter) - quotes(line)
-                or (quotes(line) - lost_quotes <= quotes(shorter) and old - lost_sources <= new)):
-            return text.replace(shorter, shorter + '\n' + line, 1)
-        return text.replace(shorter, line, 1)
-    visible = prose(text)
-    heading = re.search(r'^## ' + re.escape(section) + r'$', visible, re.M) if section else None
-    following = re.search(r'^## ', visible[heading.end():], re.M) if heading else None
-    sources = re.search(r'^## Sources$', visible, re.M)
-    at = heading.end() + following.start() if following else len(text)
-    if not heading:
-        at = sources.start() if sources else len(text)
-    return text[:at].rstrip('\n') + '\n' + line + '\n\n' + text[at:]
 
 
 def enumeration_only(text: str) -> bool:
@@ -2129,12 +2724,19 @@ def move_agent_threads(text: str) -> str:
     return text[:at] + '## Who they are\n' + '\n'.join(lines) + '\n\n' + text[at:]
 
 
-def unquoted_decisions(text: str) -> list[str]:
+def unquoted_decisions(text: str, *, decision_page=False) -> list[str]:
     """Key decisions lines that retell the owner instead of quoting them.
 
     2026-10-20 reruns: four of five handoff decisions were paraphrased though
     rem-page-project asks each to quote the sentence that carries the choice.
     """
+    body, _, sources = prose(text).partition('\n## Sources\n')
+    if decision_page and not QUOTE.search(body):
+        sources = re.split(r'^## ', sources, maxsplit=1, flags=re.M)[0]
+        if QUOTE.search(sources):
+            return ["Decision: the quote is under Sources; put it in the body beside its [n]. "
+                    "Keep the original source ID under ## Sources"]
+        return ["Decision without the owner's words -- quote the sentence that carries the choice, copied from the message it cites"]
     span = re.search(r'(?ms)^## Key decisions[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', prose(text))
     lines = [line for line in (span[1].splitlines() if span else []) if DATED.match(line) and not QUOTE.search(line)]
     return [f"Key decision without the owner's words: {line[:160]} -- quote the sentence that carries the choice, "
@@ -2168,7 +2770,7 @@ BULLET_DATE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?(?:\d{4}-\d{2}(?:-\d{2})?(?:
 DATED_SILENCE = re.compile(r"\bno (reply|outcome|response|answer)s? (?:is |was |has been )?(?:documented|found|recorded|"
                            r"established|shown)(?: in the supplied (?:mail|messages|material))?\s+"
                            r"(?:through|as of|by|since|until)\s+(\d{4}-\d{2}-\d{2})", re.I)
-MARKS = re.compile(r"\[(?:W?\d+|personal|sensitive)\]")
+MARKS = re.compile(r"\[(?:W?\d+|#?(?:personal|sensitive|private))\]")
 
 
 def strip_hedge(line: str) -> str:
@@ -2213,8 +2815,8 @@ def strip_hedge(line: str) -> str:
     extra = "".join(mark for mark in dict.fromkeys(moved) if mark not in text)
     if not extra:
         return text
-    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|personal|sensitive)\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
+    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|#?(?:personal|sensitive|private))\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
     tail = "".join(MARKS.findall(text[len(body):]))
-    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m in ("[personal]", "[sensitive]"))
-    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m not in ("[personal]", "[sensitive]"))
+    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if PRIVATE_MARK.fullmatch(m))
+    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if not PRIVATE_MARK.fullmatch(m))
     return f"{body} {privacy + ' ' if privacy else ''}{cites}".rstrip() + ("." if text.rstrip().endswith(".") else "")
