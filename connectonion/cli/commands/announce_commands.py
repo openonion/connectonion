@@ -184,6 +184,12 @@ def handle_announce(relay: Optional[str] = None, dry_run: bool = False):
             console.print_json(data=message)
             return
 
-        asyncio.run(_send(message, relay_url))
+        from websockets.exceptions import WebSocketException
+        try:
+            asyncio.run(_send(message, relay_url))
+        except (OSError, WebSocketException):
+            console.print(f"[red]Could not reach the relay at {relay_url}.[/red] "
+                          "Check your connection, then run co announce again.")
+            raise SystemExit(1) from None
         write_state(state_path, revision)
     console.print("[green]✓ Announced.[/green]")

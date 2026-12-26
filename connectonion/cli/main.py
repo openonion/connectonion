@@ -4726,6 +4726,7 @@ def cli():
     from ..provider_credentials import ProviderCredentialError
     from .commands.experiments.api import ExperimentError
     import httpx
+    import requests
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
@@ -4739,6 +4740,13 @@ def cli():
         # message carries no URL, so no token in a query string reaches a log.
         Console(stderr=True, highlight=False).print(
             "API connection failed. Inspect provider state before retrying a write.", markup=False)
+        raise SystemExit(1) from None
+    except (requests.ConnectionError, requests.Timeout) as error:
+        # The host only, for the same reason: a query string can carry a token.
+        host = httpx.URL(error.request.url).host if error.request else "the server"
+        Console(stderr=True, highlight=False).print(
+            f"No answer from {host}. Check your connection. Before you repeat a command that "
+            "changes something, check whether it already went through.", markup=False, soft_wrap=True)
         raise SystemExit(1) from None
 
 
