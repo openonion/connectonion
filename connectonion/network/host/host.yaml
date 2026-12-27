@@ -8,9 +8,10 @@
 #   co/gemini-3.6-flash   the built-in agent on that model (the default)
 # model: co/gemini-3.6-flash
 trust: careful
-# Which provider the Trust Agent judges with (same values as `model:`; left out,
-# it uses `model:`). It answers an agent's question from your policies first, and
-# asks you when none settles it. Try it: co trust ask "May I send Mira the slides?"
+# Let a model answer an agent's question from your policies before it reaches you
+# (same values as `model:`). Off unless you write this line. Each question then
+# waits for that model, 60 seconds at most, and uses one turn of it.
+# Try it: co trust ask "May I send Mira the slides?"
 # trust_model: codex
 port: 8000
 workers: 1
