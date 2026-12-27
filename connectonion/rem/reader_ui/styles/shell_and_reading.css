@@ -23,6 +23,7 @@
   .privacy-tag.sensitive { border-color: var(--red); color: var(--red); background: var(--tint-red); font-weight: var(--w-bold); }
   :root.hide-private .private, :root.hide-private li.private-item { display: none; }
   :root.hide-private .privacy-only .privacy-content { display: none; }
+  :root.hide-private .evidence-panel > .evidence-original.revealed-source { display: block; }
   .private-hidden-notice, .private-history-notice { display: none; }
   :root.hide-private .private-entry { display: none; }
   :root.hide-private :is(.timeline, .activity-list):not(:has(> li:not(.private-entry))) + .private-history-notice { display: block; }
@@ -588,6 +589,7 @@
   .fact-missing { margin: var(--u2) 0 0; color: var(--grey); font: var(--s-ui)/var(--lh-body) var(--font); }
   .fact-pending summary { cursor: pointer; width: fit-content; }
   .fact-pending p { margin: var(--u1) 0 0; }
+  .evidence-panel > :is(.private-hidden-notice, .source-reveal-status) { margin-top: var(--u2); }
   .evidence-panel .evidence-in-sources, .evidence-panel .private-hidden-notice .btn-action { min-height: var(--control-size); min-width: var(--control-size); }
   .evidence-in-sources { margin-top: var(--u3); margin-right: 12px; }
 

@@ -151,7 +151,7 @@ def test_a_source_card_left_open_closes_when_public_only_is_chosen():
         setPrivacy(scope, { save: false, redraw: false });
         return closed;
       });
-      console.log(JSON.stringify(steps));""") == [1, 2, 2, 2]
+      console.log(JSON.stringify(steps));""") == [1, 2, 2, 3]
 
 
 PLACES = """

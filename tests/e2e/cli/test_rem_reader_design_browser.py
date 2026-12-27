@@ -1154,9 +1154,9 @@ def test_private_mode_hides_raw_sources_and_conversations_already_open(reader):
     page.get_by_role('button', name='Close conversation').click()
     page.locator("a.cite[href*='src-5'] >> visible=true").first.click()
     original = page.locator('#evidence-panel .evidence-original')
-    assert original.count() == 1 and not original.is_visible()
+    assert original.count() == 0
     assert page.locator('#evidence-panel .private-hidden-notice').is_visible()
-    page.evaluate('togglePrivate()', isolated_context=False)
+    page.locator('#evidence-panel').get_by_role('button', name='Show this original only').click()
     assert original.is_visible() and 'I will send the usage export' in original.inner_text()
 
 
@@ -1515,7 +1515,7 @@ def test_recovered_mail_shows_participants_and_separate_archive_clock_privately(
     assert 'guest@example.org' not in dialog.inner_text()
     for item in (participants, dialog.locator('blockquote'), dialog.locator('.evidence-input-scope')):
         assert not item.is_visible()
-    dialog.get_by_role('button', name='Show labelled passages', exact=True).click()
+    dialog.get_by_role('button', name='Show this original only', exact=True).click()
     assert participants.is_visible()
     assert dialog.locator('blockquote').is_visible()
     assert dialog.locator('.evidence-input-scope').is_visible()
@@ -1761,6 +1761,23 @@ def test_instruction_excerpt_is_not_a_verified_result_and_respects_privacy(reade
     assert dialog.locator('blockquote').is_visible()
     assert 'not a verified result' in dialog.inner_text()
     page.get_by_role('button', name='Close source context').click()
+    for level in ('public', 'passages'):
+        page.evaluate('level => setPrivacy(level)', level, isolated_context=False)
+        page.locator('a.cite').first.click()
+        assert dialog.is_visible()
+        assert not dialog.locator('blockquote').count()
+        assert 'Check the actual artifact before claiming success.' not in dialog.inner_text()
+        reveal = dialog.get_by_role('button', name='Show this original only')
+        if level == 'public':
+            assert not reveal.count()
+            assert 'Original hidden in Public only.' in dialog.inner_text()
+        else:
+            assert reveal.is_visible()
+        page.evaluate("setPrivacy('cover')", isolated_context=False)
+        assert not dialog.is_visible()
+        page.locator('a.cite').first.click()
+        assert dialog.locator('blockquote').is_visible()
+        page.get_by_role('button', name='Close source context').click()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -3696,6 +3713,11 @@ def test_hidden_excerpt_keeps_identity_claim_and_inline_reveal(reader, width):
     page, uri = reader
     page.set_viewport_size({'width': width, 'height': 844})
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
+    # Give both messages a verified provider thread so an unrestricted card would include its neighbour.
+    page.evaluate("""() => {
+        for (const key of ['outlook:e4a2c1907bd3', 'outlook:77c09ad1e3f0'])
+            REM.source_context[key].thread = 'mail:outlook:renewal';
+    }""", isolated_context=False)
     page.evaluate("setPrivacy('passages')", isolated_context=False)
     page.locator('details.deep-note').evaluate('d => d.open = true')
     page.locator('.block-insight a.cite[href$="src-4"]').first.click()
@@ -3708,17 +3730,41 @@ def test_hidden_excerpt_keeps_identity_claim_and_inline_reveal(reader, width):
     assert 'Outlook' in identity and 'Mara' in identity
     assert not panel.locator('.evidence-original').is_visible()
     assert 'Please sign the addendum' not in panel.inner_text()
-    reveal = panel.get_by_role('button', name='Show labelled passages', exact=True)
+    reveal = panel.get_by_role('button', name='Show this original only', exact=True)
     for target in (picker, reveal, panel.get_by_role('button', name='Show in sources'),
                    panel.get_by_role('button', name='Close source context')):
         box = target.bounding_box()
         assert min(box['width'], box['height']) >= (44 if width == 390 else 40)
-    reveal.click()
+    above = panel.get_by_role('button', name='Show in sources').bounding_box()
+    assert reveal.bounding_box()['y'] >= above['y'] + above['height'] + 8
+    box = reveal.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.click(x, y)
+    assert not page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('a,button')", [x, y])
+    page.mouse.click(x, y)
     assert panel.locator('.evidence-original').is_visible()
     assert 'Please sign the addendum' in panel.inner_text()
     assert 'Mara Ostrowski' in panel.locator('.msg-head').inner_text()
     assert not panel.locator('.private-hidden-notice').is_visible()
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
+
+    assert page.evaluate('privacyScope()', isolated_context=False) == 'passages'
+    assert not panel.locator('.source-neighbour').count()
+    assert 'I will send the usage export' not in panel.text_content()
+    picker.select_option('5')
+    assert 'Please sign the addendum' not in panel.inner_text()
+    assert not panel.locator('.evidence-original').is_visible()
+    picker.select_option('4')
+    assert not panel.locator('.evidence-original').is_visible()
+    reveal.press('Enter')
+    assert 'Please sign the addendum' in panel.inner_text()
+    panel.locator('.evidence-close').click()
+    assert page.evaluate("document.activeElement.matches('a.cite')")
+    page.locator('.block-insight a.cite[href$="src-4"]').first.click()
+    assert not panel.locator('.evidence-original').is_visible()
+    page.reload()
+    page.wait_for_function("document.documentElement.classList.contains('hide-private')", timeout=3000)
+    assert page.evaluate('privacyScope()', isolated_context=False) == 'passages'
 
 
 @pytest.mark.parametrize('width', [1440, 375])

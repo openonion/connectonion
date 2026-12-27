@@ -352,6 +352,7 @@ function closeEvidence() {
   layer.hidden = true;
   const openPanel = document.getElementById("evidence-panel");
   openPanel?.cancelSourceRead?.();
+  openPanel?.querySelector(".revealed-source")?.remove();
   if (openPanel) openPanel.onscroll = null;
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
@@ -615,14 +616,36 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
   if (hiddenChat) {
     panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original excerpts are hidden until you show labelled passages.") }));
   } else if (context) {
-    const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
-    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
-    panel.appendChild(el("div", { class: "private-hidden-notice" }, [
-      el("p", { text: t("Original excerpts are hidden until you show labelled passages.") }), reveal]));
     // `co fetch`'s own URL:/Title: lines repeat what the card's head already says.
     const shown = web ? excerpt.replace(/^(?:(?:URL|Title|Status):[^\n]*\n)+\s*/, "") : excerpt;
     const text = shown + (context.truncated ? "…" : ""), quote = el("blockquote", { html: markedSpan(text, span?.source) });
-    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote, sessionSource));
+    const original = web ? { ...context, source: "", captured_at: "" } : context;
+    if (privacyLevel !== "public") {
+      panel.appendChild(citedMessages(r, original, quote, sessionSource));
+    } else if (publicClosing()) {
+      panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original hidden in Public only.") }));
+    } else {
+      // Reveal just this citation. Never switch the notebook to Show all or hydrate nearby mail.
+      const reveal = el("button", { class: "btn-action", type: "button", text: t("Show this original only") });
+      const notice = el("div", { class: "private-hidden-notice" });
+      if (numbers.length < 2 && /^(gmail|outlook)$/.test(context.source))
+        notice.appendChild(el("p", { class: "evidence-meta", text: chipLabel(r, source.n) }));
+      notice.appendChild(reveal);
+      reveal.onclick = () => {
+        if (!notice.isConnected || !panel.contains(notice) || panel.parentElement.hidden || publicClosing()) return;
+        const card = evidenceOriginal(original, quote);
+        card.classList.add("revealed-source");
+        // Keep the next tap off the sender link that would otherwise replace this button.
+        const status = el("p", { class: "evidence-meta", role: "status", text: t("Only this original is visible.") });
+        status.style.minHeight = "var(--control-size)";
+        reveal.replaceWith(status);
+        notice.className = "source-reveal-status";
+        notice.after(card);
+        close.focus({ preventScroll: true });
+        scrollEvidenceSpan(panel);
+      };
+      panel.appendChild(notice);
+    }
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
