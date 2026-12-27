@@ -193,6 +193,14 @@ def test_qq_signs_with_its_own_scheme_and_an_echoed_token_is_removed(calls, monk
     assert "[redacted]" in str(failure) and "issued-token" not in str(failure)
 
 
+@pytest.mark.parametrize("entry", ["co", "connectonion", "python -m connectonion.cli.main"])
+@pytest.mark.parametrize("args,group", [(["line", "profile", "U1"], "line"), (["gitlab", "mr", "get", "team/app", "4"], "gitlab")])
+def test_a_refused_request_names_the_help_of_its_own_group(calls, monkeypatch, args, group, entry):
+    """With a Typer that carries its own Click, every connection answered "Next: co --help"."""
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(404, json={}))
+    assert str(runner.invoke(app, args, prog_name=entry).exception).endswith(f"\nNext: co {group} --help")
+
+
 def test_anki_reports_its_own_error_and_a_closed_anki(calls, monkeypatch):
     monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(200, json={"result": None, "error": "duplicate"}))
     assert "duplicate" in str(runner.invoke(app, ["anki", "add", "D", "f", "b", "--yes"]).exception)
