@@ -1565,6 +1565,21 @@ function toggleDisplayMenu(open) {
     el("p", { class: "dp-h", text: t("Privacy") }), ...levels, cmdBtn].filter(Boolean));
   host.appendChild(pop);
   button.setAttribute("aria-expanded", "true");
+  const items = [...lang, ...levels, cmdBtn];
+  pop.onkeydown = event => {
+    const index = items.indexOf(document.activeElement);
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (next === undefined && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      toggleDisplayMenu(false);
+      button.focus({ preventScroll: true });
+    } else {
+      items[(next + items.length) % items.length].focus();
+    }
+  };
+  (levels.find(item => item.getAttribute("aria-checked") === "true") || levels[0]).focus({ preventScroll: true });
 }
 function renderLangToggle() {
   const button = document.getElementById("lang-toggle");
