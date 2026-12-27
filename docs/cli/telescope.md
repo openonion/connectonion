@@ -43,7 +43,7 @@ Catalogues print places for the year 2000, and the sky's grid has turned by abou
 - **A target lower than 10 degrees**, below the horizon included. The answer says when it is next up in the dark.
 - **A telescope whose clock is more than 20 minutes from this computer's.** It would point somewhere else than asked, and the distance from the Sun would mean nothing.
 
-They also depend on the place set in the telescope, which `find` prints as `seen_from`. If that place is wrong, correct it in the telescope's own app. `park` moves at once and does not check for the Sun: in daylight, keep the telescope covered.
+They also depend on the place set in the telescope, which `find` prints as `seen_from`. Only the display rounds coordinates to two decimal places. Calculations use the full precision. If that place is wrong, correct it in the telescope's own app. `park` moves at once and does not check for the Sun: in daylight, keep the telescope covered.
 
 `goto` previews first: the target, its height, its distance from the Sun and the telescope. It is for the agent to judge: go on with `--yes`, or ask its user first. If the telescope is stopped on the way, `goto` ends with an error that says how far away it is.
 

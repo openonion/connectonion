@@ -104,7 +104,7 @@ def telescope_find(
         mount = _device("Telescope", device)
         lat, lon = mount.SiteLatitude, mount.SiteLongitude
     label, spot = target(name, ra, dec, (lat, lon), now := time.time())
-    emit({"target": label, **sky(spot, (lat, lon), now), "seen_from": {"lat": lat, "lon": lon}})
+    emit({"target": label, **sky(spot, (lat, lon), now), "seen_from": {"lat": round(lat, 2), "lon": round(lon, 2)}})
 
 
 def _refuse_bad_targets(label: str, now: dict) -> None:
@@ -157,7 +157,8 @@ def telescope_goto(
     daylight = height(*sun(now), *place, now)[0] > 0
     note = "The telescope turns by motor, so nothing and nobody may be in its way. co telescope stop stops it at once." + (
         " The Sun is up and the telescope may sweep across it on the way: keep it covered until it has arrived." if daylight else "")
-    if not mutation(yes, "Point the telescope", {**seen, "seen_from": place}, {"telescope": mount.Name, "target": label}, note):
+    approximate = tuple(round(value, 2) for value in place)
+    if not mutation(yes, "Point the telescope", {**seen, "seen_from": approximate}, {"telescope": mount.Name, "target": label}, note):
         return
     if mount.AtPark:
         mount.Unpark()

@@ -307,3 +307,18 @@ def test_a_name_reaches_the_catalogue_that_takes_it_after_the_question_mark(monk
     monkeypatch.setattr(httpx, "request", send)
     assert sky._catalogue("Vega") == (279.2347, 38.7837)
     assert asked[0].endswith("?Vega")
+
+
+def test_reports_round_the_site_without_changing_sky_calculations(night, monkeypatch):
+    places = []
+    calculate = telescope.sky
+
+    def observed(spot, place, now):
+        places.append(place)
+        return calculate(spot, place, now)
+
+    monkeypatch.setattr(telescope, "sky", observed)
+    assert co("find", *M42)["seen_from"] == {"lat": 51.08, "lon": -0.29}
+    assert co("goto", *M42)["body"]["seen_from"] == [51.08, -0.29]
+    assert places == [SUSSEX, SUSSEX]
+    assert night.mount.log == []
