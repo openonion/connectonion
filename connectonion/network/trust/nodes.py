@@ -108,6 +108,11 @@ def _read(path: Path, node_id: str, kind: str) -> Node:
     )
 
 
+def files(root: Path) -> list[Path]:
+    """Every policy file, unread."""
+    return [path for folder in KINDS for path in sorted((Path(root) / folder).glob('*' + SUFFIX))]
+
+
 def load(root: Path) -> list[Node]:
     """Every node that has a policy file. A page without one is a node nobody wrote a policy for: a stranger."""
     nodes = []

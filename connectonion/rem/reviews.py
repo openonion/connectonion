@@ -1,10 +1,16 @@
-"""Evidence-linked questions and connections with explicit human decisions."""
+"""Questions and links a person answered, or proposed by hand.
+
+REM itself asks nobody about its own pages anymore (#4165): the turn that writes a page decides its links from
+the originals and leaves what no source settles as Unknown. What was decided here before stays decided."""
 
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
+
+
+WITHDRAWN = "withdrawn"
 
 
 def listing(root: Path) -> list[dict]:
@@ -20,7 +26,7 @@ def _match(rows: list[dict], kind: str, subjects: list[str], question: str):
     A pending link found under old wording takes the new wording, so stale path questions migrate.
     """
     for row in rows:
-        if row['kind'] != kind or set(row['subjects']) != set(subjects):
+        if row['status'] == WITHDRAWN or row['kind'] != kind or set(row['subjects']) != set(subjects):
             continue
         if kind == 'link':
             if row['status'] == 'pending' and row['question'] != question:
@@ -49,7 +55,7 @@ def propose(root: Path, kind: str, subjects: list[str], question: str, basis: st
                 write_json(state_path(root, "reviews.json"), rows)
             return found
         row = dict(id=uuid.uuid4().hex, kind=kind, subjects=subjects, question=question,
-                   basis=basis, status="pending", created_at=datetime.now(timezone.utc).isoformat())
+                   basis=basis, status="pending", by="hand", created_at=datetime.now(timezone.utc).isoformat())
         rows.append(row)
         write_json(state_path(root, "reviews.json"), rows)
     return row
@@ -76,10 +82,23 @@ def decide(root: Path, review_id: str, verdict: str, *, author: str, response: s
     return row
 
 
+def withdraw_links(root: Path) -> int:
+    """Take back the links REM asked about and nobody answered: one notebook had 1,290 (#3636). Caller holds the lock.
+
+    The rows stay in the file, marked. The match they came from is found again whenever its topic is investigated."""
+    rows = listing(root)
+    asked = [row for row in rows if row["kind"] == "link" and row["status"] == "pending" and row.get("by") != "hand"]
+    for row in asked:
+        row.update(status=WITHDRAWN, withdrawn_at=datetime.now(timezone.utc).isoformat())
+    if asked:
+        write_json(state_path(root, "reviews.json"), rows)
+    return len(asked)
+
+
 def context(root: Path, subject: str = "") -> list[dict]:
     return [{"role": "review", "source": f"review:{r['id']}", "subjects": list(r['subjects']),
              "timestamp": r.get('decided_at', r['created_at']), "text": str(r)}
-            for r in listing(root) if r['status'] != 'pending' and (not subject or subject in r['subjects'])]
+            for r in listing(root) if r['status'] not in ('pending', WITHDRAWN) and (not subject or subject in r['subjects'])]
 
 
 def _problem(root: Path, candidate) -> str:
