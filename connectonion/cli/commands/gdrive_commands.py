@@ -212,7 +212,7 @@ def handle_gdrive_put(path: str, name: str = None):
     uploaded = drive.upload(path, name=name)
     console.print(f"\n[green]✓ Uploaded[/green] [bold]{uploaded['name']}[/bold]")
     if uploaded["link"]:
-        console.print(f"  {uploaded['link']}")
+        console.print(f"  {uploaded['link']}", markup=False, highlight=False, soft_wrap=True)
     print_tip("Check uploaded files: co gdrive list")
 
 

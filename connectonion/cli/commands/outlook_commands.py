@@ -112,7 +112,7 @@ def _print_listing(outlook, emails: list, title: str, mailbox=None):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(outlook._format_dicts(emails), markup=False, highlight=False)
+        console.print(outlook._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co outlook read 1 --listing {token}{suffix}")
         return
 
@@ -386,7 +386,7 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
                             .replace("Date:", "[cyan]Date:[/cyan]"),
                             title=f"✉️  Email {email_id}", border_style="cyan"))
     console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
     if mailbox:
         print_tip(f"Next: co outlook download {_ref(email_id, listing)} --mailbox {mailbox}")
@@ -494,7 +494,7 @@ def handle_outlook_sent(last: int = 10):
     """List recently sent Outlook emails."""
     outlook = _outlook()
     console.print(f"\n📤 [bold cyan]Outlook sent[/bold cyan] [dim]({resolve_provider_credentials('microsoft').get('EMAIL') or ''})[/dim]\n")
-    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False)
+    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False, soft_wrap=True)
     print_tip("Next: co outlook inbox")
 
 
@@ -593,7 +593,7 @@ def handle_outlook_scheduled():
         # and the same next-step tip as the terminal table.
         for email in scheduled:
             console.print(f"{email['send_at']}  {email['to']}  {email['subject']}  {email['id']}",
-                          markup=False, highlight=False)
+                          markup=False, highlight=False, soft_wrap=True)
         print_tip("Cancel one with: co outlook cancel <#>")
         return
 
