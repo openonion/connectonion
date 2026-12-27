@@ -113,3 +113,15 @@ def test_access_lists_people_domains_and_links():
     with patch.dict(os.environ, ENV, clear=False):
         people = drive_with_service(service).access("file-1")
     assert [p["who"] for p in people] == ["me@example.com", "example.com", "anyone with the link"]
+
+
+def test_access_reads_every_page():
+    service = MagicMock()
+    service.permissions.return_value.list.return_value.execute.side_effect = [
+        {"permissions": [{"id": "1", "type": "user", "role": "writer", "emailAddress": "first@example.com"}],
+         "nextPageToken": "page-2"},
+        {"permissions": [{"id": "2", "type": "user", "role": "writer", "emailAddress": "last@example.com"}]}]
+    with patch.dict(os.environ, ENV, clear=False):
+        people = drive_with_service(service).access("file-1")
+    assert [p["who"] for p in people] == ["first@example.com", "last@example.com"]
+    assert service.permissions.return_value.list.call_args.kwargs["pageToken"] == "page-2"
