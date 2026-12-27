@@ -221,7 +221,7 @@ outlook.get_email_body(email_id)           # Get full email content
 outlook.send(to="alice@example.com", subject="Hello", body="Hi there!")
 outlook.send(to="alice@example.com", subject="Hello", body="Hi!", cc="bob@example.com")
 outlook.send(to="alice@example.com", subject="Report", body="See attached.",
-             attachments=["report.pdf"],              # local files, ~3MB Graph limit
+             attachments=["report.pdf"],              # local files, 25MB in total
              send_at="2026-07-06T15:30:00Z")           # deferred send (UTC ISO)
 outlook.reply(email_id, body="Thanks for your message")
 outlook.reply(email_id, body="Signed copy attached.",
