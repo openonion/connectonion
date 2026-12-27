@@ -1,6 +1,7 @@
 """Split the test files into CI shards, balanced by how long each file takes.
 
     python scripts/ci_test_shard.py 3 6          # the files shard 3 of 6 runs
+    python scripts/ci_test_shard.py 1 2 '["tests/unit/test_agent.py", ...]'   # of these files only
     python scripts/ci_test_shard.py --record junit/*.xml
 
 Files, not single tests, are split: each shard collects only its own files
@@ -25,10 +26,15 @@ def test_files():
     return sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests").rglob("test_*.py"))
 
 
-def shard(group, splits):
+def weights():
     known = json.loads(DURATIONS.read_text())
     default = statistics.median(known.values() or [1.0])
-    weight = {name: known.get(name, default) for name in test_files()}
+    return {name: known.get(name, default) for name in test_files()}
+
+
+def shard(group, splits, only=()):
+    weight = weights()
+    weight = {name: weight[name] for name in only or weight}
     loads = [0.0] * splits
     shards = [[] for _ in range(splits)]
     for name in sorted(weight, key=lambda name: (-weight[name], name)):
@@ -51,4 +57,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "--record":
         record(sys.argv[2:])
     else:
-        print("\n".join(shard(int(sys.argv[1]), int(sys.argv[2]))))
+        print("\n".join(shard(int(sys.argv[1]), int(sys.argv[2]), json.loads("".join(sys.argv[3:]) or "[]"))))
