@@ -72,7 +72,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### todo
 
-`co todo lists`, `tasks LIST_ID`, `create LIST_ID TITLE`, `complete LIST_ID TASK_ID`. Task paging supports `--skip` and `--limit`; lists return Graph's pagination metadata.
+`co todo today` prints the open tasks due today or overdue, from every list. `lists`, `tasks LIST_ID`, `create LIST_ID TITLE [--due YYYY-MM-DD]`, `complete LIST_ID TASK_ID`. In the JSON from `tasks`, `dueDateTime` is in UTC, so a date can look one day early; `today` gives the day itself. Task paging supports `--skip` and `--limit`; lists return Graph's pagination metadata.
 
 [Microsoft To Do API](https://learn.microsoft.com/en-us/graph/api/resources/todo-overview?view=graph-rest-1.0).
 
