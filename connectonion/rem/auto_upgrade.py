@@ -13,7 +13,6 @@ import json
 import os
 import plistlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -27,6 +26,7 @@ from typing import Any, Sequence
 from packaging.version import InvalidVersion, Version
 
 from .files import RemError, read_json, state_path, write_json
+from .schedule import Systemd, wait_for_install
 
 UPGRADE_LABEL = "ai.openonion.co-upgrade"
 MORNING_LABEL = "ai.openonion.co-rem-morning"
@@ -552,21 +552,6 @@ def _upgrade_result(installed: str, target: str, channel: str, root: Path) -> di
             "root": str(root.resolve()), "prewarmed": False, "at": _now_iso()}
 
 
-def resilient_shell_command(command: list[str], *, log_path: Path | None = None) -> list[str]:
-    """Wrap a scheduled CLI command so a transient missing binary/module skips cleanly without a traceback (#3363)."""
-    binary = command[0]
-    joined = shlex.join(command)
-    log_redirect = f" >> {shlex.quote(str(log_path))} 2>&1" if log_path is not None else ""
-    msg = "co is upgrading or unavailable; skipping this turn and retrying later."
-    script = (
-        f"if [ ! -x {shlex.quote(binary)} ]; then "
-        f"printf '%s %s\\n' \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" {shlex.quote(msg)}{log_redirect}; "
-        f"exit 0; fi; "
-        f"exec {joined}"
-    )
-    return ["/bin/sh", "-c", script]
-
-
 class _DailyCalendarJob:
     """Idempotent daily macOS LaunchAgent / Linux systemd user timer for background ConnectOnion upkeep."""
 
@@ -615,7 +600,7 @@ class _DailyCalendarJob:
         if not (0 <= hour <= 23 and 0 <= minute <= 59):
             raise RemError("hour must be 0..23 and minute must be 0..59")
         time_str = f"{hour:02d}:{minute:02d}"
-        cmd = resilient_shell_command([*self._co_cmd(), *self.subcommand], log_path=log_path)
+        cmd = wait_for_install([*self._co_cmd(), *self.subcommand])
 
         if self.platform == "darwin":
             path = self.plist_path()
@@ -641,10 +626,9 @@ class _DailyCalendarJob:
             return {"scheduler": "launchd", "label": self.label, "installed": True, "time": time_str, "plist": str(path)}
 
         if self.platform.startswith("linux"):
-            execute = " ".join(f'"{arg.replace(chr(34), chr(92) + chr(34))}"' for arg in cmd)
             service = "\n".join([
                 "[Unit]", f"Description={self.description}", "",
-                "[Service]", "Type=oneshot", f"ExecStart={execute}", "",
+                "[Service]", "Type=oneshot", f"ExecStart={Systemd.exec_start(cmd)}", "",
             ])
             timer = "\n".join([
                 "[Unit]", f"Description={self.description} timer", "",

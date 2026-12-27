@@ -84,6 +84,28 @@ def wake_command(app: Path) -> list[str]:
             f"/usr/bin/pgrep -qf {running} || /usr/bin/open -g -a {shlex.quote(str(app))}"]
 
 
+def wait_for_install(command: list[str], *, minutes: int = 30, pause: int = 60) -> list[str]:
+    """`command`, started once ConnectOnion can be imported.
+
+    An upgrade removes the old package before the new one is there: on
+    2026-11-22 `co` was gone for 24 minutes, and the turn that fired then died
+    with "No module named 'connectonion'" (#3363). The Python was still there,
+    so the package is what is asked for. It waits rather than skips, because a
+    nightly slot that is skipped is a night lost. `exec` leaves no shell behind,
+    and the command keeps its own arguments, which `installed` and `migrate` read."""
+    if "-m" not in command:  # a bundled co is one file, replaced whole
+        return command
+    probe = shlex.join([*command[:command.index("-m")], "-c", "import connectonion"])
+    say = "echo \"$(date '+%Y-%m-%d %H:%M:%S')"
+    script = (f"n=0; until {probe} 2>/dev/null; do "
+              f"if [ $n -ge {minutes} ]; then {say} ConnectOnion is still missing after {minutes} minutes; "
+              f"this run is skipped. Install it again, then run: co rem status\"; exit 1; fi; "
+              f"if [ $n -eq 0 ]; then {say} ConnectOnion is missing or being upgraded; "
+              f"waiting up to {minutes} minutes for it\"; fi; "
+              f"n=$((n+1)); sleep {pause}; done; exec \"$@\"")
+    return ["/bin/sh", "-c", script, "co-rem", *command]
+
+
 class Launchd:
     """macOS LaunchAgent for the current user; no root, survives logout/login."""
 
@@ -167,8 +189,8 @@ class Launchd:
             # caffeinate -i: no idle sleep while this process lives. A sleeping
             # laptop runs a slot only in its 45-second dark wakes, and every
             # monotonic deadline pauses with it (2026-10-10, one page, 80 min).
-            "ProgramArguments": ["/usr/bin/caffeinate", "-i", *command,
-                                 "rem", "--root", str(root), "sync", "--scheduled"],
+            "ProgramArguments": ["/usr/bin/caffeinate", "-i", *wait_for_install(
+                [*command, "rem", "--root", str(root), "sync", "--scheduled"])],
             "StartInterval": TICK_SECONDS,
             "StartCalendarInterval": [{"Minute": minute} for minute in range(0, 60, TICK_SECONDS // 60)],
             "RunAtLoad": False,
@@ -309,8 +331,8 @@ class CodexExec(Launchd):
             raise RemError('codex-exec fire times use this computer’s timezone; set schedule.timezone to the local timezone')
         root = Path(root).resolve()
         job = plistlib.loads(super().render(root, config).encode())
-        job['ProgramArguments'] = ['/usr/bin/caffeinate', '-i', sys.executable,
-                                   '-m', 'connectonion.rem.codex_exec', '--root', str(root)]
+        job['ProgramArguments'] = ['/usr/bin/caffeinate', '-i', *wait_for_install(
+            [sys.executable, '-m', 'connectonion.rem.codex_exec', '--root', str(root)])]
         job.pop('StartInterval')
         job['StartCalendarInterval'] = [dict(zip(('Hour', 'Minute'), map(int, t.split(':'))))
                                         for t in fire_times(config)]
@@ -371,6 +393,10 @@ class Systemd:
         }))
         return '"' + escaped + '"'
 
+    @classmethod
+    def exec_start(cls, arguments: list[str]) -> str:
+        return " ".join(cls._quote(argument.replace("$", "$$")) for argument in arguments)
+
     def _environment(self, command: list[str]) -> dict:
         dirs = [str(Path(command[0]).parent)]
         for name in ("codex", "claude", "agy"):
@@ -390,7 +416,7 @@ class Systemd:
         root = Path(root).resolve()
         command = self.command or co_command()
         arguments = [*command, "rem", "--root", str(root), "sync", "--scheduled"]
-        execute = " ".join(self._quote(arg.replace("$", "$$")) for arg in arguments)
+        execute = self.exec_start(wait_for_install(arguments))
         env = ["Environment=" + self._quote(f"{key}={value}")
                for key, value in self._environment(command).items()]
         # StandardOutput/StandardError take raw paths, not quoted words.
