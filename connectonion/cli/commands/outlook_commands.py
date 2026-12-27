@@ -170,7 +170,7 @@ def _check_attachments(attachments: list):
             console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {escape(given)}\n")
             raise typer.Exit(1)
     if sum(p.stat().st_size for p in paths) > OUTLOOK_ATTACHMENT_LIMIT:
-        console.print("\n❌ [bold red]Attachments exceed Outlook's 3MB send limit.[/bold red]\n")
+        console.print("\n❌ [bold red]Attachments exceed Outlook's 25MB send limit.[/bold red]\n")
         raise typer.Exit(1)
 
 
