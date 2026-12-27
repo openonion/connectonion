@@ -3,7 +3,9 @@ name: triage-metadata
 on:
   issues:
     types: [opened, reopened, edited, unlabeled]
-  pull_request_target:
+  # Not pull_request_target: every such run in this repository ends in startup_failure before a job starts, so
+  # from late November no pull request was checked (strip-generated-footer.yml moved for the same reason).
+  pull_request:
     types: [opened, reopened, edited, unlabeled]
 
 permissions:
@@ -25,8 +27,11 @@ jobs:
             const issue_number = item.number;
             const isPullRequest = Boolean(context.payload.pull_request);
 
+            // A fork's token can only read, so its pull request waits for a maintainer's label.
+            const canLabel = () => !isPullRequest || item.head.repo?.full_name === `${owner}/${repo}`;
+
             let labels = item.labels.map(label => label.name);
-            if (labels.length === 0) {
+            if (labels.length === 0 && canLabel()) {
               const title = item.title.toLowerCase();
               let label = 'needs-triage';
 
