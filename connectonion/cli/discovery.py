@@ -5,15 +5,19 @@ LLM-Note:
   Data flow: command_tree(app) → typer.main.get_command(app) → depth-first walk over every group's .commands → [Entry(path, summary, is_group)] | commands_in(text) → regex over prose → the `co …` phrases it names | check(app, phrase) → walks the phrase word by word through the tree → None when it is a command you can run, else the reason it is not
   State/Effects: none — reads the Typer app in memory; no I/O
   Integration: exposes command_tree(app), summary(cmd), commands_in(text), check(app, phrase) | the group/leaf rule in check(): at a group the next word must be a subcommand (or a flag, or the end); at a leaf anything may follow, because `co browser go_to <url>`, `co call <addr> …` and `co ai "…"` take their arguments positionally and Typer knows nothing about them
-  Performance: get_command builds the Click tree once per call; the tree is ~180 nodes, so a walk is microseconds — callers do not cache
+  Performance: get_command takes about 0.2 s to build the Click tree, so it is built once per app; the walk over it is microseconds
   Errors: check() returns a string rather than raising, so a sweep over many tips reports every bad one instead of stopping at the first
 """
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Iterator, List, Optional
 
 import typer.main
+
+
+_click_tree = lru_cache(typer.main.get_command)
 
 
 @dataclass(frozen=True)
@@ -56,7 +60,7 @@ def summary(cmd) -> str:
 def command_tree(app: typer.Typer) -> List[Entry]:
     """Every command reachable from `co`, depth-first, in registration order
     (the order `--help` prints them), each with its summary."""
-    root = typer.main.get_command(app)
+    root = _click_tree(app)
 
     def walk(cmd, path: List[str]) -> Iterator[Entry]:
         for name, child in _children(cmd).items():
@@ -95,7 +99,7 @@ def check(app: typer.Typer, phrase: str) -> Optional[str]:
     words = phrase.split()
     if words[:1] != ["co"]:
         return f"{phrase!r} does not start with `co`"
-    node = typer.main.get_command(app)
+    node = _click_tree(app)
     for i, word in enumerate(words[1:], start=1):
         children = _children(node)
         if not children:

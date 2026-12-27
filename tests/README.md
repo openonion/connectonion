@@ -70,9 +70,20 @@ backend URL resolution requests the `default_backend_url` fixture.
 
 ## CI
 
-`.github/workflows/tests.yml` runs `pytest -n auto` on Python 3.11 to 3.13,
-in parallel shards (six for 3.11, eight for 3.12 and 3.13) with a 15 minute
-timeout per shard.
+`.github/workflows/tests.yml` runs as much as the change needs; `scripts/ci_test_plan.py`
+decides, and running it as `python scripts/ci_test_plan.py main HEAD` shows what your branch gets.
+
+| | Tests | Python | `co --help` audit | Windows and macOS | Coverage floor |
+|---|---|---|---|---|---|
+| Pull request | those that belong to the changed files | 3.11 | if `connectonion/cli/` changed | if what they exercise changed | no |
+| Pull request that changes shared code | all | 3.11 to 3.13 | yes | yes | yes |
+| Push to `main`, release | all | 3.11 to 3.13 | yes | yes | yes |
+
+A test belongs to a file when it says the file's name, and every REM test belongs to
+every REM file. The checks of the repository itself always run. A release accepts
+only a full run on `main`, so a test a pull request leaves out runs one merge
+later, before anything ships.
+
 `scripts/ci_test_shard.py` splits the test files between shards, balanced by
 `tests/ci_durations.json`; a new file weighs the median until the weights are
 refreshed with `python scripts/ci_test_shard.py --record junit-*/junit.xml`
@@ -81,14 +92,25 @@ single tests, as `make test` does. The 3.12 shards trace coverage through
 `COVERAGE_CORE=sysmon`; the `coverage` job combines them and fails below the
 floor set there (raise it as coverage rises, never lower it to pass).
 
-The `co --help` audit (`tests/unit/test_cli_help_contract.py`) runs as four
+The `co --help` audit (`tests/unit/test_cli_help_contract.py`) runs as eight
 `cli-help-audit` shards, each walking and auditing the top-level commands
 that fall to it; `cli-help-audit-tree` then checks the whole tree once over
-every shard's list of pages. `tests-passed` is green only when every shard,
-the coverage gate and both audit jobs succeeded. The workflow also runs the
-platform-specific browser and transport suites on Windows and macOS.
+every shard's list of pages. `tests-passed` is green only when every job the
+plan asked for succeeded.
 
 Background-task termination also reaps the owned shell process tree and joins
 its output reader. A termination confirmation must not leave a live reader or
 an open stdout pipe. Missing-skill diagnostics preserve full paths when piped,
 including paths longer than the terminal width.
+
+## Before a release
+
+`.github/workflows/release-e2e.yml` runs between building the wheel and publishing it, and
+a release publishes nothing unless all of it passes. `journeys` installs the wheel with
+`uv tool install` on Linux, macOS and Windows and does whole jobs with it: a handoff between
+two computers, Google Drive, a scheduled command, a web page in Chrome (`tests/e2e/release/`).
+`left out of Tests` runs what the workflow above skips: the REM pages in a real Chrome and the
+tests marked `slow`. Start it by hand from the Actions tab to try a branch; it publishes nothing.
+
+`tests/e2e/cli/rem_pages_behind.txt` lists the REM page tests written for a page that has
+since changed. The release skips them; fix or delete one, then drop its line.
