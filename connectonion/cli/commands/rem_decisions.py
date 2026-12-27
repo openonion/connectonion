@@ -2,8 +2,6 @@
 
 import typer
 
-from .rem_help import verbatim
-
 
 def _round_lines(number, row):
     lines = [f"Round {number}: {row['read']} captured lines read · {len(row['changed'])} pages written · {len(row['refused'])} pages refused"
@@ -61,15 +59,10 @@ def write_decisions(ctx, rounds, handle, written):
             typer.echo("Reason: " + report["reason"])
 
 
-def add_decisions_app(rem, factory, handle):
-    decisions = factory(help="co rem decisions", no_args_is_help=False)
-    decisions.info.cls = verbatim("co rem decisions", decisions.info.cls)
-    rem.add_typer(decisions, name="decisions")
-
-    @decisions.callback(invoke_without_command=True)
+def add_decisions_app(rem, handle, moved):
+    @rem.command("decisions", help="Old name for `co rem search --in decisions`; retained as a compatibility alias.")
     def overview(ctx: typer.Context):
-        if ctx.invoked_subcommand:
-            return
+        moved(ctx, "decisions", ["list", "decisions"])
         from ...rem.decisions import status
 
         def operation(root):
