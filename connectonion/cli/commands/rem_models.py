@@ -1,4 +1,4 @@
-"""`co rem models` as a small card: every provider, its endpoint, and what each level runs on (#3496).
+"""`co rem config models` as a small card: every provider, its endpoint, and what each level runs on (#3496).
 
 The same layout as the status card (rem_status.py) and no more: a row per
 provider, its models under it, the one command that connects a provider that
