@@ -273,9 +273,7 @@ async function reconcileThreads() {
   threadStates = { ...notebookThreads, ...pendingThreads };
   REM.threads = threadStates;
   for (const [key, value] of Object.entries(pendingThreads)) {
-    // A mark kept from before #2936 holds the whole table, too much to send: it is cut to the mail this page can
-    // place. A mark that fits goes as it is, placed or not: its versions are what its reader saw, and a Skip
-    // returns on anything newer. 32768 is half of what the Host reads for one mark.
+    // Trim oversized pre-#2936 version tables to cited mail. Reserve half the Host limit for other fields.
     const cited = (value.keys || [key]).map(keyEntry).filter(entry => entry.r);
     if (JSON.stringify(value.versions || {}).length > 32768) value.versions = citedVersions(cited, value.versions);
     await saveThreadState(key, value);
@@ -309,6 +307,8 @@ async function sendThreadState(key, value) {
   if (pendingThreads[key] !== value) return true;
   delete pendingThreads[key];
   showNotebookThreads(keys);
+  // Only a final refusal of the current write can undo its in-place feedback.
+  if (!response.ok && typeof inPlaceRefusals !== "undefined") inPlaceRefusals.get(value)?.();
   await readerStorage(threadStorageKey(), JSON.stringify({ states: threadStates, pending: pendingThreads }));
   return response.ok || "refused";
 }
@@ -327,7 +327,7 @@ async function saveThreadState(key, value) {
 function threadMark(key, members, done, state, until = null) {
   const value = { state: done ? state : "open", at: new Date(clockNow()).toISOString(), device: navigator.platform || "browser" };
   if (done && state === "skipped" && until) value.until = until;
-  value.keys = [...new Set([...members.map(doneKey), ...(threadStates[key]?.keys || [])])];
+  value.keys = [...new Set([...members.map(doneKey), key, ...(threadStates[key]?.keys || [])])];
   value.versions = citedVersions(members, REM.mail_versions || {});
   value.draft_statuses = Object.assign({}, ...value.keys.map(item => threadStates[item]?.draft_statuses || {}));
   return value;
@@ -349,7 +349,7 @@ function markDrafts(related, value, done, state) {
 // to the other, so a "saved on this device" there was a promise nobody kept (#2990 review). null: nothing marked.
 function markThread(entry, done, state = "done", entries = [entry], until = null) {
   if (!liveHere()) return null;
-  const key = doneKey(entry), members = entries.flatMap(item => item.members || [item]);
+  const key = doneKey(entry), members = entries.flatMap(item => item.members?.length ? item.members : [item]);
   const value = threadMark(key, members, done, state, until);
   const related = (REM.drafts || []).filter(d => d.thread && members.some(item => obligationEvidence(item).ids.has("thread:" + d.provider + ":" + d.thread)));
   const statuses = related.map(draft => draft.status);

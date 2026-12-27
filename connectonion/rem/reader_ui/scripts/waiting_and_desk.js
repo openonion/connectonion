@@ -81,18 +81,40 @@ function openHref(overrides = {}) {
   if (item) params.set("item", item);
   return "#" + params.toString();
 }
-const openSessionStates = new Map();
+// Bind feedback to this exact write. A retry after a busy Host uses the same object.
+// A later click on the same task owns a different write, even when its state matches.
+const inPlaceRefusals = new WeakMap();
+const refusedMarks = new Set();
+function markFeedback(entry) {
+  if (!refusedMarks.has(doneKey(entry))) return null;
+  return el("span", { class: "waiting-state mark-refused", "data-item": openItemId(entry),
+    role: "alert", text: t("Not saved") });
+}
 function bauCloseEntry(entry, done, state = "done", until = null) {
   if (!liveHere()) return;
   const key = doneKey(entry);
-  if (done) {
-    openSessionDone.add(key);
-    openSessionStates.set(key, state);
-  } else {
-    openSessionDone.delete(key);
-    openSessionStates.delete(key);
-  }
-  markThread(entry, done, state, entry.members || [entry], until);
+  const returnTo = openHref({ dir: entry.t.dir, item: openItemId(entry) });
+  const mark = markThread(entry, done, state, entry.members?.length ? entry.members : [entry], until);
+  refusedMarks.delete(key);
+  document.querySelector(".mark-return")?.remove();
+  if (done) openSessionDone.add(key);
+  else openSessionDone.delete(key);
+  inPlaceRefusals.set(pendingThreads[key], () => {
+    mark.restore();
+    if (isDone(entry)) openSessionDone.add(key);
+    else openSessionDone.delete(key);
+    refusedMarks.add(key);
+    redrawKeepingScroll();
+    // The detail view may already have advanced. Return to the refused item without replaying a stale action.
+    const feedback = [...document.querySelectorAll(".mark-refused")].find(node => node.dataset.item === openItemId(entry));
+    if (feedback?.getBoundingClientRect().top >= 0 && feedback.getBoundingClientRect().bottom <= innerHeight) return;
+    const back = el("a", { class: "done-notice mark-return", role: "alert",
+      href: returnTo, text: t("Not saved") + " · " + t("Back to to-do") });
+    back.onclick = () => back.remove();
+    document.querySelector(".mark-return")?.remove();
+    document.body.appendChild(back);
+    noticeLeaves(back);
+  });
   redrawKeepingScroll();
 }
 function waitingVisible(entry) {
@@ -174,7 +196,7 @@ function waitingRow(entry, home = false) {
     el("div", { class: "waiting-meta" }, [
       recheck ? el("span", { class: "waiting-state", "data-recheck": recheck.kind, text: t("Recheck") }) : null,
       task ? el("span", { class: "waiting-state", text: task.bot ? taskStatus(task, entry) : t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
-      el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
+      markFeedback(entry) || el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
     home && !liveHere() ? null : waitingMore(entry, detail)]);
@@ -215,6 +237,8 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   ]));
 
   const paper = el("article", { class: "bau-paper" });
+  const feedback = markFeedback(current);
+  if (feedback) paper.appendChild(feedback);
   const whoOrg = who.category === "people" ? personOrg(who)?.name || "" : "";
   paper.appendChild(el("div", { class: "bau-phead" }, [
     el("div", {}, [el("a", { class: "bau-pwho", href: href(who), text: threadWho(who) }),
