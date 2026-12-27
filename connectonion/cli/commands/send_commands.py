@@ -33,6 +33,8 @@ def _files(paths: list[str]) -> list[tuple[Path, str]]:
                       for f in sorted(path.rglob("*")) if f.is_file() and not f.is_symlink()]
         else:
             raise SystemExit(f"co send: {raw}: no such file or folder")
+    if not found:
+        raise SystemExit(f"co send: nothing sent, there are no files in {', '.join(paths)}")
     return found
 
 
@@ -117,8 +119,12 @@ def handle_receive(as_json: bool) -> int:
     import requests
 
     co_dir = project_co_dir()
+    keys = _this_callers_identity()
+    if not keys:
+        print("co receive: this machine has no agent identity to receive files as. Next: co init", file=sys.stderr)
+        return 1
     try:
-        taken = collect(_this_callers_identity(), co_dir)
+        taken = collect(keys, co_dir)
     except requests.ConnectionError as offline:   # what arrived directly is still worth listing
         print(f"co receive: could not reach the server to take waiting files ({offline.__class__.__name__}); "
               "listing what is here", file=sys.stderr)
