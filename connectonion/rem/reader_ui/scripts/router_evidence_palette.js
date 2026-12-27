@@ -171,10 +171,10 @@ function sourceFind(excerpt, quote) {
     matches = [];
     quote.textContent = excerpt;
     next.disabled = true;
-    if (!term) { quote.innerHTML = original; status.textContent = ""; return; }
+    if (!term) { quote.innerHTML = original; status.textContent = ""; evidenceLayout(); return; }
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     matches = [...excerpt.matchAll(new RegExp(escaped, "gi"))].map(match => match.index);
-    if (!matches.length) { status.textContent = t("No match in the archived excerpt"); return; }
+    if (!matches.length) { status.textContent = t("No match in the archived excerpt"); evidenceLayout(); return; }
     current = 0;
     next.disabled = matches.length < 2;
     show();
@@ -324,27 +324,42 @@ function evidenceLine(trigger) {
   return { text: sentence || evidenceWords(copy), numbers: [...new Set(numbers.filter(Boolean))] };
 }
 function scrollEvidenceSpan(panel, mark = panel.querySelector(".evidence-original mark.span")) {
-  evidenceLayout();
+  const headerHeight = evidenceLayout(mark?.closest(".evidence-original"));
   if (!mark || !mark.getClientRects().length) return;
   const bounds = mark.getBoundingClientRect(), claim = panel.querySelector(".evidence-claim");
   const origin = panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
-  const markTop = bounds.top - origin, claimTop = claim.getBoundingClientRect().top - origin;
-  const headerHeight = panel.querySelector(".evidence-top").offsetHeight
-    + (panel.querySelector(".evidence-find")?.offsetHeight || 0)
-    + (panel.querySelector(".msg-envelope")?.offsetHeight || 0);
+  const markTop = bounds.top - origin;
   // Keep the claim below the header unless the source would stay off-screen.
-  const preferred = Math.min(markTop - claimTop - claim.offsetHeight - 16, claimTop - headerHeight - 16);
+  let preferred = 0;
+  if (claim) {
+    const claimTop = claim.getBoundingClientRect().top - origin;
+    preferred = Math.min(markTop - claimTop - claim.offsetHeight - 16, claimTop - headerHeight - 16);
+  }
   const reveal = Math.min(markTop - headerHeight - 16, bounds.bottom - origin - panel.clientHeight + 16);
   panel.scrollTo({ top: Math.max(0, preferred, reveal),
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 let evidenceTrigger = null;
-function evidenceLayout() {
+function evidenceLayout(active) {
   const panel = document.getElementById("evidence-panel"), narrow = innerWidth < 1100;
   document.querySelector(".app").inert = !!panel && !panel.parentElement.hidden && narrow;
   panel?.setAttribute("aria-modal", String(narrow));
-  panel?.style.setProperty("--evidence-top-height", panel.querySelector(".evidence-top").offsetHeight + "px");
-  panel?.style.setProperty("--evidence-find-height", (panel.querySelector(".evidence-find")?.offsetHeight || 0) + "px");
+  if (!panel) return 0;
+  const top = panel.querySelector(".evidence-top").offsetHeight;
+  panel.style.setProperty("--evidence-top-height", top + "px");
+  // A thread can contain several search fields and envelopes of different heights.
+  let headerHeight = top;
+  for (const card of panel.querySelectorAll(".evidence-original")) {
+    const find = card.querySelector(".evidence-find")?.offsetHeight || 0;
+    const envelope = card.querySelector(".msg-envelope");
+    const height = envelope?.offsetHeight || 0;
+    // Only pin mail when the controls together fit the reader's mobile header budget.
+    const pin = top + find + height <= panel.clientHeight * 0.36;
+    card.style.setProperty("--evidence-find-height", find + "px");
+    envelope?.classList.toggle("unpinned", !pin);
+    if (card === active) headerHeight += find + (pin ? height : 0);
+  }
+  return headerHeight;
 }
 function closeEvidence() {
   const layer = document.getElementById("evidence-layer");
@@ -512,8 +527,10 @@ function citedMessages(record, context, quote, anchor) {
     const card = evidenceOriginal(message, body);
     if (current) card.setAttribute("aria-current", "true");
     if (!current) {
-      return el("details", { class: "private source-neighbour" }, [
+      const neighbour = el("details", { class: "private source-neighbour" }, [
         el("summary", { text: [sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
+      neighbour.ontoggle = () => evidenceLayout();
+      return neighbour;
     }
     return card;
   });

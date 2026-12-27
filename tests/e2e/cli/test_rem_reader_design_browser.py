@@ -994,9 +994,16 @@ def test_empty_mail_keeps_private_header_evidence_without_inventing_a_body_excer
         assert 'mara@example.org' in dialog.locator('.msg-head').inner_text()
         assert dialog.locator('.evidence-participants .msg-person').count() == 1
         page.evaluate('togglePrivate()', isolated_context=False)
-        assert not dialog.locator('.evidence-original').is_visible()
-        assert not dialog.locator('.evidence-subject').is_visible()
+        # Changing privacy closes the source so its previous sender cannot stay on screen.
+        assert not dialog.is_visible()
+        trigger.click()
+        assert dialog.locator('.private-hidden-notice').is_visible()
+        assert not dialog.locator('.evidence-original').count()
+        assert not dialog.locator('.evidence-subject').count()
+        assert 'Accepted: Workshop' not in dialog.inner_text()
         page.evaluate('togglePrivate()', isolated_context=False)
+        assert not dialog.is_visible()
+        trigger.click()
         assert dialog.locator('.evidence-empty-body').is_visible()
         page.get_by_role('button', name='Close source context').click()
         assert trigger.evaluate('e => e === document.activeElement')
@@ -1830,8 +1837,12 @@ def test_long_skill_source_find_reaches_passages_and_keeps_original(reader):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.evaluate('togglePrivate()', isolated_context=False)
         assert not find.is_visible()
+        assert not dialog.is_visible()
         page.evaluate('togglePrivate()', isolated_context=False)
+        assert not dialog.is_visible()
+        cite.click()
         assert find.is_visible()
+        assert dialog.locator('blockquote').inner_text() == original
         page.get_by_role('button', name='Close source context').click()
         assert cite.evaluate('e => e === document.activeElement')
 
@@ -5054,8 +5065,9 @@ def test_conversation_dialog_closes_on_page_navigation(reader):
     assert page.locator('.page-head h1').inner_text() == 'Harbour'
 
 
-@pytest.mark.parametrize('width', [1440, 390])
+@pytest.mark.parametrize('width', [1440, 390, 320])
 def test_mail_header_stays_visible_when_opening_and_finding_a_deep_highlight(reader, width):
+    from patchright.sync_api import expect
     page, uri = reader
     page.set_viewport_size({'width': width, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
@@ -5086,6 +5098,66 @@ def test_mail_header_stays_visible_when_opening_and_finding_a_deep_highlight(rea
         assert mark['y'] + mark['height'] <= bounds['y'] + bounds['height']
         assert head['y'] + head['height'] <= bounds['y'] + bounds['height']
         assert panel.evaluate('e => e.scrollWidth <= e.clientWidth')
+        envelope = panel.locator('.msg-envelope').bounding_box()
+        assert envelope['y'] + envelope['height'] <= mark['y']
+    # The same open message must still leave space for its text after rotation.
+    page.set_viewport_size({'width': 844, 'height': 390})
+    search = panel.get_by_role('searchbox', name='Find in archived source')
+    search.fill('usage export')
+    envelope = panel.locator('.msg-envelope')
+    expect(envelope).to_have_css('position', 'static')
+    mark = panel.locator('.msg-body mark').first
+    assert mark.evaluate("""m => {
+      const p = m.closest('#evidence-panel'), r = m.getBoundingClientRect();
+      return r.top >= p.querySelector('.evidence-find').getBoundingClientRect().bottom
+        && r.bottom <= p.getBoundingClientRect().bottom;
+    }""")
+    page.set_viewport_size({'width': width, 'height': 844})
+    search.fill('Example footer')
+    expect(envelope).to_have_css('position', 'sticky')
+    assert envelope.bounding_box()['y'] >= panel.bounding_box()['y']
+    assert panel.locator('.evidence-top').evaluate(
+        "e => getComputedStyle(e, '::before').content !== 'none'")
+    panel.locator('.msg-subject').evaluate("e => e.textContent = 'Long subject '.repeat(40)")
+    search.fill('usage export')
+    expect(envelope).to_have_css('position', 'static')
+    assert mark.evaluate("""m => {
+      const r = m.getBoundingClientRect();
+      return document.elementFromPoint(r.left + 2, r.top + 2) === m;
+    }""")
+    page.keyboard.press('Escape')
+    assert not panel.is_visible()
+
+
+@pytest.mark.parametrize('width', [390, 1440])
+def test_mail_search_from_source_list_tracks_the_selected_message(reader, width):
+    page, uri = reader
+    page.set_viewport_size({'width': width, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(uri + '#r=people%2Fmara-ostrowski.md&h=src-5')
+    page.evaluate("""() => {
+      for (const key of ['outlook:e4a2c1907bd3', 'outlook:77c09ad1e3f0']) {
+        const mail = REM.source_context[key];
+        mail.thread = 'mail:outlook:renewal';
+        mail.excerpt = 'Earlier text.\\n'.repeat(220) + 'Final commitment.';
+      }
+    }""", isolated_context=False)
+    page.locator('#src-5 .src-title').click()
+    panel = page.locator('#evidence-panel')
+    assert not panel.locator('.evidence-claim').count()
+    current = panel.locator('.evidence-original[aria-current=true]')
+    assert panel.locator('.source-neighbour').count() == 1
+    current.get_by_role('searchbox').fill('Final commitment')
+    assert not errors
+    assert current.evaluate("""card => {
+      const hit = card.querySelector('mark').getBoundingClientRect();
+      const head = card.querySelector('.msg-envelope').getBoundingClientRect();
+      const find = card.querySelector('.evidence-find').getBoundingClientRect();
+      const area = card.closest('#evidence-panel').getBoundingClientRect();
+      return find.bottom <= head.top + 1 && head.bottom <= hit.top && hit.bottom <= area.bottom;
+    }""")
     page.keyboard.press('Escape')
     assert not panel.is_visible()
 
