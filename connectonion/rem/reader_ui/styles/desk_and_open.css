@@ -99,6 +99,7 @@
   .lang-menu { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
   .display-menu-host { position: relative; display: none; }
   .display-menu { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
+  .display-pop { max-height: calc(100dvh - 76px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
   .display-pop .dp-h { margin: 8px 0 4px; color: var(--grey); }
   .display-pop .dp-h:first-child { margin-top: 0; }
   .display-pop .dp-row { display: flex; gap: 8px; }
@@ -1409,6 +1410,7 @@
   .pol-changes { list-style: none; margin: 0; padding: 0; }
   .pol-changes li { padding: 8px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .pol-changes p { margin: 2px 0 0; color: var(--grey); font-size: var(--s-body); }
+  .pol-changes .pol-rule { color: var(--ink); }
   .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */
@@ -1605,5 +1607,5 @@
 }
 
 .settings-advanced > summary { cursor: pointer; padding-block: 12px; color: var(--ink); }
-.connection-summary .set-note { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-summary > strong { white-space: nowrap; }
 .connection-service code, .waiting-list .source-quiet-command { overflow-wrap: anywhere; }

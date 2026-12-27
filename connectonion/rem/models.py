@@ -55,7 +55,7 @@ def survey(config: dict, *, routes: dict | None = None, timeout: float = model_p
            reading: dict | None = None) -> dict:
     """Every provider, asked once, with the saved mapping the reader draws and whose money each spends.
 
-    The shape is a contract: `co rem models --json` is read by the reader's
+    The shape is a contract: `co rem config models --json` is read by the reader's
     Models sheet, so every row carries the same keys whether or not the
     provider answered — `provider`, `prefix`, `endpoint`, `reachable`,
     `connected`, `models` (each `id`, `params`, `quantization`, `context`) and
@@ -178,7 +178,7 @@ def _check_one(config: dict, key: str, model: str, *, runner: str, timeout: floa
             return  # the runner's own catalogue; REM does not know its names
         raise RemError(f"{key} {model}: co ai does not know which provider serves that name. Name one: "
                        "ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, grok/<model> or "
-                       "mistral/<model>. `co rem models` lists what is reachable")
+                       "mistral/<model>. `co rem config models` lists what is reachable")
     if provider.qualified and runner != "coai":
         raise RemError(f"{key} {model}: runner {runner} runs on its own model catalogue and cannot "
                        f"reach {provider.id}; only runner coai can. Save both: "
@@ -196,7 +196,7 @@ def _check_one(config: dict, key: str, model: str, *, runner: str, timeout: floa
                        + (f". Pull one: `ollama pull {bare(model)}`" if provider.id == "ollama" else ""))
     if bare(model) not in names:
         raise RemError(f"{key} {model}: {provider.id} does not list {bare(model)} at {state.endpoint}. "
-                       "`co rem models` lists what it has"
+                       "`co rem config models` lists what it has"
                        + (f"; pull it with `ollama pull {bare(model)}`" if provider.id == "ollama" else ""))
 
 
@@ -204,12 +204,12 @@ def _why(provider: Provider, state: ProviderState) -> str:
     """Why the provider did not answer, in the words of the person who fixes it."""
     if state.reason == "not-connected":
         return (f"{provider.id} is not connected. Connect it with `{provider.connect}`, "
-                "then run `co rem models`")
+                "then run `co rem config models`")
     if state.reason == "auth":
         return (f"{provider.id} refused the key in {provider.credential[0]}. Replace it with "
                 f"`{provider.connect}`")
     if state.reason == "http":
-        return (f"{provider.id} answered {state.detail} at {state.endpoint}; `co rem models` shows the "
+        return (f"{provider.id} answered {state.detail} at {state.endpoint}; `co rem config models` shows the "
                 "endpoint in use")
     if provider.id == "ollama":
         if os.environ.get(OLLAMA_BASE_URL):

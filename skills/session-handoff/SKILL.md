@@ -21,7 +21,8 @@ output and next step even when it succeeds.
    and string lists for `discussed`, `decided`, `rejected` and `open_questions`.
    In the session directory run
    `co handoff send <who> "the user's task" --report report.json`.
-   On versions without that option, omit it. Leave off `--yes` to preview locally.
+   Add `--file <path>` for each file the recipient needs, such as a PDF the
+   work made. On versions without an option, omit it. Leave off `--yes` to preview locally.
 
 ## Audit and get approval
 

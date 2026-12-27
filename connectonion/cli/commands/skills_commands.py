@@ -21,12 +21,14 @@ from pathlib import Path
 from typing import List, Optional
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from ...project import project_co_dir
 from ...environment import global_config_dir
 
 console = Console()
+errors = Console(stderr=True)
 
 
 def user_skills_dir() -> Path:
@@ -147,7 +149,7 @@ def handle_skills_discover(save: bool = True, json_out: bool = False, include_na
         desc = s["description"]
         if len(desc) > 80:
             desc = desc[:77] + "..."
-        table.add_row(s["name"], s["source"], desc)
+        table.add_row(escape(s["name"]), s["source"], escape(desc))
     console.print(table)
     if save:
         console.print(f"[dim]Index written to {user_skills_dir() / 'index.json'}[/dim]")
@@ -225,11 +227,11 @@ def _copy_entry(entry: dict, force: bool, skills_dir: Optional[Path] = None) -> 
     dest_file = dest_dir / "SKILL.md"
 
     if src_path.resolve() == dest_file.resolve():
-        console.print(f"[dim]Skipped {name} (already at destination from {entry['source']})[/dim]")
+        console.print(f"[dim]Skipped {escape(name)} (already at destination from {entry['source']})[/dim]")
         return False
 
     if dest_file.exists() and not force:
-        console.print(f"[yellow]Skipped: {name} (exists, use --force)[/yellow]")
+        console.print(f"[yellow]Skipped: {escape(name)} (exists, use --force)[/yellow]")
         return False
 
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -266,12 +268,12 @@ def _copy_entry(entry: dict, force: bool, skills_dir: Optional[Path] = None) -> 
     # Said out loud: a skill that really did keep something here would otherwise
     # lose it without a word, and finding that out later is worse.
     for path in left_behind:
-        console.print(f"[yellow]  skipped {Path(path).name} (a secret stays where it is)[/yellow]")
+        console.print(f"[yellow]  skipped {escape(Path(path).name)} (a secret stays where it is)[/yellow]")
 
-    console.print(f"[green]✓ Copied {name} ({entry['source']}) → {dest_dir}[/green]")
+    console.print(f"[green]✓ Copied {escape(name)} ({entry['source']}) → {escape(str(dest_dir))}[/green]")
     report = format_preflight_report(preflight_skills([(manifest_name, requirements)]))
     if report:
-        console.print(report)
+        console.print(report, markup=False)
     return True
 
 
@@ -292,17 +294,19 @@ def handle_skills_copy(
     index = _load_index()
     if not index:
         console.print("[yellow]No index found. Run `co skills discover` first.[/yellow]")
-        return
+        raise SystemExit(1)
 
     skills_dir = project_skills_dir() if to_project else user_skills_dir()
     skills_dir.mkdir(parents=True, exist_ok=True)
 
+    # The index is a snapshot: a skill deleted since then is not there to copy.
+    present = [s for s in index["skills"] if Path(s["path"]).is_file()]
     by_name: dict = {}
-    for s in index["skills"]:
+    for s in present:
         by_name.setdefault(s["name"], []).append(s)
 
     if all_:
-        candidates = [s for s in index["skills"] if not source or s["source"] == source]
+        candidates = [s for s in present if not source or s["source"] == source]
         # Dedupe by name using source priority order (co-project > co-user > claude > ...)
         priority = source_priority()
         chosen: dict = {}
@@ -326,18 +330,23 @@ def handle_skills_copy(
         console.print("[yellow]No skill names given. Use `co skills copy <name>` or `--all`.[/yellow]")
         return
 
+    failed = False
     for name in names:
         matches = by_name.get(name, [])
         if source:
             matches = [m for m in matches if m["source"] == source]
         if not matches:
-            console.print(f"[red]Not found: {name}[/red]")
+            failed = True
+            console.print(f"[red]Not found: {escape(name)}[/red]. Refresh the list with [bold]co skills discover[/bold]")
             continue
         if len(matches) > 1 and not source:
+            failed = True
             sources = ", ".join(m["source"] for m in matches)
-            console.print(f"[yellow]{name} exists in: {sources}. Use --source to pick one.[/yellow]")
+            console.print(f"[yellow]{escape(name)} exists in: {sources}. Use --source to pick one.[/yellow]")
             continue
         _copy_entry(matches[0], force, skills_dir)
+    if failed:
+        raise SystemExit(1)
 
 
 def handle_skills_manifest(
@@ -354,7 +363,7 @@ def handle_skills_manifest(
     """
     skills_root = Path(path) if path else user_skills_dir()
     if not skills_root.exists() or not skills_root.is_dir():
-        console.print(f"[red]Not a directory: {skills_root}[/red]")
+        console.print(f"[red]Not a directory: {escape(str(skills_root))}[/red]")
         raise SystemExit(1)
 
     manifest = []
@@ -368,7 +377,7 @@ def handle_skills_manifest(
         name = fm.get("name") or child.name
         desc = fm.get("description") or ""
         if not desc:
-            console.print(f"[yellow]Warning: {name} has no description[/yellow]")
+            errors.print(f"[yellow]Warning: {escape(str(name))} has no description[/yellow]")
         manifest.append({"name": name, "description": desc, "publish": False})
 
     if stdout:
@@ -434,10 +443,10 @@ def handle_skills_list():
             if len(desc) > 80:
                 desc = desc[:77] + "..."
             table.add_row(
-                skill.name,
+                escape(skill.name),
                 skill.location,
                 "[green]✓[/green]" if travels else "[yellow]✗[/yellow]",
-                desc,
+                escape(desc),
             )
         console.print(table)
 
@@ -452,7 +461,7 @@ def handle_skills_list():
         label = "skill warning" if len(problems) == 1 else "skill warnings"
         console.print(f"\n[yellow]{len(problems)} {label}[/yellow]")
         for location, name, reason in problems:
-            console.print(f"  [dim]{location}[/dim]  {name} — {reason}")
+            console.print(f"  [dim]{location}[/dim]  {escape(name)} — {escape(reason)}")
 
 
 # Write direction: publish the skills bundled with ConnectOnion into the

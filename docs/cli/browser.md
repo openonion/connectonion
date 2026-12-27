@@ -23,16 +23,62 @@ as a whole need no tab: `status`, `tab open|ls|close`, `help`, `close`,
 
 ## Choosing the browser engine
 
-Choose an engine when starting a new browser session.
+`co browser` opens the WTF Browser, OpenOnion's own Chromium. Sites see an
+ordinary person's browser, which is what most automation is refused for. It is
+paid from your ConnectOnion balance. When it cannot start, the same command
+opens your installed Chrome, free, and says why.
 
 ```bash
-co browser -t mytab go_to example.com                  # uses your saved preference
-co browser --engine system -t mytab go_to example.com  # system Chrome, $0
-co browser --engine wtf -t mytab go_to example.com     # paid WTF Browser, and only when asked
+co browser -t mytab go_to example.com                  # default: WTF Browser, or Chrome when it cannot start
+co browser --engine system -t mytab go_to example.com  # your installed Chrome, always free
+co browser --engine wtf -t mytab go_to example.com     # WTF Browser or an error, never Chrome
+co browser config system                               # make free Chrome this machine's default
 ```
 
-WTF Browser is a paid opt-in. Select it with `--engine wtf` or save that preference with
-`co browser config wtf`. With no preference, `auto` starts system Chrome.
+### What it costs
+
+| when | price |
+|---|---|
+| until June 1, 2027 | **$0.005 per 15 minutes** (2 cents an hour) |
+| from June 1, 2027 | $0.025 per 15 minutes (10 cents an hour) |
+
+The browser is charged for as long as it is open, used or not, one 15-minute
+interval ahead. `co browser close` stops the charge; the interval already paid
+is not refunded. A browser left open for a whole day costs $0.48 at the launch
+price. The first `co browser` command on a machine says the price before
+anything is charged, and every command that opens the browser says which one it
+opened.
+
+Your account shows each interval as $0.025 and, until June 2027, $0.02 given
+back beside it.
+
+### Coming from an earlier version
+
+- Sites you signed in to with `co browser` before are in the installed Chrome's
+  profile. The WTF Browser has its own, so it starts signed out. Use
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
+
+  ```bash
+  co browser close
+  co browser --engine system tab open old --who me --for "carry a login over"
+  co browser -t old go_to https://example.com
+  co browser -t old cookies save /tmp/example.json
+  co browser close
+  co browser tab open new --who me --for "carry a login over"
+  co browser -t new go_to https://example.com
+  co browser -t new cookies load /tmp/example.json
+  rm /tmp/example.json                        # it holds a live login
+  ```
+
+- A default you set with `co browser config` stays, and `auto` saved by an
+  earlier version still means free Chrome. `co browser config auto` moves to the
+  new default.
+- CI jobs (`CI` set) stay on installed Chrome unless they name an engine.
+- `BrowserAutomation()` in your own code stays on installed Chrome. Pass
+  `engine_mode="onion"` for the WTF Browser.
+
+### Which build opens
 
 Each new WTF session asks Onionwright for the newest compatible browser in the signed
 release catalogue. Selection depends on the platform, CPU, driver and supported OS
@@ -46,17 +92,17 @@ To install the driver separately without starting a paid session, run
 
 | mode | behavior |
 |---|---|
-| `auto` | The default when no preference is set. Resolves to system Chrome without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
-| `system` | The same resolution, requested explicitly. |
+| `auto` | The default, and what every command that names no engine sends. The WTF Browser, or system Chrome when it cannot start: no account, no balance, no build for this computer, no network. |
+| `system` | System Chrome, without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
 | `wtf` | Require the compatible Onion artifact and enough balance. Any preflight failure is returned as a typed error; there is no silent system fallback. `onion`, the older spelling, is still accepted and means the same. |
 
 A daemon is pinned to the engine it started with. When you select an engine
-explicitly, keep that flag on subsequent commands, including `close`. Starting
-fresh uses your saved preference. Run `co browser config` to check it. A saved
-`wtf` preference starts paid sessions even without an explicit engine flag.
+explicitly, later commands need no flag: they use the browser that is open.
+Starting fresh uses your saved preference, or the default. Run `co browser
+config` to check it.
 
 Artifact checking and download do not charge. A paid session starts only after
-the complete artifact is locally ready, then prepays $0.025 for one 15-minute
+the complete artifact is locally ready, then prepays one 15-minute
 interval. Renewal occurs before the signed deadline. If renewal fails, that
 exact Onion process stops at `paid_until`; it is never changed into system
 Chrome mid-session.
@@ -70,7 +116,7 @@ co browser --engine wtf -t mytab go_to example.com
 co browser --engine wtf -t mytab get_text
 co browser --engine wtf close
 co browser --engine system tab open mytab --who me --for "check example.com"
-co browser --engine system -t mytab go_to example.com  # free
+co browser --engine system -t mytab go_to example.com  # your installed Chrome, free
 ```
 
 `co browser close` ends every session's tabs. When the paid browser is not
@@ -191,7 +237,7 @@ co browser tab close mytab                          # release your tab
 co browser close                                    # close browser, stop daemon
 ```
 
-Arguments are plain strings; flags like `--full-page` and `--index=2` map to the function's parameters, and `--index 2` or `--full-page true` mean the same as the `=` forms. For `fill_text_by_selector`, `type_text_by_selector`, and `keyboard_type`, a final `--stdin` reads the text from redirected standard input so passwords and one-run codes do not appear in process arguments. Prefer `fill_text_by_selector` when replacing a controlled framework input; use `type_text_by_selector` to append at a selector.
+Arguments are plain strings; flags like `--full-page` and `--index=2` map to the function's parameters, and `--index 2` or `--full-page true` mean the same as the `=` forms. For `fill_text_by_selector`, `type_text_by_selector`, and `keyboard_type`, a final `--stdin` reads the text from redirected standard input so passwords and one-run codes do not appear in process arguments. `co browser status` and `co browser tab ls` show these commands without the text, and `keyboard_type` does not repeat what it typed into a password field. Prefer `fill_text_by_selector` when replacing a controlled framework input; use `type_text_by_selector` to append at a selector.
 
 `keyboard_type` and `type_text_by_selector` paste the text as one event, so a 1,400-character post goes in at once instead of taking about 0.1 s a character (#2901). Add `--human` to type it key by key with human timing instead, for fields where the cadence matters, such as a login form. When the paste does not land, as in headless Chrome on Windows over SSH, the whole text is inserted through CDP `Input.insertText`, which needs no OS clipboard. The result says which happened: `Entered by paste.`, `Entered by CDP insertText…` or `Entered key by key.` A field that takes neither is typed key by key: Latin per key, and Chinese, Japanese, and Korean runs pasted, falling back to IME composition only when the field's text did not change at all. An empty rich-text editor (Feishu, Lark, Slate) replaces a zero-width placeholder on the first paste, so "grew by the full length" is the wrong test; since 1.8.9b19 the text is typed once, not twice (#1877). A paste that lands partly is not retyped, so still screenshot before pressing Enter.
 
@@ -216,6 +262,11 @@ focus is inside an iframe, the result describes the iframe itself and treats it
 as non-editable; closed shadow roots cannot be inspected. These cases fail safe:
 target the field by selector, or use the explicit override only after verifying
 the frame and intended page-level action.
+
+When a description such as "the password field" is looked up, the model gets a
+list of the page's elements. A filled password field is listed as `(filled)`,
+never with what is typed in it, also after "show password" was pressed. The
+debug copy in `~/.co/debug/elements.json` holds the same list.
 
 Commands that wait on the page have their own time limits, in seconds, which
 `--timeout` changes: `go_to` waits 30 seconds for the page to load,
@@ -340,9 +391,10 @@ meanwhile.
 recently used one, when more than ten are open) has its page closed to save
 memory, and the browser itself can die (several big pages at once can be too
 much for it). Either way the tab keeps its place on the board, and its next
-command reopens the page at the address it had. (On WTF Browser, which bills per
-session, only a `go_to` starts the browser again; other commands say it is not
-open.) Only the address comes back: whatever was typed into forms, the scroll
+command reopens the page at the address it had. (A tab that was on WTF Browser,
+which bills per session, waits for a `go_to` to start the browser again; other
+commands say it is not open. A tab that was on system Chrome comes back on
+Chrome, for free.) Only the address comes back: whatever was typed into forms, the scroll
 position and the page's script state are gone. That command's reply says so,
 once, with the address:
 

@@ -74,7 +74,7 @@ def test_phone_top_bar_is_one_display_menu_with_language_and_privacy(tmp_path, m
         pop.wait_for()
         text = pop.inner_text()
         assert "English" in text and "中文" in text and "页还没有中文版" not in text
-        assert "全部显示" in text and "遮住敏感" in text and "只看公开" in text
+        assert pop.locator("[data-level] > span").all_inner_texts() == ["全部显示", "遮敏感", "隐藏标注内容", "只看公开"]
         assert _topmost(page, ".display-pop")
         assert page.evaluate("[...document.querySelectorAll('.display-pop *')].every(n => n.scrollWidth <= n.clientWidth + 1 || getComputedStyle(n).overflow === 'visible')")
         if SHOTS:
