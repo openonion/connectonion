@@ -67,7 +67,8 @@ Use `co auth microsoft` to replace the reader with full access. The existing
 
 Use `--folder` alone for your own account. `co outlook inbox --since` returns
 the whole window, with or without a folder or mailbox, unless `-n` limits it to
-the newest messages. A numbered list holds 500 rows; `--json` has no limit. The interval
+the newest messages. Without a folder it lists the Inbox; `--until` alone lists
+the newest messages before that date. A numbered list holds 500 rows; `--json` has no limit. The interval
 includes the start and excludes the end. After processing the complete JSON array
 successfully, use the previous end time as your next start. Overlap a small interval
 and deduplicate by mailbox and immutable `id` to tolerate delayed arrivals.
@@ -319,7 +320,8 @@ co outlook send bob@example.com "Report" "See attached." \
     --attach report.pdf --attach screenshot.png
 ```
 
-> Graph's `sendMail` limit is ~3MB total across attachments. A human invoking
+> The limit is 25MB in total. Over 3MB, co makes a draft, uploads the files to it
+> and then sends it; if an upload fails, the draft is deleted and nothing is sent. A human invoking
 > the CLI may explicitly name a file outside the project; agent-facing
 > `Outlook()` tools remain limited to project files.
 
