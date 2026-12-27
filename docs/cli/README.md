@@ -50,7 +50,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co clickup`, `co servicenow`, `co salesforce`
-- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Chat bots:** `co line`, `co qq`
 - **Personal:** `co ticktick`, `co anki`
 - **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)

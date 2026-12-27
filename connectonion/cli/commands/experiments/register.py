@@ -10,16 +10,18 @@ from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .maps import maps_app
-from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
+from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .sandbox import sandbox_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 
 APPS = {
+    "sandbox": sandbox_app,
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,
