@@ -53,7 +53,7 @@ def test_rem_os_errors_name_files_and_reason(tmp_path, monkeypatch, as_json, num
 
 
 @pytest.mark.parametrize("args", [(), ("status",), ("config",), ("subscriptions",),
-                                 ("list", "people"), ("logs",), ("search", "Alice")])
+                                 ("search", "--in", "people"), ("logs",), ("search", "Alice")])
 def test_inspection_before_start_does_not_create_files(tmp_path, args):
     root = tmp_path / "rem"
     result = invoke(root, *args)
@@ -65,7 +65,7 @@ def test_inspection_before_start_does_not_create_files(tmp_path, args):
 def test_file_listing_show_and_literal_search(tmp_path):
     prepare(tmp_path)
     Notebook(tmp_path).write("people/alice.md", "# Alice\nWorks on Project Aurora.")
-    listing = invoke(tmp_path, "list", "people")
+    listing = invoke(tmp_path, "search", "--in", "people")
     assert listing.exit_code == 0
     assert "people/alice.md" in listing.output
     assert "show people/alice.md" in listing.output
@@ -100,12 +100,12 @@ def test_addresses_held_for_review_are_listed_only_when_asked_for(tmp_path):
     notebook.stub_person("people/x7.md", "x7@shop.example", ["x7@shop.example"])
     write_json(state_path(tmp_path, "map.json"), {"people": [{"record": "people/alice.md"},
                                                              {"record": "people/x7.md", "needs_review": True}]})
-    listing = invoke(tmp_path, "--json", "list", "people")
+    listing = invoke(tmp_path, "--json", "search", "--in", "people")
     assert json.loads(listing.output)["data"] == ["people/alice.md"]
-    assert json.loads(invoke(tmp_path, "--json", "list").output)["data"]["people"] == 1
-    held = invoke(tmp_path, "--json", "list", "people", "--review")
+    assert json.loads(invoke(tmp_path, "--json", "search").output)["data"]["people"] == 1
+    held = invoke(tmp_path, "--json", "search", "--in", "people", "--review")
     assert json.loads(held.output)["data"] == ["people/x7.md"]
-    assert invoke(tmp_path, "list", "projects", "--review").exit_code != 0
+    assert invoke(tmp_path, "search", "--in", "projects", "--review").exit_code != 0
 
 
 def test_list_people_puts_the_most_mailed_first_not_the_first_file_name(tmp_path):
@@ -121,7 +121,7 @@ def test_list_people_puts_the_most_mailed_first_not_the_first_file_name(tmp_path
         {"record": "people/zoe.md", "mails": 180},
         {"record": "people/alice.md", "mails": 40}]})
 
-    listing = invoke(tmp_path, "--json", "list", "people")
+    listing = invoke(tmp_path, "--json", "search", "--in", "people")
 
     assert json.loads(listing.stdout)["data"] == ["people/zoe.md", "people/alice.md", "people/0x3c3ae74550.md"]
 
@@ -140,7 +140,7 @@ def test_missing_record_is_nonzero_and_names_a_real_recovery_command(tmp_path):
     result = invoke(tmp_path, "show", "people/missing.md")
     assert result.exit_code == 1
     assert "Record not found" in result.output
-    assert "list people" in result.output
+    assert "search --in people" in result.output
 
 
 def test_usage_error_names_help(tmp_path):
@@ -152,7 +152,7 @@ def test_usage_error_names_help(tmp_path):
 
 def test_read_commands_do_not_invoke_a_provider(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("spawned a provider"))
-    for args in [("status",), ("list", "notes"), ("logs",), ("config",)]:
+    for args in [("status",), ("search", "--in", "notes"), ("logs",), ("config",)]:
         result = invoke(tmp_path, *args)
         assert result.exit_code == 0, result.output
 
@@ -645,12 +645,12 @@ def test_skill_entry_points_delegate_and_return_a_next_command(tmp_path, monkeyp
         return {"changed": ["decisions/keep-receipts.md"], "usage": None, "report": "done"}
 
     monkeypatch.setattr("connectonion.rem.runner.run_stage", run)
-    idle = invoke(tmp_path, "--json", stage)
+    idle = invoke(tmp_path, "--json", "catchup", "--only", stage)
     assert idle.exit_code == 0 and json.loads(idle.output)["data"]["rounds"] == [] and calls == []
     prepare(tmp_path)
     Notebook(tmp_path).write("sessions/backlog.md", "# Backlog\n\n## Decisions\n- “Keep receipts.” [1]\n\n"
                                                     "## Sources\n- [1] codex:fixture:7\n")
-    result = invoke(tmp_path, "--json", stage)
+    result = invoke(tmp_path, "--json", "catchup", "--only", stage)
     assert result.exit_code == 0, result.output
     output = json.loads(result.output)
     assert output["ok"] and output["next"].startswith("co rem")
@@ -661,7 +661,7 @@ def test_skill_entry_points_delegate_and_return_a_next_command(tmp_path, monkeyp
 def test_people_roster_returns_identity_and_existing_path(tmp_path):
     prepare(tmp_path)
     Notebook(tmp_path).stub_person("people/corin.md", "Corin Marsh", ["odi"], email="corin@example.org")
-    result = invoke(tmp_path, "--json", "list", "people", "--aliases")
+    result = invoke(tmp_path, "--json", "search", "--in", "people", "--aliases")
     assert result.exit_code == 0, result.output
     output = json.loads(result.stdout)
     assert "corin@example.org" in str(output["data"])
@@ -716,7 +716,8 @@ def test_init_archives_connected_mail_body_for_later_investigation(tmp_path, mon
     data = json.loads(result.stdout)['data']
     assert data['mail_archive']['phase'] == 'complete'
     assert data['mail_archive']['saved'] == 2
-    assert len(list((tmp_path / '.state/mail/messages/gmail').glob('*.json'))) == 2
+    from connectonion.rem.mail_store import count
+    assert count(tmp_path) == {'gmail': 2}
     person = next(row['record'] for row in data['people'] if row.get('address') == 'alice@example.org')
     assert 'The decision' not in (tmp_path / person).read_text()
 
@@ -819,7 +820,7 @@ def test_init_says_how_many_addresses_are_held_for_review_and_where_to_see_them(
     result = invoke(root, 'init', '--skills-dir', str(empty), '--no-investigate')
     assert result.exit_code == 0, result.output
     assert "Held for review, not investigated or listed (no name, never replied): 1." in result.output
-    assert f"--root {root} list people --review" in result.output
+    assert f"--root {root} search --in people --review" in result.output
 
 
 @pytest.mark.parametrize("state,expected", [
@@ -860,7 +861,7 @@ def test_rem_overview_explains_lifecycle_without_initializing(tmp_path):
 
 
 @pytest.mark.parametrize('command,message', [
-    ('list', 'No pages found'), ('unfinished', 'No unfinished pages'),
+    ('search', 'No pages found'), ('unfinished', 'No unfinished pages'),
     ('logs', 'No runs recorded'), ('review', 'No review candidates'),
     ('people', 'No people mapped'), ('reflections', 'No reflections recorded'),
 ])
@@ -942,7 +943,9 @@ def test_status_verbose_adds_the_internal_fields_and_json_keeps_its_keys(tmp_pat
                                  'schedule_runner', 'people_coverage', 'last_turn', 'models', 'tasks', 'tonight',
                                  'round', 'nights', 'paused',
                                  # The five stage rows (#3053), calendar freshness (#3057), the saved day plan (#3058).
-                                 'stages', 'calendar', 'day_plan'}
+                                 'stages', 'calendar', 'day_plan',
+                                 # What to look at first, and how much waits on the owner (#4165).
+                                 'attention', 'waiting_for_owner'}
     assert [row['name'] for row in data['data']['stages']] == ['Collect', 'Investigate', 'Deepen', 'Abstract', 'Translate', 'Tag']
     assert data['data']['calendar'] == {'last_read': None, 'events': 0, 'text': 'Calendars: never read'}
     assert set(data['data']['day_plan']) == {'saved_at', 'text'}
@@ -991,17 +994,17 @@ def test_unfinished_tip_names_an_existing_page_and_preserves_root(tmp_path):
 def test_default_lists_are_titles_and_paths_json_remains_machine_readable(tmp_path):
     prepare(tmp_path)
     Notebook(tmp_path).write('notes/sample.md', '# Sample')
-    human = invoke(tmp_path, 'list', 'notes')
+    human = invoke(tmp_path, 'search', '--in', 'notes')
     assert human.output.splitlines()[0] == 'Sample  notes/sample.md'   # a title to read, the path beside it
-    machine = invoke(tmp_path, '--json', 'list', 'notes')
+    machine = invoke(tmp_path, '--json', 'search', '--in', 'notes')
     assert json.loads(machine.stdout)['data'] == ['notes/sample.md']
 
 
 @pytest.mark.parametrize('kind,rows,tail', [
-    ('projects', [{'name': 'Atlas', 'path': '/tmp/atlas project'}], ['stub', 'project', 'Atlas', '--path', '/tmp/atlas project']),
+    ('projects', [{'name': 'Atlas', 'path': '/tmp/atlas project'}], ['investigate', 'project', 'Atlas', '--path', '/tmp/atlas project']),
     ('people', [{'name': 'Mira', 'address': 'mira@example.org', 'mails': 4}],
-     ['stub', 'person', 'Mira', '--email', 'mira@example.org', '--handle', 'mira@example.org']),
-    ('orgs', [{'domain': 'example.org'}], ['stub', 'org', 'example.org', '--domain', 'example.org']),
+     ['investigate', 'person', 'Mira', '--email', 'mira@example.org', '--handle', 'mira@example.org']),
+    ('orgs', [{'domain': 'example.org'}], ['investigate', 'org', 'example.org', '--domain', 'example.org']),
 ])
 def test_scan_tips_use_observed_values(tmp_path, monkeypatch, kind, rows, tail):
     import shlex
@@ -1010,7 +1013,7 @@ def test_scan_tips_use_observed_values(tmp_path, monkeypatch, kind, rows, tail):
     monkeypatch.setattr('connectonion.rem.scan.scan_people', lambda *a, **kw: rows if kind == 'people' else [])
     monkeypatch.setattr('connectonion.rem.scan.scan_orgs', lambda *a, **kw: rows)
     monkeypatch.setattr('connectonion.rem.scan.scan_projects', lambda *a, **kw: rows)
-    result = invoke(tmp_path, 'scan', kind)
+    result = invoke(tmp_path, 'map', kind, '--scan')
     assert result.exit_code == 0, result.output
     assert shlex.split(result.output.split('Next: ')[1].strip())[4:] == tail
 
@@ -1131,7 +1134,7 @@ def test_json_investigate_discovery_and_missing_selection(tmp_path):
     result = invoke(tmp_path, '--json', 'investigate', 'person', 'missing')
     failed = json.loads(result.stdout)
     assert result.exit_code == 1 and not failed['ok']
-    assert failed['data'] == "No person is named 'missing'. Find it with: co rem search 'missing'"
+    assert failed['data'].startswith("No person is named 'missing'. Find it with: co rem search 'missing'. If it has no page yet")
     assert failed['next'].endswith(' investigate')
 
 
@@ -1333,7 +1336,7 @@ def test_init_with_only_a_name_makes_your_page_and_says_what_investigate_me_need
     empty.mkdir()
     bare = tmp_path / 'bare'
     assert invoke(bare, 'init', '--skills-dir', str(empty)).exit_code == 0
-    listing = invoke(bare, 'list', 'people')
+    listing = invoke(bare, 'search', '--in', 'people')
     assert 'Run init to build the map' not in listing.output
     assert 'co auth google' in listing.output and 'mailbox' in listing.output
 
@@ -1466,10 +1469,10 @@ def test_doctor_and_status_name_a_stalled_init_archive_and_the_command_that_resu
     assert 'background updates resume it from saved bodies when enabled' in status.output
 
 
-def test_the_overview_help_names_projects_among_the_advanced_commands(tmp_path):
+def test_the_overview_help_lists_projects_among_the_commands_run_by_hand(tmp_path):
     result = invoke(tmp_path, "--help")
-    advanced = result.output[result.output.index("Advanced:"):result.output.index("Old names:")]
-    assert "projects" in advanced
+    by_hand = result.output[result.output.index("By hand"):result.output.index("Options:")]
+    assert "  projects " in by_hand
 
 
 def test_status_ends_on_the_step_its_first_line_names(tmp_path, monkeypatch):

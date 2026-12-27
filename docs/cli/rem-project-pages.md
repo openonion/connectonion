@@ -51,7 +51,7 @@ blocks (`<environment_context>`, skill bodies, subagent prompts) and the
 notebook's own model runs are skipped. A message is filed under the project
 page whose `Paths` contain the folder the session ran in (the deepest match
 wins, so a worktree listed on a page counts for that page). Folders
-`co rem scan` would never map — temporary directories, the notebook's own task
+`co rem map projects --scan` would never map — temporary directories, the notebook's own task
 copies — are skipped with the same rule (`project_exclusion`). A message typed
 in a multi-repository workspace container is not skipped: it is filed under the
 repository its session actually worked in (below). A folder with your messages
@@ -82,6 +82,11 @@ own `.git` (a repository or a linked worktree), whichever is deeper. A path in
 the workspace itself (its `CLAUDE.md`), outside it, or in a folder
 `project_exclusion` skips is no evidence. One tool call counts once per project
 folder it touches, however often it names it.
+
+A folder recorded on Windows is accepted as `D:\Projects\X`. When REM runs in
+WSL it is read where WSL mounts that drive (`/mnt/d/Projects/X`, as `wslpath`
+answers). Paths inside tool calls are still read only in the `/` spelling, so on
+Windows such a session stays with the folder it started in.
 
 - **Per message, where the evidence is per turn.** A turn is what the agent did
   between one typed message and the next. A message goes to the project folder

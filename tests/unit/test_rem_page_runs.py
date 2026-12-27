@@ -277,3 +277,21 @@ def test_a_refused_page_out_of_retries_is_parked_with_the_real_count(root):
 def test_a_refused_page_the_ledger_does_not_hold_promises_nothing(root):
     _rejected_receipt(root)
     assert page_runs.status(root, PAGE)["next"] is None
+
+
+def test_reader_state_reads_history_and_owner_once(tmp_path, monkeypatch):
+    from connectonion.rem import service, tag_nodes
+    book = Notebook(tmp_path)
+    people = ["people/owner.md", PAGE, "people/ivy.md"]
+    for path in people:
+        book.write(path, "# " + path.split("/")[-1] + "\n")
+    topics = ["knowledge/wind.md", "knowledge/solar.md"]
+    monkeypatch.setattr(tag_nodes, "states", lambda root, paths: {p: {} for p in paths})
+    monkeypatch.setattr(page_runs, "_run_state", lambda root, record, logs: {"count": len(logs)})
+    reads = []
+    monkeypatch.setattr(page_runs, "_owner", lambda root: reads.append("owner") or people[0])
+    monkeypatch.setattr(service, "run_logs", lambda root: reads.append("history") or [{}])
+    result = page_runs.states(tmp_path, people + topics, mail_days={})
+    assert set(result) == set(people[1:] + topics)
+    assert all(row["count"] == 1 for row in result.values())
+    assert sorted(reads) == ["history", "owner"]

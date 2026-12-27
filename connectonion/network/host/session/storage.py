@@ -411,6 +411,22 @@ class SessionStorage:
         finally:
             self._release_lock()
 
+    def sync_stamp(self) -> tuple:
+        """Changes whenever sync_snapshot() could answer differently; costs two stat() calls.
+
+        Take it before the snapshot it stands for: a write in between then shows
+        up as a changed stamp on the next look rather than being missed.
+        """
+        stamp = []
+        for path in (self.path, self._sync_epoch_path):
+            try:
+                found = path.stat()
+            except FileNotFoundError:
+                stamp.append(None)
+            else:
+                stamp.append((found.st_ino, found.st_size, found.st_mtime_ns))
+        return tuple(stamp)
+
     # A turn that is still owed something by this process. Both are equally dead
     # once the process is gone: `running` had work in flight, `waiting_approval`
     # had a question outstanding, and the thread that would have finished either
@@ -449,8 +465,14 @@ class SessionStorage:
     def _compact_locked(self) -> None:
         now = time.time()
         size_when_read = self.path.stat().st_size
+        with open(self.path, encoding="utf-8") as f:
+            lines = sum(1 for line in f if line.strip())
         keep = [s for s in self._latest_by_id().values()
                 if s.status == "running" or not s.expires or s.expires > now]
+        if len(keep) == lines:
+            # Nothing to drop. Rewriting anyway rotated the sync epoch, so an
+            # idle Host ended every open page's watch once a minute (#2852).
+            return
 
         tmp = self.path.with_suffix(f"{self.path.suffix}.compact.{os.getpid()}")
         with open(tmp, "w", encoding="utf-8") as f:

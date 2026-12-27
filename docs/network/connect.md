@@ -124,7 +124,8 @@ LLM, no session — and returns the raw output (text or a base64 screenshot):
 ```python
 remote = connect("0x3d40...")
 print(remote.call("bash", command="co status").text)
-shot = remote.call("bash", command="co browser take_screenshot")   # .images extracts base64
+remote.call("bash", command="co browser tab open shot --who caller --for 'screenshot'")
+shot = remote.call("bash", command="co browser -t shot take_screenshot")   # .images extracts base64
 ```
 
 Gated by the host's `.co/host.yaml` whitelist. From the shell it's `co call
@@ -150,7 +151,7 @@ const agent = connect("0x3d4017c3...");
 
 ### Direct to Deployed Agent
 
-For agents deployed via `co deploy`, connect directly to their URL:
+For agents deployed with `co deploy --to`, connect directly to their URL:
 
 ```typescript
 // TypeScript - bypass relay

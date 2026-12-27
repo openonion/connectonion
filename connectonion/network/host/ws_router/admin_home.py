@@ -159,7 +159,7 @@ def _set_invite(rotate):
     code = mint_invite_code() if rotate else ""
     path = _invite_env_file(variable)
     upsert_env(path, {variable: code})
-    publish_values({variable: code})
+    publish_values({variable: code}, source=path)
     return {"invite_code": code or None, "file": str(path),
             # A service environment (systemd EnvironmentFile, a shell export)
             # outranks every file on the next start.

@@ -453,6 +453,14 @@ Add --json for the stable JSON envelope."""
 AGENT_ADDRESS = re.compile(r"^0x[0-9a-fA-F]{64}$")
 
 
+def _hex_digits(target: str) -> str:
+    """How much of an address arrived, said in the unit the rule is given in."""
+    body = target[2:] if target[:2].lower() == "0x" else target
+    if body and all(char in "0123456789abcdefABCDEF" for char in body):
+        return f"{len(body)}"
+    return f"{len(target)} characters, not all hex"
+
+
 def _print_page(text: str, stderr: bool = False) -> None:
     """A help page in co's look in a terminal, word for word and plain anywhere else (#1997)."""
     from .. import style
@@ -529,6 +537,15 @@ def handle_proxy(args) -> int:
         print(f"{target!r} is not an agent address — one looks like 0x followed by "
               "64 hex characters.", file=sys.stderr)
         print("See your shares with: co proxy status", file=sys.stderr)
+        return 2
+    if verb == "share" and not AGENT_ADDRESS.match(target):
+        # A cut-off address used to be accepted: the share then retried a host
+        # that can never answer, and the only symptom was CONNECTION_FAILED on
+        # the other machine (#1536). The remembered address gets the same
+        # check, because it fails the same way.
+        print(f"{target!r} is not a complete agent address — one is 0x followed by "
+              f"64 hex characters; this has {_hex_digits(target)}.", file=sys.stderr)
+        print("Copy the host's whole address, then: co proxy share to 0x...", file=sys.stderr)
         return 2
     if verb == "share":
         return _share(target, as_json, ttl)

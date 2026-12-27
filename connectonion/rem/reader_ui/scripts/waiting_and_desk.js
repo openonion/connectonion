@@ -294,15 +294,19 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 // What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
 // what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
 function policyChanges() {
-  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
-  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
-  if (!rows.length && !projects.length) return null;
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
+  // A rule is a sentence that may name anyone, so none is drawn at Public only.
+  const rules = publicClosing() ? [] : REM.policy_changes?.rules || [];
+  if (!rows.length && !projects.length && !rules.length) return null;
   const join = uiLanguage === "zh" ? "、" : ", ";
   const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
   return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
-    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+    el("ul", { class: "pol-changes" }, (rules.length ? [el("li", { class: "pol-rules" }, [
+      el("p", { class: "pol-change", text: t("Learned from your answers. Your agents go by it now; tell yours to take a rule out if it is wrong.") }),
+      ...rules.map(rule => el("p", { class: "pol-rule", text: rule }))])] : []).concat(rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))
       // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
       .concat(projects.length ? [el("li", { class: "pol-projects" }, [
         el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."
@@ -761,16 +765,16 @@ function turnTrouble(failure) {
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
     const empty = failure.empty || 0, all = empty === failure.failures;
-    const advice = {
-      authentication: "登录验证失败，请检查 Codex 登录状态",
-      usage_limit: "Codex 已达用量上限，请检查可用额度",
-      connection: "Codex 连接中断，请检查网络连接",
-      tls: "准备任务时 TLS 连接失败，请检查连接",
-      unknown: "原因未确定，请查看运行回执"
-    }[failure.runner_failure];
-    if (advice) return uiLanguage === "zh"
-      ? `自 ${since} 起，后台任务连续失败 ${failure.failures} 次。${advice}。`
-      : `Since ${since}, ${failure.failures} background ${failure.failures === 1 ? "turn has" : "turns have"} failed. Latest: ${evidence}.`;
+    // A cause status could name (turn_failure.FAILURES): say it and what helps, not "nothing is needed" (#3849).
+    const cause = {
+      workspace_routing: ["Codex 找不到工作区的连接。请检查 Codex 能否连上。", "Codex could not find a route to the workspace. Check that Codex can connect."],
+      usage_limit: ["Codex 的用量到上限了，恢复后 REM 会接着做。", "Codex reached its usage limit. REM continues when the limit resets."],
+      sign_in: ["Codex 的登录失效了。请在这台电脑上运行 codex login。", "Codex is signed out. Run codex login on this computer."],
+      connection: ["Codex 的网络连接断了。请检查网络，REM 会自动重试。", "Codex lost its connection. Check the network; REM retries by itself."],
+      tls: ["准备任务时安全连接失败。请检查网络、VPN 或代理，REM 会自动重试。", "A secure connection failed while preparing the work. Check the network, VPN or proxy; REM retries by itself."]
+    }[failure.failure_code];
+    if (cause) return uiLanguage === "zh" ? `后台：最近 ${failure.failures} 轮失败，自 ${since} 起。${cause[0]}`
+      : `Background: the last ${failure.failures} ${failure.failures === 1 ? "turn" : "turns"} failed, since ${since}. ${cause[1]}`;
     // The same code error again and again is a bug a retry cannot fix: say so, and never "nothing to do"
     // (rc36 hunt: six turns on one AttributeError under "REM 会自动重试，不需要你做什么").
     if (failure.code_error) return uiLanguage === "zh"
@@ -1210,6 +1214,20 @@ function overview() {
     REM.shared ? null : homeNightResults(all), weeklyPagesFold()]));
   if (todayCal.expanded) tcalScroll();
 }
+// The weekly model allowance is used up to the floor kept for the owner (#2938): what stopped and when it goes on,
+// in the words of the morning note. Two such nights looked like nothing had needed doing.
+function quotaPause() {
+  const pause = REM.status?.paused;
+  if (!pause) return null;
+  const zh = uiLanguage === "zh", cheap = pause.used_percent < (pause.ceiling ?? 0);
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
+  const when = pause.resets_at ? new Date(pause.resets_at * 1000).toLocaleString(zh ? "zh-CN" : "en-GB",
+    { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).replace(",", "").replace(/(周.)(?=\d)/, "$1 ") : "";
+  const text = zh
+    ? `本周 Codex 额度已用 ${pause.used_percent}%，${cheap ? "调查先暂停，翻译和标签照常" : "调查、翻译和标签都先暂停"}；${when ? `${when} 额度重置后继续` : "额度重置后继续"}。`
+    : `This week's Codex allowance is ${pause.used_percent}% used: ${cheap ? "investigation is paused, translation and tagging continue" : "investigation, translation and tagging are paused"}. ${when ? `Resumes ${when}, when it resets.` : "Resumes when it resets."}`;
+  return el("p", { class: "quiet-line quota-pause", role: "status", text });
+}
 function homeNightResults(entries) {
   const today = agToday(), yesterday = agDay(today, -1);
   const rows = [];
@@ -1223,8 +1241,8 @@ function homeNightResults(entries) {
     rows.push(el("li", {}, [el("span", { text: t(closed ? "Completed: " : "Drafted reply: ") }),
       waitingSubject(entry, waitingTitle(entry), openHref({ dir: "mine", tag: "", item: openItemId(entry) }))]));
   }
-  return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }),
-    rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })]);
+  return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }), quotaPause(),
+    rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })].filter(Boolean));
 }
 function scheduleFailure() {
   const failure = REM.status?.schedule_failure;

@@ -20,7 +20,9 @@ bypass TLS to make an inspection pass.
 Every leaf accepts `--nas NAME`, `--json`, `--non-interactive` and `--timeout
 SECONDS`. Common flags work before groups or after leaves; conflicting repeated
 values are usage errors. Use actual `--help` for any leaf before guessing flags.
-The provider waiting budget defaults to 60 seconds, maximum 3600.
+The provider waiting budget defaults to 60 seconds, maximum 3600. Do not add
+`--timeout` to `upload` or `download`: without it they run as long as bytes keep
+moving and stop after 60 seconds of nothing; with it, the whole transfer must fit.
 
 | Command | Arguments/options |
 | --- | --- |

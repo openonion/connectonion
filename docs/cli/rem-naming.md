@@ -9,13 +9,13 @@ record is for #3140, which a five-expert panel reviewed.
 
 ## Words
 
-These words open `co rem tag --help` and `co rem investigate --help`, word for word:
+These words open `co rem catchup --only tag --help` and `co rem investigate --help`, word for word:
 
 ```
 Words:
   page             One thing REM knows: a person, organisation, project, tag, skill or decision.
-  tag (= topic)    A word that links pages. `co rem tag` puts tags on pages; `investigate tag X`
-                   reads every page carrying X and writes X's tag page.
+  tag (= topic)    A word that links pages. `co rem catchup --only tag` puts tags on pages;
+                   `investigate tag X` reads every page carrying X and writes X's tag page.
   knowledge graph  Every page and the links between them. Each tag page is a page in it;
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
@@ -49,8 +49,8 @@ page or the reader (owner, 2026-11-19: «用什么样的单词、什么样的句
 
 | Command | What it does |
 |---|---|
-| `co rem tag` | Tag every page that has no tag yet; a tag naming a person, organisation or project links to its page |
-| `co rem tag person "Mara Ostrowski"` | Tag one page |
+| `co rem catchup --only tag` | Tag every page that has no tag yet; a tag naming a person, organisation or project links to its page |
+| `co rem catchup --only tag person "Mara Ostrowski"` | Tag one page |
 | `co rem investigate person "Mara Ostrowski"` | Write or append one page (also `org`, `project`, `skill`, `decision`) |
 | `co rem investigate tag "AI Agent"` | Write or append that tag's page from every page carrying it |
 | `co rem investigate people` / `tags` | Every due page of that kind |

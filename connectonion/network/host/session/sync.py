@@ -101,6 +101,9 @@ class SessionSyncService:
     ):
         self.storage = storage
         self.clock = clock
+        # When the next of the owner's sessions seen by sync() expires. Until
+        # then only a write can change what sync() answers.
+        self.next_expiry: float | None = None
 
     @staticmethod
     def _latest(records: list[Session]) -> dict[str, Session]:
@@ -263,6 +266,11 @@ class SessionSyncService:
             )
 
         latest = self._latest(records[:end])
+        self.next_expiry = min((
+            record.expires for record in latest.values()
+            if record.status != "running" and record.expires is not None
+            and record.expires > as_of and session_owner(record) == owner
+        ), default=None)
         entries: dict[str, dict | None] = {}
         if full:
             for session_id, record in latest.items():

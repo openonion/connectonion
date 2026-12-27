@@ -170,7 +170,7 @@ print token files or environment secrets to diagnose it.
 ```bash
 CO_WHO=rem-run co browser status
 CO_WHO=rem-run co browser tab ls
-CO_WHO=rem-run co browser tab open rem-lookup --for 'co rem source lookup' --needs 10m
+CO_WHO=rem-run co browser tab open rem-lookup --who rem-run --for 'co rem source lookup' --needs 10m
 CO_WHO=rem-run co browser -t rem-lookup go_to 'https://example.com/team'
 CO_WHO=rem-run co browser -t rem-lookup get_text
 CO_WHO=rem-run co browser -t rem-lookup get_links_from_page
@@ -186,7 +186,7 @@ Do not close the shared browser or take over another task's tab. If a browser
 cannot start or a site requires sign-in, report that gap instead of claiming the
 page was searched. Read the adjacent `../co-browser/SKILL.md` for browser recovery
 and popup handling. co rem lookups stay within rem-investigate's public-source
-scope; do not open LinkedIn. Prefer direct commands over `co browser "<instruction>"`, which
+scope; do not open LinkedIn. Prefer direct commands over `co browser -t <tab> "<instruction>"`, which
 starts a separate model-driven workflow.
 
 ## co rem: enumerate, build the skeleton, investigate

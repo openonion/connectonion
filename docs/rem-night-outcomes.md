@@ -22,6 +22,9 @@ starts owed tasks after drafting and records each in `.state/approvals.json`
 with `by: rem`, so Today says "REM started this" and offers Stop and Undo. Undo
 stops the task, removes its folder, worktree and branch, and records
 `cancelled`: the night never starts it again, while morning approval still can.
+A task REM started that failed or ran out of time gets one more try in the next
+round (#4165). It is told why the first one ended and where its files are, in
+`.state/tasks/history/`. After a second failure it waits for the owner.
 With `tasks.auto: false` only morning approval starts them (the Host runs
 `co rem task run ID`). A task runs with full access, as the owner's own Codex
 runs do: it can read the web and use his accounts to do the job, and its prompt
@@ -209,18 +212,51 @@ checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
 
-### Scheduled runner failures
+## Translating pages at night
 
-A failed Codex process can end before the first REM preparation event.
-Keep a fixed classification of the terminal runner failure on the turn
-receipt. Do not copy raw runner messages into it. Keep the more specific
-REM preparation, maintenance or deadline result when available. A warning
-earlier in a run cannot explain an unrelated nonzero exit.
+Translation workers receive the selected Markdown and preservation rules without
+notebook memory or past reports. A turn takes up to eight pages and targets 6,000
+characters of source prose. An indivisible section can exceed this target. A long
+page is translated a few sections at a time, and appears translated only when all
+its sections are done.
 
-The status card links a retained turn log only while it exists. After
-cleanup use the durable turn receipt. A missing diagnostic does not imply
-that the mailbox, the account or a particular provider caused the exit.
+When some pages of a turn fail their checks, the others are kept and the failed
+ones get one more turn the same night, within the round's page limit. After a
+second failure they wait for the next round.
 
-Status distinguishes the latest runner or TLS error from the total
-consecutive failure count. Repeated sign-in, connectivity or quota
-failures do not establish that a particular page needs a software fix.
+The catchup summary counts the pages still waiting in the notebook, also when a
+night was interrupted. It names the limit only when the round's page limit is
+what stopped it.
+
+## Why a scheduled turn failed
+
+A turn that ends in Codex's own error keeps a code on its receipt, never the
+message: `workspace_routing`, `usage_limit`, `sign_in` or `connection`. Only the
+last event of the turn's log counts, so an earlier warning is not blamed. A
+message REM does not recognise gets no code, and status says only `exit 1`.
+A TLS error in REM's own preparation is shown as `tls`.
+
+`co rem status` and Today turn the code into a cause and what to do about it.
+These failures are never reported as a page REM is stuck on. Once `tidy` has
+removed the turn log, status points to the receipt, which stays.
+
+## Recovering an interrupted catchup
+
+A Codex workspace lookup can fail before the worker starts. REM keeps that task
+pending, waits five minutes and retries it once if the overnight schedule still
+allows the stage. A second outage leaves the same task pending. After connectivity
+returns, use `co rem exec` to resume the round. A new `co rem catchup` allocates
+another simulated night. A failed Gmail read gets one transport retry. Authorization
+denials still require attention.
+
+A WeChat batch can use the remaining space for the oldest messages from the next
+contact. Each contact retains a separate cursor. The WeChat count measures newly
+saved message IDs. Session summaries count coding sessions, while WeChat updates
+appear on the corresponding people pages.
+
+In catchup JSON, `wechat_summaries` lists distinct people pages with changed
+claims citing the current batch. A page with an unchanged draft adds nothing
+to that list. When an update to a cited direct contact reaches the repair
+limit, REM can spend one additional writer turn on History alone. It checks
+the new claims against that chat and leaves the prior page intact if review
+fails. Check `parked` for a held page and its `recovery` command when available.

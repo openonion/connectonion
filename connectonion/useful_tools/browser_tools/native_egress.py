@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import socket
+import sys
+import time
 from typing import Any
 
 REMOTE_EGRESS_PREFLIGHT = "remote-egress-v1"
@@ -20,12 +23,64 @@ _PREFLIGHT_MESSAGE = (
 
 
 class NativeEgressPreflightError(RuntimeError):
-    """Stable, non-secret failure returned when effective egress is uncertain."""
+    """Stable, non-secret failure returned when effective egress is uncertain.
+
+    ``str()`` is the one public message and never varies. ``detail`` is the
+    Host's own record of which check failed; it is written to the Host's
+    browser.log by :func:`log_egress_failure` and never travels in a reply.
+    """
+
+    detail: str | None = None
 
 
-def native_egress_failure() -> NativeEgressPreflightError:
+def native_egress_failure(detail: str | None = None) -> NativeEgressPreflightError:
     """Construct the one public error for private launch or preflight uncertainty."""
-    return NativeEgressPreflightError(_PREFLIGHT_MESSAGE)
+    error = NativeEgressPreflightError(_PREFLIGHT_MESSAGE)
+    error.detail = detail
+    return error
+
+
+# Userinfo in any URL a driver error quotes (``scheme://user:pass@host``).
+_URL_USERINFO = re.compile(r"(?<=://)[^/@\s]+@")
+_CAUSE_LIMIT = 800
+
+
+def describe_egress_cause(exc: BaseException) -> str:
+    """The real reason behind one EGRESS_PREFLIGHT_FAILED, for the Host's log only."""
+    if isinstance(exc, NativeEgressPreflightError):
+        text = exc.detail or "the preflight gave no further reason"
+    elif hasattr(exc, "reason") and hasattr(exc, "next_action"):
+        # BrowserEngineError: the paid engine's own code and what to do next.
+        text = f"{type(exc).__name__}: {exc.reason}: {exc.next_action}"
+    else:
+        message = str(exc).strip()
+        text = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+    text = " | ".join(line.strip() for line in text.splitlines() if line.strip())
+    text = _URL_USERINFO.sub("***@", text)
+    if len(text) > _CAUSE_LIMIT:
+        text = text[: _CAUSE_LIMIT - 1] + "…"
+    return text
+
+
+def log_egress_failure(stage: str, exc: BaseException, *, stream=None) -> None:
+    """Write why the boundary could not be proven to this Host's own log.
+
+    The reply to the page's side stays the one stable code: a remote caller
+    learns nothing about this Host's engine, keys or network. The operator
+    of the Host is a different reader. The private daemon's stderr is its
+    browser.log, and without this line it held nothing more than the reply
+    did, so four different causes all read the same (#1373).
+    """
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        print(
+            f"{stamp} {PREFLIGHT_FAILED} during {stage}: {describe_egress_cause(exc)}",
+            file=stream if stream is not None else sys.stderr,
+            flush=True,
+        )
+    except Exception:
+        # A log that cannot be written must not change which error is raised.
+        pass
 
 
 class LoopbackSentinel:
@@ -158,7 +213,7 @@ async def _exercise_subresource_paths(page: Any, origin: str) -> None:
 GATEWAY_WITNESS_HEADER = "x-connectonion-error"
 
 
-def _require_gateway_denial(response: Any) -> None:
+def _require_gateway_denial(response: Any, probe: str = "probe") -> None:
     """Require a denial that this gateway, authenticated, produced.
 
     Two independent things have to hold and neither implies the other. The
@@ -170,15 +225,23 @@ def _require_gateway_denial(response: Any) -> None:
     is a misconfigured browser reported as a proven one.
     """
     if response is None:
-        raise native_egress_failure()
+        raise native_egress_failure(
+            f"{probe}: the browser got no response, so it never reached the gateway"
+        )
     try:
         headers = response.headers
         witness = headers.get(GATEWAY_WITNESS_HEADER) if headers else None
         status = response.status
-    except Exception:
-        raise native_egress_failure() from None
+    except Exception as exc:
+        raise native_egress_failure(
+            f"{probe}: the response could not be read ({type(exc).__name__})"
+        ) from None
     if not witness or status != 403:
-        raise native_egress_failure()
+        raise native_egress_failure(
+            f"{probe}: answered with status {status} "
+            f"{'and' if witness else 'without'} the gateway's "
+            f"{GATEWAY_WITNESS_HEADER} header; only this gateway's 403 proves the path"
+        )
 
 
 def _gateway_request_count(gateway: Any) -> int | None:
@@ -208,7 +271,7 @@ async def run_native_egress_preflight(
     once the thing that would have produced a presence is known to have run.
     """
     if name != REMOTE_EGRESS_PREFLIGHT:
-        raise native_egress_failure()
+        raise native_egress_failure(f"unknown preflight {name!r}")
 
     page = None
     try:
@@ -234,7 +297,7 @@ async def run_native_egress_preflight(
             # revision expected. What proves the browser got here is the
             # header: a direct path fails locally under the fixed host-resolver
             # rule and cannot manufacture it.
-            _require_gateway_denial(response)
+            _require_gateway_denial(response, "reserved-name probe")
             loopback_response = await asyncio.wait_for(
                 page.goto(
                     sentinel.origin + "/main-frame",
@@ -243,7 +306,7 @@ async def run_native_egress_preflight(
                 ),
                 timeout=timeout,
             )
-            _require_gateway_denial(loopback_response)
+            _require_gateway_denial(loopback_response, "loopback probe")
             before = _gateway_request_count(gateway)
             await asyncio.wait_for(
                 _exercise_subresource_paths(page, sentinel.origin),
@@ -251,7 +314,11 @@ async def run_native_egress_preflight(
             )
             await asyncio.sleep(0.1)
             if sentinel.accepted_connections or sentinel.accepted_bytes:
-                raise native_egress_failure()
+                raise native_egress_failure(
+                    "subresource probes reached the loopback sentinel directly "
+                    f"({sentinel.accepted_connections} connection(s), "
+                    f"{sentinel.accepted_bytes} byte(s)): the browser bypassed the gateway"
+                )
             # The subresource probes are wrapped in a bounded race that
             # swallows their own errors, so a probe that silently did nothing —
             # a wrong URL, a blocked API, an await that resolves on the timer —
@@ -259,13 +326,17 @@ async def run_native_egress_preflight(
             # leaves. Requiring the gateway to have decided at least one more
             # request separates "denied" from "never attempted".
             if before is not None and _gateway_request_count(gateway) <= before:
-                raise native_egress_failure()
+                raise native_egress_failure(
+                    "subresource probes never reached the gateway, so no request was proven"
+                )
     except asyncio.CancelledError:
         raise
     except NativeEgressPreflightError:
         raise
-    except BaseException:
-        raise native_egress_failure() from None
+    except BaseException as exc:
+        raise native_egress_failure(
+            f"preflight probe failed: {describe_egress_cause(exc)}"
+        ) from None
     finally:
         if page is not None:
             with contextlib.suppress(BaseException):

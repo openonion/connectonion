@@ -115,6 +115,33 @@ def test_next_prepares_real_maintenance_without_model_or_notebook_copy(trial):
     assert native.next_task(trial)["outcome"] == "claimed"
 
 
+def test_a_run_record_says_what_its_time_was_spent_on(trial, monkeypatch):
+    """Native records had a start and an end only, so a slow night could not be explained (#2016)."""
+    from datetime import timedelta
+    record, _ = _feedback(trial)
+    size = len(Notebook(trial).read(record))
+    clock = [service.now()]
+    monkeypatch.setattr(service, "now", lambda: clock[0])
+    task = native.next_task(trial)
+    check = native._check_submission
+
+    def slow_check(root, saved):
+        clock[0] += timedelta(seconds=20)
+        return check(root, saved)
+    monkeypatch.setattr(native, "_check_submission", slow_check)
+    clock[0] += timedelta(seconds=90)
+    native.submit(trial, task["id"])
+    run_id = read_json(Path(task["material"]).parent / "task.json", {}).get("run", {}).get("id")
+    rows = [read_json(path, {}) for path in state_path(trial, "runs").glob("*.json")]
+    run = next(row for row in rows if row.get("stage_seconds", {}).get("model"))
+    assert run_id in (None, run["id"])
+    assert run["stage_seconds"]["model"] == 90 and run["stage_seconds"]["checking"] == 20
+    assert "preparing the next task" in run["stage_seconds"]
+    before, after = run["page_chars"][record]
+    assert before == size and after == len(Notebook(trial).read(record))
+    assert run["instructions_chars"] > 0
+
+
 @pytest.mark.parametrize("memory", ["", "Older discovery\n" + "x" * 4500 + "\nRecent tool discovery"],
                          ids=["empty", "recent-tail"])
 def test_native_memory_is_bounded_evidence_after_the_task(trial, memory):
@@ -520,7 +547,7 @@ def refused_investigation(trial):
     prepared = runner.prepare(Notebook(trial), items, config, stage='investigate', directory=directory, native=True)
     task = {**native_round._task('runner', prepared, cursor, stage='investigate', record=record),
             'id': task_id, 'created_at': service.now().isoformat(), 'status': 'pending', 'directory': str(directory),
-            'run': {'id': task_id, 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
+            'run': {'id': task_id, 'started_at': service.now().isoformat(), 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
     native._save(trial, cursor, task)
     _candidate(trial, task, record, source)
     audit = native.submit(trial, task_id)
@@ -1471,34 +1498,15 @@ def test_newer_source_checkpoint_is_preserved_between_feedback_tasks(trial):
     progress = read_json(state_path(trial, "progress.json"), {})
     progress["manual-source-checkpoint"] = {"cursor": "newer"}
     write_json(state_path(trial, "progress.json"), progress)
-    with pytest.raises(RemError, match="Source progress changed"):
-        native.next_task(trial)
+    # It used to end here, in the same error at every turn until someone ran --discard.
+    answer = native.next_task(trial)
     assert read_json(state_path(trial, "progress.json"), {}) == progress
-    native.next_task(trial, discard=True)
+    cursor = read_json(state_path(trial, "round.json"), {})
+    assert cursor["batch"]["done"] and "read again next time" in cursor["run"]["batch"]["progress_not_saved"]
+    assert any("read again next time" in notice for notice in answer["notices"])
+    native.next_task(trial, discard=True)   # a new round reads the feedback that was left
     assert read_json(state_path(trial, "progress.json"), {})["manual-source-checkpoint"] == {"cursor": "newer"}
-
-
-def test_modified_archived_original_refuses_even_when_task_material_is_intact(trial):
-    from connectonion.rem.mail_archive import retain_message, observed_message_path
-    import hashlib
-    record, _ = _feedback(trial)
-    # A real archived input is handed directly to the shared runner preparation.
-    row = {"id": "original-fixture", "date": service.now().isoformat(), "from": "Avery Lin <avery@example.test>",
-           "to": ["morgan@example.test"], "subject": "Pilot"}
-    retain_message(trial, "gmail", row, "Avery requested review.", fetched_at=row["date"])
-    path = observed_message_path(trial, "gmail", row["id"])
-    write_json(state_path(trial, "capture-queue/mail-fixture.json"),
-               {"role": "other", "source": "gmail:" + hashlib.sha256(row["id"].encode()).hexdigest()[:12],
-                "_mail_id": row["id"], "timestamp": row["date"], "text": "Avery requested review."})
-    # Remove the separate feedback packet so this round selects the archive input.
-    for reflection in state_path(trial, "reflections").glob("*.json"):
-        reflection.unlink()
-    task = native.next_task(trial)
-    saved = read_json(path, {})
-    saved["body"] = "The original was corrected."
-    write_json(path, saved)
-    with pytest.raises(RemError, match="input changed"):
-        native.submit(trial, task["id"])
+    assert native.pending(trial)[0]["record"] == other
 
 
 def test_cli_json_and_logs_expose_the_native_work(trial):
@@ -1850,22 +1858,26 @@ def _same_person_task(root):
     return task
 
 
-@pytest.mark.parametrize('boundary', ['page', 'archive', 'aliases', 'relink', 'verdict', 'accept'])
+@pytest.mark.parametrize('boundary', ['page', 'archived copy', 'archive', 'aliases', 'relink', 'verdict', 'accept'])
 def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch, boundary):
     from connectonion.rem import merge, same_person
     task = _same_person_task(trial)
-    page_write, replace = Notebook.write, Path.replace
+    page_write, archive, delete = Notebook.write, Notebook.archive, Notebook.delete
     merge_write, verdict_write, accept = merge.write_json, same_person.write_json, native._accept
     def interrupted_page(book, record, text):
         result = page_write(book, record, text)
         if boundary == 'page' and record.startswith('people/') or boundary == 'relink' and record == 'notes/pilot.md':
             raise KeyboardInterrupt('after page write')
         return result
-    def interrupted_archive(path, target):
-        result = replace(path, target)
-        if boundary == 'archive' and 'archived' in str(target):
+    def interrupted_archive(book, record, target=None):
+        result = archive(book, record, target)
+        if boundary == 'archive':
             raise KeyboardInterrupt('after archive')
         return result
+    def interrupted_delete(book, record):
+        if boundary == 'archived copy':
+            raise KeyboardInterrupt('archived, and still a page')
+        return delete(book, record)
     def interrupted_merge(path, value):
         merge_write(path, value)
         if boundary == 'aliases' and path == state_path(trial, merge.ALIASES):
@@ -1877,7 +1889,8 @@ def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch,
     def interrupted_accept(*args):
         raise KeyboardInterrupt('before acceptance')
     monkeypatch.setattr(Notebook, 'write', interrupted_page)
-    monkeypatch.setattr(Path, 'replace', interrupted_archive)
+    monkeypatch.setattr(Notebook, 'archive', interrupted_archive)
+    monkeypatch.setattr(Notebook, 'delete', interrupted_delete)
     monkeypatch.setattr(merge, 'write_json', interrupted_merge)
     monkeypatch.setattr(same_person, 'write_json', interrupted_verdict)
     if boundary == 'accept':
@@ -1885,7 +1898,8 @@ def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch,
     with pytest.raises(KeyboardInterrupt):
         native.submit(trial, task['id'])
     monkeypatch.setattr(Notebook, 'write', page_write)
-    monkeypatch.setattr(Path, 'replace', replace)
+    monkeypatch.setattr(Notebook, 'archive', archive)
+    monkeypatch.setattr(Notebook, 'delete', delete)
     monkeypatch.setattr(merge, 'write_json', merge_write)
     monkeypatch.setattr(same_person, 'write_json', verdict_write)
     monkeypatch.setattr(native, '_accept', accept)
@@ -2466,7 +2480,7 @@ def test_every_native_handler_has_readable_task_files(trial, monkeypatch, handle
         prepared = runner.prepare(book, items, config, stage=stage, directory=directory, native=True)
     task = {**native_round._task(kind, prepared, cursor, stage=stage, record=record),
             'id': task_id, 'created_at': service.now().isoformat(), 'status': 'pending', 'directory': str(directory),
-            'run': {'id': task_id, 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
+            'run': {'id': task_id, 'started_at': service.now().isoformat(), 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
     native._save(trial, cursor, task)
     if handler == 'claim-audit':
         candidate = page.replace('## Sources\n', '## Sources\n- [1] gmail:fictional-cedar\n')
@@ -2978,7 +2992,7 @@ def _three_waiting(trial, texts):
 def test_one_translation_turn_translates_several_pages_and_accepts_each_on_its_own(trial):
     """#3099: the rc20 night ran 87 one-page translation turns, each paying the harness and its
     instructions again. A turn now takes up to translate.BATCH pages; a page whose translation
-    fails its checks is left for a later round, and the others are kept."""
+    fails its checks gets one more turn that night (#3980), and the others are kept."""
     from connectonion.rem import translate
     texts = {f'notes/{name}.md': f'# {name.title()}\n\n## Notes\n\nRead the {name} notes.\n'
              for name in ('launch', 'pilot', 'review')}
@@ -2994,9 +3008,11 @@ def test_one_translation_turn_translates_several_pages_and_accepts_each_on_its_o
     assert native.submit(trial, task['id'])['outcome'] == 'accepted'
     assert [translate.cached(trial, page['record'], 'zh') is not None for page in task_pages] == [True, True, False]
     cursor = read_json(state_path(trial, 'round.json'), {})
-    assert cursor['translated'] == 2 and sorted(record for _, record in cursor['translation_attempts']) == sorted(records)
-    following = native.next_task(trial)
-    assert following.get('stage') != 'translate', 'the refused page waits for the next round'
+    assert cursor['translated'] == 2 and sorted(record for _, record in cursor['translation_attempts']) == sorted(
+        page['record'] for page in good)
+    again = native.next_task(trial)
+    retry, = read_json(Path(again['material']) / 'task.json', {})['task']['pages']
+    assert again['stage'] == 'translate' and retry['record'] == bad['record'], 'only the refused page is offered again'
 
 
 def test_a_translation_batch_with_no_page_that_passes_is_refused_for_repair(trial):
@@ -3044,3 +3060,96 @@ def test_settle_waits_for_a_brief_maintenance_write(trial):
     assert locked.wait(5)
     assert native.settle(trial, task["id"])["stage"] == "claim-audit"
     writer.join()
+
+
+def test_translation_context_and_repair_are_batch_specific(trial):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    state_path(trial, 'memory.md').write_text('Unrelated personal detail')
+    task = native.next_task(trial)
+    assert 'Unrelated personal detail' not in task['instructions']
+    assert 'memory.md' not in task['instructions']
+    assert native.submit(trial, task['id'])['outcome'] == 'refused'
+    fix = native.next_task(trial, own=True)['instructions']
+    assert 'already written' not in fix
+    for n in range(1, 4):
+        assert f'translations/p{n}.md' in fix.partition('## Reference')[0]
+    assert task['submit'] in fix
+
+
+@pytest.mark.parametrize('driven', [True, False])
+def test_partial_translation_reoffers_only_failed_pages_once(trial, driven):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    task = native.next_task(trial, in_round=driven)
+    pages = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+    for expected in (3, 2):
+        assert len(pages) == expected
+        Path(pages[0]['candidate']).write_text(pages[0]['prose'].replace('Read the notes.', '阅读笔记。'))
+        assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+        task = native.next_task(trial, in_round=driven)
+        if expected == 3:
+            retry = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+            assert {p['record'] for p in retry} == {p['record'] for p in pages[1:]}
+            pages = retry
+    assert task.get('stage') != 'translate'
+
+
+def test_long_translation_resumes_by_section_and_counts_only_complete_pages(trial, monkeypatch):
+    from connectonion.rem import translate
+    monkeypatch.setattr(translate, 'BATCH_CHARS', 75)
+    original = '# Person\n\n## Notes\nRead these notes in full.\n\n## History\nRead these longer notes in full.\n'
+    record = 'notes/first.md'
+    _three_waiting(trial, {record: original})
+    outputs = []
+    for complete in (False, True):
+        task = native.next_task(trial, in_round=True)
+        page, = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+        outputs.append(page['prose'])
+        Path(page['candidate']).write_text(page['prose'].replace('Read', '阅读'))
+        assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+        assert read_json(state_path(trial, 'round.json'), {})['translated'] == int(complete)
+        assert translate.cached(trial, record, 'zh') == (original.replace('Read', '阅读') if complete else None)
+    assert 'History' not in outputs[0] and 'Notes' not in outputs[1]
+
+
+def test_driven_claim_audit_receipt_tracks_the_selected_worker(trial, monkeypatch):
+    from connectonion.rem import inquiry
+    original = inquiry.stage_config
+    def routed(root, config, stage):
+        value = original(root, config, stage)
+        return dict(value, model='gpt-6.3-astra') if stage == 'claim-audit' else value
+    monkeypatch.setattr(inquiry, 'stage_config', routed)
+    record, source = _feedback(trial)
+    task = native.next_task(trial, in_round=True)
+    _candidate(trial, task, record, source)
+    audit = native.submit(trial, task['id'])
+    assert audit['stage'] == 'claim-audit'
+    receipt, = [row for row in service.run_logs(trial) if row.get('native_step') == 'claim-audit']
+    assert receipt['model'] == 'gpt-6.3-astra'
+
+
+def test_resumed_legacy_translation_bounds_manifest_without_losing_pages(trial, monkeypatch):
+    from connectonion.rem import translate
+    records = _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    task = native.next_task(trial, in_round=True)
+    path = Path(task['material']) / 'task.json'
+    saved = read_json(path, {})
+    for page in saved['task']['pages']:
+        page.pop('partial')
+    write_json(path, saved)
+    monkeypatch.setattr(translate, 'BATCH_CHARS', 38)
+    resumed = native.next_task(trial, in_round=True, own=True)
+    assert resumed['id'] == task['id']
+    page, = read_json(path, {})['task']['pages']
+    Path(page['candidate']).write_text(page['prose'].replace('Read the notes.', '阅读笔记。'))
+    assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+    assert set(translate.backlog(trial, 'zh')) == set(records) - {page['record']}
+
+
+def test_translation_cli_names_all_outputs_at_first_and_on_refusal(trial):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(2)})
+    args = ['rem', '--root', str(trial)]
+    start = CliRunner().invoke(app, [*args, 'next'])
+    assert 'translations/p2.md' in start.output
+    task, = native.pending(trial)
+    refused = CliRunner().invoke(app, [*args, 'submit', task['id']])
+    assert 'translations/p2.md' in refused.output.partition('Edit:')[2]

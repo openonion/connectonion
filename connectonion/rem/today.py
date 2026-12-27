@@ -346,18 +346,15 @@ def _named_elsewhere(row, records):
 
 
 # The queue for the notebook as it stands (#3106: each approve and talk rebuilt it from every page, 8-24 s). Keyed
-# by the reader's own stamp, which every REM write moves (files._changed) and which carries the notebook's day, and
-# by the mail archive's folders, whose files are also removed (a reply's original gone is its state); a page edited
-# in place by another tool is picked up within QUEUE_TTL seconds.
+# by the reader's own stamp, which every REM write moves (files._changed; saved mail moves notebook.db) and which
+# carries the notebook's day; a page edited in place by another tool is picked up within QUEUE_TTL seconds.
 _QUEUE: dict = {}
 QUEUE_TTL = 60
-MAIL_FOLDERS = [f"mail/{kind}/{provider}" for kind in ("messages", "observed") for provider in ("gmail", "outlook")]
 
 
 def _queue_key(root: Path) -> str:
     from .reader import reader_version
-    folders = [(path.stat().st_mtime_ns if path.is_dir() else None) for path in (state_path(root, name) for name in MAIL_FOLDERS)]
-    return repr([reader_version(root), folders])
+    return repr(reader_version(root))
 
 
 def queue(root, *, records=None, contexts=None, states=None, as_of=None):

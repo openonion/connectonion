@@ -278,28 +278,32 @@ def test_today_says_a_code_error_honestly(language, said, calm):
 
 
 @pytest.mark.parametrize("count", [1, 3])
-@pytest.mark.parametrize("kind,zh,en", [
-    ("connection", "网络连接", "network connection"),
-    ("authentication", "登录状态", "sign-in"),
-    ("usage_limit", "可用额度", "usage limit"),
-    ("unknown", "运行回执", "turn receipt"),
-    ("tls", "TLS", "TLS"),
+@pytest.mark.parametrize("code,zh,en", [
+    ("workspace_routing", "能否连上", "Codex can connect"),
+    ("usage_limit", "用量到上限", "usage limit"),
+    ("sign_in", "codex login", "codex login"),
+    ("connection", "检查网络", "Check the network"),
+    ("tls", "VPN", "VPN"),
 ])
-def test_runner_failure_guidance(tmp_path, rem_clock, count, kind, zh, en):
+def test_a_named_cause_says_what_helps(tmp_path, rem_clock, count, code, zh, en):
+    """A lost sign-in was told "nothing is needed from you", and a TLS error repeated three times was told to
+    wait for a release that fixes it (#3849)."""
     import json
     import re
     from connectonion.cli.commands.rem_status import _today
     from connectonion.rem.reader import TEMPLATE
     from tests.unit.test_rem_reader import _run_reader_js
-    extra = {"error_class": "SSLError"} if kind == "tls" else {"runner_failure": kind}
-    _failed_turns(tmp_path, ["private diagnostic"] * count, **extra)
+    if code == "tls":
+        _failed_turns(tmp_path, ["private diagnostic"] * count, error_class="SSLError")
+    else:
+        _failed_turns(tmp_path, [""] * count, exit_code=1, failure_code=code)
     warning = service.schedule_failure(tmp_path)
-    assert warning["runner_failure"] == kind
+    assert warning["failure_code"] == code and warning["failures"] == count
     assert not warning["same_error"] and "stuck" not in warning
     cli = " ".join(_today(tmp_path, {"schedule_failure": warning}))
     assert en in cli and "co rem logs" not in cli and "private diagnostic" not in cli
-    function = re.search(r"function turnTrouble\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
-    for language, expected in [("zh", zh), ("en", en)]:
-        script = f'uiLanguage = "{language}"; const REM = {{status: {{timezone: "UTC"}}}};\n' + function
-        output = _run_reader_js(script + '\nconsole.log(JSON.stringify(turnTrouble(' + json.dumps(warning) + ')));')
-        assert expected in output and "private diagnostic" not in output
+    function = re.search(r"function turnTrouble\(.*?\n\}", TEMPLATE.read_text(encoding="utf-8"), re.S)[0]
+    for language, expected in (("zh", zh), ("en", en)):
+        said = _run_reader_js(f'uiLanguage = "{language}"; const REM = {{status: {{timezone: "UTC"}}}};\n{function}\n'
+                              f'console.log(JSON.stringify(turnTrouble({json.dumps(warning)})));')
+        assert expected in said and "nothing is needed" not in said and "不需要你" not in said

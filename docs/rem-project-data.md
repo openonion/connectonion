@@ -422,3 +422,7 @@ establish the latest green timestamp: such PRs are excluded from green-age joins
 
 An existing ordinary directory in Paths is treated as a repository mismatch;
 its lack of Git metadata does not discard successfully acquired remote evidence.
+
+A repository marker may be a directory or a worktree file. Discovery treats
+missing paths, non-directory parents and denied access as unavailable. It
+propagates other filesystem failures rather than losing a project silently.

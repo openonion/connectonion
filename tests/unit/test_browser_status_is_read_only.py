@@ -106,7 +106,7 @@ class TestEverythingElseStillStarts:
 
         monkeypatch.setattr(client, "_spawn_daemon", record)
 
-        client.send("go_to https://example.com")
+        client.send("go_to https://example.com", tab="t")
 
         assert spawned, "a page-driving verb no longer starts the daemon"
 

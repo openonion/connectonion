@@ -570,14 +570,16 @@ def sender_status():
 def doctor(root):
     config = read_config(root)
     senders = sender_status()
-    rows = [{'check': 'morning sender ' + item['channel'], 'ok': True,
+    # None: neither a pass nor a fix — an unused sender, or no morning note at all (#3864).
+    rows = [{'check': 'morning sender ' + item['channel'], 'ok': True if item['configured'] else None,
              'detail': ('configured' if item['configured'] else 'not configured') + '; next: ' + item['next']}
             for item in senders]
     selected = config['notify']['channel']
     sender = next((item for item in senders if item['channel'] == selected), {})
     ready = (selected == 'outlook' or bool(config['notify']['target'])) and sender.get('configured', False)
-    rows.append({'check': 'morning channel', 'ok': selected == 'none' or ready,
-                 'detail': selected if selected == 'none' or ready else selected + '; setup incomplete',
+    rows.append({'check': 'morning channel', 'ok': None if selected == 'none' else ready,
+                 'detail': ('none: no morning note is sent' if selected == 'none' else
+                            selected if ready else selected + '; setup incomplete'),
                  'fix': sender.get('next', 'co rem morning --help')})
     saved = _markers(root)
     latest = max(saved, default=None)  # A later good morning supersedes an old failure.

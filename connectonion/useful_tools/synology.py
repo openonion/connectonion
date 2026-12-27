@@ -24,7 +24,7 @@ class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, Fil
 
     def __init__(self, url: str | None = None, account: str | None = None,
                  password: str | None = None, *, nas: str | None = None,
-                 sid: str = '', ca_cert: str | None = None, timeout: float = 60,
+                 sid: str = '', ca_cert: str | None = None, timeout: float | None = None,
                  store: ProfileStore | None = None, dry_run: bool = False,
                  otp_callback=None):
         self.store=store or ProfileStore()

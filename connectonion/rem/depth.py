@@ -18,6 +18,7 @@ from .config import read_config
 from .files import Notebook, RemError, read_json, state_path, write_json
 from .page_review import _listed_sources
 from .page_review import quotes as page_quotes
+from .round_voice import deepened
 
 REST_DAYS = 30
 DEPTH_PHASES = quota.DEPTH_PHASES
@@ -238,6 +239,8 @@ def _deepen_choices(root, choices, config, started, stage, say):
             future = finished.get()
             running.remove(future)
             rounds.append(future.result())
+            if say:
+                say(deepened(rounds[-1]))
     return rounds, picked, reason
 
 

@@ -176,7 +176,7 @@ failures stay reachable in the work strip until retried or hidden together with
 **清除失败记录 / Clear failed runs**; clearing preserves their audit files and
 leaves active and completed work alone.
 
-Browser work is prompted to open `co browser tab open rem-<full task id>`, pass
+Browser work is prompted to open `co browser tab open rem-<full task id> --who rem-<agent> --for "rem task <id>"`, pass
 `-t rem-<full task id>` on every browser command, then close that tab at the end.
 This is a prompt requirement, rather than a browser isolation mechanism.
 

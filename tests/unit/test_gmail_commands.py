@@ -221,6 +221,58 @@ class TestHandleGmailInbox:
         cached = cached_rows(gmail_commands.INBOX_CACHE)
         assert cached == {"1": "msg-1", "2": "msg-2", "3": "msg-3"}
 
+    def test_a_window_without_a_count_lists_the_whole_window(self, monkeypatch, capsys):
+        # #4048: `--since 7d` is documented as everything in the window, and
+        # printed ten mails because -n defaulted to 10.
+        monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
+        gmail = mail_mock()
+        rows = [{"id": f"msg-{i}", "date": f"2026-12-{10 + i // 10:02d}T{i % 10:02d}:00:00+00:00"}
+                for i in range(40)]
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
+            row for row in rows if start <= row["date"] < end][-count:]
+        gmail._format_dicts.return_value = "listing"
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(since="2026-12-01", until="2026-12-20")
+
+        assert len(cached_rows(gmail_commands.INBOX_CACHE)) == 40
+        gmail.list_inbox.assert_not_called()
+
+    def test_a_window_with_a_count_is_still_capped(self, monkeypatch):
+        monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
+        gmail = mail_mock()
+        rows = [{"id": f"msg-{i}", "date": f"2026-12-10T{i:02d}:00:00+00:00"} for i in range(20)]
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
+            row for row in rows if start <= row["date"] < end][-count:]
+        gmail._format_dicts.return_value = "listing"
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(last=5, since="2026-12-01", until="2026-12-20")
+
+        assert list(cached_rows(gmail_commands.INBOX_CACHE).values()) == [f"msg-{i}" for i in range(15, 20)]
+
+    @pytest.mark.parametrize("window", [{"since": "2026-12-01"}, {"since": "2026-12-01", "until": "2026-12-20"},
+                                        {"until": "2026-12-20", "last": 10}])
+    @pytest.mark.parametrize("unread", [False, True])
+    def test_a_window_lists_the_inbox_and_keeps_unread(self, window, unread):
+        gmail = mail_mock()
+        gmail.list_between.side_effect = lambda start, end, count, *, inbox, unread: []
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(unread=unread, **window)
+
+        gmail.list_inbox.assert_not_called()
+        assert gmail.list_between.call_args.kwargs == {"inbox": True, "unread": unread}
+
+    def test_no_window_and_no_count_is_still_ten(self):
+        gmail = mail_mock()
+        gmail.list_inbox.return_value = []
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox()
+
+        gmail.list_inbox.assert_called_once_with(last=10, unread=False)
+
     def test_flags_reach_the_tool(self):
         gmail = mail_mock()
         gmail.list_inbox.return_value = []
@@ -317,7 +369,7 @@ class TestHandleGmailRead:
             with pytest.raises(typer.Exit):
                 handle_gmail_read("4")
 
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
         gmail.get_email_body.assert_not_called()
 
     def test_prints_header_and_body(self, capsys):
@@ -413,7 +465,7 @@ class TestHandleGmailReply:
                 handle_gmail_reply("9", "Sounds good")
 
         gmail.reply.assert_not_called()
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
 
 
     def test_cc_files_and_everyone_reach_the_reply(self, tmp_path, monkeypatch):
@@ -539,8 +591,30 @@ class TestHandleGmailSent:
         gmail._format_dicts.return_value = '1. From: me@example.com ID: sent-a'
         with patch.object(gmail_commands, '_gmail', return_value=gmail):
             handle_gmail_sent(last=5)
-        gmail.list_search.assert_called_once_with('in:sent', max_results=5)
+        gmail.list_search.assert_called_once_with('in:sent', max_results=5, recipients=True)
         assert 'me@example.com' in capsys.readouterr().out
+
+    @pytest.mark.parametrize('terminal', [False, True])
+    def test_each_row_says_who_it_went_to(self, terminal, monkeypatch, capsys):
+        from connectonion.useful_tools.gmail import Gmail
+        monkeypatch.setattr(gmail_commands, 'console', Console(force_terminal=terminal, width=160))
+        headers = {'From': 'Me <me@example.com>', 'To': 'Ann <ann@example.com>, bob@example.com',
+                   'Subject': 'Quote', 'Date': 'Fri, 26 Dec 2026 10:00:00 +0000'}
+        messages = MagicMock()
+        messages.list().execute.return_value = {'messages': [{'id': 'sent-a'}]}
+        messages.get.side_effect = lambda **asked: MagicMock(execute=lambda **_: {'payload': {'headers': [
+            {'name': name, 'value': headers[name]} for name in asked['metadataHeaders'] if name in headers]}})
+        gmail = Gmail.__new__(Gmail)
+        gmail._account_email = 'me@example.com'
+        gmail._get_service = lambda: MagicMock(**{'users.return_value.messages.return_value': messages})
+
+        with patch.object(gmail_commands, '_gmail', return_value=gmail):
+            handle_gmail_sent()
+
+        output = capsys.readouterr().out
+        assert 'Ann <ann@example.com>' in output and 'Me <me@example.com>' not in output
+        assert ('To' if terminal else 'To: Ann <ann@example.com>, bob@example.com') in output
+        assert 'From' not in output
 
     def test_sent_preserves_the_explicit_inbox_listing(self, capsys):
         gmail = mail_mock()
@@ -820,7 +894,7 @@ class TestGmailDraftCommands:
             with pytest.raises(typer.Exit):
                 handle_gmail_draft_preview("9")
 
-        assert "co gmail draft list" in plain(capsys.readouterr().out)
+        assert "co gmail draft list" in plain(capsys.readouterr().err)
 
     def test_provider_permission_error_is_sanitized(self, capsys):
         from googleapiclient.errors import HttpError
@@ -838,3 +912,23 @@ class TestGmailDraftCommands:
         output = plain(capsys.readouterr().out)
         assert "must-not-appear" not in output
         assert "co auth google" in output
+
+
+@pytest.mark.parametrize("text", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_mail_text_stay(monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    gmail = mail_mock()
+    row = {**sample_emails(1)[0], "from": text, "subject": text}
+    gmail.list_inbox.return_value = [row]
+    gmail.list_search.side_effect = [[row], []]
+    gmail.get_email_body.return_value = f"From: {text}\nSubject: {text}\n--- Email Body ---\n{text}"
+
+    with patch.object(gmail_commands, "_gmail", return_value=gmail):
+        for run, times in ((handle_gmail_inbox, 2),
+                           (lambda: handle_gmail_search(text), 3),    # the title names the query
+                           (lambda: handle_gmail_search(text), 1),    # nothing found
+                           (lambda: handle_gmail_read("msg-1"), 3),
+                           (lambda: handle_gmail_send(text, "s", "m"), 1)):
+            run()
+            assert capsys.readouterr().out.count(text) == times

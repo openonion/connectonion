@@ -1,0 +1,9 @@
+# The blog gate reads the post now
+
+Every pull request here ships a dev-blog post, and a check called blog-gate makes sure of it. Until today that check only asked whether a file under `docs/blog/` was in the diff. The review of the writing was a line in the log asking someone to run a skill and record what it found. Nobody had to, so most posts went in unread.
+
+The owner's Chinese articles already had a reader that doesn't get tired. The ai-language-fix skill keeps a list of seventy-odd habits that make writing sound generated, and a shell script that greps for the ones a pattern can catch. We ported the patterns that make sense in English into `scripts/blog_audit.py` and kept each one's number from the original list, so a finding can be looked up there. The em dash is on it, and so are "it's not X. It's Y", a question the writer answers in the next breath, "no retry, no second endpoint, no request", and phrases like "tip of the iceberg".
+
+We ran it over the 911 posts already published before deciding what fails. The first run found paragraphs of one to four words in 542 posts. Most of them weren't paragraphs at all: older posts wrap at eighty columns, so a line like "and no composer." looked like it stood alone. The script now joins a wrapped paragraph before it reads it, which also catches a phrase that breaks across two lines. A rule for "not X, but Y" matched ordinary sentences such as "the names do not need to match, but their meaning does", so it only warns now. With those fixes 14 of December's 157 posts would fail, each on a line a careful editor would change.
+
+The gate only audits the posts a pull request adds or changes, so old posts don't block anyone. Warnings are printed and left to whoever reviews the pull request. The script can't tell whether a post explains anything, so the review-pr skill still asks for that, after the script has run.

@@ -99,3 +99,92 @@ def test_task_mark_refuses_a_stale_revision(night):
     card = _card(night, 'decision')
     with pytest.raises(RemError, match='changed'):
         task_questions.mark(night, card['task'], 'old', 'done')
+
+
+@pytest.mark.parametrize("state", ["done", "ignored"])
+def test_owner_can_close_a_reply_without_sending_over_rem_work(night, state):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router import rem
+    from connectonion.rem import drafts
+    card = _card(night, 'approval')
+    path = drafts.path(night, card["draft"]["id"])
+    replies = []
+
+    async def capture(frame):
+        replies.append(frame)
+
+    def mark(who, action, revision):
+        routes = dict(rem_root=night, trust_agent=SimpleNamespace(is_admin=lambda a: a == "owner"))
+        conn = dict(authenticated=True, signed_commands=True, agent_address=who)
+        msg = dict(request_id="1", type="REM_WORK", action="mark", task=card["task"],
+                   revision=revision, state=action, draft_revision=card["draft"]["revision"])
+        asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
+        return replies[-1]
+
+    assert not mark("guest", state, card["revision"])["ok"]
+    assert not mark("owner", state, "old")["ok"]
+    assert read_json(path, {})["status"] == "prepared"
+    reply = mark("owner", state, card["revision"])
+    assert reply["ok"]
+    result = reply["result"]
+    assert result["status"] == state and result["revision"] == card["revision"]
+    assert read_json(path, {})["status"] == "skipped"
+    assert not mark("owner", state, card["revision"])["ok"]
+    assert not mark("owner", "open", "wrong")["ok"]
+    assert mark("owner", "open", result["receipt"])["ok"]
+    assert read_json(path, {})["status"] == "prepared"
+    assert _card(night, "approval")["task"] == card["task"]
+
+
+def test_rem_work_rejects_replaced_draft_and_wrong_state(night):
+    from connectonion.rem import drafts, work
+    card = _card(night, "approval")
+    path = drafts.path(night, card["draft"]["id"])
+    write_json(path, {**read_json(path, {}), "version": "different"})
+    for state in ("done", "ignored", "deleted", "approved"):
+        with pytest.raises(RemError):
+            work.command(night, dict(action="mark", task=card["task"], revision=card["revision"],
+                                     draft_revision=card["draft"]["revision"], state=state))
+    assert read_json(path, {})["status"] == "prepared"
+    assert task_records.read(night, card["task"])["status"] == "open"
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_undo_restores_only_the_draft_on_the_original_bot_question(notebook, replaced):
+    from connectonion.rem import drafts, work
+    from test_rem_todo import DRAFT, _draft
+    _draft(notebook)
+    task = task_records.create(notebook, "Reply later")["id"]
+    task_records.ask(notebook, task, "bots/mail", "Send?", draft_id=DRAFT)
+    path = drafts.path(notebook, DRAFT)
+    card = task_questions.pending(notebook)[0]
+    mark = work.command(notebook, dict(action="mark", state="ignored", task=task, revision=card["revision"],
+                                       draft_revision=drafts.mail_revision(read_json(path, {}))))
+    assert read_json(path, {})["status"] == "skipped"
+    undo = dict(action="mark", state="open", task=task, revision=mark["receipt"])
+    if replaced:
+        write_json(path, {**read_json(path, {}), "version": "new"})
+        with pytest.raises(RemError):
+            work.command(notebook, undo)
+        assert read_json(path, {})["status"] == "skipped"
+    else:
+        assert work.command(notebook, undo)["status"] == "open"
+        assert read_json(path, {})["status"] == "prepared"
+
+
+@pytest.mark.parametrize("state", ["done", "ignored"])
+def test_other_device_saved_new_text_before_mark(night, state):
+    from connectonion.rem import drafts, work
+    card = _card(night, "approval")
+    mail = card["draft"]
+    request = dict(action="mark", task=card["task"], revision=card["revision"], state=state)
+    changed = drafts.save_mail(night, mail["id"], dict(
+        revision=mail["revision"], subject="Update", body="New text", to="alice@example.test"))
+    assert changed["version"] == mail["version"]
+    for stale in (request, dict(request, draft_revision=mail["revision"])):
+        with pytest.raises(RemError, match="draft has changed"):
+            work.command(night, stale)
+        assert _card(night, "approval")["draft"]["body"] == "New text"
+    result = work.command(night, dict(request, draft_revision=changed["revision"]))
+    assert result["status"] == state

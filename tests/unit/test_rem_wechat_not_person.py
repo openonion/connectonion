@@ -51,7 +51,7 @@ def test_the_night_does_not_bring_a_marked_contact_back(tmp_path, monkeypatch):
     created = onboard.run_due(tmp_path, SUBS, night=True)
     shop = next(path for path in created if "wxid_kilnshop" in book.read(path))
     threads.mark_person(tmp_path, "wxid_kilnshop", person=False)
-    book.path(shop).unlink()                                  # the owner deleted it by hand
+    book.delete(shop)
     assert onboard.run_due(tmp_path, SUBS, night=True) == []  # the next night doesn't make it again
     assert not book.exists(shop)
 

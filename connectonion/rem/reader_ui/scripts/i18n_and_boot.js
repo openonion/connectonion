@@ -830,6 +830,7 @@ const UI = {
     "Unanswered, it is not sent after {when}.": "到 {when} 还没有答复，就不发。",
     "Don't send": "不发", "They agreed": "对方同意了", "They did not agree": "对方不同意", "Not sent": "没有发出",
     "Policies changed": "策略变化", "Who may be told what": "谁可以知道什么",
+    "Learned from your answers. Your agents go by it now; tell yours to take a rule out if it is wrong.": "从你的回答里总结的规则。你的 agent 现在按它做；哪条不对，让你的 agent 删掉就行。",
     "Flows by itself:": "自动流动：", "Waits for you:": "等你决定：", "Waits for someone else:": "等别人同意：",
     "Services your content passes through": "内容会经过的服务", "keeps it {how}": "保留 {how}",
     "You wrote to them by {via}:": "你通过 {via} 写给对方：",
@@ -855,6 +856,11 @@ const UI = {
     "Source for this line": "这条陈述的来源",
     "Original excerpts are hidden until you show labelled passages.": "原始摘录已隐藏，可选择显示已标记段落。",
     "The original isn't in this snapshot.": "此快照未包含原始内容。",
+    "Connection interrupted. Reconnecting…": "连接中断，正在自动重连…",
+    "Access to more messages is restricted.": "当前无权查看更多聊天记录。",
+    "More messages are unavailable.": "暂时无法读取更多聊天记录。",
+    "Access to this original is restricted.": "当前无权查看这条原文。",
+    "This original is unavailable.": "暂时无法查看这条原文。",
     "Getting the original…": "正在取原文…", "Repository file": "代码仓库文件", "REM kept this link, not a copy of the page.": "REM 只记下了这个链接，没有存网页副本。",
     "REM did not keep a copy of this source.": "REM 没有存下这个来源的原文。", "Open the web page": "打开网页", "{engine} search: {query}": "{engine} 搜索：{query}",
     "The page this source belongs to isn't in this snapshot.": "这条来源所在的页面不在这份快照里。",
@@ -966,8 +972,8 @@ const UI = {
     "See all {n} waiting on you": "查看全部 {n} 件等你处理的事项",
     "{n} waiting on someone else →": "{n} 件事项等对方回复 →",
     "{n} matching sessions →": "查看全部 {n} 个匹配的会话 →",
-    "{n} pages match — literal, case-insensitive": "{n} 个匹配页面 — 按字面搜索，不区分大小写",
-    "{n} page matches — literal, case-insensitive": "{n} 个匹配页面 — 按字面搜索，不区分大小写",
+    "{n} pages match — literal, case-insensitive": "{n} 个匹配页面",
+    "{n} page matches — literal, case-insensitive": "{n} 个匹配页面",
     "Updated": "更新于",
     "Newer page · Reload": "有更新 · 刷新",
     "the newest rebuild failed": "最新一次重建失败",
@@ -1394,9 +1400,11 @@ const UI = {
     "Missing section: {detail}": "缺少章节：{detail}",
     "Section must occur once: {detail}": "章节应仅出现一次：{detail}",
     "Duplicate section: {detail}": "重复章节：{detail}",
+    "Repair lost what its source supports: {detail}": "修改时丢掉了来源支持的内容：{detail}",
     "Quote is not in its cited source: {detail}": "引用来源中没有这段原话：{detail}",
     "Fact without a citation: {detail}; cite the message it came from, or write Unknown": "事实缺少引用：{detail}；请引用原消息，或填写 Unknown",
     "Cited file needs a hash or exact Git commit in a mapped repository: {detail}": "引用文件须有哈希值或映射仓库中的确切 Git 提交：{detail}",
+    "Cited file is outside this project's folders: {detail}": "引用的文件不在这个项目的文件夹里：{detail}",
     "No assigned project session inputs: {detail}": "未提供项目会话输入：{detail}",
     "Cited local file needs a file: source ID and SHA-256: {detail}": "引用本地文件须有 file: 来源 ID 与 SHA-256：{detail}",
     "Candidate file inventory is not a citable original: {detail}": "候选文件清单不能作为原始来源：{detail}",
@@ -1472,7 +1480,7 @@ function setInterfaceLanguage(language, draw = render) {
 // 按钮…放到同一个位置»): beside the EN/中 toggle, one quiet line says how far the Chinese pages are and offers to
 // finish or stop them. Page bodies carry no translate button or "not translated yet" line.
 // The sleep curve (#3504): a run's stage in the owner's words, its level, and what it did.
-Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
+Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Learning your answers": "总结你的回答", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
   "Sound sleep": "熟睡", "Unlabelled": "未标注", "{n} min": "{n} 分钟",
   "stopped early": "提前停止", "changed {n} page": "改了 {n} 页", "changed {n} pages": "改了 {n} 页", "nothing came out": "没有产出",
   "Each mark is a run; deeper work sinks lower": "每个点是一次运行，越深的工作沉得越低",
@@ -1528,8 +1536,7 @@ function renderLangProgress() {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.textContent = t(word);
   button.title = t(description);
   button.setAttribute("aria-label", t("Display") + " · " + t(word));

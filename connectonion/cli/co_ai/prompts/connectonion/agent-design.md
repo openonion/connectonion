@@ -155,8 +155,11 @@ co create my-agent
 cd my-agent
 
 # Specialise with skills, not with another template
-co skills copy commit
-co deploy --skills ~/skills/linkedin-post-submit
+co skills copy commit          # lands in .co/skills/, which travels with a deploy
+
+# Put it on a server the user owns; there is no hosted deploy
+co server add prod --ssh you@your-server
+co deploy --to prod
 ```
 
 **Project structure:**

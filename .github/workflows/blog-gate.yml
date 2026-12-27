@@ -7,6 +7,9 @@ name: blog-gate
 # Waiver: a maintainer applies the `no-blog` label for genuinely trivial
 # changes (typo, lockfile, CI plumbing). The label is the maintainer's
 # call, not the author's.
+#
+# Each post the PR adds or changes is then audited for AI language by
+# scripts/blog_audit.py, the English half of the ai-language-fix scan.
 
 on:
   pull_request:
@@ -14,6 +17,8 @@ on:
 
 jobs:
   blog-gate:
+    permissions:
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - name: Require a docs/blog/ file in the diff (or the no-blog label)
@@ -22,12 +27,14 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          if gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name' | grep -qx "no-blog"; then
+          labels=$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')
+          if grep -qx "no-blog" <<< "$labels"; then
             echo "no-blog label present — gate waived by a maintainer."
             exit 0
           fi
-          if gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' | grep -q "^docs/blog/"; then
-            echo "dev-blog post found in the diff."
+          posts=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | select(.status != "removed") | .filename')
+          if grep -Eq '^docs/blog/[^/]+[.]md$' <<< "$posts"; then
+            echo "Dev blog found. Run the review-pr skill and record the editorial review in the PR."
             exit 0
           fi
           echo "::error::This PR ships no dev-blog post."
@@ -41,24 +48,19 @@ jobs:
           echo "Genuinely trivial change? Ask a maintainer to apply the 'no-blog' label."
           exit 1
 
-      - name: Checkout PR head for the blog files
+      - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: The post must read like a story, not a changelog
+      - name: Audit each changed post for AI language
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          OPENONION_API_KEY: ${{ secrets.OPENONION_API_KEY }}
         run: |
-          if [ -z "$OPENONION_API_KEY" ]; then
-            # Fork PRs get no secrets; the existence gate above still applied.
-            echo "no model credential in this context — quality check skipped."
+          posts=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | select(.status != "removed") | .filename' \
+            | grep -E '^docs/blog/[^/]+[.]md$' || true)
+          if [ -z "$posts" ]; then
+            echo "No post to audit."
             exit 0
           fi
-          pip -q install connectonion
-          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
-            | grep "^docs/blog/" \
-            | xargs python3 .github/scripts/check_blog_story.py
+          python3 scripts/blog_audit.py $posts

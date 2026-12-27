@@ -76,8 +76,22 @@ The host then waits for requests; nothing more is printed until one arrives.
 3. `~/.co/keys.env`
 
 A Google or Microsoft account record is taken whole from one of these, never
-mixed. The project `.env` is read by `host()`, so anything `agent.py` reads
-before calling it (at import) sees only 1 and 3.
+mixed. `co host --agent agent.py` applies this order before `agent.py` starts.
+With `python agent.py` the project `.env` is read by `host()`, so anything
+`agent.py` reads before calling it (at import) sees only 1 and 3. A file named
+with `co --env-file FILE host --agent agent.py` counts as 1.
+
+The order covers model keys too: an old `OPENAI_API_KEY` or `OPENONION_API_KEY`
+left in the project's `.env` is the one used, and the one billed. The startup
+banner names the file each comes from, never the value:
+
+```
+       model key: OPENAI_API_KEY in ~/my-agent/.env (set by the project)
+
+       Invite: set — CO_INVITE_CODE in ~/my-agent/.env (set by the project), not printed here
+```
+
+While the host runs, `co status` shows the same two lines under **Running Host**.
 
 `config:` names `.co/host.yaml` when the project has one. A plain `host()`
 needs none and runs on defaults; the banner then says where the file would go.
@@ -174,9 +188,11 @@ def host(
 Upload limits (`max_file_size`, `max_files_per_request`) are `.co/host.yaml`
 keys, not parameters. See [host-config.md](host-config.md).
 
-The Host starts the handoff watcher only when its resolved `co_dir` equals
-the configured handoff directory (`$AGENT_CONFIG_PATH`, normally `~/.co`).
-A separate project Host does not inherit the operator's global pending
+The Host starts the handoff watcher only when it answers as the identity that
+sent the handoffs: the key in `$AGENT_CONFIG_PATH`, normally `~/.co`. That
+includes the Host `co init` leaves running, whose own folder is under
+`~/.co/runtime`, and a project without a key of its own. A Host with its own
+key does not inherit the operator's global pending
 handoffs or their automatic notification and reply behavior. This does not
 add a project handoff queue or change the owner's CLI watcher. Historical
 handoff state is retained; changing Host ownership must not replay it.

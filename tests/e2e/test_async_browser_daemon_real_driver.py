@@ -58,7 +58,7 @@ def test_real_daemon_keeps_a_second_tab_live_during_a_long_operation(
             raise AssertionError("daemon did not bind")
 
         for tab, marker in (("slow", "alpha"), ("live", "beta")):
-            assert client._request(f"tab open {tab}", headless=True)[0] == 0
+            assert client._request(f"tab open {tab} --who tester --for test", headless=True)[0] == 0
             url = "data:text/html," + urllib.parse.quote(
                 f"<title>{marker}</title><main>{marker} page</main>"
             )

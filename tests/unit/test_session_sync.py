@@ -274,6 +274,7 @@ def test_archive_selection_is_bound_to_cursor(storage):
 def test_compaction_expires_old_cursors(storage):
     storage.save(_session("s1"))
     service = SessionSyncService(storage)
+    storage.save(_session("s1", prompt="again"))  # leaves a superseded record to drop
     cursor = service.sync(OWNER)["cursor"]
 
     storage.compact()
@@ -402,3 +403,106 @@ async def test_unsigned_session_sync_is_rejected_on_a_legacy_socket(
     assert sent[-1]["type"] == "ERROR"
     assert sent[-1]["code"] == "unauthorized"
     assert "signed command required" in sent[-1]["message"]
+
+
+def _watch(storage, *, until, clock=time.time):
+    """Run one page's watch with no pause between looks; return frames and how often the history was read."""
+    import asyncio
+
+    from connectonion.network.host.ws_router import session_sync
+
+    sent, reads = [], []
+    real = storage.sync_snapshot
+    storage.sync_snapshot = lambda: (reads.append(1), real())[1]
+    cursor = SessionSyncService(storage, clock=clock).sync(OWNER)["cursor"]
+    reads.clear()
+
+    async def send(frame):
+        sent.append(frame)
+
+    async def run():
+        task = asyncio.create_task(session_sync.watch_session_changes(
+            send, storage, OWNER, cursor=cursor, include_archived=False, interval=0.001))
+        await until(sent, reads)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(run())
+    return sent, reads
+
+
+async def _eventually(condition, timeout=10):
+    import asyncio
+
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "the watch never got there"
+        await asyncio.sleep(0.001)
+
+
+def test_an_idle_watch_does_not_read_the_history_again(storage, monkeypatch):
+    """#2852: ten idle pages re-parsed the whole history every second and held a CPU core."""
+    storage.save(_session("s1"))
+    looks = []
+    real_stamp = storage.sync_stamp
+    monkeypatch.setattr(storage, "sync_stamp", lambda: (looks.append(1), real_stamp())[1])
+
+    sent, reads = _watch(storage, until=lambda sent, reads: _eventually(lambda: len(looks) >= 20))
+
+    assert len(reads) == 1
+    assert sent == []
+
+
+def test_a_watch_still_reports_a_session_written_while_it_was_idle(storage):
+    storage.save(_session("s1"))
+
+    async def write_then_wait(sent, reads):
+        await _eventually(lambda: reads)
+        storage.save(_session("s2"))
+        await _eventually(lambda: sent)
+
+    sent, _ = _watch(storage, until=write_then_wait)
+
+    assert sent[0]["type"] == "SESSION_CHANGED"
+    assert [row["session_id"] for row in sent[0]["sessions"]] == ["s2"]
+
+
+def test_a_watch_still_reports_a_session_that_expires_with_no_write(storage, monkeypatch):
+    from connectonion.network.host.ws_router import session_sync
+
+    now = [100.0]
+    storage.save(_session("s1", expires=150.0))
+    storage.save(_session("later", expires=900.0))
+    monkeypatch.setattr(session_sync, "SessionSyncService",
+                        lambda held: SessionSyncService(held, clock=lambda: now[0]))
+
+    async def expire_then_wait(sent, reads):
+        await _eventually(lambda: reads)
+        now[0] = 200.0
+        await _eventually(lambda: sent)
+
+    sent, _ = _watch(storage, until=expire_then_wait, clock=lambda: now[0])
+
+    assert sent[0]["removed_session_ids"] == ["s1"]
+
+
+def test_compaction_with_nothing_to_drop_leaves_open_watches_alone(storage):
+    """It runs every minute. Rewriting the same records expired every cursor in use."""
+    storage.save(_session("s1"))
+    cursor = SessionSyncService(storage).sync(OWNER)["cursor"]
+    stamp = storage.sync_stamp()
+
+    storage.compact()
+
+    assert storage.sync_stamp() == stamp
+    assert SessionSyncService(storage).sync(OWNER, cursor=cursor)["sessions"] == []
+
+
+def test_the_sync_stamp_changes_with_a_write_and_with_compaction(storage):
+    before = storage.sync_stamp()
+    storage.save(_session("s1"))
+    storage.save(_session("s1", prompt="again"))
+    written = storage.sync_stamp()
+    storage.compact()
+
+    assert len({before, written, storage.sync_stamp()}) == 3

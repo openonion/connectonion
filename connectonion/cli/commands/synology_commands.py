@@ -22,7 +22,7 @@ def current_options() -> dict:
         if isinstance(ctx.obj,dict) and '_synology' in ctx.obj:
             return ctx.obj['_synology']
         ctx=ctx.parent
-    return {'nas':None,'json':False,'non_interactive':False,'timeout':60}
+    return {'nas':None,'json':False,'non_interactive':False,'timeout':60,'timeout_given':False}
 
 
 def interactive(options: dict) -> bool:
@@ -71,7 +71,7 @@ def _syno(options: dict | None = None, *, dry_run: bool = False):
     load_environment()
     options=options or current_options()
     from ...useful_tools.synology import Synology
-    client=Synology(nas=options['nas'],timeout=options['timeout'],dry_run=dry_run,
+    client=Synology(nas=options['nas'],timeout=options['timeout'] if options.get('timeout_given',True) else None,dry_run=dry_run,
                     otp_callback=(lambda:prompt_secret('DSM one-time password')) if interactive(options) and not dry_run else None)
     client._fixed_budget=True
     return client
@@ -158,7 +158,10 @@ def execute(operation: str, action) -> None:
         result=action(options)
     except ProfileError as error:
         usage=error.code in {'invalid_input','interaction_required','invalid_path','invalid_profile'}
-        emit(operation,error={'code':error.code,'message':str(error)},exit_code=2 if usage else 1)
+        detail={'code':error.code,'message':str(error)}
+        if getattr(error,'reason',None):
+            detail['reason']=error.reason
+        emit(operation,error=detail,exit_code=2 if usage else 1)
         return
     except KeyboardInterrupt:
         emit(operation,error={'code':'interrupted','message':'Interrupted; inspect remote state before repeating a write.'},exit_code=130)

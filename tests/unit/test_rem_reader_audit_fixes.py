@@ -144,3 +144,49 @@ def test_the_lead_card_under_a_page_title_says_the_age_is_time_waited(browser, r
     # Every age that is not today, a moment to come or a deadline alone says it is time waited.
     waited = [age for age in ages if any(ch.isdigit() for ch in age.split("·")[0]) and "today" not in age.lower() and ":" not in age]
     assert waited and all(age.lower().startswith("waiting") for age in waited), ages
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_mail_review_shows_wrapped_recipients_after_edit_and_resize(browser, reader_file, width, fallback):
+    tab = _open(browser, reader_file, width=width, height=844)
+    if fallback:
+        tab.evaluate("""() => {
+          CSS.supports = () => false;
+          document.head.appendChild(Object.assign(document.createElement("style"),
+            {textContent: ".mail-address {field-sizing:fixed!important}"}));
+        }""")
+    tab.evaluate("""() => {
+      setInterfaceLanguage("en");
+      const form = mailReview({id:"sample",version:1,revision:"sample",status:"prepared",
+        from:"owner@example.org", to:"a.long.recipient.name@research.example.org",
+        cc:"first.recipient@example.org, second.recipient@example.org, third.recipient@example.org",
+        subject:"Confirm the orchard visit", body:"Can we meet on Tuesday?"});
+      document.querySelector("#main").replaceChildren(form);
+    }""")
+    cc = tab.locator('.mail-review textarea[aria-label="Cc"]')
+    cc.wait_for()
+    tab.evaluate("document.fonts.ready")
+
+    def assert_visible():
+        tab.wait_for_function("""() => [...document.querySelectorAll('.mail-review textarea')]
+          .slice(0,3).every(f => f.scrollHeight <= f.clientHeight + 1 && f.scrollWidth <= f.clientWidth + 1)""",
+                              timeout=2000)
+
+    assert_visible()
+    cc.fill(", ".join(f"invited.guest.{i}@research.example.org" for i in range(6)))
+    tab.set_viewport_size({"width": 320, "height": 420})
+    assert_visible()
+    assert not tab.locator("#tabbar").is_visible()
+    before = cc.bounding_box()["height"]
+    cc.fill("guest@example.org")
+    tab.wait_for_function("h => document.querySelector('.mail-review textarea[aria-label=Cc]').offsetHeight < h",
+                          arg=before, timeout=2000)
+    assert_visible()
+    assert cc.input_value() == "guest@example.org"
+    body = tab.locator(".mail-review textarea").last
+    body.focus()
+    assert not tab.locator("#tabbar").is_visible()
+    body.blur()
+    assert tab.locator("#tabbar").is_visible()
+    tab.close()

@@ -6,13 +6,14 @@ Run one command on a **remote** agent from the shell, print the result. No LLM, 
 
 ```bash
 co call 0x3d40... co status                              # run `co status` on the remote box
-co call 0x3d40... co browser go_to https://example.com   # drive its browser
-co call --out shot.png 0x3d40... co browser take_screenshot   # save its screenshot
+co call 0x3d40... co browser tab open shot --who me --for "screenshot"   # a tab on its browser
+co call 0x3d40... co browser -t shot go_to https://example.com   # drive its browser
+co call --out shot.png 0x3d40... co browser -t shot take_screenshot   # save its screenshot
 co call 0x3d40... uptime                                 # any whitelisted command
 ```
 
-`co call` is the **remote twin of `co browser`**: what `co browser take_screenshot`
-does on *this* machine, `co call <address> co browser take_screenshot` does on a
+`co call` is the **remote twin of `co browser`**: what `co browser -t shot take_screenshot`
+does on *this* machine, `co call <address> co browser -t shot take_screenshot` does on a
 *remote* agent — same verbs, one extra `<address>` up front.
 
 ## How it works
@@ -34,7 +35,7 @@ direct-exec path, and the raw output comes straight back. Under the hood this is
 The remote decides what may run: every `co call` is checked against **that
 agent's `.co/host.yaml` `permissions`** whitelist — the same list its own LLM
 uses to auto-run a command without asking. `co ...` commands (including
-`co browser <verb>`) are whitelisted by default; read-only shell commands too.
+`co browser -t <tab> <verb>`) are whitelisted by default; read-only shell commands too.
 Anything not on the list comes back as an error:
 
 ```bash
@@ -51,12 +52,15 @@ To expose more, edit the whitelist **on the remote** (`.co/host.yaml`), e.g. add
 
 Browser control goes through `co browser`, which on the remote talks to its
 persistent browser **daemon** (a separate process that manages tabs and
-lifecycle itself):
+lifecycle itself). Every page command needs `-t <tab>`, so open one first; later
+`-t` calls act for whoever opened it:
 
 ```bash
-co call 0x3d40... co browser go_to https://news.ycombinator.com
-co call 0x3d40... co browser click "text=login"
-co call --out home.png 0x3d40... co browser take_screenshot
+co call 0x3d40... co browser tab open hn --who me --for "log in to HN"
+co call 0x3d40... co browser -t hn go_to https://news.ycombinator.com
+co call 0x3d40... co browser -t hn click "text=login"
+co call --out home.png 0x3d40... co browser -t hn take_screenshot
+co call 0x3d40... co browser tab close hn
 ```
 
 A screenshot returns as base64; `co call` detects an image result and saves it —
@@ -79,8 +83,8 @@ Clean stdout, standard exit codes — safe to pipe and branch on:
 
 ```bash
 status=$(co call 0x3d40... co status)
-co call 0x3d40... co browser get_links_from_page | grep github
-co call --out /tmp/s.png 0x3d40... co browser take_screenshot && open /tmp/s.png
+co call 0x3d40... co browser -t hn get_links_from_page | grep github
+co call --out /tmp/s.png 0x3d40... co browser -t hn take_screenshot && open /tmp/s.png
 ```
 
 Exit codes: `0` ok · `1` failure (tool error / not whitelisted / connection) · `2` usage.

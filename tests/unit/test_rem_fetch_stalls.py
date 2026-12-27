@@ -6,11 +6,13 @@ page, left `co rem next` and were tried again 15 minutes later. Fictional
 notebooks and mailboxes only.
 """
 
+import ssl
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
+import requests
 from typer.testing import CliRunner
 
 from connectonion.cli.main import app
@@ -242,6 +244,22 @@ def test_a_mailbox_failing_to_list_new_correspondents_is_stopped_and_the_round_s
     assert fetch_stalls.last_night(notebook)["stopped"]
 
 
+@pytest.mark.parametrize("error", [requests.exceptions.SSLError, ssl.SSLEOFError])
+def test_tls_failure_while_listing_keeps_other_jobs_available(notebook, monkeypatch, error):
+    asked = round_of(notebook, monkeypatch, ["people/ivy.md"], listing_error=lambda: error("unexpected EOF"))
+    task = native.next_task(notebook)
+    assert task["outcome"] == "task" and task["record"] == "projects/heron.md"
+    assert not asked
+    assert fetch_stalls.stopped(notebook) == {"outlook": "network"}
+    monkeypatch.setenv("CO_REM_TURN_ID", "next-night")
+    assert not fetch_stalls.stopped(notebook)
+
+
+def test_unrelated_listing_error_still_propagates(notebook, monkeypatch):
+    with pytest.raises(ValueError, match="unexpected data"):
+        round_of(notebook, monkeypatch, [], listing_error=lambda: ValueError("unexpected data"))
+
+
 def test_a_slot_mail_read_that_fails_stops_that_mailbox_and_the_next_slot_reads_the_rest(notebook, monkeypatch):
     """Four nights read no mail: a failing mailbox was asked again at every slot and every turn."""
     monkeypatch.setattr(service, "_selected_sources", lambda root, name: {
@@ -267,7 +285,7 @@ def test_a_parked_page_that_is_gone_by_the_next_round_is_dropped_not_served(note
     """Merged or deleted while it waited: serving it raised "Record not found" on every turn."""
     round_of(notebook, monkeypatch, ["people/ivy.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     moment = service.now()
     monkeypatch.setattr(service, "now", lambda: moment + timedelta(hours=2))
     assert fetch_stalls.due(notebook) == {}
@@ -277,7 +295,7 @@ def test_a_parked_page_that_is_gone_by_the_next_round_is_dropped_not_served(note
 def test_a_parked_page_merged_into_another_comes_back_as_that_page(notebook, monkeypatch):
     round_of(notebook, monkeypatch, ["people/ivy.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     Notebook(notebook).stub_person("people/ivy-lantern.md", "Ivy")
     write_json(state_path(notebook, "aliases.json"), {"people/ivy.md": {"into": "people/ivy-lantern.md"}})
     moment = service.now()
@@ -329,7 +347,7 @@ def test_the_readers_night_line_never_writes_the_ledger(notebook, monkeypatch):
     """The reader holds no maintenance lock: writing would race park() and wipe the scheduled turn's stop."""
     round_of(notebook, monkeypatch, ["people/ivy.md", "people/wren.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     path = state_path(notebook, fetch_stalls.LEDGER)
     before = path.read_bytes()
     monkeypatch.setenv("CO_REM_TURN_ID", "")  # the reader process is no scheduled turn

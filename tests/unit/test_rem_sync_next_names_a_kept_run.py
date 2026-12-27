@@ -49,7 +49,7 @@ def test_collect_keeps_its_next_step_and_names_logs_only_for_a_kept_run(tmp_path
     root, as_json, text = _run(tmp_path, monkeypatch, 'collect', kept)
     assert as_json.exit_code == 0, as_json.output
     payload = json.loads(as_json.stdout)
-    assert payload['next'].endswith(' collect --source codex')      # unchanged either way
+    assert payload['next'].endswith(' catchup --only collect --source codex')      # unchanged either way
     assert text.exit_code == 0, text.output
     assert ('logs run_abc' in text.output) is kept
 

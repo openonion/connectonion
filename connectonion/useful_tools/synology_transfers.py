@@ -7,11 +7,13 @@ import os
 from pathlib import Path, PurePosixPath
 import stat
 import tempfile
+import time
 
 import httpx
 
 from .synology_files import nas_path, within
-from .synology_transport import command_budget, SynologyError, STALE_SESSION
+from .synology_connection import failure
+from .synology_transport import transfer_budget, SynologyError, READ_ATTEMPTS, STALE_SESSION
 
 MAX_TREE = 10000
 
@@ -70,6 +72,23 @@ def _local_conflict(target: Path, kind: str, overwrite: bool, skip: bool) -> str
     return 'skip' if skip and kind == 'file' else ('merge' if kind == 'dir' else 'overwrite')
 
 
+class _Upload:
+    """A local file whose every read counts as progress of the transfer."""
+
+    def __init__(self, stream, progress):
+        self._stream, self._moved = stream, progress
+
+    def read(self, size: int = -1) -> bytes:
+        self._moved()
+        return self._stream.read(size)
+
+    def seek(self, *args) -> int:
+        return self._stream.seek(*args)
+
+    def fileno(self) -> int:
+        return self._stream.fileno()
+
+
 class TransferMixin:
     def _remote_boundary(self, path: str) -> tuple[str, str]:
         share = '/' + PurePosixPath(path).parts[1]
@@ -98,30 +117,39 @@ class TransferMixin:
             self._remaining()
             if item['type'] != 'dir':
                 continue
-            offset = 0
-            while True:
-                page,total = self._list_raw(item['path'],1000,offset)
-                for child in page:
-                    self._check_remote(child,boundary)
-                    if child['path'] in seen or len(items)>=MAX_TREE:
-                        raise SynologyError('Remote tree changed or exceeded 10000 entries; narrow the transfer.', 'incomplete_tree')
-                    seen.add(child['path']); items.append(child)
-                offset += len(page)
-                if offset >= total:
-                    break
-                if not page:
-                    raise SynologyError('Remote tree changed while preparing the transfer.', 'incomplete_tree')
+            for child in self._children(item['path']):
+                self._check_remote(child,boundary)
+                if child['path'] in seen or len(items)>=MAX_TREE:
+                    raise SynologyError('Remote tree changed or exceeded 10000 entries; narrow the transfer.', 'incomplete_tree')
+                seen.add(child['path']); items.append(child)
         return items
 
+    def _children(self, path: str):
+        offset = 0
+        while True:
+            page,total = self._list_raw(path,1000,offset)
+            yield from page
+            offset += len(page)
+            if offset >= total:
+                return
+            if not page:
+                raise SynologyError('Remote tree changed while preparing the transfer.', 'incomplete_tree')
+
     def _download_file(self, item: dict, target: Path, overwrite: bool) -> dict:
-        for attempt in range(2):
+        renewed, attempt = False, 1
+        while True:
             try:
                 return self._download_attempt(item,target,overwrite)
             except SynologyError as error:
-                if attempt == 0 and error.code == 'stale_session':
+                if error.code == 'stale_session' and not renewed:
                     self._login()
-                    continue
-                raise
+                    renewed = True
+                # Each attempt starts a new private file, so nothing half-written is kept.
+                elif error.code == 'network_error' and attempt < READ_ATTEMPTS:
+                    time.sleep(min(.5*attempt,self._remaining()))
+                    attempt += 1
+                else:
+                    raise
 
     def _download_attempt(self, item: dict, target: Path, overwrite: bool) -> dict:
         path, version = self._api('SYNO.FileStation.Download',2)
@@ -141,8 +169,9 @@ class TransferMixin:
                          os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent_fd)
             digest, count = hashlib.sha256(), 0
             try:
-                with os.fdopen(fd,'wb') as stream, self._client() as client:
-                    with client.stream('POST',f'/webapi/{path}',data=fields,headers={'Accept-Encoding':'identity'}) as reply:
+                with os.fdopen(fd,'wb') as stream:
+                    with self._client().stream('POST',f'/webapi/{path}',data=fields,timeout=self._remaining(),
+                                               headers={'Accept-Encoding':'identity'}) as reply:
                         if not 200 <= reply.status_code < 300:
                             raise SynologyError('DSM refused the download or returned a redirect.', 'download_failed')
                         if reply.headers.get('content-encoding','identity') != 'identity':
@@ -166,7 +195,7 @@ class TransferMixin:
                             raise SynologyError('DSM returned JSON instead of an attachment; inspect the session and path.', 'download_rejected')
                         expected = reply.headers.get('content-length')
                         for chunk in reply.iter_bytes(chunk_size=65536):
-                            self._remaining()
+                            self._remaining(); self._progress()
                             count += len(chunk)
                             if isinstance(item.get('size'),int) and count > item['size']:
                                 raise SynologyError('Downloaded bytes exceed the inspected file length.', 'length_mismatch')
@@ -187,8 +216,9 @@ class TransferMixin:
                 return {'path':str(target),'bytes':count,'sha256':digest.hexdigest(),'hash_source':'downloaded_bytes'}
             except FileExistsError:
                 raise SynologyError('Local destination appeared during transfer; original bytes were preserved.', 'conflict') from None
-            except httpx.TransportError:
-                raise SynologyError('The download connection was interrupted; original bytes were preserved.', 'network_error') from None
+            except httpx.TransportError as error:
+                code,reason,message = failure(error,self.url)
+                raise SynologyError(message+' The download stopped; original bytes were preserved.', code, reason) from None
             finally:
                 if parent_fd is None:
                     temporary.unlink(missing_ok=True)
@@ -200,7 +230,7 @@ class TransferMixin:
                         if not overwrite:
                             raise
 
-    @command_budget
+    @transfer_budget
     def download(self, path: str, dest: str = '.', *, recursive: bool = False,
                  overwrite: bool = False, skip_existing: bool = False, dry_run: bool = False) -> dict:
         if overwrite and skip_existing:
@@ -232,7 +262,7 @@ class TransferMixin:
                     if not stat.S_ISREG(before.st_mode):
                         raise SynologyError('Upload requires an ordinary file.', 'invalid_path')
                     response = self._json_request('POST',f'/webapi/{path}',params={'_sid':self.sid},
-                                                   data=fields,files={'file':(local.name,stream)},mutation=True)
+                                                   data=fields,files={'file':(local.name,_Upload(stream,self._progress))},mutation=True)
                     after = os.fstat(stream.fileno())
                     if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):
                         raise SynologyError('Local file changed during upload; inspect the remote result.', 'submission_unknown')
@@ -244,7 +274,7 @@ class TransferMixin:
                 continue
             raise SynologyError('DSM rejected the upload.', 'conflict' if code==1805 else 'upload_rejected')
 
-    @command_budget
+    @transfer_budget
     def upload(self, local_path: str, path: str, overwrite: bool = False, *, recursive: bool = False,
                skip_existing: bool = False, dry_run: bool = False) -> dict:
         if overwrite and skip_existing:
@@ -265,10 +295,19 @@ class TransferMixin:
                     if len(sources)>MAX_TREE:
                         raise SynologyError('Local tree exceeded 10000 entries; narrow the transfer.', 'response_too_large')
         plan=[]
+        listed={}
         for source in sources:
             remote = str(PurePosixPath(path)/source.relative_to(local.parent).as_posix())
             kind = 'dir' if source.is_dir() else 'file'
-            existing = self._maybe_info(remote)
+            if source is local:
+                existing = self._maybe_info(remote)
+            else:
+                # List each remote folder once. Asking about every file by name took
+                # thousands of requests, and nothing can exist in a missing folder.
+                folder = str(PurePosixPath(remote).parent)
+                if folder not in listed:
+                    listed[folder] = {item['path']:item for item in self._children(folder)}
+                existing = listed[folder].get(remote)
             action = 'create'
             if existing:
                 self._check_remote(existing,boundary)
@@ -277,6 +316,8 @@ class TransferMixin:
                 if not overwrite and not skip_existing:
                     raise SynologyError('Remote destination exists; choose --overwrite or --skip-existing.', 'conflict')
                 action = 'merge' if kind=='dir' else ('skip' if skip_existing else 'overwrite')
+            elif kind=='dir':
+                listed[remote] = {}
             plan.append({'source':str(source),'target':remote,'type':kind,'action':action})
         return self._run_transfer(plan,[],dry_run,upload=True,overwrite=overwrite)
 
@@ -287,6 +328,7 @@ class TransferMixin:
         for index,step in enumerate(plan):
             try:
                 self._remaining()
+                self._progress()
                 if step['action'] in {'skip','merge'}:
                     result['skipped'].append({'path':step['target'],'reason':step['action']})
                     continue
@@ -304,8 +346,11 @@ class TransferMixin:
                     result['completed'].append(value)
             except (SynologyError,OSError) as error:
                 result['status']='partial'
-                result['failed'].append({'path':step['target'],'code':getattr(error,'code','local_io_error'),
-                                         'message':str(error) if isinstance(error,SynologyError) else 'Local file operation failed.'})
+                failed={'path':step['target'],'code':getattr(error,'code','local_io_error'),
+                        'message':str(error) if isinstance(error,SynologyError) else 'Local file operation failed.'}
+                if getattr(error,'reason',None):
+                    failed['reason']=error.reason
+                result['failed'].append(failed)
                 result['not_started'] = [pending['target'] for pending in plan[index+1:]]
                 break
         return result

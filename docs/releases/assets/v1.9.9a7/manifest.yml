@@ -1,0 +1,16 @@
+version: v1.9.9a7
+images:
+  - file: search-a6.png
+    alt: "Previous WeChat help showing skipped databases"
+    caption: "Preview a6 skipped databases it could not open."
+    scenario: "Before upgrade, the reader checks search coverage."
+    viewport: "980x354, dark terminal"
+    commit: 2158eeb9b65102ca39453fca2e0dc58e7791853d
+    source_run: "Local CLI output from v1.9.9a6, co wechat search --help"
+  - file: search-a7.png
+    alt: "WeChat search help describes quoted replies and index coverage"
+    caption: "Preview a7 explains when the search uses the local index and which messages remain on the phone."
+    scenario: "After upgrade, the reader checks search coverage."
+    viewport: "980x428, dark terminal"
+    commit: 3996cc876735689c8ed74ea12d646ae4c2f691b7
+    source_run: "Local CLI output from the 1.9.9a7 candidate, co wechat search --help"

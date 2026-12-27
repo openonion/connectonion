@@ -118,28 +118,29 @@ def _load(path: Path, mtime_ns: int, inode: int) -> dict:
     return data
 
 
-def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -> tuple[dict, str]:
+def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -> tuple[dict, str, bool]:
     build, name = ("remote", "remote-data.json") if remote else ("full", "data.json")
     manifest = reader._manifest(root)
     version = reader.reader_version(root)
     file = manifest["files"].get(name)
     row = manifest["rows"].get(build, {})
-    page = reader.REMOTE_PAGE if remote else name
     now = reader._now()
-    if not file or reader._behind(row, version, now, build):
-        reader._rebuild_stale(root, page, version, owner=True)
-        # Serve only a recent published remote generation, never local or partial data.
-        if not (file and remote and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
+    behind = not file or reader._behind(row, version, now, build)
+    pending = behind or reader._unchecked(row, now)
+    if pending:
+        # A read needs only this projection. Polls must not invalidate owner edits.
+        reader._spawn_refresh(root, [build])
+    if behind:
+        # Stay on the selected local or remote publication. Never mix scopes.
+        if not (file and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
             raise APIError(503, "preparing", "REM is preparing the reader. Try again shortly.")
-    elif reader._unchecked(row, now):
-        reader._rebuild_stale(root, page, version, owner=True)
     generation = hashlib.sha256(file.encode()).hexdigest()[:24]
     if expected and generation != expected:
         raise APIError(409, "stale", "Refresh the reader before loading this item.")
     path = reader._cache_dir() / file
     try:
         stat = path.lstat()
-        return _load(path, stat.st_mtime_ns, stat.st_ino), generation
+        return _load(path, stat.st_mtime_ns, stat.st_ino), generation, pending
     except (OSError, ValueError):
         reader._replace(reader._cached(root, "invalid-" + build), file)
         reader._spawn_refresh(root, [build])
@@ -198,6 +199,9 @@ def _inbox(full: dict) -> dict:
     rows = full.get("today_queue", [])
     active = [r for r in rows if r["bucket"] == "mine" and not r.get("closed")][:24]
     paths = {r["record"] for r in active}
+    # The profile avatar is visible before the directory has been requested.
+    if not full.get("shared") and full.get("owner"):
+        paths.add(full["owner"])
     data = _pick(full, "language timezone your_languages owner_language languages_from shared cover_sets "
                  "categories counts totals owner thread_counts public_thread_counts public_threads_only "
                  "connections ignored_senders task_questions release version")
@@ -208,7 +212,14 @@ def _inbox(full: dict) -> dict:
 
 def _section(full: dict, name: str, params: View) -> dict:
     if name == "inbox":
-        return _inbox(full)
+        data = _inbox(full)
+        # A fresh install has no saved calendar. Avoid a second relay round trip
+        # without putting large schedules on the critical path for every poll.
+        if not params.known and not full.get("shared") and isinstance(full.get("calendar"), dict):
+            agenda = _project(full, "agenda", View())
+            if len(json.dumps(agenda, ensure_ascii=False, separators=(",", ":")).encode()) <= 12 * 1024:
+                data["initial_agenda"] = agenda
+        return data
     if name == "lookup":
         needle = params.query.casefold()
         matches = {}
@@ -276,14 +287,15 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
     if name == "capabilities":
         return {"version": 1, "resources": list(VIEWS), "read_only": True}
     if name in ("todo", "history"):
-        from . import todo
+        from . import todo, work
         from .service import now
-        result = ({"cards": todo.todo(root)} if name == "todo"
+        result = ({"cards": todo.todo(root), "personal": work.rows(root),
+                   "actions": ["compose", "create", "finish", "followup", "reopen", "review", "transcribe"]} if name == "todo"
                   else {"items": todo.history(root, validated.before or None, validated.limit)})
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
         return {**result, "generation": token, "as_of": now().isoformat()}
-    full, generation = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
+    full, generation, pending = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
     if isinstance(validated, Inbox) and validated.known == generation:
         result = {"unchanged": True}
     elif name in ("inbox", "queue", "directory", "project_list", "bot_list", "brief", "questions", "lookup"):
@@ -297,6 +309,8 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         if type(validated) is Page:
             from .todo import tasks_about
             result["tasks"] = tasks_about(root, validated.record)
+    if pending and name == "inbox":
+        result["refresh_pending"] = True
     if remote and name == "shell":
         result.pop("root", None)
         result.pop("root_display", None)
@@ -315,9 +329,15 @@ def _response_schema(name: str) -> dict:
     row = _object(path=text, category=text, title=text)
     items = {"type": "array", "items": obj}
     if name == "inbox":
-        return {"oneOf": [_object(generation=text, as_of=text, unchanged={"const": True}),
-                          _object(generation=text, as_of=text, mobile_inbox={"const": True},
-                                  records=items, today_queue=items, queue_more={"type": "boolean"})]}
+        variants = [
+            _object(generation=text, as_of=text, unchanged={"const": True}),
+            _object(generation=text, as_of=text, mobile_inbox={"const": True},
+                    records=items, today_queue=items, queue_more={"type": "boolean"}),
+        ]
+        variants[1]["properties"]["initial_agenda"] = _object(calendar=obj, todos={"type": ["object", "null"]})
+        for variant in variants:
+            variant["properties"]["refresh_pending"] = {"const": True}
+        return {"oneOf": variants}
     fields = {
         "lookup": {"matches": obj},
         "queue": {"records": items, "today_queue": items},
@@ -342,7 +362,7 @@ def _response_schema(name: str) -> dict:
         "settings": {"language": text, "owner_language": text},
     }
     if name == "todo":
-        return _object(generation=text, as_of=text, cards=items)
+        return _object(generation=text, as_of=text, cards=items, personal=items)
     if name == "history":
         return _object(generation=text, as_of=text, items=items)
     listing = {"items": {"type": "array", "items": row}, "total": {"type": "integer"}}

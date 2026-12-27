@@ -7,6 +7,7 @@ The one layer on top is host()'s: a hosted project's own .env (load_project_env)
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -25,6 +26,11 @@ PROVIDER_EXTRA_FIELDS = {
 }
 _selected: Path | None = None
 _loaded: dict[str, str] = {}
+_sources: dict[str, str] = {}   # the file each _loaded key was read from
+# `co host --agent` becomes agent.py, a new process that sees every value the CLI
+# read from a file as if a shell had exported it, and an export outranks the
+# project's .env (#2768). This names those values and their files, not the values.
+_HANDOVER = "CO_SETTINGS_READ_FROM"
 _announced: set[Path] = set()   # files CO_DEBUG_ENV has already named
 # A selection that failed at CLI startup. Every other command exits on it;
 # `co env` runs anyway, because it is the command that explains the failure.
@@ -127,6 +133,47 @@ def process_environment() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if _loaded.get(key) != value}
 
 
+def _adopt_handover() -> None:
+    """Take back which inherited values the `co` that became this process read from a file."""
+    handed_over = os.environ.pop(_HANDOVER, None)
+    if not handed_over:
+        return
+    for key, path in json.loads(handed_over).items():
+        if key in os.environ:
+            _loaded[key] = os.environ[key]
+            _sources[key] = path
+
+
+def agent_environment(project_env: Path, **overrides: str) -> dict[str, str]:
+    """What `co host` gives agent.py: the project's .env over keys.env, and where each came from.
+
+    The project's .env is applied here rather than left to host(), so an agent
+    built at the top of agent.py, before it calls host(), gets the project's
+    model key too. An explicit --env-file keeps outranking the project, as a
+    shell export does: someone typed it for this run. So do `overrides`.
+    """
+    if _selected is not None:
+        return {**os.environ, "CONNECTONION_ENV_FILE": str(_selected), **overrides}
+    load_project_env(project_env)
+    from_files = {key: _sources[key] for key, value in _loaded.items()
+                  if os.environ.get(key) == value and key in _sources and key not in overrides}
+    return {**os.environ, _HANDOVER: json.dumps(from_files), **overrides}
+
+
+def setting_source(name: str) -> str | None:
+    """Where the value in use came from, in words an operator can act on; never the value."""
+    value = os.environ.get(name)
+    if not value:
+        return None
+    path = _sources.get(name) if _loaded.get(name) == value else None
+    if path is None:
+        # `co deploy --to` runs the agent under systemd, which reads this file.
+        path = os.environ.get("CONNECTONION_ENV_FILE", "").strip()
+        return path or "the process environment"
+    whose = "global settings" if Path(path) == global_config_dir() / "keys.env" else "set by the project"
+    return f"{display_path(Path(path))} ({whose})"
+
+
 def subprocess_environment() -> dict[str, str]:
     """Children reload file-backed OAuth records so refreshes keep their provenance.
 
@@ -145,11 +192,15 @@ def provider_keys(provider: str) -> tuple[str, ...]:
     return tuple(f"{provider.upper()}_{field}" for field in fields)
 
 
-def publish_values(values: dict[str, str], *, managed: bool = True) -> None:
-    """Publish a saved record without making it look like inherited credentials."""
+def publish_values(values: dict[str, str], *, managed: bool = True, source: Path | None = None) -> None:
+    """Publish a saved record without making it look like inherited credentials.
+
+    `source` is the file it was read from or saved to: the selected one unless said.
+    """
     os.environ.update(values)
     if managed:
         _loaded.update(values)
+        _sources.update(dict.fromkeys(values, str(source or selected_env_file())))
 
 
 def publish_authorization(provider: str, values: dict[str, str]) -> None:
@@ -165,8 +216,10 @@ def load_environment() -> None:
     path = selected_env_file()
     values = read_env_file(path, required=_selected is not None)
     inherited = process_environment()
+    # A record `co host` took from the project's .env is as whole as an inherited one.
+    elsewhere = {key for key in _loaded if _sources.get(key, str(path)) != str(path)}
     blocked = {key for provider in PROVIDER_PREFIXES
-               if any(key in inherited for key in provider_keys(provider))
+               if any(key in inherited or key in elsewhere for key in provider_keys(provider))
                for key in provider_keys(provider)}
     # Ordinary application variables retain dotenv interpolation. Provider fields
     # stay literal so ${GOOGLE_*} cannot import fields from a different account.
@@ -237,7 +290,7 @@ def load_project_env(path: Path) -> list[str]:
             if key in _loaded and os.environ.get(key) == _loaded[key]:
                 os.environ.pop(key, None)
             _loaded.pop(key, None)
-    publish_values(applied)
+    publish_values(applied, source=path.resolve())
     return sorted(applied)
 
 
@@ -302,3 +355,6 @@ def configured_secret(value: object) -> bool:
         or lowered.startswith(("sk-your", "your-", "your_", "<"))
         or (lowered.startswith("${") and lowered.endswith("}"))
     )
+
+
+_adopt_handover()

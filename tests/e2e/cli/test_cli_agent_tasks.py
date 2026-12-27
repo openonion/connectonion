@@ -32,13 +32,13 @@ def test_find_a_wechat_friend():
 def test_search_the_whole_history_says_what_it_can_and_cannot_reach():
     assert lists(page("wechat"), "search")
     search = page("wechat", "search")
-    # Until the full-text index is read (#3347), the page is honest that a keyless database is skipped
-    # and names the recovery, rather than implying it searched everything.
+    assert "whole history on this Mac" in search and "only on your phone" in " ".join(search.split())
+    # A database with no key is named in the output, and the page says how to get one.
     assert "co wechat key capture" in search
 
 
 def test_mark_a_contact_not_a_person():
-    assert lists(page("rem", "advanced"), "person")
+    assert lists(page("rem"), "person")
     person = page("rem", "person")
     assert "--not-person" in person and "--reset" in person and "WeChat" in person
 
