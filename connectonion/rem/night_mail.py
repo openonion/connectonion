@@ -10,7 +10,7 @@ from httpx import RequestError
 from ..provider_credentials import ProviderCredentialError
 from . import service
 from .files import RemError, read_json
-from .mail_archive import mail_metadata, retain_message
+from .mail_archive import listed_mail, mail_metadata, retain_message
 from .mail import MissingMail, missing_mail_path, read_mail
 
 
@@ -41,19 +41,22 @@ def _fetch(root, source, metadata):
     subscription = service.subscriptions(root).get(provider, {})
     if not subscription.get('enabled') or not subscription.get('consented') or subscription.get('unsubscribed'):
         return f'{provider.title()} read consent is not active for this mailbox.'
+    digest = re.match(r'[0-9a-f]{12}(?![0-9a-f])', identity)
+    row = metadata.get((provider, digest[0] if digest else identity))
+    if digest:
+        # REM's own short name for a mail (mail.py: sha256 of the id, twelve characters),
+        # not the mailbox's id: Graph answers HTTP 400 "Id is malformed" to it.
+        # Gmail's ids are sixteen hexadecimal characters and are still asked for.
+        if not row:
+            return (f'{provider.title()} cannot be asked for {identity}: {digest[0]} is the notebook\'s digest '
+                    'of a mail it no longer holds, not a mailbox id.')
+        identity = row['id']
     missing = read_json(missing_mail_path(root, provider, identity), {})
     if missing:
         return missing['reason']
-    digest = re.match(r'[0-9a-f]{12}(?![0-9a-f])', identity)
-    if digest:
-        # REM's own short name for a retained mail (mail.py: sha256 of the id, twelve
-        # characters), not the mailbox's id: Graph answers HTTP 400 "Id is malformed" to it.
-        # Gmail's ids are sixteen hexadecimal characters and are still asked for.
-        return (f'{provider.title()} cannot be asked for {identity}: {digest[0]} is the notebook\'s digest '
-                'of a mail it no longer holds, not a mailbox id.')
     try:
         client = _client(provider)
-        row = metadata.get((provider, identity)) or read_mail(
+        row = row or read_mail(
             lambda key: _metadata(client, provider, key), identity, provider=provider, root=root)
         body = read_mail(client.get_email_body, identity, provider=provider, root=root)
     except MissingMail as error:
@@ -85,7 +88,7 @@ def _client(provider):
 def fetch_missing(root, rows, *, fetches=None):
     """Read each missing original once per round; the caller reclassifies after indexing it."""
     fetches = {} if fetches is None else fetches
-    metadata = {(row['source'], row['id']): row for row in mail_metadata(root)}
+    metadata = {**listed_mail(root), **{(row['source'], row['id']): row for row in mail_metadata(root)}}
     errors = {}
     for row in rows:
         reply = row['reply']
