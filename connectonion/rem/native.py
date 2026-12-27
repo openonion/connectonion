@@ -811,6 +811,7 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
     if prepared["phase"] in ("daily-investigation", "daily-update") and "investigation_left" in cursor:
         cursor["investigation_left"] -= 1
     run, _ = _reserve(root, prepared["phase"], 1, meter, moment=service.now())
+    run["stage_seconds"] = _timings()  # preparing came before started_at, so nothing else would show it (#2016)
     task = {**prepared, "id": task_id, "created_at": service.now().isoformat(), "status": "pending",
             "directory": str(directory), "run": run, "usage": None, "round_started_at": cursor["started_at"],
             "driven": driven}
@@ -1099,7 +1100,17 @@ def _wechat_review(task, *, retention=False):
     }}
 
 
+def _spent(run, stage):
+    """Give `stage` the seconds since the run began that neither the model nor the checks have yet."""
+    seconds = run.setdefault("stage_seconds", {})
+    elapsed = (service.now() - datetime.fromisoformat(run["started_at"])).total_seconds()
+    left = elapsed - seconds.get("model", 0) - seconds.get("checking", 0)
+    seconds[stage] = seconds.get(stage, 0) + max(0, round(left))
+
+
 def _log(root, task, outcome, **fields):
+    if "model" in task["run"].get("stage_seconds", {}):
+        _spent(task["run"], "checking")
     # A rejection already switched back to the writer stage for repairs.
     reason = fields.get("reason") or ""
     retention = ("Dropped claim line the page had:" in reason
@@ -1153,6 +1164,7 @@ def _submit(root, task_id, *, usage):
         if cursor.get("pending") != task_id:
             raise TaskFault("Task is not the round's pending task")
         _usage(task, usage)
+        _spent(task["run"], "model")
         committed = native_round.recover_commit(root, task)
         if committed is not None:
             return _accept(root, cursor, task, committed)
@@ -1607,13 +1619,17 @@ def _accept(root, cursor, task, result):
     measured = changed if task["handler"] in ("runner", "project", "tag-node") else [p for p in changed if p in before]
     additions = result["added_lines"] if "added_lines" in result else added_counts(Notebook(root), before, measured)
     record = task["record"]
+    # Each page's size before and after, the task's own page also when nothing changed (#2016).
+    book = Notebook(root)
+    pages = {*measured, *([record] if record in before else [])}
+    sizes = {page: [len(before.get(page, "")), len(book.read(page))] for page in sorted(pages) if book.exists(page)}
     if record and record in changed and task["operation"] == "batch" and record.startswith("people/"):
         from .catchup import _new_wechat_citations, number
         sources = {m["source"] for m in _batch_material(task, task["task"]["items"])
                    if m.get("source", "").startswith("wechat:")}
         if sources and _new_wechat_citations(before.get(record, ""), Notebook(root).read(record), sources):
             audit.update(wechat_summary=record, wechat_summary_night=number(root))
-    _log(root, task, "completed", changed=changed, added_lines=additions,
+    _log(root, task, "completed", changed=changed, added_lines=additions, page_chars=sizes,
          record=task["record"], report=result.get("report", ""), render_stage=task["render_stage"],
          **({'draft': result['draft']} if task['handler'] == 'draft' and result.get('draft') else {}), **audit)
     write_json(Path(task["directory"]) / "task.json", task, readable=True)
