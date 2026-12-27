@@ -65,7 +65,7 @@ from ..core.usage import DEFAULT_MODEL
 console = Console(highlight=False)
 
 
-from .typer_groups import NegativeIds, _OneSuggestion
+from .typer_groups import NegativeIds, PrivateValue, _OneSuggestion
 
 
 def _typer_app(**kwargs) -> typer.Typer:
@@ -1421,8 +1421,10 @@ def env_get(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_K
     handle_env_get(key)
 
 
-@env_app.command("set", epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
-                                "co env set GITHUB_TOKEN ghp_... --secret")
+@env_app.command("set", cls=PrivateValue,
+                 context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+                 epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
+                        "co env set GITHUB_TOKEN ghp_... --secret")
 def env_set(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_KEY"),
             value: str = typer.Argument(..., help="Value; quote it if it has spaces"),
             from_console: bool = typer.Option(
@@ -1449,7 +1451,7 @@ def env_rotate(key: str = typer.Argument(..., help="An encrypted setting, e.g. L
 
 @env_app.command("unset", epilog="Example:  co env unset OPENAI_API_KEY")
 def env_unset(key: str = typer.Argument(..., help="Setting name; a GOOGLE_*/MICROSOFT_* account field removes the whole record")):
-    """Remove one setting from the selected file. Removes it from that file only; your shell is untouched."""
+    """Remove one setting. Removes it from the selected file and, without --env-file, from the encrypted store; your shell is untouched."""
     from .commands.env_commands import handle_env_unset
     handle_env_unset(key)
 
