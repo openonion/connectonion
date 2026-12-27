@@ -5,6 +5,7 @@ import plistlib
 import subprocess
 from pathlib import Path
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 
 import pytest
 
@@ -288,8 +289,68 @@ def test_nightly_waits_for_the_active_notebook_turn(tmp_path, monkeypatch):
     sleeps = []
     monkeypatch.setattr(auto_upgrade, "rem_turn_active", lambda root: next(active))
     monkeypatch.setattr(auto_upgrade.time, "sleep", sleeps.append)
-    assert auto_upgrade._wait_for_idle_notebook(tmp_path, scheduled=True)
+    assert auto_upgrade._wait_for_idle_notebook(tmp_path)
     assert sleeps == [5, 5]
+
+
+@pytest.fixture
+def busy_night(tmp_path, monkeypatch):
+    """A scheduled 01:00 upgrade while REM turns hold the notebook for `minutes`, on a clock the test moves (#4789)."""
+    home = tmp_path / "home"
+    (home / ".co").mkdir(parents=True)
+    night = SimpleNamespace(home=home, clock=0.0, minutes=0, version="1.9.9a8", installs=[], waiting=None)
+    monkeypatch.setattr(auto_upgrade, "detect_install_method", lambda **kw: {
+        "method": "uv_tool", "supported": True, "uv_tool_dir": str(tmp_path / "tools"), "uv_bin_dir": str(tmp_path / "bin")})
+    monkeypatch.setattr(auto_upgrade, "current_version", lambda: night.version)
+    monkeypatch.setattr(auto_upgrade, "find_uv", lambda: "/bin/uv")
+    monkeypatch.setattr(auto_upgrade, "rem_turn_active", lambda root: night.clock < night.minutes * 60)
+    monkeypatch.setattr(auto_upgrade, "_install_upgrade", lambda uv, target, *rest: night.installs.append(target))
+
+    def sleep(seconds):
+        night.waiting = auto_upgrade.read_upgrade_state(home)
+        night.clock += seconds
+        if night.on_sleep:
+            night.on_sleep()
+    night.on_sleep = None
+    monkeypatch.setattr(auto_upgrade, "time", SimpleNamespace(monotonic=lambda: night.clock, sleep=sleep))
+    auto_upgrade.write_upgrade_config({**auto_upgrade.default_upgrade_config(), "channel": "preview"}, home=home)
+    night.run = lambda **kw: auto_upgrade.run_atomic_upgrade(
+        home=home, prewarm=False, fetch=lambda url: {"releases": {"1.9.9a12": [{"yanked": False}]}}, **kw)
+    return night
+
+
+def test_a_scheduled_upgrade_installs_when_the_night_of_rem_turns_ends(busy_night):
+    busy_night.minutes = 8 * 60 + 15
+    assert busy_night.run(scheduled=True)["outcome"] == "upgraded"
+    assert busy_night.installs == ["1.9.9a12"]
+    assert busy_night.waiting["outcome"] == "waiting_for_rem" and "installs when it ends" in busy_night.waiting["reason"]
+
+
+def test_an_upgrade_made_by_hand_during_the_wait_is_not_replaced(busy_night):
+    busy_night.minutes = 60
+    busy_night.on_sleep = lambda: setattr(busy_night, "version", "1.9.9a13")
+    assert busy_night.run(scheduled=True)["outcome"] == "up_to_date"
+    assert busy_night.installs == []
+
+
+def test_a_release_pinned_during_the_wait_stays(busy_night):
+    busy_night.minutes = 60
+    busy_night.on_sleep = lambda: auto_upgrade.write_upgrade_config(
+        {**auto_upgrade.default_upgrade_config(), "channel": "pinned", "pinned_version": "1.9.9a8"}, home=busy_night.home)
+    assert busy_night.run(scheduled=True)["outcome"] == "pinned"
+    assert busy_night.installs == []
+
+
+def test_a_notebook_busy_past_the_wait_is_left_for_the_next_daily_check(busy_night):
+    busy_night.minutes = 13 * 60
+    assert busy_night.run(scheduled=True)["outcome"] == "deferred_busy"
+    assert busy_night.installs == []
+
+
+def test_an_upgrade_run_by_hand_does_not_wait_for_rem(busy_night):
+    busy_night.minutes = 60
+    assert busy_night.run()["outcome"] == "deferred_busy"
+    assert busy_night.clock == 0 and busy_night.installs == []
 
 
 def test_an_upgrade_keeps_the_onionwright_the_previous_environment_had(tmp_path, monkeypatch):
