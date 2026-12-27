@@ -227,7 +227,7 @@ co gmail sent
 co gmail sent -n 25
 ```
 
-Read-only listing with full message IDs and its own frozen listing token.
+Read-only listing of who each message went to, with full message IDs and its own frozen listing token.
 Read a sent message directly by ID, or use its row with that token. Older inbox
 and search listings retain their original rows.
 
@@ -285,9 +285,12 @@ sender on this computer sends it when it is due and exits when nothing is left.
   `co gmail scheduled` (or schedule another), which starts the sender again.
 - **Gmail is signed in as another account by then:** it is not sent, and
   `co gmail scheduled` says so.
-- **A send fails** (network, quota, expired token): it is retried, up to five
+- **This computer is offline, or signed out of Google:** the email waits and is
+  tried again every minute, so it goes out late, once Gmail can be reached.
+- **Gmail refuses the send** (quota, rate limit): it is retried, up to five
   tries, then shown as not sent with the reason.
-- **The sender stopped in the middle of a send:** the email is shown as "may
+- **The sender stopped in the middle of a send, or Gmail's answer was lost** (a
+  timeout, a dropped connection, a server error): the email is shown as "may
   have been sent" and is never sent a second time. Check `co gmail sent`.
 
 `--at` takes `+30m`, `+2h`, or a UTC ISO time with a zone, like Outlook's.
@@ -408,8 +411,11 @@ gmail.get_draft(draft["id"])
 | 1, uncertain draft send | `co gmail sent --json` |
 | 2, missing read argument | `co gmail read --help` |
 
-Read the printed cause and next command even when piping output. Provider error
-bodies are omitted. A connection failure after sending can mean the response
+Read the printed cause and next command even when piping output: a failed
+Google request says both on stderr. Provider error bodies are omitted. A limit
+Google applied, full storage, a service that is switched off and an item this
+account may not open are each named, since signing in again fixes none of them.
+A connection failure after sending can mean the response
 was lost after delivery: inspect sent mail before repeating the send or reply.
 
 - **"Google account not connected"** → run `co auth google`.

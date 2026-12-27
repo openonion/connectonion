@@ -492,3 +492,9 @@ class TestTheCommandGroup:
         for verb in ("listen", "receive", "send", "reply", "done", "edit", "delete", "react",
                      "check", "ls", "chats", "log", "consume"):
             assert f"co slack {verb}" in NEXT
+
+
+def test_readable_preserves_literal_entities_and_decodes_slack_escapes_once():
+    from connectonion.inbox.slack import readable
+
+    assert readable("&copy; &#65; &lt;tag&gt; &amp;lt;") == "&copy; &#65; <tag> &lt;"
