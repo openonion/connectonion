@@ -104,7 +104,10 @@ def _prepare_default_engine() -> None:
     told = Path.home() / ".co" / ".wtf_browser"
     if told.exists():
         return
-    print("Getting the WTF Browser ready (a one-time download)…", file=sys.stderr)
+    # Said again on every open until it has started once: with no balance, nothing
+    # is downloaded, so this must not promise that a download is under way.
+    print("Checking whether the WTF Browser can start (the first time, that downloads it)…",
+          file=sys.stderr)
     if resolve("auto").resolved != "onion":
         return
     print(
