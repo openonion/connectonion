@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from connectonion import environment
 from connectonion.cli.browser_agent import client, vault_fill
 from connectonion.cli.browser_agent.daemon import BrowserDaemon
 from connectonion.rem import vault
@@ -63,7 +62,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(vault, "get", lambda name: said.append("keychain") or SECRET)
     monkeypatch.setattr(vault_fill.login, "look", look)
     monkeypatch.setattr(vault_fill.login, "sign_in", sign_in)
-    monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     return state
 
 
