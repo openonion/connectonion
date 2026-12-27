@@ -207,3 +207,32 @@ def test_the_worker_is_asked_once_about_a_decision_that_matches_nothing(tmp_path
         native_round.check_task(tmp_path, task, answer)
     result = native_round.check_task(tmp_path, task, answer)
     assert result["quotes"]["dropped"][0]["quote"] == "Stop in May"
+
+
+@pytest.mark.parametrize("quote, original, whole", [
+    ("The rule is:", "The rule is: never deploy on Friday, ok?", "The rule is: never deploy on Friday"),
+    ("Order", "Order:\n- staging first\n- then production", "Order: - staging first"),
+    ("改成这样", "改成这样：先发测试版，再发正式版。", "改成这样：先发测试版"),
+    ("Use the cheaper reg", "Use the cheaper region for staging. Then ship.", "Use the cheaper region for staging"),
+    ("Plan", "Plan: 1. ship 1.9.9 from notes.md; 2. rest", "Plan: 1. ship 1.9.9 from notes.md"),
+])
+def test_a_decision_that_is_only_a_lead_in_or_a_cut_word_is_carried_on(quote, original, whole):
+    assert quote_check.whole_clause(quote, original) == whole
+
+
+@pytest.mark.parametrize("quote, original", [
+    ("Use the cheaper region.", "Use the cheaper region, then ship."),
+    ("Use the cheaper region", "Use the cheaper region how do you think"),   # dictated, and whole as it is
+    ("先发测试版", "先发测试版就行"),
+    ("Rule", "Rule: red. Rule: blue."),                                      # two ways to go on
+    ("Rule", "Rule: go " + "and on " * 60 + "."),                            # no end in reach
+    ("Let us stop:", "Let us stop:"),
+])
+def test_a_decision_that_is_whole_or_unclear_stays_as_quoted(quote, original):
+    assert quote_check.whole_clause(quote, original) == quote
+
+
+def test_a_session_decision_cut_at_its_lead_in_says_what_was_decided(tmp_path, monkeypatch):
+    result, prompts = _session(tmp_path, monkeypatch, [_summary([{"time": "09:12", "quote": "Use the cheaper reg"}])])
+    assert result["summaries"][0]["decisions"][0]["quote"] == "Use the cheaper region and keep it until June"
+    assert len(prompts) == 1 and result["dropped"] == []
