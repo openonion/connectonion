@@ -40,6 +40,27 @@ def _tab_range(tab: str | None, cells: str | None = None) -> str:
     return f"{quoted}!{cells}" if cells else quoted
 
 
+def unique_names(header: list) -> list:
+    """Column names usable as keys: a second "status" is "status (2)", so neither column hides the other."""
+    names = []
+    for name in header:
+        key, n = name, 2
+        while key in names:
+            key, n = f"{name} ({n})", n + 1
+        names.append(key)
+    return names
+
+
+def refuse_unknown_columns(names, columns) -> None:
+    unknown = [name for name in names if name not in columns]
+    if unknown:
+        raise ValueError(f"no column named {', '.join(map(repr, unknown))}; the columns are {', '.join(columns)}")
+
+
+def _cell(value) -> str:
+    return "" if value is None else str(value)
+
+
 class GSheet(GDrive):
     """Google Sheets through the Drive sign-in."""
 
@@ -81,7 +102,7 @@ class GSheet(GDrive):
         header = (self._values(spreadsheet, _tab_range(tab, "1:1")) or [[]])[0]
         if not header:
             raise ValueError("the first row is empty; it must hold the column names")
-        return header
+        return unique_names(header)
 
     def read(self, sheet: str, tab: str | None = None, cells: str | None = None) -> list:
         """Rows as {column: value, "_row": sheet row number}, keyed by the header row. Read-only."""
@@ -91,7 +112,7 @@ class GSheet(GDrive):
         values = self._values(spreadsheet, _tab_range(tab))
         if not values:
             return []
-        header, rows = values[0], values[1:]
+        header, rows = unique_names(values[0]), values[1:]
         return [{"_row": number, **{name: (row[i] if i < len(row) else "") for i, name in enumerate(header)}}
                 for number, row in enumerate(rows, start=2) if any(cell != "" for cell in row)]
 
@@ -99,10 +120,8 @@ class GSheet(GDrive):
         """Add one row after the data; keys are header names. Returns its row number."""
         spreadsheet = self.sheet_id(sheet)
         header = self._header(spreadsheet, tab)
-        unknown = [key for key in row if key not in header]
-        if unknown:
-            raise ValueError(f"no column named {', '.join(map(repr, unknown))}; the columns are {', '.join(header)}")
-        values = [[str(row.get(name, "")) for name in header]]
+        refuse_unknown_columns(row, header)
+        values = [[_cell(row.get(name)) for name in header]]
         result = self._sheets().spreadsheets().values().append(
             spreadsheetId=spreadsheet, range=_tab_range(tab, "A1"), valueInputOption="USER_ENTERED",
             insertDataOption="INSERT_ROWS", body={"values": values}).execute()
@@ -116,10 +135,8 @@ class GSheet(GDrive):
             raise ValueError("row 1 is the header; data starts at row 2")
         spreadsheet = self.sheet_id(sheet)
         header = self._header(spreadsheet, tab)
-        unknown = [key for key in changes if key not in header]
-        if unknown:
-            raise ValueError(f"no column named {', '.join(map(repr, unknown))}; the columns are {', '.join(header)}")
-        cells = {f"{column_letter(header.index(name))}{row_number}": str(value) for name, value in changes.items()}
+        refuse_unknown_columns(changes, header)
+        cells = {f"{column_letter(header.index(name))}{row_number}": _cell(value) for name, value in changes.items()}
         self._sheets().spreadsheets().values().batchUpdate(
             spreadsheetId=spreadsheet,
             body={"valueInputOption": "USER_ENTERED",
