@@ -5377,6 +5377,93 @@ def test_today_not_done_yet_keeps_a_looks_handled_item_open_everywhere(today, wi
     expect(link).to_have_count(0)
 
 
+@pytest.mark.parametrize('width', [390, 1440])
+def test_refused_in_place_mark_restores_the_same_row(today, width):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.set_viewport_size({'width': width, 'height': 844})
+    answers['/rem/thread'] = [(403, {'error': 'read only'})]
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    check = row.locator('.waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'refused-{width}.png')
+    expect(check).to_have_attribute('aria-pressed', 'false', timeout=1500)
+    expect(page.locator('.bau-toast')).to_have_count(0)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 1
+
+
+def test_refused_undo_keeps_confirmed_completion(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = lambda body: (403, {}) if body['state'] == 'open' else (200, body)
+    check = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is True
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    expect(check).to_have_attribute('aria-pressed', 'true', timeout=1500)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 2
+
+
+def test_busy_then_refused_on_reconnect_restores_row(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = [(409, {}), (200, {}), (403, {})]
+    check = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is False
+    expect(check).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#done-notice')).to_have_count(0)
+    page.evaluate('async () => { await reconcileThreads(); render(); }', isolated_context=False)
+    expect(check).to_have_attribute('aria-pressed', 'false', timeout=1500)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 3
+
+
+def test_refused_in_place_row_without_members_keeps_primary_key(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = [(403, {})]
+    page.evaluate("""() => {
+      REM.live = true;
+      const entry = threadEntries().find(item => item.r.path === 'people/mara-ostrowski.md');
+      bauCloseEntry({...entry, members: []}, true);
+    }""", isolated_context=False)
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    body = calls[0][1]
+    assert body['key'] in body['keys']
+    assert page.evaluate('() => !Object.keys(threadStates).length', isolated_context=False)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+
+
+def test_newer_mark_wins_after_a_refused_ignore(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = lambda body: (403, {}) if body['state'] == 'ignored' else (200, body)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    row.locator('.waiting-subject').click()
+    page.locator('button.bau-dact.soft').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    expect(page.locator('.mark-return')).to_be_visible()
+    page.locator('.mark-return').click()
+    expect(page.locator('.bau-ptitle')).to_contain_text('Data-sharing addendum')
+    expect(page.locator('.mark-refused')).to_have_text('Not saved')
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is True
+    page.goto(BASE + '#view=open')
+    expect(row.locator('.waiting-check')).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.mark-refused, .mark-return, #done-notice')).to_have_count(0)
+    assert [body['state'] for _, body in calls] == ['ignored', 'done']
+
+
 def test_reply_correction_storage_denied_is_session_only(today):
     from patchright.sync_api import expect
     page, calls, _ = today

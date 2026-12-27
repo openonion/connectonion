@@ -1639,3 +1639,5 @@
   .bau-reply-state.corrected { min-height: calc(52px + 2 * var(--s-ui) * var(--lh-ui)); }
   .bau-reply-state .bau-dact { min-height: 44px; justify-content: center; }
   .bau-detail :is(.bau-cta, .bau-dact):disabled { cursor: default; opacity: .55; transform: none; }
+  .mark-refused { color: var(--ink); font-weight: var(--w-bold); }
+  .done-notice.mark-return { top: auto; bottom: 88px; min-height: 44px; display: flex; align-items: center; }

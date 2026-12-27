@@ -309,6 +309,8 @@ async function sendThreadState(key, value) {
   if (pendingThreads[key] !== value) return true;
   delete pendingThreads[key];
   showNotebookThreads(keys);
+  // Only a final refusal of the current write can undo its in-place feedback.
+  if (!response.ok && typeof inPlaceRefusals !== "undefined") inPlaceRefusals.get(value)?.();
   await readerStorage(threadStorageKey(), JSON.stringify({ states: threadStates, pending: pendingThreads }));
   return response.ok || "refused";
 }
@@ -327,7 +329,7 @@ async function saveThreadState(key, value) {
 function threadMark(key, members, done, state, until = null) {
   const value = { state: done ? state : "open", at: new Date(clockNow()).toISOString(), device: navigator.platform || "browser" };
   if (done && state === "skipped" && until) value.until = until;
-  value.keys = [...new Set([...members.map(doneKey), ...(threadStates[key]?.keys || [])])];
+  value.keys = [...new Set([...members.map(doneKey), key, ...(threadStates[key]?.keys || [])])];
   value.versions = citedVersions(members, REM.mail_versions || {});
   value.draft_statuses = Object.assign({}, ...value.keys.map(item => threadStates[item]?.draft_statuses || {}));
   return value;
@@ -349,7 +351,7 @@ function markDrafts(related, value, done, state) {
 // to the other, so a "saved on this device" there was a promise nobody kept (#2990 review). null: nothing marked.
 function markThread(entry, done, state = "done", entries = [entry], until = null) {
   if (!liveHere()) return null;
-  const key = doneKey(entry), members = entries.flatMap(item => item.members || [item]);
+  const key = doneKey(entry), members = entries.flatMap(item => item.members?.length ? item.members : [item]);
   const value = threadMark(key, members, done, state, until);
   const related = (REM.drafts || []).filter(d => d.thread && members.some(item => obligationEvidence(item).ids.has("thread:" + d.provider + ":" + d.thread)));
   const statuses = related.map(draft => draft.status);
