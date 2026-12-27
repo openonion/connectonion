@@ -4,6 +4,7 @@ Each group's help says it is experimental and names who to write to, so a user
 who hits a problem reaches a person who can fix it.
 """
 
+from .accounts import kakaotalk_app, quickbooks_app
 from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
@@ -13,6 +14,7 @@ from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .intercom import intercom_app
+from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
 from .meetings import meet_app, teams_meeting_app
@@ -95,6 +97,9 @@ APPS = {
     "cue": cue_app,
     "dots": dots_app,
     "zapier": zapier_app,
+    "quickbooks": quickbooks_app,
+    "kakaotalk": kakaotalk_app,
+    "icloud": icloud_app,
 }
 
 
