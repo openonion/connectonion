@@ -3,7 +3,7 @@ Purpose: Outlook integration tool for email and contact management via Microsoft
 LLM-Note:
   Dependencies: imports from [os, html, httpx] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth microsoft' | tested by [tests/unit/test_outlook.py]
   Data flow: Agent calls Outlook methods → _get_access_token() uses a cached Microsoft access token while its expiry is valid or unknown, preemptively refreshing near expiry via oo-api and refreshing after a Graph 401 → HTTP calls to Graph API (https://graph.microsoft.com/v1.0) → returns email/contact data or confirmations | download_attachments() decodes Graph fileAttachment bytes into a caller-selected project directory without overwriting existing paths | send()/reply() with attachments share _encoded_attachments() (validate, size-check, base64) and place fileAttachments on the sent message — reply() puts them on the reply action's message so Graph still threads it | send()/reply() with send_at never use the one-shot sendMail / reply actions (they delivered at once, #1198): send() creates a draft carrying PidTagDeferredSendTime (SystemTime 0x3FEF) and PidTagDeferredDeliveryTime (0x000F) and submits it; reply() does createReply → POST attachments → PATCH the same two properties → send, so Exchange holds the exact draft until then (needs Mail.ReadWrite) | reply() escapes bodies (html.escape) and converts to HTML <p> paragraphs (blank-line splits, \n → <br>) since Graph renders the comment as HTML | send(draft=True)/reply(draft=True) only create the message in Drafts (createReply keeps the thread) and return its webLink; get_drafts() lists Drafts minus deferred sends; send_draft() sends one now or PATCHes the deferred-send time first; delete_draft() and send_draft() read isDraft first and refuse any received or sent message (#2729) | get_scheduled(), get_drafts() and contacts page through Graph collections
-  State/Effects: reads MICROSOFT_* env vars for OAuth tokens/scopes | makes HTTP calls to Microsoft Graph API | can modify mailbox state (mark read, archive, send emails), create contacts, and write downloaded attachments inside the project boundary | token refresh atomically saves the selected credential record
+  State/Effects: reads MICROSOFT_* env vars for OAuth tokens/scopes | makes HTTP calls to Microsoft Graph API | can modify mailbox state (mark read, archive, move, trash, folders, send emails), create contacts, and write downloaded attachments inside the project boundary | token refresh atomically saves the selected credential record
   Integration: exposes Outlook class with email methods plus add_contact(), list_contacts(), search_contacts() | structured list methods feed cli/commands/outlook_commands.py | used as agent tool via Agent(tools=[Outlook()]) | reply(email_id, body, send_at, *, attachments, cc, bcc) keeps send_at third positional for pre-attachment callers, so attachments/cc/bcc are keyword-only; cc/bcc are set on the reply action's message (or PATCHed onto the deferred reply draft) so a copied third person still gets a threaded reply (#1247)
   Performance: network I/O per API call | batch fetching for list operations | email body fetched separately
   Errors: raises ValueError if OAuth not configured | HTTP errors from Graph API propagate | deferred drafts cannot be deleted via API (Exchange 403) — cancel via Outlook's own Cancel Send | returns error strings for display to user
@@ -28,7 +28,8 @@ Usage:
     # - list_contacts(max_results)
     # - search_contacts(query, max_results)
     # - mark_read(email_id)
-    # - archive_email(email_id)
+    # - archive_email(email_id), move_email(email_id, folder), trash_email(email_id)
+    # - create_folder(path), rename_folder(path, new_name), delete_folder(path)
 
 Example:
     from connectonion import Agent, Outlook
@@ -58,7 +59,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
-from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
+from .outlook_folders import IMMUTABLE, METADATA, Mailbox, UnknownFolder, segment
 
 # Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
 _INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
@@ -1203,14 +1204,128 @@ class Outlook:
             email_id: Outlook message ID
 
         Returns:
+            Confirmation message ending with the ID the email has now
+        """
+        return f"Archived email: {self._move(email_id, 'archive')}"
+
+    def move_email(self, email_id: str, folder: str) -> str:
+        """Move email to a folder.
+
+        Args:
+            email_id: Outlook message ID
+            folder: Folder path as list_folders() gives it, e.g. "Inbox/Quotes".
+                "inbox" is the inbox in every display language, and brings
+                archived or trashed email back.
+
+        Returns:
+            Confirmation message ending with the ID the email has now
+        """
+        try:
+            destination = Mailbox(self, None).resolve(folder)
+        except UnknownFolder as error:
+            raise ValueError(f'{error} To make it: co outlook folder create "{folder}"') from None
+        return f"Moved email to {folder}: {self._move(email_id, destination)}"
+
+    def trash_email(self, email_id: str) -> str:
+        """Move email to Deleted Items. Nothing is erased: move_email(id, "inbox") brings it back.
+
+        Args:
+            email_id: Outlook message ID
+
+        Returns:
+            Confirmation message ending with the ID the email has now
+        """
+        return f"Moved email to Deleted Items: {self._move(email_id, 'deleteditems')}"
+
+    def _move(self, email_id: str, destination: str) -> str:
+        """Move a message and return the ID that finds it now: an ordinary Graph ID ends with the move."""
+        self._require_scope("Mail.ReadWrite")
+        moved = self._request("POST", f"/me/messages/{segment(email_id)}/move",
+                              json={"destinationId": destination}, headers=IMMUTABLE)
+        return moved["id"]
+
+    # === Folders ===
+
+    def create_folder(self, path: str) -> str:
+        """Create an email folder.
+
+        Args:
+            path: Where it goes, e.g. "Work" or "Inbox/Quotes". The folder above
+                it has to exist already.
+
+        Returns:
             Confirmation message
         """
-        endpoint = f"/me/messages/{email_id}/move"
-        data = {"destinationId": "archive"}
+        self._require_scope("Mail.ReadWrite")
+        mailbox = Mailbox(self, None)
+        above, _, name = path.rpartition("/")
+        parent = mailbox.resolve(above) if above else None
+        self._refuse_folder_name(mailbox, parent, name)
+        endpoint = f"/me/mailFolders/{segment(parent)}/childFolders" if parent else "/me/mailFolders"
+        self._request("POST", endpoint, json={"displayName": name})
+        return f"Created folder {path}"
 
-        self._request("POST", endpoint, json=data)
+    def rename_folder(self, path: str, new_name: str) -> str:
+        """Rename an email folder; it stays where it is. Refuses Outlook's own folders, like Inbox.
 
-        return f"Archived email: {email_id}"
+        Args:
+            path: Folder path as list_folders() gives it, e.g. "Inbox/Quotes"
+            new_name: The new name alone, not a path
+
+        Returns:
+            Confirmation message
+        """
+        self._require_scope("Mail.ReadWrite")
+        mailbox = Mailbox(self, None)
+        if "/" in new_name:
+            raise ValueError("Give the new name alone, without the folders above it.")
+        folder = self._changeable_folder(mailbox, path)
+        above = path.rpartition("/")[0]
+        parent = mailbox.resolve(above) if above else None
+        self._refuse_folder_name(mailbox, parent, new_name, renaming=folder)
+        self._request("PATCH", f"/me/mailFolders/{segment(folder)}", json={"displayName": new_name})
+        return f"Renamed folder {path} to {new_name}"
+
+    def delete_folder(self, path: str) -> str:
+        """Move an email folder and the mail in it to Deleted Items. Refuses Outlook's own folders, like Inbox.
+
+        Args:
+            path: Folder path as list_folders() gives it, e.g. "Inbox/Quotes"
+
+        Returns:
+            Confirmation message
+        """
+        from ..provider_credentials import ProviderCredentialError
+        self._require_scope("Mail.ReadWrite")
+        mailbox = Mailbox(self, None)
+        folder = self._changeable_folder(mailbox, path)
+        if folder in mailbox.named("deleteditems", path.rpartition("/")[2]):
+            raise ValueError(f"{path} is in Deleted Items already.")
+        try:
+            # A move, because Graph does not document where DELETE leaves the mail.
+            self._request("POST", f"/me/mailFolders/{segment(folder)}/move", json={"destinationId": "deleteditems"})
+        except ProviderCredentialError as error:
+            if error.status != 409:
+                raise
+            raise ValueError("Deleted Items has a folder with this name already. Rename this one first: "
+                             f'co outlook folder rename "{path}" "<new name>"') from None
+        return f"Moved folder {path} and its mail to Deleted Items"
+
+    @staticmethod
+    def _changeable_folder(mailbox: Mailbox, path: str) -> str:
+        """The ID of a folder the owner made; raises for one that came with Outlook."""
+        folder = mailbox.resolve(path)
+        if mailbox.is_outlooks_own(folder):
+            raise ValueError(f"{path} is one of Outlook's own folders; only folders you made can be renamed or deleted.")
+        return folder
+
+    @staticmethod
+    def _refuse_folder_name(mailbox: Mailbox, parent: str | None, name: str, renaming: str = None) -> None:
+        """Raise when `name` is empty or another folder in the same place has it."""
+        if not name.strip():
+            raise ValueError("Give the folder a name.")
+        if set(mailbox.named(parent, name)) - {renaming}:
+            raise ValueError(f"There is a folder called {name} there already. Check co outlook folders.")
 
     # === Stats ===
 

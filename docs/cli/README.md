@@ -747,6 +747,8 @@ co outlook contact search nadia                       # find by name/email
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
+- `co outlook mark <#> --read|--unread`, `archive <#>`, `move <#> --to FOLDER`, `trash <#>` - organise your own mail; `trash` moves to Deleted Items and `move <message-id> --to inbox` brings it back
+- `co outlook folder create PATH`, `folder rename PATH NEW_NAME`, `folder delete PATH` - mail folders, by the paths `co outlook folders` prints
 - `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
 - `co outlook sent` - list recently sent emails
 - `co outlook search <query>` - search subject and body

@@ -430,6 +430,74 @@ def handle_outlook_download(email_id: str, out_dir: str = ".", include_inline: b
     print_tip(f"Next: co outlook read {_ref(email_id, listing)}{suffix}")
 
 
+def _changing(email_id: str, listing: str | None) -> tuple:
+    """The owner's own mailbox, with permission to change it, and the message a row number or ID means."""
+    outlook = _outlook(required_scope="Mail.ReadWrite")
+    return outlook, _resolve_email_id(outlook, email_id, listing=listing)
+
+
+def _say_done(result: str) -> None:
+    # soft_wrap: a message ID broken across lines can no longer be copied.
+    console.print(f"[green]✓[/green] {escape(result)}", highlight=False, soft_wrap=True)
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_mark(email_id: str, read: bool, *, listing: str | None = None):
+    """Mark an email read or unread."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_done(outlook.mark_read(resolved) if read else outlook.mark_unread(resolved))
+    print_tip("Next: co outlook inbox --unread")
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_archive(email_id: str, *, listing: str | None = None):
+    """Move an email to the Archive folder."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_moved_away(outlook.archive_email(resolved))
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_trash(email_id: str, *, listing: str | None = None):
+    """Move an email to Deleted Items."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_moved_away(outlook.trash_email(resolved))
+
+
+def _say_moved_away(result: str) -> None:
+    """The confirmation, then the way back: it ends with the email's ID, which the move may have changed."""
+    _say_done(result)
+    print_tip(f"Next: co outlook move {result.split()[-1]} --to inbox   (brings it back)")
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_move(email_id: str, folder: str, *, listing: str | None = None):
+    """Move an email to a folder."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_done(outlook.move_email(resolved, folder))
+    print_tip(f'Next: co outlook inbox --folder "{folder}"')
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_create(path: str):
+    """Create a mail folder."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").create_folder(path))
+    print_tip(f'Next: co outlook move <message-id> --to "{path}"')
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_rename(path: str, new_name: str):
+    """Rename a mail folder."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").rename_folder(path, new_name))
+    print_tip("Next: co outlook folders")
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_delete(path: str):
+    """Move a mail folder, with its mail, to Deleted Items."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").delete_folder(path))
+    print_tip("Next: co outlook folders")
+
+
 @microsoft_errors("co outlook sent")
 def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachments: list = None,
                          cc: str = None, bcc: str = None, listing: str | None = None,

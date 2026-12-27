@@ -4496,6 +4496,84 @@ def outlook_download(
     handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing, mailbox=mailbox)
 
 
+@outlook_app.command("mark", rich_help_panel="Mail", epilog="Example:  co outlook mark 3 --read --listing <listing-id>")
+def outlook_mark(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    read: bool = typer.Option(False, "--read", help="Mark the email read"),
+    unread: bool = typer.Option(False, "--unread", help="Mark the email unread"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Mark an email read or unread; choose exactly one. Changes the email in Outlook."""
+    if read == unread:
+        raise typer.BadParameter("Choose exactly one of --read and --unread.")
+    from .commands.outlook_commands import handle_outlook_mark
+    handle_outlook_mark(email_id, read, listing=listing)
+
+
+@outlook_app.command("archive", rich_help_panel="Mail", epilog="Example:  co outlook archive 3 --listing <listing-id>")
+def outlook_archive(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to your Archive folder. Changes the email in Outlook; co outlook move brings it back."""
+    from .commands.outlook_commands import handle_outlook_archive
+    handle_outlook_archive(email_id, listing=listing)
+
+
+@outlook_app.command("move", rich_help_panel="Mail",
+                     epilog="Examples:  co outlook move 3 --to Inbox/Quotes --listing <listing-id>  |  co outlook move <message-id> --to inbox")
+def outlook_move(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    folder: str = typer.Option(..., "--to", help="Path from co outlook folders, e.g. Inbox/Quotes; inbox works in every display language"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to a folder, or back to the inbox after archive or trash. Changes the email in Outlook."""
+    from .commands.outlook_commands import handle_outlook_move
+    handle_outlook_move(email_id, folder, listing=listing)
+
+
+@outlook_app.command("trash", rich_help_panel="Mail", epilog="Example:  co outlook trash 3 --listing <listing-id>")
+def outlook_trash(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to Deleted Items; never erases it. Changes the email in Outlook; co outlook move <message-id> --to inbox brings it back."""
+    from .commands.outlook_commands import handle_outlook_trash
+    handle_outlook_trash(email_id, listing=listing)
+
+
+outlook_folder_app = _typer_app(
+    help="Create, rename and delete mail folders. co outlook folders lists them.",
+    epilog="Example:  co outlook folder create Inbox/Quotes",
+    no_args_is_help=True,
+)
+outlook_app.add_typer(outlook_folder_app, name="folder", rich_help_panel="Mail")
+
+
+@outlook_folder_app.command("create", epilog="Example:  co outlook folder create Inbox/Quotes")
+def outlook_folder_create(path: str = typer.Argument(..., metavar="PATH", help="The new folder's path, e.g. Work or Inbox/Quotes; the folder above it must exist")):
+    """Create a mail folder; refuses a name that is taken. Changes your Outlook folders."""
+    from .commands.outlook_commands import handle_outlook_folder_create
+    handle_outlook_folder_create(path)
+
+
+@outlook_folder_app.command("rename", epilog="Example:  co outlook folder rename Inbox/Quotes \"Quotes 2026\"")
+def outlook_folder_rename(
+    path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders"),
+    new_name: str = typer.Argument(..., metavar="NEW_NAME", help="The new name alone, not a path"),
+):
+    """Rename a mail folder where it is; its mail stays in it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_rename
+    handle_outlook_folder_rename(path, new_name)
+
+
+@outlook_folder_app.command("delete", epilog="Example:  co outlook folder delete Inbox/Quotes")
+def outlook_folder_delete(path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders")):
+    """Move a mail folder and all the mail in it to Deleted Items, where Outlook can restore it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_delete
+    handle_outlook_folder_delete(path)
+
+
 @outlook_app.command("reply", rich_help_panel="Send", epilog="Examples:  co outlook reply 3 \"Sounds good\" --listing <listing-id>  |  "
                                      "cat notes.txt | co outlook reply <message-id> -  |  "
                                      "co outlook reply 3 \"Looping in Sam\" --listing <listing-id> --cc sam@example.com  |  "

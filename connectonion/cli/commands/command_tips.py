@@ -427,6 +427,11 @@ NEXT = {
     "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
+    "co outlook folder *": HANDLER,
+    "co outlook mark": HANDLER,
+    "co outlook archive": HANDLER,   # the way back, with the ID the email has now
+    "co outlook move": HANDLER,
+    "co outlook trash": HANDLER,     # the way back, with the ID the email has now
     "co outlook accounts default": "co outlook accounts",
     "co outlook accounts remove": "co outlook accounts",
     "co outlook read": HANDLER,

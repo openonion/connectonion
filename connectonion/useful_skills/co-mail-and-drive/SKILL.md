@@ -61,6 +61,19 @@ co outlook search "invoice" -n 20
 co outlook sent -n 20
 ```
 
+Organise Outlook mail and its folders (own mailbox only; `mark`, `archive`, `move` and `trash` also take a row number with `--listing`):
+
+```bash
+co outlook mark <message-id> --read                 # or --unread
+co outlook archive <message-id>
+co outlook move <message-id> --to Inbox/Quotes      # a path from co outlook folders
+co outlook trash <message-id>                       # to Deleted Items, never erased
+co outlook move <message-id> --to inbox             # back; use the ID that archive or trash printed
+co outlook folder create Inbox/Quotes               # the folder above must exist
+co outlook folder rename Inbox/Quotes "Quotes 2026"
+co outlook folder delete "Inbox/Quotes 2026"        # the folder and its mail go to Deleted Items
+```
+
 A second Microsoft account (another tenant) sits beside the default one:
 
 ```bash
