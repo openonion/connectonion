@@ -228,7 +228,7 @@ class TestHandleGmailInbox:
         gmail = mail_mock()
         rows = [{"id": f"msg-{i}", "date": f"2026-12-{10 + i // 10:02d}T{i % 10:02d}:00:00+00:00"}
                 for i in range(40)]
-        gmail.list_between.side_effect = lambda start, end, count: [
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
             row for row in rows if start <= row["date"] < end][-count:]
         gmail._format_dicts.return_value = "listing"
 
@@ -242,7 +242,7 @@ class TestHandleGmailInbox:
         monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
         gmail = mail_mock()
         rows = [{"id": f"msg-{i}", "date": f"2026-12-10T{i:02d}:00:00+00:00"} for i in range(20)]
-        gmail.list_between.side_effect = lambda start, end, count: [
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
             row for row in rows if start <= row["date"] < end][-count:]
         gmail._format_dicts.return_value = "listing"
 
@@ -250,6 +250,19 @@ class TestHandleGmailInbox:
             handle_gmail_inbox(last=5, since="2026-12-01", until="2026-12-20")
 
         assert list(cached_rows(gmail_commands.INBOX_CACHE).values()) == [f"msg-{i}" for i in range(15, 20)]
+
+    @pytest.mark.parametrize("window", [{"since": "2026-12-01"}, {"since": "2026-12-01", "until": "2026-12-20"},
+                                        {"until": "2026-12-20", "last": 10}])
+    @pytest.mark.parametrize("unread", [False, True])
+    def test_a_window_lists_the_inbox_and_keeps_unread(self, window, unread):
+        gmail = mail_mock()
+        gmail.list_between.side_effect = lambda start, end, count, *, inbox, unread: []
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(unread=unread, **window)
+
+        gmail.list_inbox.assert_not_called()
+        assert gmail.list_between.call_args.kwargs == {"inbox": True, "unread": unread}
 
     def test_no_window_and_no_count_is_still_ten(self):
         gmail = mail_mock()
