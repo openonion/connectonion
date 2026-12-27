@@ -4116,19 +4116,25 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
     def frozen_snapshot(root, local=False, today=False, **kwargs):
         data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = now.isoformat()
-        data['shared'] = True  # Default hidden-labelled mode, without a local storage override.
         return data
 
     monkeypatch.setattr(rem_reader, 'snapshot', frozen_snapshot)
     html = tmp_path / 'reader.html'
     html.write_text(rem_reader.render(root, local=True))
+    public = rem_reader.render(root, public_only=True)
+    assert 'Mara Ostrowski' in public and 'Fernhill Labs' in public
+    assert 'secret@example.test' in html.read_text()
+    assert '秘密' not in public and 'secret@example.test' not in public
+    assert 'Secret proposed dates' not in public and 'Secret history' not in public
+    shared = tmp_path / 'shared.html'
+    shared.write_text(rem_reader.render(root, local=False))
     with sync_playwright() as api:
         browser = api.chromium.launch(channel='chrome', headless=True)
         page = browser.new_page(viewport={'width': width, 'height': 900})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(html.as_uri())
-        page.locator('#main .count-line .count').wait_for()
+        page.set_default_timeout(4000)
+        person = '#r=people%2Fmara-ostrowski.md'
 
         def no_private_words():
             visible = page.locator('body').inner_text()
@@ -4137,27 +4143,29 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
             assert '[sensitive]' not in visible and '［sensitive］' not in visible
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
+        # Shared permits personal passages. Hide labelled removes them as well.
+        page.goto(shared.as_uri() + person)
+        assert page.evaluate("REM.shared && privacyScope() === 'cover'", isolated_context=False)
+        context = page.locator('.deep-note').inner_text()
+        assert '公开开头' in context and '秘密问句' in context and '秘密引语' not in context
+        page.evaluate("setPrivacy('passages', {save:false})", isolated_context=False)
+        no_private_words()
+        page.goto(html.as_uri())
+        page.evaluate("setPrivacy('passages')", isolated_context=False)
         assert page.evaluate("document.documentElement.classList.contains('hide-private')")
-        assert '公开试点' in page.locator('.today-brief').text_content()  # every card, raised or waiting behind its face
+        # The owner lands on To Do. Labelled tasks contribute to the hidden count.
+        home = page.locator('#main').inner_text()
+        assert '件已隐藏' in home and 'Fernhill Labs' in home
+        assert 'Mara Ostrowski' not in home  # the translated thread contains labelled text
+        assert page.locator('#main .waiting-subject').count() > 0
+        assert page.locator('#main .lang-status').count() == 0
+        assert '尚无中文译文，显示原文' not in page.locator('#main').inner_text()
         no_private_words()
-        # A translated page's rows carry no 原文 (Today's rows of untranslated pages do: sprint 15, language);
-        # the week has no note at all.
-        page.locator('.week-details > summary').click()
-        no_private_words()
-        assert page.locator('.today-brief .qcard[data-path="people/mara-ostrowski.md"] .lang-status').count() == 0
-        assert page.locator('.week .lang-status').count() == 0
-        for selector in ('.today-brief', '.week'):
-            # Missing archived mail is useful context, not a translation badge.
-            assert '尚无中文译文，显示原文' not in page.locator(selector).inner_text()
-        page.goto(html.as_uri() + '#view=open')
-        page.locator('.task-band').first.wait_for()
-        assert '公开试点' in page.locator('.task-band').first.inner_text()
-        assert page.locator('.task-band .lang-status').count() == 0
-        no_private_words()
-        page.goto(html.as_uri() + '#r=people%2Fmara-ostrowski.md')
+        page.goto(html.as_uri() + person)
+        assert '公开试点背景' in page.locator('.deep-note').inner_text()
         memory_open(page)
         assert '公开历史' in page.locator('.timeline').inner_text()
-        # Public only (a shared snapshot, #2840) takes the labelled entry out of the page rather than hiding it.
+        # Hidden passages are removed from the timeline.
         assert page.locator('.timeline .private-entry').count() == 0
         assert page.locator('.page-head .lang-bar').count() == 0
         assert page.locator('.page-foot .lang-bar select').is_visible()
