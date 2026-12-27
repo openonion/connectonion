@@ -30,6 +30,14 @@ from ...plugins.coding_agents import AntigravityPlugin, ClaudeCodePlugin, CodexP
 from ...useful_tools.claude_code import ClaudeRestriction
 
 
+def _reports_missing_reply(text: str) -> bool:
+    """A narrow fallback for a contradictory relay. Preserve ordinary synthesis."""
+    return bool(re.search(
+        r"(?:没(?:有)?|未)(?:能)?(?:收到|看到|拿到|获得)[^。！？\n]{0,16}(?:回复|答复|回答|回应|回信)"
+        r"|\b(?:no |(?:did not|didn't|haven't|have not) (?:get|receive|see) (?:a |the |any )?)"
+        r"(?:visible )?(?:reply|answer|response)\b", text, re.IGNORECASE))
+
+
 def _consultation_reply(receipt: dict, chinese: bool) -> str:
     """Busy is a refusal before launch. A timeout may already have started a turn."""
     if receipt.get('answer'):
@@ -174,7 +182,8 @@ class _NativeHostAgent(Agent):
         from ...rem.bot_files import output_folder
         from ...rem.work_supervisor import source_request, title_task
         from ...rem.work import followup_reference, decision_reference, clarification_message
-        self._task_reply = bool(followup_reference(prompt) or decision_reference(prompt) or clarification_message(prompt))
+        self._task_followup = bool(followup_reference(prompt))
+        self._task_reply = bool(self._task_followup or decision_reference(prompt) or clarification_message(prompt))
         original_request = prompt
         self._label_task = title_task(self.bot_card[3], self.bot_card[2], prompt) if hasattr(self, 'bot_card') else None
         if self._label_task:
@@ -263,6 +272,13 @@ class _NativeHostAgent(Agent):
             if not files:
                 raise RuntimeError(f'{self.name} did not return a completed text answer')
             text = '📎 ' + ', '.join(item['name'] for item in files)
+        # Relay the actual answer for a text-only task follow-up. A manager can
+        # mistakenly report no response even after a successful tool call.
+        if (consult and getattr(self, '_task_followup', False) and not files
+                and result['status'] == 'success' and not getattr(self.io, 'draft_revision', None)):
+            answer = consult[0].confirmed_answer
+            if answer and answer.strip() not in text and _reports_missing_reply(text):
+                text = answer
         message = {'role': 'assistant', 'content': text, 'id': self._next_trace_id()}
         if consult and (receipt := consult[0].receipt):
             message['rem_receipt'] = receipt
