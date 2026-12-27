@@ -177,8 +177,8 @@ plus `name` when available. Types are `file`, `image`, `audio`, `media` or
 `folder`; a folder reference is not a downloadable file. Repeated references
 to the same type/key appear once per message. Only these metadata fields are
 exposed, not unrelated provider payload. The listener records a ZIP as a file;
-it does not download, extract, upload or execute its contents. The consuming
-program owns those steps and the corresponding validation.
+it does not download, extract, upload or execute its contents. `co feishu
+download <id>` fetches them; the consuming program owns the other steps and the corresponding validation.
 
 The Host's built-in inbox consumer also passes the normalized JSON record to
 the agent for non-text messages or messages with attachments. Plain text
@@ -295,6 +295,21 @@ then something shaped like a phone number is looked up; anything else is a
 group name. A name that matches nothing, or two groups with the same name, is
 refused with the ids to choose from and nothing is sent. `sent.jsonl` records
 the id the name resolved to.
+
+### Opening a file somebody sent
+
+A received file, picture or video is a key in `attachments`, not a path.
+`download` fetches it and prints where it is:
+
+```bash
+co feishu download om_dc13                 # → ~/.co/inbox/feishu/media/om_dc13-receipts.zip
+co feishu download om_dc13 --to ./files
+```
+
+A message with several files prints one path each. The file is named by the
+message id and the sender's file name, with anything but letters, digits, `.`,
+`_` and `-` replaced. Feishu refuses a bot anything over 100 MB. A bot without
+permission is refused with the link that grants `im:message:readonly`.
 
 To find people and groups without sending:
 
