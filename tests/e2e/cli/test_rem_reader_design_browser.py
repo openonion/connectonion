@@ -154,14 +154,18 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     boxes = """nodes => nodes.filter(n => n.getClientRects().length).map(n => { const b = n.getBoundingClientRect();
       return [b.top, b.bottom, b.width, n.getAttribute('href')]; })"""
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
-    # #3669: three places at most (this notebook has no bot), no 更多, no Agenda (#3152).
-    assert every == ['#', '#view=memory'] and not page.locator('.nav.more').is_visible()
-    for height in (700, 540):
+    # Match the three places in design/tests/reader_navigation.py.
+    assert every == ['#view=open', '#view=bots', '#view=memory'] and not page.locator('.nav.more').is_visible()
+    for height in (700, 540, 320, 196, 180, 200):
         page.set_viewport_size({'width': 960, 'height': height})
         cells = page.locator('#nav > a.nav').evaluate_all(boxes)
         assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost
-        assert all(width == 56 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
+        assert all(width == 64 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
         assert all(a[1] <= b[0] for a, b in zip(cells, cells[1:])), cells
+        nav = page.locator('#nav').bounding_box()
+        assert nav['height'] >= 56
+        if height >= 320:
+            assert cells[0][0] >= nav['y'] and cells[-1][1] <= nav['y'] + nav['height']
         foot = page.locator('.rail-end .nav').evaluate_all(boxes)
         assert len(foot) == 2 and all(top >= 0 and bottom <= height for top, bottom, _, _ in foot), foot  # settings and you stay in the window
         assert page.locator('.rail').evaluate('rail => [rail.scrollHeight, rail.clientHeight, rail.getBoundingClientRect().width]') == [height, height, 72]
@@ -172,18 +176,25 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     assert page.locator('.rail .tip').count() == 0
     words = page.locator('.rail .nav .w').evaluate_all("""words => words.map(w => { const s = getComputedStyle(w), b = w.getBoundingClientRect(),
       cell = w.parentElement.getBoundingClientRect(), picture = w.parentElement.querySelector('.ic').getBoundingClientRect();
-      return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: b.height,
+      return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: Math.round(b.height),
         inside: b.left >= cell.left && b.right <= cell.right && b.bottom <= cell.bottom, under: b.top >= picture.bottom}; })""")
     words = [w for w in words if w['height']]
-    assert [w['word'] for w in words] == ['Home', 'Memory', 'Settings']  # #3669; no Agenda (#3152), no More (#3604)
-    expected = {'shown': True, 'size': '11px', 'height': 14, 'inside': True, 'under': True}
+    assert [w['word'] for w in words] == ['To Do', 'Bot', 'Memory', 'Settings']  # #3669; no Agenda (#3152), no More (#3604)
+    expected = {'shown': True, 'size': '13px', 'height': 18, 'inside': True, 'under': True}
     failures = [{'word': w['word'], **{key: w[key] for key, value in expected.items() if w[key] != value}}
                 for w in words if any(w[key] != value for key, value in expected.items())]
     assert not failures, failures
-    memory.click()  # raw material closes Memory (#3669)
+    memory.click()
+    page.locator("#main .memory-history > summary").click()
     assert page.locator('#main .hub a[href="#view=changes"]').is_visible()
     page.locator('.settings-open').click()
-    assert page.locator('#settings').evaluate('d => d.open') and 'Updated ' in page.locator('#foot').inner_text()
+    settings = page.locator('#settings')
+    assert settings.evaluate('d => d.open')
+    assert settings.bounding_box()['height'] >= 170
+    settings.locator('.settings-advanced > summary').click()
+    assert 'Updated ' in settings.locator('#rendered-at').inner_text()
+    page.keyboard.press('Escape')
+    assert page.locator('.settings-open').evaluate('n => n === document.activeElement')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -2242,28 +2253,26 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     page, _ = reader
     rows = page.locator('#nav > a')
     names = rows.evaluate_all("rows => rows.map(row => row.getAttribute('aria-label'))")
-    # #2961: each name starts with the word you see (Orgs · Organisations)
-    # #3669: the places are Home, Bots and Memory (this notebook has no bot yet).
-    assert names == ['Home', 'Memory']
-    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == ['Home', 'Memory']
+    assert names == ['To Do', 'Bot', 'Memory']
+    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == names
     more = [text.strip() for text in page.locator('#rail-more a').all_inner_texts()]
     assert more == [] and not page.locator('.nav.more').is_visible()  # the rail is filled before anything folds
     assert not {'Graph', 'Activity', 'Questions & connections'} & set(names + more)  # D-02, D-03
-    # Only what waits on you carries a number, on Home (#3669); a category's size is not a task.
+    # Only what waits on you carries a number, on To Do (#3669); a category's size is not a task.
     counted = page.locator('#nav a').evaluate_all("rows => rows.filter(row => row.querySelector('.n')).map(row => row.getAttribute('href'))")
-    assert counted == ['#']
+    assert counted == ['#view=open']
     assert int(page.locator('#nav a[href="#view=open"] .n.waiting').inner_text()) > 0
     style = rows.evaluate_all("""rows => rows.map(row => {
       const s = getComputedStyle(row);
-      return {current: row.getAttribute('aria-current'), color: s.color, shadow: s.boxShadow, width: row.getBoundingClientRect().width};
+      return {current: row.getAttribute('aria-current'), color: s.color, weight: getComputedStyle(row.querySelector('.w')).fontWeight, shadow: s.boxShadow, width: row.getBoundingClientRect().width};
     })""")
     tokens = page.evaluate("""() => { const paint = name => { const probe = document.createElement('i'); probe.style.color = 'var(' + name + ')';
         document.body.append(probe); const value = getComputedStyle(probe).color; probe.remove(); return value; };
       return {ink: paint('--ink'), grey: paint('--grey')}; }""")
-    assert {row['width'] for row in style} == {56}
+    assert {row['width'] for row in style} == {64}
     current = [row for row in style if row['current'] == 'page']
-    assert len(current) == 1 and current[0]['color'] == tokens['ink'] and current[0]['shadow'] != 'none'  # the raised one
-    assert all(row['color'] == tokens['grey'] and row['shadow'] == 'none' for row in style if row['current'] != 'page')
+    assert len(current) == 1 and current[0]['color'] == tokens['ink'] and current[0]['weight'] == '600'
+    assert all(row['color'] == tokens['grey'] and row['weight'] == '400' and row['shadow'] == 'none' for row in style if row['current'] != 'page')
 
 
 def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
@@ -2272,6 +2281,7 @@ def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
     assert page.evaluate('REM.version', isolated_context=False) == __version__
     page.locator('.settings-open').click()
     foot = page.locator('#foot')
+    foot.locator('.settings-advanced > summary').click()
     version = foot.locator('.version')
     assert version.inner_text() == 'co ' + __version__
     assert 'Updated ' in foot.locator('.foot-line').inner_text()  # the render time (fast-open)
@@ -3059,6 +3069,7 @@ def test_reader_settings_disclose_private_controls_and_wrap_command(reader, widt
     page.locator('.settings-open').click()
     assert settings.locator('code, .cmd').count() == 0  # D-60 (build 3b review): Reader settings states things in words, never a command to copy.
     assert settings.locator('#privacy-toggle').count() == 0  # no second privacy control in the sheet
+    settings.locator('.settings-advanced > summary').click()
     assert 'Nightly updates are off.' in settings.inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
