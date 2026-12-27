@@ -596,7 +596,7 @@ def create_schedule_lifespan(co_dir: Path, create_agent, storage, result_ttl: in
         limit = entry.timeout or timedelta(seconds=EXEC_TIMEOUT_SECONDS)
         proc = subprocess.Popen(entry.exec, shell=True, cwd=co_dir.parent,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, start_new_session=True)
+                                text=True, encoding="utf-8", errors="replace", start_new_session=True)
         try:
             stdout, stderr = proc.communicate(timeout=limit.total_seconds())
         except subprocess.TimeoutExpired:
