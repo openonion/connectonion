@@ -1003,3 +1003,33 @@ def test_direct_question_replay_after_shared_refusal(root, monkeypatch, active):
     else:
         assert send(prompt, 'b' * 32)
         assert len(calls) == 1
+
+
+@pytest.mark.parametrize('status,followup,summary,expected', [
+    ('answered', True, 'No reply arrived', 'Record task'),
+    ('answered', True, '这次没有收到可见的答复，无法转述。', 'Record task'),
+    ('answered', True, 'Use the shorter version.', 'Use the shorter version.'),
+    ('unknown', True, 'No reply arrived', 'No reply arrived'),
+    ('answered', False, 'No reply arrived', 'No reply arrived'),
+])
+def test_task_followup_returns_confirmed_specialist_answer(root, monkeypatch, status, followup, summary, expected):
+    import json
+
+    from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    from connectonion.network.host.ws_router.bot_mail import BotMail
+
+    agent = NativeCodexHostAgent(root.parent, co_dir=root.parent / '.co')
+    agent.bot_card = ('Card', 'rev', 'bot-context-manager', root)
+    agent.io = BotApprovalIO(root, 'bot-context-manager')
+    agent.current_session = {'messages': [], 'trace': []}
+    mail = BotMail(None, {}, None, None, 'bot-context-manager', 'fern')
+    mail._receipt = dict(id=mail.id, status=status, to='product', answer='Record task')
+    agent._task_followup = followup
+    monkeypatch.setattr(agent, 'execute_tool', lambda *args: {
+        'status': 'success', 'result': json.dumps({'last_message': summary})})
+    reply = agent._finish_native('prompt', '', None, consult=(mail, 'question'))
+    assert reply == expected
+    message, = agent.current_session['messages']
+    assert message['content'] == reply
+    assert message['rem_receipt'] == {'id': mail.id, 'status': status, 'to': 'product'}

@@ -66,6 +66,16 @@ class BotMail:
             return {key: result[key] for key in ('id', 'to', 'status') if key in result}
         return None
 
+    @property
+    def confirmed_answer(self) -> str | None:
+        """Only the reply obtained by this turn's delivery, never a peer's latest message."""
+        receipt = self._receipt
+        if receipt and receipt.get('id') == self.id and receipt.get('status') == 'answered':
+            answer = receipt.get('answer')
+            if isinstance(answer, str) and answer.strip():
+                return answer
+        return None
+
     def _eligible(self, sid):
         trust = self.routes.get('trust_agent')
         return (self.owner and trust and trust.is_admin(self.owner)
