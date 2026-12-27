@@ -402,7 +402,7 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 
 ## Current Version: 1.9.9a11
 
-Preview 1.9.9a11 holds the finished work and fixes for 1.9.9, picked onto `release/1.9.9` from 1.9.9a10, with the paid WTF Browser as the default for `co browser`. Connections added to main after 1.9.9a10 wait for 1.9.10. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a11.md).
+Preview 1.9.9a11 holds the finished work and fixes for 1.9.9, picked onto `release/1.9.9` from 1.9.9a10, with the paid WTF Browser as the default for `co browser`. This preview includes experimental `co sandbox` (#4730). Other new connections wait for 1.9.10. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a11.md).
 
 - 1.9.9a11 (WTF Browser default #4044; default model #4336, #4432; password fields #4523; handoff #4418, #4421, #4520; Trust Agent opt-in #4517; `co schedule` #4441; REM #4338, #4420, #4424, #4437, #4521; LinkedIn #4226; mail and calendar #4563, #4564, #4565, #4569, #4571; REM #4535, #4537; `co transfer`, `co reset`, `co eval` #4581, #4577, #4578).
 - Bug fixes from December 27: REM #4536, #4538, #4539; browser #4541, #4542, #4546; mail and calendar #4566, #4567, #4568, #4570, #4572, #4574; Google #4573, #4576, #4590; settings and chat #4579, #4580, #4583, #4587, #4634; other commands #4533, #4556, #4575, #4582, #4584, #4585, #4586, #4589, #4681, #4682.

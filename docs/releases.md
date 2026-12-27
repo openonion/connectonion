@@ -31,8 +31,8 @@ Host that answers through Claude Code.
 
 Preview **1.9.9a11** makes `co browser` open the paid WTF Browser by default ($0.005 per 15 minutes until June 2027;
 `co browser config system` keeps the free Chrome). It also moves the default model to `co/gemini-3.6-flash`, sends files
-with a handoff, and keeps a filled password field out of what `co browser` reports. Connections added after 1.9.9a10
-wait for 1.9.10.
+with a handoff, and keeps a filled password field out of what `co browser` reports. Other new connectors are planned for 1.9.10.
+The experimental [`co sandbox`](cli/sandbox.md) command requires pilot access.
 [Preview notes](releases/1.9.9a11.md).
 
 ```bash
