@@ -2032,8 +2032,10 @@ function hypnogram(asOf, size = "") {
     if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: Y.awake, title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
     const wrote = segment.list.filter(run => (run.changed || []).length);
     const wroteAt = wrote.length ? (x(runTime(wrote[0])) + x(Math.min(asOf, runEnd(wrote[wrote.length - 1])))) / 2 : (x0 + x1) / 2;
-    // It sits just over the run that changed pages, at that run's depth, not on a fixed band (#3504).
-    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.min(H - 2, Y[runBand(wrote[0])] + (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
+    // A 6px change dot needs clearance from the 15px run count at this depth.
+    const depth = wrote.length ? Y[runBand(wrote[0])] : 0;
+    const changeY = short ? Math.min(H - 2, depth + 3) : depth + (depth + 15 <= H ? 12 : -12);
+    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: changeY, title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
   }
   go(W - 4, AWAKE);
   // The shade fills what the night slept: between the 清醒 line and the curve below it.
