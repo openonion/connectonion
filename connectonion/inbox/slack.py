@@ -17,7 +17,7 @@ from typing import Optional
 import requests
 
 from ..environment import setting
-from . import ListenerStopped
+from . import ListenerStopped, Unreachable
 from .store import Inbox, Message, iso_utc
 
 API = "https://slack.com/api"
@@ -157,6 +157,8 @@ class Slack:
                                  (self._open, "SLACK_APP_TOKEN", _APP_FIX)):
             try:
                 test()
+            except Unreachable as exc:
+                return [f"Could not reach Slack, so the tokens were not checked: {exc}. Check your connection."]
             except (SlackStopped, RuntimeError) as exc:  # Slack's own words are the diagnosis
                 text = str(exc)
                 problems.append(text if "Next:" in text else
@@ -422,7 +424,7 @@ class Slack:
         try:
             return requests.post(f"{API}/{method}", headers=self._headers(token), timeout=15)
         except requests.RequestException as exc:
-            raise RuntimeError(f"Slack request failed ({type(exc).__name__})") from None
+            raise Unreachable(f"Slack request failed ({type(exc).__name__})") from None
 
     def _headers(self, token: str) -> dict:
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=utf-8"}

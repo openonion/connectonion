@@ -191,6 +191,16 @@ def test_a_provider_that_stalls_is_given_up_on(monkeypatch):
     release.set()
 
 
+def test_a_provider_that_is_not_signed_in_is_named_and_the_owner_is_asked(co_dir, notebook):
+    def signed_out(name, text):
+        raise RuntimeError('\ncodex is not signed in. Run: codex login\nTraceback: more')
+
+    said = ask('May I send Mira the demo schedule?', co_dir, notebook, signed_out)
+
+    assert said.outcome == 'ask'
+    assert said.basis == 'the Trust Agent could not answer: RuntimeError: codex is not signed in. Run: codex login'
+
+
 def test_what_rem_wrote_about_a_person_is_background_and_never_the_rule(co_dir, notebook):
     """REM writes that text at night, from mail among other things, so a sentence there may be someone else's wish."""
     page = notebook / 'people/mira-osei.policy.md'

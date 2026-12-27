@@ -59,6 +59,10 @@ Three names are refused, each with the command to use instead:
 `co env unset` on any one of those record fields removes the **whole** record,
 and says so. That is the supported way to disconnect an account from a file.
 
+A value may start with a dash and span lines, as an Apple `.p8` key does:
+`co env set APPLE_KEY "$(cat AuthKey.p8)" --secret`. A value that looks like a
+flag itself (`--word`) goes after `--`. An error never repeats what you typed.
+
 If your shell exports the name you just set, `set` still saves it and then
 tells you the shell's value will keep winning until you `unset` it there.
 
