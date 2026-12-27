@@ -19,6 +19,7 @@ from typing import Optional
 
 import requests
 
+from ..environment import setting
 from . import ListenerStopped
 from .store import Inbox, Message, iso_utc
 
@@ -87,7 +88,7 @@ class Discord:
     }
 
     def __init__(self):
-        self.token = os.environ.get("DISCORD_BOT_TOKEN", "")
+        self.token = setting("DISCORD_BOT_TOKEN") or ""
         self._me_id: Optional[str] = None
         self._me_name: Optional[str] = None
         self._session_id: Optional[str] = None
