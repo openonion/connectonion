@@ -222,6 +222,48 @@ def test_night_dispatches_when_on_and_records_rem_as_the_one_who_started(task_no
     assert len(_approvals(task_notebook)) == 1 and approvals.outcomes(task_notebook) == []
 
 
+def _ended(root, task_id, **ending):
+    from connectonion.rem import tasks
+    path = tasks.directory(root, task_id) / 'receipt.json'
+    write_json(path, {**read_json(path, {}), 'finished_at': '2026-12-01T02:00:00+00:00', **ending})
+
+
+def test_the_night_tries_a_failed_task_once_more_and_says_why_the_first_try_failed(task_notebook, monkeypatch):
+    """#4165: a task that broke by itself waited for the owner to press Retry."""
+    from connectonion.rem import tasks
+    launched = []
+    monkeypatch.setattr(tasks, 'start', lambda root, task_id: launched.append(task_id) or {'id': task_id})
+    config = read_config(task_notebook)
+    tasks.auto_dispatch(task_notebook, config)
+    [first] = launched
+    folder = tasks.directory(task_notebook, first)
+    (folder / 'last.md').write_text('The page needed a sign-in.', encoding='utf-8')
+    _ended(task_notebook, first, result='failed', exit_code=0, reason='Codex finished without a nonempty deliverable')
+
+    assert [row['id'] for row in tasks.auto_dispatch(task_notebook, config)] == [first]
+    second = read_json(folder / 'receipt.json', {})
+    assert second['attempt'] == 1 and second['by'] == 'rem' and second['result'] == 'queued'
+    kept = Path(second['first_try']['folder'])
+    assert (kept / 'last.md').read_text(encoding='utf-8') == 'The page needed a sign-in.'
+    prompt = tasks._prompt(second)
+    assert 'the second and last try' in prompt and 'without a nonempty deliverable' in prompt and str(kept) in prompt
+
+    _ended(task_notebook, first, result='failed', exit_code=1)
+    assert tasks.auto_dispatch(task_notebook, config) == [] and len(launched) == 2
+
+
+@pytest.mark.parametrize('ending', [{'result': 'stopped'}, {'result': 'completed'}, {'result': 'failed', 'by': 'owner'},
+                                    {'result': 'failed', 'dismissed': True}])
+def test_the_night_leaves_alone_what_somebody_stopped_started_or_dismissed(task_notebook, monkeypatch, ending):
+    from connectonion.rem import tasks
+    launched = []
+    monkeypatch.setattr(tasks, 'start', lambda root, task_id: launched.append(task_id) or {'id': task_id})
+    config = read_config(task_notebook)
+    tasks.auto_dispatch(task_notebook, config)
+    _ended(task_notebook, launched[0], **ending)
+    assert tasks.auto_dispatch(task_notebook, config) == [] and len(launched) == 1
+
+
 def _second_task(root):
     book = Notebook(root)
     book.write('projects/pilot.md', book.read('projects/pilot.md').replace(
