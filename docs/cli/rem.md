@@ -16,7 +16,7 @@ The count covers consecutive failures, which can have different causes.
 Reading status neither replays a task nor changes the schedule.
 
 Jump to [Start here](#start-here) · [Commands](#commands) ·
-[Source controls](#source) · [Scheduling](#scheduling-and-accounting) ·
+[Source coverage](#source-coverage-and-output) · [Scheduling](#scheduling-and-accounting) ·
 [Reader layout](#what-the-reader-shows).
 
 Check your installed release. The exact commands are
