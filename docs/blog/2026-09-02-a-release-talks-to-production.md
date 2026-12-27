@@ -39,13 +39,15 @@ this point: attached, session started, page blocked. With a client that can
 pay, the run went through in one sitting:
 
 ```text
-Mac egress            129.94.43.159
-host egress           35.229.135.74
-tab → api.ipify.org   129.94.43.159
-tab → ifconfig.me/ip  129.94.43.159
+Mac egress            198.51.100.24
+host egress           203.0.113.10
+tab → api.ipify.org   198.51.100.24
+tab → ifconfig.me/ip  198.51.100.24
 co proxy stop; reload ERR_TUNNEL_CONNECTION_FAILED
 /api/v1/usage         total_cost_usd: 0.025
 ```
+
+The addresses are examples; the measured ones belonged to real machines.
 
 The last two lines are the ones worth keeping. Stopping the share breaks the
 tab instead of quietly sending it out of the data centre, and a session that

@@ -6,7 +6,7 @@ reachable directly; retrying in 60s)`, and `co proxy diagnose` said the same
 thing in a longer sentence. Neither said *which* address it had tried.
 
 Finding out took a manual query of the relay, which showed the host announcing
-`http://34.129.161.131:8001` — no public domain configured, so it published its
+`http://203.0.113.20:8001` — no public domain configured, so it published its
 IP and port — and a `curl` that timed out, because the cloud firewall for that
 instance allowed 22, 80 and 443 and nothing else. The frustrating part was that
 the code already knew. The function that picks an endpoint walks the relay's
@@ -20,8 +20,10 @@ today, with a host on this laptop:
 ```
 The host announces:
   http://192.168.0.158:8611  → ok
-  http://129.94.43.159:8611  → refused or unreachable
+  http://198.51.100.24:8611  → refused or unreachable
 ```
+
+(The public addresses in this post are examples.)
 
 and when every endpoint times out, it says the thing a person would have said
 after the curl: nothing answers there from this network, usually a firewall,

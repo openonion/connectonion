@@ -69,11 +69,12 @@ Two machines, both real: a Google Cloud box in Iowa running the browser, a
 laptop in Sydney lending its connection.
 
 ```text
-the server's own address        34.21.243.229
-what the site saw               129.94.43.159
+the server's own address        203.0.113.10
+what the site saw               198.51.100.24
 ```
 
-The second number is the laptop's. The browser was launched with the full 1.8
+The second number is the laptop's. Both are examples here, in place of the real
+addresses. The browser was launched with the full 1.8
 private policy — fixed loopback proxy, no direct fallback, browser-side DNS
 disabled, QUIC and non-proxied WebRTC UDP off — and it was the real paid
 Chromium 151, downloaded through the signed release channel on the server, not

@@ -11,7 +11,7 @@ reconnecting (the host is not reachable directly; retrying in 60s)
 That is a bad message, and it has its own issue now. But the reason behind it
 was a rule I had written myself. `endpoint_is_safe` rejects any public
 endpoint that is not `https`. A self-hosted agent that announces
-`http://34.129.161.131:8001` is, to the 1.8.0b1 client, not there.
+`http://203.0.113.20:8001` (an example address) is, to the 1.8.0b1 client, not there.
 
 ## Why the rule existed
 

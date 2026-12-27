@@ -3,7 +3,8 @@
 This morning the two-machine run got further than it ever had. A laptop on a
 home connection in Sydney attached to a Google Cloud server, `co remote-browser
 start` came back `active`, and the browser on the server opened
-`api.ipify.org` — and the page said `129.94.43.159`. The laptop's address.
+`api.ipify.org` — and the page said `198.51.100.24`. The laptop's address
+(an example here, like the server's below).
 Eight alphas of gateway, policy, private runtime and paid engine had finally
 lined up, and the number on the screen was the right one.
 
@@ -16,7 +17,7 @@ Instead we ran `co proxy stop` on the laptop and reloaded the tab on the
 server.
 
 The interesting outcome would not have been an error. It would have been a
-page that loaded — showing `35.229.135.74`, the server's own address. Every
+page that loaded — showing `203.0.113.10`, the server's own address. Every
 piece of the chain was built so that cannot happen: the Remote Browser is
 pinned to the loopback gateway, the gateway dials only through the share, and
 the share is gone. But "built so that cannot happen" is a claim about code,
