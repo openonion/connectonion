@@ -583,10 +583,10 @@ class Feishu:
     def _post(self, path: str, body: dict, *, scope: Optional[str] = None, files: Optional[dict] = None) -> dict:
         """POST `body` as JSON, or as form fields beside `files` for an upload."""
         url = f"{self.base}{path}"
-        sent = {"data": body, "files": files, "timeout": 300} if files else {"json": body, "timeout": 15}
+        sent = {"data": body, "files": files} if files else {"json": body}
         delay = 1.0
         for attempt in range(3):
-            response = self._call(lambda: requests.post(url, headers=self._headers(), **sent))
+            response = self._call(lambda: requests.post(url, headers=self._headers(), timeout=300 if files else 15, **sent))
             code = _code(response)
             if code == QUOTA_EXHAUSTED:
                 raise RuntimeError(QUOTA_MESSAGE)
