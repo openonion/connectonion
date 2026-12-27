@@ -4,6 +4,7 @@ note about it arrived. The patch limit was 1.5 MB, and a file outside a reposito
 import json
 import os
 import re
+import shlex
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -13,7 +14,7 @@ import pytest
 
 from connectonion.cli.commands import handoff_commands
 from connectonion.handoff import bundle as bundles
-from connectonion.handoff import files, sealing, transport
+from connectonion.handoff import files, opener, sealing, transport
 from tests.unit.test_handoff_accept import RECIPIENT, SENDER, _code, _invoke, _link, _page, world  # noqa: F401
 
 PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n" + os.urandom(12_300)
@@ -69,6 +70,26 @@ def test_a_pdf_arrives_byte_for_byte_and_accept_says_where(backend, tmp_path):
     said, folder = _accepted(backend, draft)
     assert (folder / "报价 final.pdf").read_bytes() == PDF
     assert str(folder / "报价 final.pdf") in said.replace("\n", "")
+
+
+def test_the_agent_that_open_starts_gets_the_files_too_and_no_second_thread(backend, tmp_path, monkeypatch):
+    """1.9.9a11, a real Codex: "The CSV attachment is missing". open knew only coh3 codes as ones to fetch, so
+    since handoffs are sealed (coh4) its accept kept the brief and skipped the files, the code and the session."""
+    (tmp_path / "a.csv").write_bytes(b"name,total\nx,3\n")
+    draft, _ = _draft(tmp_path / "a.csv")
+    _sent(draft)
+    page = transport.open_page(*transport.link_in(_link(backend)))
+    asked = opener.report_prompt(page["bundle"], tmp_path / "HANDOFF.md", tmp_path, transport.page_code(page))
+    command = shlex.split(re.search(r"Accept the handoff: co (.+)", asked).group(1))
+    backend["be"](RECIPIENT)
+    monkeypatch.setenv("CODEX_THREAD_ID", "the-thread-open-made")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    said = _invoke(*command)
+    assert said.exit_code == 0, said.output
+    accepted = Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "accepted" / draft
+    assert (accepted / "files" / "a.csv").read_bytes() == b"name,total\nx,3\n"
+    assert not (tmp_path / "codex").exists()                           # the thread it runs in is the one
+    assert "conversation of its own" not in " ".join(said.output.split()) and "Do the work now" in said.output
 
 
 def test_a_small_file_goes_in_the_drop_itself_as_everything_did_before(backend, tmp_path):

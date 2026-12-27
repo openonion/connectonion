@@ -161,7 +161,8 @@ RUN_TIMEOUT = 20   # seconds; nothing a page or a status command runs may wait f
 
 def _in_pipe(command: list, work: Path, env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL,
-                          capture_output=True, text=True, timeout=RUN_TIMEOUT)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=RUN_TIMEOUT)
 
 
 def _drain(fd: int, into: list) -> None:
