@@ -1,15 +1,4 @@
-"""The rail is three places under the logo (#3669, owner 2026-12-07 and 2026-12-11), in a real browser (opt in).
-
-The owner: "我们只需要有三个部分就够了", then "首页应该跟我们的 Logo 合成一个，点击 Logo 就是首页" and "我们的第一个
-标签应该是 To Do List". The logo is Home (Today) and is lit there; the To-do list is the first place; Bots holds
-our Bots, the role instances with their cards (#3707, #3636); Memory holds everything the notebook knows, agent
-sessions included, with search and the graph on top. Bots and Memory always show; Home once anything has waited on
-you. Every old address still opens its page, and the rail marks the place it now lives in. Keys, devices and agents
-are machinery and sit in Settings.
-
-The notebook is the invented one in tests/fixtures/rem_reader_notebook.py, with a page added to every category
-that only shows once it holds one.
-"""
+"""In personal readers the logo opens To Do. The same three destinations stay on desktop and phone (#4711)."""
 
 import os
 import sys
@@ -26,7 +15,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
 FROZEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 ORDER = ["#view=open", "#view=bots", "#view=memory"]
 # Every old address, and the place that now holds it.
-OLD = {"#": "#", "#view=open": "#view=open", "#c=agenda": "#",
+OLD = {"#": "#view=open", "#view=open": "#view=open", "#c=agenda": "#view=open",
        "#c=people": "#view=memory", "#c=orgs": "#view=memory", "#c=projects": "#view=memory",
        "#c=knowledge": "#view=memory", "#view=graph": "#view=memory", "#c=decisions": "#view=memory",
        "#c=principles": "#view=memory", "#c=opportunities": "#view=memory", "#c=works": "#view=memory",
@@ -113,17 +102,19 @@ RAIL = """() => {
 def test_the_logo_is_home_and_the_rail_is_to_do_bots_and_memory(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and rail["words"] == ["To-do", "Bots", "Memory"]
-    assert rail["inside"] and not rail["sideways"] and rail["brand"] == "#" and rail["current"] == ["#"]  # the logo is lit
+    assert rail["places"] == ORDER and rail["words"] == ["To Do", "Bot", "Memory"]
+    assert rail["inside"] and not rail["sideways"] and rail["brand"] == "#view=open" and rail["current"] == ["#view=open"]
     assert page.locator(".rail .settings-open").is_visible() and page.locator(".rail .nav.you").count() == 1
     assert page.locator('#nav a[href="#view=open"] .n.waiting').count() == 1  # what waits on you is counted on To-do
     page.locator('#nav a[href="#view=open"]').click()
-    page.get_by_role("heading", name="To-do").wait_for()
+    page.get_by_role("heading", name="To Do").wait_for()
     assert page.evaluate(RAIL)["current"] == ["#view=open"]
+    page.locator('#nav a[href="#view=memory"]').click()
+    page.locator("#main .hub").wait_for()
     page.locator(".rail .brand").click()
-    page.locator('.rail .brand[aria-current="page"]').wait_for()
-    assert not page.url.partition("#")[2]
-    assert page.evaluate(RAIL)["current"] == ["#"]
+    page.get_by_role("heading", name="To Do").wait_for()
+    assert page.url.endswith("#view=open")
+    assert page.evaluate(RAIL)["current"] == ["#view=open"]
 
 
 def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, monkeypatch):
@@ -145,19 +136,21 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
     page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, "#view=memory", phone=True)
     hub = page.locator("#main .hub")
     hub.wait_for()
-    assert hub.locator("input[type=search]").count() == 1 and hub.locator('a[href="#view=graph"]').count() == 1
+    assert page.locator("#q[type=search]").is_visible() and hub.locator('a[href="#view=graph"]').count() == 1
     links = hub.locator(".hub-section a").evaluate_all("as => as.map(a => [a.getAttribute('href'), a.querySelector('.hub-n')?.textContent || ''])")
     hrefs = [href for href, _ in links]
-    assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hub.locator('a[href="#view=changes"]').is_visible()
-    assert hrefs.index("#c=projects") < hrefs.index("#c=knowledge") < hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
-    assert "#c=keys" not in hrefs and "#c=devices" not in hrefs and "#c=bots" not in hrefs
-    assert hrefs.index("#c=skills") < hrefs.index("#c=sessions")  # sessions are memory
-    assert all(n.isdigit() for href, n in links if href != "#view=changes") and dict(links)["#c=people"] != "0"
+    assert hrefs == ["#c=people", "#c=orgs", "#c=opportunities", "#c=sessions", "#c=decisions",
+                     "#c=principles", "#c=projects", "#c=works", "#c=knowledge&view=entries", "#c=skills", "#view=activity"]
+    assert hub.locator(".memory-stamp").count() == 11
+    assert all(n.isdigit() for href, n in links if href.startswith("#c=")) and dict(links)["#c=people"] != "0"
+    hub.locator(".memory-history > summary").click()
+    assert hub.locator('a[href="#view=changes"]').is_visible() and hub.locator('a[href="#view=graph"]').is_visible()
     hub.locator('a[href="#c=orgs"]').click()
     page.wait_for_function("location.hash === '#c=orgs'")
     assert page.evaluate(RAIL)["current"] == ["#view=memory"]
+    assert page.locator('#tabbar [aria-current="page"]').evaluate_all("as => as.map(a => a.getAttribute('href'))") == ["#view=memory"]
     page.goto(page.url.split("#")[0] + "#view=memory")
-    page.locator("#main .hub input[type=search]").fill("Mara")
+    page.locator("#q[type=search]").fill("Mara")
     page.keyboard.press("Enter")
     page.wait_for_function("location.hash.startsWith('#q=')")
 
@@ -211,25 +204,28 @@ def test_keys_and_devices_are_in_settings(browser, tmp_path, monkeypatch):
     assert not page.locator("#settings").evaluate("d => d.open")
 
 
-def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path, monkeypatch):
-    """Bots always shows, its empty state explains itself. Nothing waiting or done: no Home, and the logo opens Memory."""
+def test_empty_categories_and_destinations_stay_reachable(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900)
     assert page.evaluate(RAIL)["places"] == ORDER
-    # Inside Memory the rail's old rule holds: the first places always (their empty states one click away), a later
-    # category once it holds a page.
     page.goto(page.url.split("#")[0] + "#view=memory")
     page.locator("#main .hub").wait_for()
     sections = page.locator("#main .hub-section a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
-    assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge", "#c=skills"} <= set(sections) and "#c=works" not in sections
+    assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge&view=entries", "#c=skills", "#c=works"} <= set(sections)
+    assert page.locator('.hub-section a[href="#c=works"] .hub-n').inner_text() == "0"
     page.evaluate("() => { threadEntries = () => []; connectionTasks = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ["#view=bots", "#view=memory"] and rail["brand"] == "#view=memory" and rail["current"] == ["#view=memory"]
+    assert rail["places"] == ORDER and rail["brand"] == "#view=open" and rail["current"] == ["#view=memory"]
+    page.evaluate("() => { REM.shared = true; render(); }", isolated_context=False)
+    shared = page.evaluate(RAIL)
+    assert shared["places"] == ["#view=bots", "#view=memory"]
+    assert shared["brand"] == "#view=memory" and shared["current"] == ["#view=memory"]
 
 
-def test_the_phone_tab_bar_is_home_to_do_bots_memory_and_search(browser, tmp_path, monkeypatch):
-    """The phone has no rail and no logo to tap, so its tab bar names Home first."""
+def test_the_phone_tab_bar_matches_the_rail(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, phone=True)
-    assert [text.split()[-1] for text in page.locator("#tabbar .tab").all_inner_texts()][:5] == ["Home", "To-do", "Bots", "Memory", "Search"]
+    tabs = page.locator("#tabbar .tab")
+    assert tabs.evaluate_all("as => as.map(a => a.getAttribute('href'))") == ORDER
+    assert [tab.get_attribute("aria-label").split(" · ")[0] for tab in tabs.all()] == ["To Do", "Bot", "Memory"]
     page.locator('#tabbar a[href="#view=memory"]').click()
     page.wait_for_selector('#tabbar a[href="#view=memory"][aria-current="page"]')
     page.goto(page.url.split("#")[0] + "#c=decisions")
@@ -240,7 +236,7 @@ def test_the_phone_tab_bar_is_home_to_do_bots_memory_and_search(browser, tmp_pat
 def test_the_rail_speaks_chinese(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
-    assert page.evaluate(RAIL)["words"] == ["待办", "Bots", "记忆"]
+    assert page.evaluate(RAIL)["words"] == ["待办", "Bot", "记忆"]
 
 
 def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(browser, tmp_path, monkeypatch):
