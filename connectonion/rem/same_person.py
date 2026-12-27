@@ -177,6 +177,8 @@ def _due(root: Path, verdict: dict | None, why: str = "", wechat_at: str = "") -
     pages). The new answer is stored with the address reason, so the pair is not asked a third time.
     """
     from .catchup import key, number
+    if verdict and verdict.get("undone"):
+        return False
     if verdict and "same" in verdict:
         can_add_chat = (not verdict["same"] and verdict.get("address_role") in (None, "none shared", "unclear")
                         and bool(wechat_at) and not verdict.get("wechat_at")
@@ -186,6 +188,15 @@ def _due(root: Path, verdict: dict | None, why: str = "", wechat_at: str = "") -
     if verdict and number(root) is not None:
         return "same" not in verdict and verdict.get('failed_night') != key(root, notebook_today(root))
     return not verdict or ("same" not in verdict and verdict.get("failed", "") < notebook_today(root).isoformat())
+
+
+def keep_apart(root: Path, one: str, other: str) -> None:
+    """The owner undid this merge: the pair is never asked again. Caller holds the lock."""
+    verdicts = read_json(state_path(root, VERDICTS), {})
+    pair = "|".join(sorted([one, other]))
+    verdicts[pair] = {**verdicts.get(pair, {}), "same": False, "undone": notebook_today(root).isoformat(),
+                      "reason": "the owner undid this merge"}
+    write_json(state_path(root, VERDICTS), verdicts)
 
 
 def _own_mail(root: Path, record: str, emails: list[str]) -> list[dict]:
