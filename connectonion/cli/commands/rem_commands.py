@@ -2629,10 +2629,19 @@ def make_rem_app(factory):
         _handle(ctx, operation, ["list"])
 
     @rem.command("merge", cls=V("co rem merge"))
-    def merge_pages(ctx: typer.Context, kept: str, old: str,
-                    reason: str = typer.Option("manual merge", "--reason", "-r")):
+    def merge_pages(ctx: typer.Context, kept: str = typer.Argument(""), old: str = typer.Argument(""),
+                    reason: str = typer.Option("manual merge", "--reason", "-r"),
+                    undo: str = typer.Option("", "--undo", metavar="OLD")):
         from ...rem.files import Notebook, RemError, archive_path, maintenance_lock
-        from ...rem.merge import merge_into, resolve
+        from ...rem.merge import merge_into, resolve, undo_merge
+        if undo and kept:
+            raise typer.BadParameter("--undo takes only the merged page: co rem merge --undo OLD")
+        if not undo and not old:
+            raise typer.BadParameter("Give two pages: co rem merge KEPT OLD")
+
+        def undo_operation(root):
+            with maintenance_lock(root):
+                return undo_merge(Notebook(root), undo), ["show", undo]
 
         def operation(root):
             with maintenance_lock(root):
@@ -2647,7 +2656,7 @@ def make_rem_app(factory):
                 archived = archive_path(root, target_old).relative_to(root).as_posix()
                 return {**result, "archived": archived}, ["show", target_kept]
 
-        _handle(ctx, operation, ["list"])
+        _handle(ctx, undo_operation if undo else operation, ["list"])
 
     @rem.command("person", cls=V("co rem person"))
     def person_mark(ctx: typer.Context, handle: str = typer.Argument(..., metavar="HANDLE"),
