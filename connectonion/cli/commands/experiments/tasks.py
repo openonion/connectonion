@@ -1,5 +1,6 @@
 """Personal-token task workflows for Todoist, Trello and Asana."""
 
+from datetime import datetime, timezone
 from typing import Optional
 
 import typer
@@ -8,13 +9,13 @@ from .api import emit, group, key, mutation, request, segment
 
 todoist_app = group(
     "todoist",
-    "Todoist: projects, tasks, create and complete.",
+    "Todoist: projects, tasks, what is due today, create and complete.",
     "save TODOIST_TOKEN with co env set --secret",
     "projects",
 )
 trello_app = group(
     "trello",
-    "Trello: boards, lists, cards, create and move.",
+    "Trello: boards, lists, cards, read, create, comment and move.",
     "save TRELLO_API_KEY and TRELLO_TOKEN with co env set --secret",
     "boards",
 )
@@ -47,16 +48,26 @@ def todoist_tasks(
     emit(todoist("tasks", params={"project_id": project, "cursor": cursor}))
 
 
-@todoist_app.command("create", epilog='Example: co todoist create "Follow up" --project <project-id> --yes')
+@todoist_app.command("today", epilog="Example: co todoist today")
+def todoist_today(cursor: Optional[str] = typer.Option(None, help="next_cursor from the previous response")):
+    """Read one page of your tasks due today or overdue, from every project. Read-only."""
+    mine = "(today | overdue) & !assigned to: others"
+    emit(todoist("tasks/filter", params={"query": mine, "limit": 200, "cursor": cursor}))
+
+
+@todoist_app.command("create", epilog='Example: co todoist create "Follow up" --due 2027-01-05 --yes')
 def todoist_create(
     title: str = typer.Argument(..., help="Task content"),
     project: Optional[str] = typer.Option(None, help="Project ID; omitted means inbox"),
+    due: Optional[datetime] = typer.Option(None, formats=["%Y-%m-%d"], metavar="YYYY-MM-DD", help="Due date"),
     yes: bool = typer.Option(False, help="Create a task; otherwise preview"),
 ):
     """Creates a Todoist task only with --yes."""
     body = {"content": title}
     if project:
         body["project_id"] = project
+    if due:
+        body["due_date"] = f"{due:%Y-%m-%d}"
     if mutation(yes, "Create Todoist task", body):
         emit(todoist("tasks", method="POST", body=body))
 
@@ -89,16 +100,43 @@ def cards(list_id: str = typer.Argument(..., help="List ID from lists")):
     emit(trello(f"lists/{segment(list_id)}/cards"))
 
 
-@trello_app.command("create", epilog='Example: co trello create <list-id> "Follow up" --yes')
+@trello_app.command("read", epilog="Example: co trello read <card-id>")
+def card_read(card: str = typer.Argument(..., help="Card ID from cards")):
+    """Read one card: description, due date, checklists, attachments and its latest 50 comments. Read-only."""
+    emit(trello(f"cards/{segment(card)}",
+                params={"actions": "commentCard", "checklists": "all", "attachments": "true", "members": "true"}))
+
+
+@trello_app.command("create", epilog='Example: co trello create <list-id> "Follow up" --due 2027-01-05 --yes')
 def card_create(
     list_id: str = typer.Argument(..., help="Target list ID"),
     title: str = typer.Argument(..., help="Card title"),
+    description: Optional[str] = typer.Option(None, help="Card description"),
+    due: Optional[datetime] = typer.Option(None, formats=["%Y-%m-%d"], metavar="YYYY-MM-DD",
+                                           help="Due at the end of this day, in this computer's time zone"),
     yes: bool = typer.Option(False, help="Create the card; otherwise preview"),
 ):
     """Creates a card in the chosen list only with --yes."""
     body = {"idList": list_id, "name": title}
+    if description:
+        body["desc"] = description
+    if due:
+        # Trello keeps a moment, not a day: a bare date is midnight UTC, the evening before in America.
+        body["due"] = due.replace(hour=23, minute=59).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if mutation(yes, "Create Trello card", body):
         emit(trello("cards", method="POST", body=body))
+
+
+@trello_app.command("comment", epilog='Example: co trello comment <card-id> "Sent to the client" --yes')
+def card_comment(
+    card: str = typer.Argument(..., help="Card ID"),
+    text: str = typer.Argument(..., help="Comment text"),
+    yes: bool = typer.Option(False, help="Add the comment; otherwise preview"),
+):
+    """Adds a comment that everyone on the board can read, only with --yes."""
+    body = {"text": text}
+    if mutation(yes, "Comment on Trello card", body, {"card": card}):
+        emit(trello(f"cards/{segment(card)}/actions/comments", method="POST", body=body))
 
 
 @trello_app.command("move", epilog="Example: co trello move <card-id> <list-id> --yes")

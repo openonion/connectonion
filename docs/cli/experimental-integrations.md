@@ -93,13 +93,13 @@ Set `AIRTABLE_TOKEN` with access to the chosen base and the required record/sche
 
 ### todoist
 
-Set `TODOIST_TOKEN`. `projects`, `tasks [--project ID]`, `create TITLE [--project ID]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
+Set `TODOIST_TOKEN`. `today` prints your tasks due today or overdue, from every project. `projects`, `tasks [--project ID]`, `create TITLE [--project ID] [--due YYYY-MM-DD]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
 
 [Todoist API](https://developer.todoist.com/api/v1/).
 
 ### trello
 
-Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `create LIST_ID TITLE`, `move CARD_ID LIST_ID`. Lists/cards read the provider's collection response; this experiment does not support historical card paging or attachments.
+Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `read CARD_ID`, `create LIST_ID TITLE [--description TEXT] [--due YYYY-MM-DD]`, `comment CARD_ID TEXT`, `move CARD_ID LIST_ID`. `read` prints one card with its description, checklists, attachment links and latest 50 comments. `--due` means the end of that day where you are; Trello's JSON gives the same moment in UTC, so its date can differ by one. Lists/cards read the provider's collection response; this experiment does not support historical card paging or downloading attachments.
 
 [Trello REST API](https://developer.atlassian.com/cloud/trello/rest/api-group-cards/).
 
