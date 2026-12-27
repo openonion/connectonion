@@ -279,6 +279,18 @@ class TestListEvents:
 
         assert "No events scheduled for today" in result
 
+    def test_an_all_day_event_is_shown_as_its_date(self, calendar_with_mock):
+        """A holiday has no time; it was printed as 12:00 AM UTC, which is the morning in Sydney."""
+        calendar, mock_service = calendar_with_mock
+        holiday = {'id': 'h1', 'summary': 'Holiday', 'attendees': [{'email': 'sam@example.com'}],
+                   'start': {'date': '2026-12-28'}, 'end': {'date': '2026-12-29'}}
+        mock_service.events().list().execute.return_value = {'items': [holiday]}
+        mock_service.events().get().execute.return_value = holiday
+
+        for shown in (calendar.list_events(), calendar.get_today_events(), calendar.get_upcoming_meetings()):
+            assert "- 2026-12-28 (all day): Holiday" in shown
+        assert "Start: 2026-12-28 (all day)\nEnd: 2026-12-29 (not included)" in calendar.get_event('h1')
+
     def test_get_event_by_id(self, calendar_with_mock):
         """Test get_event returns detailed event info."""
         calendar, mock_service = calendar_with_mock
