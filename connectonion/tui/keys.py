@@ -1,12 +1,4 @@
 """
-Purpose: Low-level keyboard input primitives with bracketed paste and arrow key support
-LLM-Note:
-  Dependencies: imports from [sys, tty, termios, select] | imported by [tui/input.py] | tested by [no direct test file]
-  Data flow: enable_bracketed_paste() sends ESC[?2004h → read_key() reads from sys.stdin.buffer → detects paste markers (ESC[200~/ESC[201~) → returns Key enum or paste string | disable_bracketed_paste() sends ESC[?2004l → disable_bracketed_paste() resets termios
-  State/Effects: modifies terminal mode (raw mode via tty.setraw) | enables/disables bracketed paste mode | stores original termios settings | reads from stdin (blocking)
-  Integration: exposes enable_bracketed_paste(), disable_bracketed_paste(), disable_bracketed_paste(), read_key() → Key|str | Key enum for special keys (UP, DOWN, ENTER, BACKSPACE, etc.) | used by Input widget for character-by-character input
-  Performance: blocking read with select() for responsiveness | minimal overhead (direct termios)
-  Errors: restores terminal on exception | paste detection falls back to raw characters if markers missing
 Low-level keyboard input primitives with bracketed paste support.
 
 This module provides raw keyboard input handling for terminal applications,
@@ -27,7 +19,16 @@ Bracketed Paste Mode:
     atomically, preventing display glitches during paste.
 """
 
+import codecs
+from collections import deque
+import os
+import select
 import sys
+import time
+
+ESC_SEQUENCE_TIMEOUT = 0.05
+_pending = deque()
+_ARROWS = {'A': 'up', 'B': 'down', 'C': 'right', 'D': 'left'}
 
 # Bracketed paste mode sequences
 PASTE_START = '\x1b[200~'  # Sent by terminal when paste begins
@@ -57,105 +58,114 @@ def disable_bracketed_paste():
     sys.stdout.flush()
 
 
-def getch() -> str:
-    """Read single character without waiting for Enter.
+def _read_windows(timeout):
+    import msvcrt
 
-    Uses raw terminal mode to read one character immediately.
-    Works on Unix (termios) and Windows (msvcrt).
+    if timeout is not None:
+        deadline = time.monotonic() + timeout
+        while not msvcrt.kbhit():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return ''
+            time.sleep(min(0.001, remaining))
+    return msvcrt.getwch()
 
-    Returns:
-        Single character string
-    """
+
+def _read_sequence_char(fd, timeout):
+    # Peek through the same binary buffer used for ordinary keys. select()
+    # alone misses prefetched bytes. Leave UTF-8 for the next full key read.
+    stream = sys.stdin.buffer
+    blocking = os.get_blocking(fd)
+    try:
+        os.set_blocking(fd, False)
+        data = stream.peek(1)
+        if not data and select.select([fd], [], [], timeout)[0]:
+            data = stream.peek(1)
+        if data and data[0] < 128:
+            return stream.read(1).decode('ascii')
+        return ''
+    finally:
+        os.set_blocking(fd, blocking)
+
+
+def _read_char():
+    stream = sys.stdin.buffer
+    first = stream.read(1)
+    if first.isascii():
+        return first.decode('ascii')
+    decoder = codecs.getincrementaldecoder(sys.stdin.encoding)(sys.stdin.errors)
+    ch = decoder.decode(first)
+    while not ch:
+        byte = stream.read(1)
+        if not byte:
+            return decoder.decode(byte, final=True)
+        ch = decoder.decode(byte)
+    return ch
+
+
+def _read_terminal(timeout=None):
+    if _pending:
+        return _pending.popleft()
     try:
         import termios
         import tty
-        fd = sys.stdin.fileno()
-        old = termios.tcgetattr(fd)
-        tty.setraw(fd)
-        ch = sys.stdin.read(1)
-        # Use TCSANOW for immediate restore (prevents paste data loss)
-        termios.tcsetattr(fd, termios.TCSANOW, old)
-        return ch
     except ImportError:
-        import msvcrt
-        return msvcrt.getch().decode('utf-8', errors='ignore')
+        return _read_windows(timeout)
+
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        # setraw's default TCSAFLUSH would discard queued keys between reads.
+        tty.setraw(fd, termios.TCSANOW)
+        if timeout is not None:
+            return _read_sequence_char(fd, timeout)
+        return _read_char()
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, old)
+
+
+def getch() -> str:
+    """Read one character without waiting for Enter."""
+    return _read_terminal()
 
 
 def _read_until_paste_end() -> str:
-    """Read all characters until paste end sequence (ESC[201~).
-
-    Called after paste start (ESC[200~) is detected.
-    Collects all pasted characters until the end marker.
-
-    Returns:
-        The pasted text without the escape sequences
-    """
+    """Collect pasted text up to the complete ESC[201~ marker."""
     chars = []
-    buffer = ""
-
-    while True:
-        ch = getch()
-        buffer += ch
-
-        # Check for paste end sequence
-        if buffer.endswith(PASTE_END[1:]):  # Already got ESC, check for [201~
-            # Remove the end sequence from collected chars
-            if chars and len(chars) >= 4:
-                # Remove [201~ (4 chars after ESC)
-                return ''.join(chars[:-4])
-            return ''.join(chars)
-
-        # Keep building buffer for sequence detection
-        if ch == '\x1b':
-            buffer = ch
-            chars.append(ch)
-        elif len(buffer) <= len(PASTE_END):
-            chars.append(ch)
-        else:
-            # Not a sequence, add buffer to chars and reset
-            chars.append(ch)
-            buffer = ""
-
+    while ch := getch():
+        chars.append(ch)
+        if ch == '~' and ''.join(chars[-len(PASTE_END):]) == PASTE_END:
+            return ''.join(chars[:-len(PASTE_END)])
     return ''.join(chars)
 
 
 def read_key() -> str:
-    """Read key with arrow/escape sequence and bracketed paste handling.
-
-    Returns:
-        Single char, or special key names:
-        - 'up'/'down'/'left'/'right' for arrows
-        - 'shift+tab' for Shift+Tab
-        - 'esc' for escape
-        - Multi-char string for pasted text (with 'paste:' prefix)
-    """
+    """Return a character, arrow name, 'shift+tab', 'esc', or 'paste:' plus text."""
     ch = getch()
+    if os.name == 'nt' and ch in ('\x00', '\xe0'):
+        code = getch()
+        return {'H': 'up', 'P': 'down', 'M': 'right', 'K': 'left'}.get(code, code)
+    if ch != '\x1b':
+        return ch
 
-    # Handle escape sequences
-    if ch == '\x1b':
-        ch2 = getch()
-        if ch2 == '[':
-            ch3 = getch()
-
-            # Shift+Tab is ESC [ Z
-            if ch3 == 'Z':
-                return 'shift+tab'
-
-            # Arrow keys
-            if ch3 in 'ABCD':
-                return {'A': 'up', 'B': 'down', 'C': 'right', 'D': 'left'}[ch3]
-
-            # Bracketed paste start: ESC [ 2 0 0 ~
-            if ch3 == '2':
-                ch4 = getch()
-                ch5 = getch()
-                ch6 = getch()
-                if ch4 == '0' and ch5 == '0' and ch6 == '~':
-                    # Paste start detected - read until paste end
-                    pasted = _read_until_paste_end()
-                    return 'paste:' + pasted
-
-            return 'esc'
+    if os.name == 'nt':
+        # Windows special keys have their own prefixes. Keep any following key.
+        if ch := _read_terminal(ESC_SEQUENCE_TIMEOUT):
+            _pending.appendleft(ch)
         return 'esc'
 
-    return ch
+    sequence = ''
+    while ch := _read_terminal(ESC_SEQUENCE_TIMEOUT):
+        sequence += ch
+        if sequence == PASTE_START[1:]:
+            return 'paste:' + _read_until_paste_end()
+        if sequence == '[Z':
+            return 'shift+tab'
+        if len(sequence) == 2 and sequence[0] in '[O' and ch in _ARROWS:
+            return _ARROWS[ch]
+        if sequence != 'O' and not PASTE_START[1:].startswith(sequence):
+            break
+
+    # An incomplete or unknown sequence belongs to subsequent key reads.
+    _pending.extendleft(reversed(sequence))
+    return 'esc'
