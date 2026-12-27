@@ -17,7 +17,7 @@ confuse installing this Skill with starting collection or approving source acces
 | Stop reading one source for good, or bring it back | `co rem sources remove codex` / `co rem sources add codex` |
 | Add a scoped source (only sessions run in one directory) | `co rem sources add codex --project /path --since 30d` |
 | Find relevant records by text | `co rem search "query"` |
-| Browse one category | `co rem list people` |
+| Browse one category | `co rem search --in people` |
 | Read a result | `co rem show people/alice.md` |
 | Find one person's page and contact facts (email, phone) by name, alias or address | `co rem show "Alice Chen"` — several matches are listed with their emails and none is shown; pick by address. Every contact as data: `co rem --json list people --table` |
 | Inspect an earlier run | `co rem logs` |
@@ -68,5 +68,5 @@ implying a zero-cost run. Token totals are not account quota or a bill.
 | Exit | Meaning | Next command |
 |---|---|---|
 | 0 | Inspection/configuration operation completed; it may report no records or an unshipped capability | The concrete `next` command in the result |
-| 1 | Record/configuration/file operation failed | For a missing person record: `co rem list people`; otherwise follow the printed recovery command |
+| 1 | Record/configuration/file operation failed | For a missing person record: `co rem search --in people`; otherwise follow the printed recovery command |
 | 2 | Invalid command or arguments | `co rem --help` |
