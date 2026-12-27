@@ -84,7 +84,7 @@ def capture(args, root, failure=None):
     drive.get_account_email.return_value = 'sender@example.invalid'
     drive.get_info.return_value = dict(id='file-a', name='Report.pdf', type='application/pdf', raw_size=5)
     drive.download.return_value = 'Downloaded to report.pdf'
-    drive.upload.return_value = dict(name='Report.pdf', link='')
+    drive.upload.return_value = dict(id='file-a', name='Report.pdf', size=5, link='')
     if failure is not None:
         gmail.list_inbox.side_effect = drive.list_files.side_effect = failure
         gmail.send.side_effect = gmail.reply.side_effect = drive.upload.side_effect = failure

@@ -187,7 +187,7 @@ def test_onedrive_rows_keep_their_tabs_and_links(narrow, monkeypatch, capsys):
 
 
 def test_gdrive_put_prints_a_link_that_opens(narrow, monkeypatch, tmp_path, capsys):
-    _tool(monkeypatch, gdrive_commands, "_gdrive", upload={"name": "a.txt", "link": LINK, "id": "f1"})
+    _tool(monkeypatch, gdrive_commands, "_gdrive", upload={"name": "a.txt", "link": LINK, "id": "f1", "size": 1})
     (tmp_path / "a.txt").write_text("x")
     gdrive_commands.handle_gdrive_put(str(tmp_path / "a.txt"))
     assert LINK in capsys.readouterr().out
