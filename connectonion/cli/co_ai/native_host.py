@@ -33,9 +33,9 @@ from ...useful_tools.claude_code import ClaudeRestriction
 def _reports_missing_reply(text: str) -> bool:
     """A narrow fallback for a contradictory relay. Preserve ordinary synthesis."""
     return bool(re.search(
-        r"(?:没(?:有)?|未)(?:能)?(?:收到|看到|拿到|获得)[^。！？\\n]{0,16}(?:回复|答复|回答|回应|回信)"
-        r"|\\b(?:no |(?:did not|didn't|haven't|have not) (?:get|receive|see) (?:a |the |any )?)"
-        r"(?:visible )?(?:reply|answer|response)\\b", text, re.IGNORECASE))
+        r"(?:没(?:有)?|未)(?:能)?(?:收到|看到|拿到|获得)[^。！？\n]{0,16}(?:回复|答复|回答|回应|回信)"
+        r"|\b(?:no |(?:did not|didn't|haven't|have not) (?:get|receive|see) (?:a |the |any )?)"
+        r"(?:visible )?(?:reply|answer|response)\b", text, re.IGNORECASE))
 
 
 def _consultation_reply(receipt: dict, chinese: bool) -> str:
