@@ -11,6 +11,7 @@ LLM-Note:
 import asyncio
 import json
 import random
+import re
 import time
 from typing import Optional
 
@@ -352,7 +353,7 @@ class Slack:
             sender=user,
             sender_name=str(profile.get("display_name") or profile.get("real_name")
                             or profile.get("name") or ""),
-            text=text,
+            text=readable(text),
             kind=kind,
             quoted=None,
             mentioned=self._addressed(event, channel, thread, text),
@@ -442,6 +443,28 @@ class Slack:
             if token:
                 error = error.replace(token, "[redacted]")
         raise SlackError(error, f"Slack refused: {error}")
+
+
+_LINK = re.compile(r"<([a-z][a-z0-9+.-]*:[^|>]+)(?:\|([^>]*))?>", re.IGNORECASE)
+
+
+def readable(text: str) -> str:
+    """Slack's text as its author saw it: links written out, &lt; &gt; &amp; undone.
+
+    The unescape is last and once: a "<" somebody typed must not become a link.
+    """
+    linked = _LINK.sub(_link, text)
+    return linked.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def _link(found: re.Match) -> str:
+    url, label = found.groups()
+    # Slack turns a typed x.com or a@x.com into a link with that same label.
+    if not label or label == url:
+        return url
+    if label == url.partition(":")[2].removeprefix("//"):
+        return label
+    return f"{label} ({url})"
 
 
 def _kind_of(file: dict) -> str:
