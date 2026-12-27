@@ -54,11 +54,14 @@ With no subcommand, prints your most recent emails. Same as `co gmail inbox`.
 co gmail                 # 10 most recent
 co gmail inbox -n 25     # last 25
 co gmail inbox -u        # unread only
-co gmail inbox --since 7d          # everything from the last 7 days
+co gmail inbox --since 7d          # everything in the inbox from the last 7 days
 co gmail inbox --since 7d -n 50    # the newest 50 of them
+co gmail inbox --until 2026-12-01  # the 10 most recent before that date
 ```
 
 With `--since` and no `-n`, the listing is the whole window, not the newest 10.
+`-u` narrows a window too. Sent and archived mail is not in the inbox; search
+for it: `co gmail search "newer_than:7d"`.
 `-n` still caps it, keeping the newest. A numbered list holds 500 rows; a
 bigger window is refused with the next step to take. With `--json`, the window
 comes 500 per page: follow `data.next_cursor` with the same `--since` until it
