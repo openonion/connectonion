@@ -106,7 +106,7 @@ Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST
 
 ### hubspot
 
-Set `HUBSPOT_TOKEN` from an app with contacts/deals access. `contacts`, `contact ID`, `deals`, `create --input-file contact.json`. Paging uses `--after` from `paging.next.after`. Create takes the provider body, e.g. `{"properties":{"email":"alice@example.com","firstname":"Alice"}}`.
+Set `HUBSPOT_TOKEN` from an app with contacts/deals access. `search contacts|deals WORDS`, `contacts`, `contact ID`, `deals`, `create --input-file contact.json`, `update contacts|deals ID --set NAME=VALUE` (repeat `--set` for more), `note contacts|deals ID TEXT`. Names after `--set` are HubSpot's property names, such as `dealstage`. Paging uses `--after` from `paging.next.after`. Create takes the provider body, e.g. `{"properties":{"email":"alice@example.com","firstname":"Alice"}}`.
 
 [HubSpot CRM contacts](https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/guide).
 
@@ -119,13 +119,13 @@ Set `STRIPE_API_KEY`, preferably a restricted read key. `customers`, `invoices`,
 
 ### confluence
 
-Uses the same `JIRA_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` as `co jira`, so one Atlassian API token serves both. Scoped tokens that need the `api.atlassian.com` gateway are not supported. `spaces`, `pages SPACE_ID`, `read PAGE_ID`, `create SPACE_ID TITLE --input-file body.html`. Paging uses `--cursor` from `_links.next`. Create publishes a page in Confluence storage-format HTML. This experiment does not edit existing pages.
+Uses the same `JIRA_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` as `co jira`, so one Atlassian API token serves both. Scoped tokens that need the `api.atlassian.com` gateway are not supported. `search WORDS [--space KEY]`, `spaces`, `pages SPACE_ID`, `read PAGE_ID`, `create SPACE_ID TITLE --input-file body.html`, `update PAGE_ID --input-file body.html --version N [--title TITLE]`. Paging uses `--cursor` from `_links.next`. Create publishes a page in Confluence storage-format HTML. Update replaces the whole text of a page. `--version` is the `version.number` that `read` gave you; if somebody has edited the page since, nothing is changed.
 
 [Confluence v2 API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/).
 
 ### zendesk
 
-Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKEN`; enable API token access. `tickets`, `read TICKET_ID`, `comments TICKET_ID`, `reply TICKET_ID --input-file reply.txt`. Cursor paging uses `--after` from `meta.after_cursor`. Reply defaults to an **internal note**. `--public --yes` posts a customer-visible reply.
+Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKEN`; enable API token access. `search WORDS`, `tickets`, `read TICKET_ID`, `comments TICKET_ID`, `reply TICKET_ID --input-file reply.txt`, `status TICKET_ID open|pending|hold|solved`. `search` also takes Zendesk's own terms, such as `status:open`. Your Zendesk may email the customer when a status changes, depending on its triggers. Cursor paging uses `--after` from `meta.after_cursor`. Reply defaults to an **internal note**. `--public --yes` posts a customer-visible reply.
 
 [Zendesk ticket API](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/).
 

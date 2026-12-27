@@ -1,15 +1,18 @@
 """Small CRM, billing, issue-tracker and support API experiments."""
 
-from typing import Optional
+import json
+from datetime import datetime, timezone
+from enum import Enum
+from typing import List, Optional
 
 import httpx
 import typer
 
-from .api import emit, group, hosted, json_file, key, mutation, request, segment, text_file
+from .api import ExperimentError, emit, group, hosted, json_file, key, mutation, request, segment, text_file
 
 hubspot_app = group(
     "hubspot",
-    "HubSpot: contacts, deals and contact creation.",
+    "HubSpot: search, read and update contacts and deals, and add notes.",
     "save HUBSPOT_TOKEN with co env set --secret",
     "contacts",
 )
@@ -21,12 +24,12 @@ stripe_app = group(
 )
 confluence_app = group(
     "confluence",
-    "Confluence Cloud: spaces, pages, read and create.",
+    "Confluence Cloud: search, read, create and update pages.",
     "the same JIRA_URL, JIRA_EMAIL and JIRA_API_TOKEN as co jira",
     "spaces",
 )
 zendesk_app = group(
-    "zendesk", "Zendesk: ticket pages, read and reply.", "save ZENDESK_URL, ZENDESK_EMAIL and ZENDESK_TOKEN", "tickets"
+    "zendesk", "Zendesk: search and read tickets, reply, and change a ticket's status.", "save ZENDESK_URL, ZENDESK_EMAIL and ZENDESK_TOKEN", "tickets"
 )
 
 
@@ -89,6 +92,68 @@ def contact_create(
         emit(hubspot("crm/v3/objects/contacts", method="POST", body=body))
 
 
+class Record(str, Enum):
+    contacts = "contacts"
+    deals = "deals"
+
+
+SHOWN = {"contacts": ["email", "firstname", "lastname", "company"],
+         "deals": ["dealname", "dealstage", "amount", "closedate"]}
+NOTE_TO = {"contacts": 202, "deals": 214}   # HubSpot's own association type IDs
+
+
+@hubspot_app.command("search", epilog='Example: co hubspot search contacts "ada@example.com"')
+def record_search(
+    kind: Record = typer.Argument(..., help="What to search"),
+    words: str = typer.Argument(..., help="A name, email address or other text on the record"),
+    limit: int = typer.Option(20, min=1, max=200, help="Matches per page"),
+    after: Optional[str] = typer.Option(None, help="paging.next.after from the previous response"),
+):
+    """Find contacts or deals. A record changed moments ago can take a while to appear. Read-only."""
+    body = {"query": words, "limit": limit, "properties": SHOWN[kind.value], **({"after": after} if after else {})}
+    emit(hubspot(f"crm/v3/objects/{kind.value}/search", method="POST", body=body))
+
+
+def _property(text: str) -> tuple:
+    name, equals, value = text.partition("=")
+    if not name or not equals:
+        raise ExperimentError(f"--set needs NAME=VALUE, not {text!r}. Nothing was changed.\n"
+                              "Next: co hubspot update --help")
+    return name, value
+
+
+@hubspot_app.command("update", epilog="Example: co hubspot update deals <deal-id> --set amount=1200 --yes")
+def record_update(
+    kind: Record = typer.Argument(..., help="contacts or deals"),
+    identifier: str = typer.Argument(..., help="Record ID from search"),
+    changes: List[str] = typer.Option(..., "--set", metavar="NAME=VALUE",
+                                      help="A HubSpot property name and its new value; repeat for more. "
+                                           "An empty value clears the property"),
+    yes: bool = typer.Option(False, help="Change the record; otherwise preview"),
+):
+    """Changes properties of one contact or deal only with --yes."""
+    body = {"properties": dict(_property(change) for change in changes)}
+    if mutation(yes, f"Update HubSpot {kind.value}", body, {kind.value: identifier}):
+        emit(hubspot(f"crm/v3/objects/{kind.value}/{segment(identifier)}", method="PATCH", body=body))
+
+
+@hubspot_app.command("note", epilog='Example: co hubspot note contacts <contact-id> "Asked for a quote" --yes')
+def record_note(
+    kind: Record = typer.Argument(..., help="contacts or deals"),
+    identifier: str = typer.Argument(..., help="Record ID from search"),
+    text: str = typer.Argument(..., help="Note text"),
+    yes: bool = typer.Option(False, help="Add the note; otherwise preview"),
+):
+    """Creates a note on one contact's or deal's timeline, dated now, only with --yes."""
+    body = {
+        "properties": {"hs_timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "hs_note_body": text},
+        "associations": [{"to": {"id": identifier}, "types": [
+            {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": NOTE_TO[kind.value]}]}],
+    }
+    if mutation(yes, "Add HubSpot note", body, {kind.value: identifier}):
+        emit(hubspot("crm/v3/objects/notes", method="POST", body=body))
+
+
 def register_stripe_list(kind: str):
     @stripe_app.command(kind, epilog=f"Example: co stripe {kind} --limit 10")
     def listing(
@@ -124,6 +189,20 @@ def pages(
     emit(atlassian(f"/wiki/api/v2/spaces/{segment(space)}/pages", params={"limit": 100, "cursor": cursor}))
 
 
+@confluence_app.command("search", epilog='Example: co confluence search "travel policy" --space HR')
+def page_search(
+    words: str = typer.Argument(..., help="Words in the page title or text"),
+    space: Optional[str] = typer.Option(None, help="Search only the space with this key, such as HR"),
+    cursor: Optional[str] = typer.Option(None, help="cursor from the previous _links.next URL"),
+):
+    """Find pages by their words; content.id in a result is the page ID. Read-only."""
+    # json.dumps, so a quote in the words cannot end the text and change the query.
+    cql = f"type = page AND text ~ {json.dumps(words, ensure_ascii=False)}"
+    if space:
+        cql += f" AND space = {json.dumps(space, ensure_ascii=False)}"
+    emit(atlassian("/wiki/rest/api/search", params={"cql": cql, "limit": 25, "cursor": cursor}))
+
+
 @confluence_app.command("read", epilog="Example: co confluence read <page-id>")
 def page_read(page: str = typer.Argument(..., help="Page ID from pages")):
     """Read a page including its storage-format HTML body. Read-only."""
@@ -150,10 +229,63 @@ def page_create(
         emit(atlassian("/wiki/api/v2/pages", method="POST", body=body))
 
 
+@confluence_app.command(
+    "update", epilog="Example: co confluence update <page-id> --input-file report.html --version 4 --yes"
+)
+def page_update(
+    page: str = typer.Argument(..., help="Page ID"),
+    input_file: str = typer.Option(..., help="Confluence storage-format HTML for the whole page; - reads stdin"),
+    version: int = typer.Option(..., min=1, help="version.number from the read your text is based on"),
+    title: Optional[str] = typer.Option(None, help="New title; omitted keeps the title"),
+    yes: bool = typer.Option(False, help="Replace the page's text; otherwise preview"),
+):
+    """Changes a page's whole text only with --yes, and only if nobody has edited it since that version."""
+    body = {"id": page, "status": "current", "version": {"number": version + 1},
+            "body": {"representation": "storage", "value": text_file(input_file)}, **({"title": title} if title else {})}
+    if not mutation(yes, "Update Confluence page", body, {"page": page}):
+        return
+    path = f"/wiki/api/v2/pages/{segment(page)}"
+    now = atlassian(path)
+    if now["version"]["number"] != version:
+        raise ExperimentError(f"The page is at version {now['version']['number']}, not {version}: somebody edited it. "
+                              f"Nothing was changed.\nNext: co confluence read {segment(page)}")
+    emit(atlassian(path, method="PUT", body={"title": now["title"], **body}))
+
+
 @zendesk_app.command("tickets", epilog="Example: co zendesk tickets")
 def tickets(after: Optional[str] = typer.Option(None, help="meta.after_cursor from the previous page")):
     """Read a page of tickets using cursor pagination. Read-only."""
     emit(zendesk("tickets.json", params={"page[size]": 100, "page[after]": after}))
+
+
+@zendesk_app.command("search", epilog='Example: co zendesk search "refund status:open"')
+def ticket_search(
+    words: str = typer.Argument(..., help="Words, or Zendesk search terms such as status:open requester:ada@example.com"),
+    page: int = typer.Option(1, min=1, max=10, help="Page number while next_page is set; Zendesk stops at 1000 results"),
+):
+    """Find tickets, newest change first. A new ticket can take a few minutes to appear. Read-only."""
+    emit(zendesk("search.json", params={"query": f"type:ticket {words}", "sort_by": "updated_at", "sort_order": "desc",
+                                        "page": page}))
+
+
+class Status(str, Enum):
+    open = "open"
+    pending = "pending"
+    hold = "hold"
+    solved = "solved"
+
+
+@zendesk_app.command("status", epilog="Example: co zendesk status <ticket-id> solved --yes")
+def ticket_status(
+    ticket: str = typer.Argument(..., help="Ticket ID"),
+    status: Status = typer.Argument(..., help="New status"),
+    yes: bool = typer.Option(False, help="Change the status; otherwise preview"),
+):
+    """Changes one ticket's status only with --yes."""
+    body = {"ticket": {"status": status.value}}
+    if mutation(yes, "Change Zendesk ticket status", body, {"ticket": ticket},
+                note="Your Zendesk may email the customer when a ticket's status changes, depending on its triggers."):
+        emit(zendesk(f"tickets/{segment(ticket)}.json", method="PUT", body=body))
 
 
 @zendesk_app.command("read", epilog="Example: co zendesk read <ticket-id>")

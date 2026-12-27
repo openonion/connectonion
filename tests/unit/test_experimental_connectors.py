@@ -94,6 +94,8 @@ WRITES = [
     (["hubspot", "create", "--input-file", "-"], "POST"),
     (["confluence", "create", "space", "Report", "--input-file", "-"], "POST"),
     (["zendesk", "reply", "ticket", "--input-file", "-"], "PUT"),
+    (["zendesk", "status", "ticket", "solved"], "PUT"),
+    (["hubspot", "update", "deals", "7", "--set", "amount=1200"], "PATCH"),
 ]
 
 
