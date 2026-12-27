@@ -25,12 +25,12 @@ def old_notebook() -> Path:
 
 def test_the_first_co_rem_moves_the_old_notebook_rather_than_copying_it():
     old = old_notebook()
-    result = runner.invoke(app, ["rem", "list", "people"])
+    result = runner.invoke(app, ["rem", "search", "--in", "people"])
     new = Path.home() / ".co" / "rem"
     assert result.exit_code == 0, result.output
     assert "Moved your notebook from" in result.output
     assert not old.exists() and "Aurora" in Notebook(new).read("people/alice.md")
-    again = runner.invoke(app, ["rem", "list", "people"])
+    again = runner.invoke(app, ["rem", "search", "--in", "people"])
     assert "Moved" not in again.output
 
 
