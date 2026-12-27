@@ -332,13 +332,13 @@ def test_co_rem_list_people_table_prints_the_crm_columns(tmp_path):
     root = notebook(tmp_path)
     store.refresh(root)
     runner = CliRunner()
-    plain = runner.invoke(app, ["rem", "--root", str(root), "list", "people", "--table"])
+    plain = runner.invoke(app, ["rem", "--root", str(root), "search", "--in", "people", "--table"])
     assert plain.exit_code == 0, plain.output
     header = plain.output.splitlines()[0]
     for column in ("Name", "Company", "Role", "Email", "Phone", "Last contact", "Mails", "Open", "Status"):
         assert column in header
     assert "Cori Mar" in plain.output and "Acme" in plain.output and "Next:" in plain.output
-    data = json.loads(runner.invoke(app, ["rem", "--root", str(root), "--json", "list", "people", "--table"]).output)
+    data = json.loads(runner.invoke(app, ["rem", "--root", str(root), "--json", "search", "--in", "people", "--table"]).output)
     assert data["data"][0]["record"] == "people/corin.md" and data["data"][0]["company"] == "Acme"
     assert data["data"][0]["first_contact"] == ""
 
@@ -444,7 +444,7 @@ def test_the_table_before_any_build_says_how_to_make_one(tmp_path):
     from typer.testing import CliRunner
     from connectonion.cli.main import app
     root = notebook(tmp_path)
-    result = CliRunner().invoke(app, ["rem", "--root", str(root), "list", "people", "--table"])
+    result = CliRunner().invoke(app, ["rem", "--root", str(root), "search", "--in", "people", "--table"])
     assert result.exit_code == 0 and "No people table yet" in result.output
     assert "the next scheduled run builds it" in result.output
     body, next_line = result.output.rsplit("Next:", 1)

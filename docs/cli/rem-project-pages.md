@@ -51,7 +51,7 @@ blocks (`<environment_context>`, skill bodies, subagent prompts) and the
 notebook's own model runs are skipped. A message is filed under the project
 page whose `Paths` contain the folder the session ran in (the deepest match
 wins, so a worktree listed on a page counts for that page). Folders
-`co rem scan` would never map — temporary directories, the notebook's own task
+`co rem map projects --scan` would never map — temporary directories, the notebook's own task
 copies — are skipped with the same rule (`project_exclusion`). A message typed
 in a multi-repository workspace container is not skipped: it is filed under the
 repository its session actually worked in (below). A folder with your messages
