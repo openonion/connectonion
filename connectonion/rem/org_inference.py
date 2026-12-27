@@ -189,7 +189,6 @@ def _append_fact(book, path, label, value, row):
 
 def apply(book, plan, *, lock_held=False):
     """Save a deterministic plan during authorised maintenance, never during reads."""
-    from .reviews import ingest
     created = []
     with nullcontext() if lock_held else maintenance_lock(book.root):
         for unit in plan['units']:
@@ -207,9 +206,7 @@ def apply(book, plan, *, lock_held=False):
             _append_fact(book, plan['record'], 'Unit', link, member)
             if member['role']:
                 _append_fact(book, plan['record'], 'Role in unit', link + ' — ' + member['role'], member)
-        # ingest has a two-question budget per call; keep every deterministic conflict.
-        for question in plan['reviews']:
-            ingest(book.root, [question])
+    # Two claims that disagree are both kept, each with its source; the map's report lists them (#4165).
     return {'created': created, 'reviews': plan['reviews']}
 
 
