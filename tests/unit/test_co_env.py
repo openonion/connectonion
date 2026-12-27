@@ -16,8 +16,10 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from connectonion import environment
+from connectonion import address, environment
 from connectonion.cli.main import app
+
+PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\nmade-UP+/==\n-----END PRIVATE KEY-----"
 
 
 def run(args, home, *, env_file=None, environ=None):
@@ -132,6 +134,38 @@ class TestSet:
         assert result.exit_code == 2
         assert "Next: co env set <KEY> <value>" in result.output
         assert "not-a-name" not in keys_env.read_text()
+
+    @pytest.mark.parametrize("flags", [[], ["--secret"]])
+    @pytest.mark.parametrize("value", [PRIVATE_KEY, "-made-UP", "--made-UP=="])
+    def test_set_keeps_a_value_that_starts_with_a_dash(self, home, keys_env, value, flags):
+        """`co env set APPLE_KEY "$(cat key.p8)"` answered "No such option: " and the whole key."""
+        address.save(address.generate(), home / ".co")
+
+        result = run(["env", "set", "APPLE_KEY", value, *flags], home)
+
+        assert result.exit_code == 0, result.output
+        assert "made-UP" not in result.output
+        assert run(["env", "get", "APPLE_KEY"], home).output == value + "\n"
+
+    @pytest.mark.parametrize("args", [
+        ["APPLE_KEY", "made-UP", "in", "parts"],
+        ["APPLE_KEY", PRIVATE_KEY, "--secrt"],
+        ["APPLE_KEY", "--secrt", "made-UP"],
+        [PRIVATE_KEY, "APPLE_KEY"],
+    ])
+    def test_a_refused_set_never_repeats_the_value(self, home, keys_env, args):
+        before = keys_env.read_text()
+
+        result = run(["env", "set", *args], home)
+
+        assert result.exit_code == 2
+        assert "made-UP" not in result.output
+        assert keys_env.read_text() == before
+
+    def test_a_mistyped_flag_is_not_saved_as_the_value(self, home, keys_env):
+        assert run(["env", "set", "MODEL", "--secrt"], home).exit_code == 2
+        assert run(["env", "set", "MODEL", "--", "--secrt"], home).exit_code == 0
+        assert run(["env", "get", "MODEL"], home).output == "--secrt\n"
 
     def test_set_refuses_agent_config_path(self, home, keys_env):
         result = run(["env", "set", "AGENT_CONFIG_PATH", "/elsewhere"], home)

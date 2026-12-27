@@ -69,7 +69,8 @@ def _fail(message: str, code: int) -> None:
 
 def _valid_name(key: str) -> None:
     if not _NAME.match(key):
-        _fail(f"'{key}' is not a setting name: use letters, digits and underscores, "
+        # Not repeated: with the two swapped, the "name" is the secret.
+        _fail("That is not a setting name: use letters, digits and underscores, "
               "starting with a letter or underscore. Next: co env set <KEY> <value>", 2)
 
 
