@@ -100,3 +100,9 @@ def test_a_failed_fetch_reports_it_and_does_not_send_the_command(spy, monkeypatc
 
     assert spy["sent"] == [], "nothing may be sent when the engine cannot run"
     assert "externally managed" in capsys.readouterr().err
+
+
+def test_close_never_waits_for_a_driver_upgrade(spy, monkeypatch):
+    _client(monkeypatch, ready=False)
+    assert browser_commands.handle_browser(["close"], engine_mode="wtf") == 0
+    assert spy == {"installs": 0, "sent": ["close"]}

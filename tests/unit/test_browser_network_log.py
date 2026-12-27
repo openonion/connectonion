@@ -213,7 +213,7 @@ def test_attaching_twice_does_not_record_everything_twice(log):
     log.attach(page, None)
     log.attach(page, None)
 
-    assert page.handlers == ["requestfinished", "requestfailed"]
+    assert page.handlers == ["request", "requestfinished", "requestfailed"]
 
 
 def test_a_page_that_cannot_emit_events_costs_the_log_not_the_navigation(log):

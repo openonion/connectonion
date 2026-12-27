@@ -81,7 +81,7 @@ SKIP = re.compile(r"(if not key:|except \(WrongKeyError[^\n]*:)\s*\n\s*(continue
 
 def test_the_chat_reader_never_drops_a_database_without_a_record():
     source = Path(wechat.__file__).read_text()
-    body = source[source.index("def all_messages"):]
+    body = source[source.index("def _full_rows"):]
     body = body[:body.index("\ndef ", 1)] if "\ndef " in body[1:] else body
     assert not SKIP.search(body), "a database is skipped without being recorded (#3353)"
 

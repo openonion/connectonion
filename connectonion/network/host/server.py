@@ -446,6 +446,8 @@ def _create_route_handlers(
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
+        # ask_user puts its question to this first, and to the owner when no rule settles it.
+        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.
@@ -936,7 +938,8 @@ def _model_key_source(llm) -> str | None:
     host() ran, or with api_key= in code, may not be using the variable at all.
     """
     from ...core import llm as providers
-    from ...environment import display_path, read_env_file, selected_env_file
+    from ...environment import display_path, read_env_file, selected_env_file, setting
+    from ...secret_store import SecretStoreError
 
     names = {
         providers.OpenOnionLLM: ("OPENONION_API_KEY",),
@@ -959,6 +962,11 @@ def _model_key_source(llm) -> str | None:
         if chosen.get(name) == key:
             return (f"{name} in {display_path(selected_env_file())} (global settings; this agent was "
                     "built before the project's .env was read. Start it with co host --agent agent.py)")
+        try:
+            if setting(name) == key:
+                return f"{name}, saved with co env set --secret"
+        except SecretStoreError:  # a value that does not open is not the key in use
+            continue
     return "set in the agent's own code"
 
 
@@ -1000,10 +1008,14 @@ def _create_cleanup_lifespan(registry):
 
     return on_startup, on_shutdown
 
-def _create_handoff_lifespan(co_dir: Path):
-    """Only the Host owning the configured handoff directory watches it."""
+def _create_handoff_lifespan(identity_dir: Path):
+    """Only the Host that answers as the configured identity, which sent the handoffs, watches them.
+
+    By identity and not by co_dir: the Host co init leaves running keeps its own .co under ~/.co/runtime
+    and speaks with the key in ~/.co, so by co_dir it never watched and no question was mailed (#2470).
+    A Host with a key of its own still never sees the operator's handoffs (#2646)."""
     from ...environment import global_config_dir
-    if Path(co_dir).resolve() != global_config_dir():
+    if Path(identity_dir).resolve() != global_config_dir():
         return None, None
     from ...handoff import watch
     stop = []
@@ -1540,6 +1552,11 @@ def host(
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
+    # The owner's paired phones see and answer what running turns ask (phones.py).
+    from .phones import Phones
+    from .push import wake
+    route_handlers["phones"] = Phones(co_dir, registry, trust_agent, addr_data["address"],
+                                      agent_metadata.get("name") or "agent", push=partial(wake, addr_data))
     # Where files other agents send land (file_inbox.py, `co send`).
     from .file_inbox import files_dir
     route_handlers["files_dir"] = files_dir(co_dir)
@@ -1606,7 +1623,7 @@ def host(
     on_startup = _both(on_startup, cleanup_startup)
     on_shutdown = _both(cleanup_shutdown, on_shutdown)
     # Handoffs this agent sent get their questions answered whichever command started the host (#2453).
-    handoff_startup, handoff_shutdown = _create_handoff_lifespan(co_dir)
+    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir))
     on_startup = _both(on_startup, handoff_startup)
     on_shutdown = _both(handoff_shutdown, on_shutdown)
     rem_startup, rem_shutdown = _create_rem_upgrade_lifespan(route_handlers.get("rem_root"))

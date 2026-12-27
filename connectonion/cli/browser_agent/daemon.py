@@ -52,7 +52,8 @@ from connectonion.network.oip.framing import (
 
 from connectonion._version import __version__ as DAEMON_CO_VERSION
 
-from . import transport
+from connectonion import _browser_preparation as preparation
+from . import transport, vault_fill
 from .artifacts import ArtifactStager, StagedArtifact
 
 
@@ -674,22 +675,41 @@ class BrowserDaemon:
         (#1501, #1510).  A named engine that differs is a real conflict and
         still refuses.
 
-        The one case where `auto` must still ask is money.  A *running* paid
-        session is consent already given: while it is up, `auto` rides it and
-        nothing further is charged.  Once it has ended, serving `auto` would
-        silently open a new billing interval, so the caller has to say.
+        A daemon started by a bare command is on `auto` itself: whichever
+        engine it opened is the one it is pinned to, and naming that one is no
+        conflict. Until it opens one, it becomes what the caller names.
+
+        On a daemon someone started with --engine wtf, `auto` must still ask
+        once the session has ended.  A *running* paid session is consent
+        already given: while it is up, `auto` rides it and nothing further is
+        charged.
         """
         if requested_engine == self.engine_mode:
             return None
+        if self.engine_mode == "auto":
+            return await self._name_the_engine(requested_engine)
         if requested_engine == "system" and await self._fall_back_to_system():
             return None
         if requested_engine != "auto":
-            return self._engine_pin_refusal(requested_engine)
+            return self._engine_pin_refusal(requested_engine, self.engine_mode)
         if self.engine_mode != "onion":
             return None
         if await self._paid_browser_is_live():
             return None
         return self._paid_relaunch_refusal()
+
+    async def _name_the_engine(self, requested_engine: str) -> str | None:
+        """A command that names an engine, on a daemon that started on the default."""
+        if self.browser._lifecycle_lock.locked() or await self._browser_is_alive():
+            resolution = getattr(self.browser, "_engine_resolution", None)
+            running = resolution.resolved if resolution is not None else None
+            if requested_engine == running:
+                return None
+            # Still choosing: name the engine it tries first.
+            return self._engine_pin_refusal(requested_engine, running or "onion")
+        self.engine_mode = requested_engine
+        self.browser._engine_mode = requested_engine
+        return None
 
     async def _fall_back_to_system(self) -> bool:
         """Re-pin a paid daemon with no paid browser running to system Chrome.
@@ -747,14 +767,14 @@ class BrowserDaemon:
             "  co browser close"
         )
 
-    def _engine_pin_refusal(self, requested_engine: str) -> str:
+    def _engine_pin_refusal(self, requested_engine: str, running: str) -> str:
         """Say which engine is running, and name only commands that would work.
 
         Every `co browser ...` on this page is admitted by the guard above; a
         remedy the guard itself rejects sends the reader in a circle with the
         confidence of an instruction, which is how #1510 became unrecoverable.
         """
-        pinned = _engine_label(self.engine_mode)
+        pinned = _engine_label(running)
         return (
             f"browser daemon is pinned to engine={pinned}; this request asked for "
             f"engine={_engine_label(requested_engine)}.\n\n"
@@ -802,13 +822,24 @@ class BrowserDaemon:
         """
         request_id = request_id or uuid.uuid4().hex
         operations = self.__dict__.setdefault("_operations", {})  # tests may use __new__
-        work = asyncio.ensure_future(self._dispatch_unbounded(
-            raw, artifact_stager=artifact_stager, request_id=request_id,
-        ))
+        # Only the task doing its own paid preparation gets that time back.
+        clock = preparation.Preparation()
+        token = preparation.current.set(clock)
+        try:
+            work = asyncio.ensure_future(self._dispatch_unbounded(
+                raw, artifact_stager=artifact_stager, request_id=request_id,
+            ))
+        finally:
+            preparation.current.reset(token)
         operations[request_id] = work
         deadline = self._deadline_for(raw)
         try:
             done, _ = await asyncio.wait({work}, timeout=deadline)
+            granted = 0.0
+            while not done and (extra := clock.elapsed() - granted) > 0:
+                granted += extra
+                deadline += extra
+                done, _ = await asyncio.wait({work}, timeout=extra)
         except asyncio.CancelledError:
             await self._abandon(work)
             raise
@@ -861,7 +892,8 @@ class BrowserDaemon:
         """What to tell a caller whose command ran out of time."""
         try:
             _, _, tab, line, _, _ = self._parse_envelope(raw)
-            verb = (shlex.split(line) or [""])[0]
+            tokens = shlex.split(line) or [""]
+            verb, line = tokens[0], _recorded_line(line, tokens)
         except (ValueError, TypeError):
             tab, line, verb = None, raw, ""
         label = _tab_label(_key(tab))
@@ -885,8 +917,8 @@ class BrowserDaemon:
                 f"or start over: co browser close"
             )
         if (
-            verb in {"go_to", "newtab", "open_browser"}
-            and getattr(self.browser, "_engine_mode", None) == "onion"
+            verb in preparation.LAUNCH_VERBS
+            and getattr(self.browser, "_engine_mode", None) in ("onion", "auto")
             and self.browser.browser is None
         ):
             if getattr(self.browser, "_preparing_engine", False):
@@ -1006,7 +1038,9 @@ class BrowserDaemon:
             return 2, (
                 'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
-        if not _is_verb(self.browser, verb):
+        if verb == vault_fill.VERB and self._remote_egress:
+            return False, vault_fill.OWN_BROWSER_ONLY
+        if verb != vault_fill.VERB and not _is_verb(self.browser, verb):
             return False, (
                 f"unknown command: {verb}\n"
                 f"Run 'co browser help' to list functions, or "
@@ -1017,6 +1051,7 @@ class BrowserDaemon:
         if session is None and not _browser_wide(verb, tokens):
             return 2, (_OLD_CLIENT if old_client else _name_your_tab(verb, tokens))
 
+        line = _recorded_line(line, tokens)
         # Every page-driving command (and a targeted close) claims its tab: a DIFFERENT
         # agent mid-task there fails loudly (exit 4) and is taught the tab lifecycle —
         # never silent interleaving on one page.
@@ -1042,6 +1077,8 @@ class BrowserDaemon:
             }
             self.last_command = {"line": line, "at": time.time()}
         try:
+            if verb == vault_fill.VERB:
+                return await vault_fill.run(self.browser, tokens[1:], meta)
             ok, payload = await self._call_verb_async(
                 verb,
                 tokens[1:],
@@ -1107,12 +1144,14 @@ class BrowserDaemon:
             tabs.append(entry)
         if not tabs:
             return
+        running = getattr(self.browser, "_running_engine", None)
+        engine = running() if callable(running) else None
         path = Path(transport.tabs_path(self.sock_path))
         with contextlib.suppress(OSError):
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"saved_at": time.time(), "tabs": tabs}, handle)
+                json.dump({"saved_at": time.time(), "engine": engine, "tabs": tabs}, handle)
 
     def _adopt_saved_tabs(self) -> None:
         """Take back the tabs a daemon whose browser died left behind (#2884)."""
@@ -1140,7 +1179,8 @@ class BrowserDaemon:
             except (TypeError, ValueError):
                 meta["opened_at"] = datetime.now()
             kept[_key(entry["name"])] = (meta, str(entry.get("url") or ""))
-        adopt(kept)
+        engine = saved.get("engine")
+        adopt(kept, engine if isinstance(engine, str) else None)
 
     def _register_tab(self, key, caller: str) -> dict:
         """Return the tab's board entry, creating the shared main tab's on first use.
@@ -1396,7 +1436,9 @@ class BrowserDaemon:
         # browser is doing and costing.
         price = engine.get("interval_usd")
         cost = (
-            f" · ${price:.3f}/interval"
+            f" · {engine['price']}"
+            if engine.get("price")
+            else f" · ${price:.3f}/interval"
             if isinstance(price, (int, float))
             else ""
         )
@@ -1405,6 +1447,10 @@ class BrowserDaemon:
             if engine.get("paid_session_id")
             else ""
         )
+        preparing = (engine["requested_engine"] != "system"
+                     and getattr(self.browser, "_preparing_engine", False))
+        if preparing:
+            engine = dict(engine, resolved_engine="preparing", reason="preparing_wtf")
         lines.append(
             "Engine: "
             f"requested={engine['requested_engine']} · "
@@ -1434,7 +1480,7 @@ class BrowserDaemon:
         # while every page was served by a Chromium under .onionwright/runtimes,
         # which is the wrong answer to the one question this line exists for.
         binary = engine.get("executable")
-        if not binary:
+        if not binary and not preparing:
             try:
                 # The fallback starts Patchright's synchronous driver. Running it
                 # on this event loop raises and falsely reports Chromium missing.
@@ -1443,12 +1489,14 @@ class BrowserDaemon:
                 )
             except Exception:
                 binary = None  # status is what you run when things are broken
-        lines.append(f"Browser binary: ✓ {binary}" if binary else
-                     "Browser binary: ✗ none installed — run: patchright install chromium")
-        # The runtime above is the copy co launches. The one a person double-clicks
-        # is a second copy in /Applications, and until #2932 nothing kept it current.
+        if preparing:
+            lines.append("Browser binary: Preparing WTF Browser. A first download can take several minutes.")
+        else:
+            lines.append(f"Browser binary: ✓ {binary}" if binary else
+                         "Browser binary: ✗ none installed — run: patchright install chromium")
         app_line = browser_engine.applications_app_line(
-            engine.get("executable"), browser_engine.APPLICATIONS
+            engine.get("executable"), browser_engine.APPLICATIONS,
+            running=alive is True and not preparing,
         )
         if app_line:
             lines.append(app_line)
@@ -2666,6 +2714,17 @@ def _quiet_closed_targets(loop, context) -> None:
     ):
         return
     loop.default_exception_handler(context)
+
+
+def _recorded_line(line: str, tokens: list[str]) -> str:
+    """The command as `status` and `tab ls` show it, without the text it types.
+
+    Every agent reads those, and `--stdin` exists to keep a secret out of sight.
+    """
+    shown = {"keyboard_type": 1, "type_text_by_selector": 2, "fill_text_by_selector": 2}.get(tokens[0])
+    if shown is None:
+        return line
+    return shlex.join(token for token in tokens[:shown] if not token.startswith("--")) + " (text left out)"
 
 
 def _short_line(line: str, limit: int = 60) -> str:

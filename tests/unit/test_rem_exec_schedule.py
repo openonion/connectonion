@@ -750,3 +750,78 @@ def test_route_retry_rechecks_budget_and_progress(tmp_path, monkeypatch, case):
     assert len(calls) == (2 if case == 'empty_second' else 1)
     if case == 'empty_second':
         assert 'failure_code' not in read_json(state_path(tmp_path, 'last-turn.json'), {})
+
+
+def test_prepared_but_unsubmitted_pending_task_is_partial(tmp_path, monkeypatch):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(tmp_path)
+    task_id = 'native-' + '0' * 32
+    write_json(state_path(tmp_path, 'round.json'), {'pending': task_id})
+    next_task = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': task_id})
+    receipt = _turn_of(tmp_path, monkeypatch, [next_task])
+    assert receipt['result'] == 'partial' and receipt['accepted'] == 0
+    assert 'pending' in receipt['reason']
+
+
+def test_earlier_submission_does_not_hide_a_later_unfinished_task(tmp_path, monkeypatch):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(tmp_path)
+    first, pending = ('native-' + digit * 32 for digit in '12')
+    write_json(state_path(tmp_path, 'round.json'), {'pending': pending})
+    accepted = _cli(tmp_path, monkeypatch, ['submit', first], {'outcome': 'accepted', 'id': first})
+    offered = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': pending})
+    receipt = _turn_of(tmp_path, monkeypatch, [accepted, offered])
+    assert receipt['result'] == 'partial' and receipt['accepted'] == 1
+    assert 'pending' in receipt['reason']
+
+
+@pytest.mark.parametrize('outcome', ['task', 'refused'])
+def test_submit_leaving_an_audit_pending_is_partial(tmp_path, monkeypatch, outcome):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(tmp_path)
+    task_id = 'native-' + '3' * 32
+    write_json(state_path(tmp_path, 'round.json'), {'pending': task_id})
+    offered = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': task_id})
+    audit = _cli(tmp_path, monkeypatch, ['submit', task_id],
+                 {'outcome': outcome, 'id': task_id, 'stage': 'claim-audit', 'reason': 'needs review'})
+    receipt = _turn_of(tmp_path, monkeypatch, [offered, audit])
+    assert receipt['result'] == 'partial' and receipt['accepted'] == 0
+    assert 'pending' in receipt['reason']
+    assert ('refused' in receipt['reason']) == (outcome == 'refused')
+
+
+def _stalled_round(root, monkeypatch, *, hours, step='starting a new round: skills'):
+    from datetime import timedelta
+    from connectonion.rem import service
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(root)
+    at = (service.now() - timedelta(hours=hours)).isoformat()
+    write_json(state_path(root, 'round.json'), {'started_at': at, 'done': True, 'unnamed_stalls': 5,
+                                                'unnamed_stall_step': step, 'unnamed_stall_at': at})
+
+
+def test_a_turn_that_would_only_be_told_to_wait_starts_no_codex(tmp_path, monkeypatch):
+    from connectonion.rem import codex_exec, night_stats
+    _stalled_round(tmp_path, monkeypatch, hours=1)
+    recorded = []
+    monkeypatch.setattr(night_stats, 'record', recorded.append)
+
+    assert codex_exec.run_turn(tmp_path, run=lambda *a, **kw: pytest.fail('Codex was started')) == 'held'
+
+    turn = read_json(state_path(tmp_path, 'last-turn.json'), {})
+    assert turn['result'] == 'held' and turn['finished_at'] and not turn['blocked']
+    assert 'held for 6 hours' in turn['reason']
+    assert recorded     # the night's figures and the morning note do not wait for Codex
+
+
+@pytest.mark.parametrize('case', [{'hours': 7}, {'hours': 1, 'step': 'starting a new round: onboarding'}])
+def test_codex_starts_again_once_the_hold_is_over_or_the_step_is_passed_over(tmp_path, monkeypatch, case):
+    from connectonion.rem import codex_exec
+    _stalled_round(tmp_path, monkeypatch, **case)
+    started = []
+    codex_exec.run_turn(tmp_path, run=lambda command, **kw: started.append(command) or CompletedProcess(command, 0))
+    assert started

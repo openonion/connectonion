@@ -249,7 +249,7 @@ def _run_locked(root, run, lock_fd):
     receipt = {'turn_id': name, 'started_at': started.isoformat(), 'result': 'running', 'version': __version__,
                'log': str(log), 'last_message': str(last)}
     write_json(state_path(root, 'last-turn.json'), receipt)
-    result, skipped, failed = None, False, False
+    result, skipped, failed, held = None, False, False, ''
     before = read_json(state_path(root, 'round.json'), {})
     try:
         receipt['terminated_orphans'] = _reap_orphan_maintenance(root)
@@ -258,6 +258,9 @@ def _run_locked(root, run, lock_fd):
             skipped = True
             receipt['reason'] = 'desktop automation fired in the last 10 minutes'
             return 'skipped'
+        held = _held_without_codex(root)
+        if held:
+            return 'held'
         with log.open('w', encoding='utf-8') as output:
             startup = time.monotonic()
             command = _start_command(root, last)
@@ -305,7 +308,7 @@ def _run_locked(root, run, lock_fd):
         raise
     finally:
         code = result.returncode if result is not None else None
-        outcome = 'skipped' if skipped else 'completed' if code == 0 and not failed else 'timed-out' if code == 124 else 'failed'
+        outcome = 'skipped' if skipped else 'held' if held else 'completed' if code == 0 and not failed else 'timed-out' if code == 124 else 'failed'
         events = _turn_events(root, receipt)
         preparation_error = events[-1].get('error', '') if events else ''
         if preparation_error and not skipped:
@@ -317,12 +320,18 @@ def _run_locked(root, run, lock_fd):
         # Kept on the receipt so status can tell a capped turn that did work from one that did none.
         receipt['accepted'] = sum(1 for event in events if event['type'] == 'rem.submitted' and event.get('outcome') == 'accepted')
         terminal = next((event for event in reversed(events) if event["type"] == "rem.prepared"), {})
+        # A submit can itself hand back a claim audit. A stalled next has no outcome.
+        last_outcome = next((event['outcome'] for event in reversed(events) if event.get('outcome')), None)
         if outcome == "completed" and terminal.get("held"):
             outcome = "partial" if receipt["accepted"] else "held"
             receipt["reason"] = terminal["reason"]
         elif outcome == "completed" and terminal.get("partial_reason"):
             outcome = "partial"
             receipt["reason"] = terminal["partial_reason"]
+        elif outcome == 'completed' and last_outcome in ('task', 'refused') and cursor.get('pending'):
+            outcome = 'partial'
+            receipt['reason'] = ('The submission was refused. The task remains pending.' if last_outcome == 'refused'
+                                 else 'The worker received a task but did not submit it. The task remains pending.')
         nothing = _produced_nothing(events) if outcome == 'completed' else ''
         if nothing:
             # Exit 0 says Codex ended cleanly, not that the turn did anything (11-16:
@@ -339,7 +348,9 @@ def _run_locked(root, run, lock_fd):
         busy = bool(re.fullmatch(
             r'MAINTENANCE_BUSY: waited 10 minutes total; maintenance lock holder pid (?:\d+|unknown): '
             r'[^\n]+\. Report this message and end the turn without retrying\.', message))
-        receipt['blocked'] = busy or bool(preparation_error) or (result is None and not skipped)
+        receipt['blocked'] = busy or bool(preparation_error) or (result is None and not skipped and not held)
+        if held:
+            receipt['reason'] = held
         if busy and not preparation_error:
             receipt['reason'] = message
         receipt.update(result=outcome, exit_code=code, killed_descendants=getattr(result, 'killed_descendants', 0),
@@ -354,6 +365,16 @@ def _run_locked(root, run, lock_fd):
         write_json(state_path(root, 'last-turn.json'), receipt)
 
     return outcome
+
+
+def _held_without_codex(root):
+    """Why this turn could only be told to wait, or ''. A Codex session was started for that answer every
+    15 minutes: 75 of them in three nights of one notebook. The morning note and the calendar still run."""
+    from .native import next_task, stalled_until_later
+    if not stalled_until_later(root):
+        return ''
+    answer = next_task(root, scheduled=True, in_round=True)
+    return answer['reason'] if answer.get('held') else ''
 
 
 def _quota_reading():

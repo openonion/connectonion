@@ -70,7 +70,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
-from .gmail_mailbox import GmailMailbox
+from .gmail_mailbox import GmailMailbox, retry_mailbox_read
 
 GMAIL_ATTACHMENT_LIMIT = 25_000_000
 GOOGLE_API_TIMEOUT_SECONDS = 30
@@ -116,7 +116,7 @@ class Gmail(GmailMailbox):
         self._credential_record = value
 
     def __init__(self, emails_csv: str = "data/emails.csv", contacts_csv: str = "data/contacts.csv",
-                 allow_external_attachments: bool = False):
+                 allow_external_attachments: bool = False, *, send_only: bool = False):
         """Initialize Gmail tool.
 
         Args:
@@ -125,18 +125,18 @@ class Gmail(GmailMailbox):
             allow_external_attachments: Let trusted operator code attach files
                 outside the project. Agent-facing instances should keep the
                 secure default.
+            send_only: Require send access instead of inbox access for direct sends.
 
-        Validates that gmail.readonly scope is authorized.
         Raises ValueError if scope is missing.
         """
-        from .google_scopes import granted_scopes
         self._credentials = resolve_provider_credentials("google")
         scopes = self._credentials.scopes
         if not scopes:
             self._credentials.require_configured()
-        if scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+        required = "gmail.send" if send_only else "gmail.readonly"
+        if scopes and not scopes.intersection({required, "gmail.modify", "https://mail.google.com/"}):
             raise ValueError(
-                "Missing 'gmail.readonly' scope.\n"
+                f"Missing '{required}' scope.\n"
                 f"Current scopes: {scopes}\n"
                 "Please authorize Gmail access:\n"
                 "  co auth google"
@@ -245,15 +245,16 @@ class Gmail(GmailMailbox):
 
         return emails
 
-    def _format_dicts(self, emails):
-        """Format email dicts (from _email_dicts) into a readable list."""
+    def _format_dicts(self, emails, sent=False):
+        """Format email dicts (from _email_dicts) into a readable list; sent mail shows who it went to."""
         if not emails:
             return "No emails found."
 
         output = [f"Found {len(emails)} email(s):\n"]
         for i, email in enumerate(emails, 1):
             status = "[UNREAD]" if email['unread'] else ""
-            output.append(f"{i}. {status} From: {email['from']}")
+            person = f"To: {', '.join(email['to'])}" if sent else f"From: {email['from']}"
+            output.append(f"{i}. {status} {person}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
             output.append(f"   Preview: {email['snippet'][:80]}...")
@@ -272,7 +273,7 @@ class Gmail(GmailMailbox):
     def get_account_email(self) -> str:
         """Return the provider-confirmed account for this client, not saved metadata."""
         if not getattr(self, "_account_email", None):
-            profile = self._get_service().users().getProfile(userId='me').execute()
+            profile = retry_mailbox_read(lambda: self._get_service().users().getProfile(userId='me').execute())
             value = profile.get('emailAddress')
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("Gmail did not return an account identity")
@@ -302,8 +303,8 @@ class Gmail(GmailMailbox):
         self._last_message_page = results
         return self._email_dicts(results.get('messages', []), last)
 
-    def list_search(self, query: str, max_results: int = 10) -> list:
-        """Search emails and return them as dicts (same shape as list_inbox).
+    def list_search(self, query: str, max_results: int = 10, recipients: bool = False) -> list:
+        """Search emails and return them as dicts (same shape as list_inbox, `recipients` adds to and cc).
 
         Programmatic counterpart of search_emails() — used by the CLI.
         """
@@ -316,7 +317,7 @@ class Gmail(GmailMailbox):
         ).execute()
 
         self._last_message_page = results
-        return self._email_dicts(results.get('messages', []), max_results)
+        return self._email_dicts(results.get('messages', []), max_results, recipients)
 
     def read_inbox(self, last: int = 10, unread: bool = False) -> str:
         """Read emails from inbox.
@@ -418,6 +419,7 @@ class Gmail(GmailMailbox):
         if 'parts' in payload:
             plain_body = None
             html_body = None
+            attached_body = ''
             for part in payload['parts']:
                 mime = part.get('mimeType', '')
                 if mime == 'text/plain' and part['body'].get('data'):
@@ -426,12 +428,15 @@ class Gmail(GmailMailbox):
                     html_body = base64.urlsafe_b64decode(part['body']['data']).decode('utf-8', errors='replace')
                 elif 'parts' in part:
                     nested = self._extract_body(part)
-                    if nested:
+                    if mime.startswith('message/'):  # an attached mail is not what the sender wrote
+                        attached_body = attached_body or nested
+                    elif nested:
                         return nested
             if plain_body:
                 return plain_body
             if html_body:
                 return strip_html(html_body)
+            return attached_body
         return ''
 
     def get_email_body(self, email_id: str) -> str:
@@ -965,15 +970,25 @@ class Gmail(GmailMailbox):
             message.attach(MIMEText(html, "html"))
         else:
             message = MIMEText(body)
-        message['To'] = to
+        message['To'] = self._address_header(to)
         message['Subject'] = subject
 
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
 
         return base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+
+    @staticmethod
+    def _address_header(recipients: str) -> str:
+        """Encode the names only: MIMEText would encode a non-ASCII header whole, addresses included."""
+        from email.utils import formataddr, getaddresses
+
+        if recipients.isascii():
+            return recipients
+        people = [formataddr((name, address)) for name, address in getaddresses([recipients]) if address]
+        return ', '.join(people) or recipients
 
     def send_raw(self, raw_message: str) -> str:
         """Send a message built by compose_raw; return its Gmail message ID."""
@@ -1013,12 +1028,12 @@ class Gmail(GmailMailbox):
                 message = self._multipart_with(body, self._open_attachments(attachments, stack))
         else:
             message = MIMEText(body)
-        message['To'] = recipient
+        message['To'] = self._address_header(recipient)
         message['Subject'] = subject
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
         for name, value in threading.items():
             message[name] = value
         if draft:
@@ -1338,14 +1353,17 @@ class Gmail(GmailMailbox):
                          'unread': 'UNREAD' in message.get('labelIds', [])})
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def list_between(self, start: str, end: str, max_results: int = 200) -> list:
-        """Messages received in [start, end), oldest first, with ISO dates.
+    def list_between(self, start: str, end: str, max_results: int = 200, *,
+                     inbox: bool = False, unread: bool = False) -> list:
+        """Messages received in [start, end), oldest first, with ISO dates: the
+        whole mailbox, sent and archived mail too, unless `inbox` or `unread` narrows it.
 
         Gmail's search takes epoch seconds for after:/before:, returns newest
         first, and reports the Date header in RFC 2822; co rem importer wants
         the opposite of all three, so it is normalised here.
         """
-        return self._list_between(start, end, max_results, defer_full=False)
+        where = (" in:inbox" if inbox else "") + (" is:unread" if unread else "")
+        return self._list_between(start, end, max_results, defer_full=False, where=where)
 
     def list_between_for_rem(self, start: str, end: str, max_results: int = 200) -> list:
         """List REM metadata with bounded direct reads and split full windows early.
@@ -1386,14 +1404,14 @@ class Gmail(GmailMailbox):
             rows = list(pool.map(fetch, stubs))
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool) -> list:
+    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool, where: str = "") -> list:
         from datetime import datetime
         first = int(datetime.fromisoformat(start).timestamp())
         last = int(datetime.fromisoformat(end).timestamp())
         # co rem files the user's own mail under the person it went to, so the
         # listing carries To/Cc, fetched with From in one call per message.
         page = self._get_service().users().messages().list(
-            userId='me', q=f"after:{first} before:{last}", maxResults=max_results).execute(num_retries=3)
+            userId='me', q=f"after:{first} before:{last}{where}", maxResults=max_results).execute(num_retries=3)
         self._last_message_page = page
         # REM bisects every full window to avoid losing mail at the provider's
         # cap. Fetching 200 headers here only to throw them away and fetch them

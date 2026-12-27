@@ -307,7 +307,7 @@ def _sync_draft(root, saved, task):
     at = _after(task)
     if open_ask:   # the night wrote a newer version: the old question no longer stands
         task['history'].append(task_records._history_line(at, 'host', 'answer', {'q': asking['q'], 'value': 'superseded'}))
-    if task['status'] != 'open':
+    if task['status'] in task_records.CLOSED:
         task['history'].append(task_records._history_line(at, 'host', 'reopen', {'draft': saved['id']}))
     task['history'].append(_draft_ask(saved, task_records._next_q(task['history']), at))
     task_records._save(root, task)
@@ -423,7 +423,7 @@ def undo_draft(root, card_id, *, idempotency_key, device=None):
 def close_sent(root, saved):
     """The mail lock is held. A reply he approved has gone: its Task is done."""
     for task in task_records.listing(root):
-        if task['status'] != 'open' or task['asking'] or DRAFT_SOURCE + saved['id'] not in task['source']:
+        if task['status'] in task_records.CLOSED or task['asking'] or DRAFT_SOURCE + saved['id'] not in task['source']:
             continue
         if _approved(task, saved):
             task['history'].append(task_records._history_line(_after(task), 'host', 'done', {'draft': saved['id']}))

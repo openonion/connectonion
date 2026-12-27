@@ -17,6 +17,14 @@ The browser stays open between commands — one shared session — so cookies an
 logins persist from one command to the next until you `close`. The first run
 opens a window you can log into once; every later run reuses that session.
 
+It opens the **WTF Browser**, which is paid from your ConnectOnion balance:
+$0.005 per 15 minutes for as long as it is open, until June 1, 2027, then
+$0.025. `co browser close` stops the charge. When it cannot start, for example
+with no balance, the same command opens your installed Chrome and says why.
+For Chrome every time, free: `co browser config system`. Prices, and what
+changes for a browser you already signed in with, are in
+[`co browser`](cli/browser.md#choosing-the-browser-engine).
+
 Two ways to drive it:
 
 - **Direct functions** (deterministic): `go_to`, `get_text`, `click_element_by_selector`,
@@ -438,8 +446,10 @@ connection capacity (32 commands in flight) — try again shortly" (exit 1).
 more connections are kept for them, because they are how you get out of a full
 daemon.
 
-The command itself has the same 120-second deadline (a function's own longer
-`--timeout` adds itself plus 15 seconds). Past it the daemon cancels the
+The command itself has a 120-second deadline or its own longer `--timeout` plus
+15 seconds. Preparing WTF Browser can take up to 15 extra minutes on a launch.
+The browser picks the newest compatible build from the signed catalogue.
+Past it the daemon cancels the
 command, which frees its tab, and answers exit 1 naming what it was waiting on —
 for `cookies` and `save_state`, Chrome's cookie store, which on macOS waits on a
 Keychain prompt until someone answers it. A command queued behind a stuck one on
@@ -507,12 +517,10 @@ downgrading so an older client never talks to a newer daemon.
 - **"Chrome failed to start"** — usually running over ssh/cron without a desktop
   session (start from a logged-in Terminal, or use `--headless`), or a leftover
   Chrome still holds the profile. The full launch log is in `~/.co/browser.log`.
-- **The WTF Browser you double-click in /Applications is refused as out of
-  date (macOS)** — that app is a second copy of the build `co` runs, and `co`
-  brings it to that build after each `--engine wtf` launch: the old one goes to
-  the Trash, and an app that is open is left until it is closed. Close it, run
-  one `co browser --engine wtf` command, and read the `WTF Browser app:` line of
-  `co browser status`. Details: [cli/browser.md](cli/browser.md).
+- **WTF Browser is out of date on macOS** — quit the older app, start a new
+  WTF session and read the `WTF Browser app` line in `co browser status`.
+  The production driver uses the [same app as Finder](cli/browser.md#where-wtf-browser-runs-on-macos)
+  in `/Applications` or, if necessary, `~/Applications`.
 - **"browser daemon is busy at connection capacity"** — 32 commands are in
   flight (or all bounded Windows transport workers are occupied). Retry shortly;
   an unrelated slow browser action on another named tab no longer blocks yours.

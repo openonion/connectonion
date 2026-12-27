@@ -8,7 +8,8 @@ Code) continues from it, and asks you for anything that is missing.
 ```bash
 # You, in the directory where you discussed the task with Codex
 co handoff contact corin corin@example.com          # once per person
-co handoff send corin "the login token task"      # preview; nothing is sent
+co handoff send corin "the login token task" --report report.json  # preview; nothing is sent
+co handoff send corin "the quote" --report report.json --file quote.pdf   # with a file, as it is
 co handoff send corin --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
 co handoff status ho-98fb1cb3 --wait            # returns when they accept or ask
 co handoff answer ho-98fb1cb3 "30 days"
@@ -87,9 +88,11 @@ recipient has no agent address, so the agent inbox cannot hold it for them.
 `co handoff accept` fetches it, refuses it unless it is exactly what you
 approved (its content hash is in the code), saves it as
 `~/.co/handoff/accepted/<id>/HANDOFF.md`, prints the report part, and tells the
-agent what to do next. Two more things come with it, so nothing waits on your
-machine being online:
+agent what to do next. More comes with it, so nothing waits on your machine
+being online:
 
+- **Files you name with `--file <path>`** (repeat it for more): a PDF, a picture,
+  a spreadsheet, whatever the work made. See [Files](#files).
 - **Your code, when they cannot fetch it,** from the one repository the handed-off
   messages changed last: an edit, a commit, or a command that writes. Other
   repositories the session changed are listed, not sent, and one it only read is
@@ -98,11 +101,13 @@ machine being online:
   `--no-code` sends none and names none, and also works on a saved draft. Commits on no remote go as
   `git format-patch` text, and uncommitted changes (new files included) as a
   diff, whatever language a new file's name is in. The preview says which ("The code goes with it: 1 commit and
-  uncommitted changes …"), the credential check covers them, and the approved
-  bundle records their digest. Without a remote, accept rebuilds the repository
+  uncommitted changes …"), the credential check covers their text (it cannot read a binary
+  file), and the approved bundle records their digest. Without a remote, accept rebuilds the repository
   in the current folder and says "The code is in …"; with one, it saves the
-  patches and says how to apply them to a clone. Over 1.5 MB it does not go,
-  and the preview says to push. A file that is not UTF-8 (an old Latin-1 or GBK
+  patches and says how to apply them to a clone. On a computer without git, accept saves
+  the patches and says how to rebuild the repository once git is there. Over 50 MB, files included, it
+  does not go; the preview names its largest file and says to push, or to send
+  the files that matter with `--file`. A file that is not UTF-8 (an old Latin-1 or GBK
   file, say) goes as its exact bytes: send does not stop on it, and after
   accept the recipient's copy is byte for byte the sender's, with nothing
   replaced by `�`.
@@ -121,6 +126,36 @@ machine being online:
   `claude --resume`'s list and opens with `claude --resume <id>`. In any other
   agent there is no thread format to write, and the conversation stays in
   `session.md`.
+
+### Files
+
+```bash
+co handoff send corin "the quote" --report report.json --file quote.pdf --file totals.xlsx
+```
+
+A file goes as it is, byte for byte. Use `--file` for anything that is not code:
+something the session made outside a repository, or a file git ignores, which the
+code patch never includes. `accept` saves each one under
+`~/.co/handoff/accepted/<id>/files/` and prints where, after checking it against
+the size and sha256 you approved. The report and the web page list them; the web
+page itself cannot hand them over.
+
+- **Limit:** 50 MB for files and code together. Over it, `send` stops before it
+  drafts anything, names the file, and says what to do instead: put it where they
+  can open it and say where, or `co send` it to their agent, which has no limit
+  while that agent is running.
+- **What you preview is what goes.** `--draft <id> --yes` reads the file again
+  and stops if it changed. `--edit` can drop one from the draft; adding one takes
+  a new draft.
+- **Credentials:** a text file is checked like the rest of the handoff. A PDF or a
+  picture cannot be, and the preview says to open it before you approve.
+- **Sealed** like everything else: the server sees a size, never a name.
+- **Kept 7 days,** accepted or not. After that the files are gone, and `accept`
+  says to ask for the handoff again.
+- **An older co** on the recipient's side is told to update by the prompt. If it
+  accepts anyway, it either stops with an error (over 5 MB) or shows the line
+  that lists the files without saving them. Update and accept again; the same
+  agent can.
 
 The rules accept prints: do the work in this folder without asking the person,
 ask them only before something that cannot be undone or leaves the machine,
@@ -173,9 +208,9 @@ handoffs each acceptor took.
 
 | who | command | what it does |
 |---|---|---|
-| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code) |
+| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code). Files and code that came with it are saved, and accept prints where. `--no-thread` adds no conversation to Codex or Claude Code; `co handoff open` uses it, because it has made one |
 | recipient | `co handoff ask <code> "<question>"` | sends a question about this handoff |
-| recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
+| recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed; hand a larger one back with `co handoff send … --file`). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
 | sender | `co handoff status <id>` | one line first, such as "bob finished it · their file saved · 2 questions (you answered 1)", then who accepted, each question with how it was answered ("You answered", "Answered automatically", or "Waiting on you"), and "Done, …". A file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>`, and when it is a patch the Next line is the `git apply` (or `git am`) that applies it. `--verbose` adds agent addresses and the content hash |
 | sender | `co handoff answer <id> "<text>"` | sends the answer to the agent that accepted; status shows it as yours |
 | sender | `co handoff withdraw <id>` | takes the handoff's page and pickup down at once, instead of after 7 days; mail already delivered stays in their mailbox |
@@ -183,9 +218,9 @@ handoffs each acceptor took.
 
 Each is a small base64 block sent to the other agent's inbox (see
 [Transport](#transport)). While the sender's agent is hosted, however it was
-started (`co host`, `python agent.py`, `co deploy`, `co ai`), it reads the
-mailbox and the agent inbox every minute when a handoff sent in the last 14 days
-is waiting, and prints
+started (the Host `co init` leaves running, `co host`, `python agent.py`,
+`co deploy`, `co ai`), it reads the mailbox and the agent inbox every minute when
+a handoff sent in the last 14 days is waiting, and prints
 `[handoff] ho-… accepted by …`, each new question, and `[handoff] ho-… done: …` once.
 
 ### Questions are answered automatically
@@ -210,7 +245,11 @@ left open, so each new question is also mailed to you once, at your
 `git config --global user.email` when it is set, with the
 `co handoff answer <id> "…"` line that answers it, and the recipient is told a
 person may still answer and to keep `status --wait` running. Handoffs drafted from a notes file
-(`--from-file`) have no session to copy and are not answered automatically.
+(`--from-file`) have no session to copy, so nothing is answered automatically and
+each question is mailed to you as "Waiting on you". When the work is done, one more
+mail says so: its subject is `Done:` and the title you gave the handoff, and what
+they wrote is in the body. A mail that does not go is tried again a minute later,
+and goes from your agent's mailbox when your own Gmail or Outlook refuses it.
 
 ## What is sent
 
@@ -230,11 +269,12 @@ client injects (AGENTS.md, skill bodies, environment context), and the session
 file. The first automatic answer brings the session copy; for anything else the
 recipient's agent asks (`co handoff ask`).
 
-Drafting makes one model call: the report on top, written by your own coding agent
-(the same one that reads for private sentences, below) from the newest 400,000
-characters of the quoted conversation, or 90,000 bytes with Claude Code. Nothing
-else is summarised. When no model can read it (your agent is signed out), `send`
-says so and drafts nothing.
+The report on top is written by the calling agent (Codex, Claude Code, or
+whoever ran `send`), and passed with `--report`. `co handoff` does not call a
+model to summarise, and does not start a nested Codex or Claude Code. Inside
+Codex or Claude Code, `send` without `--report` stops and asks for that file.
+From a plain terminal, `send` fills a short report from the conversation
+itself. Nothing else is summarised.
 
 A message containing anything credential-shaped (API keys, tokens, private key
 blocks, JWTs, `PASSWORD=…`, ConnectOnion invite codes) or any value of a KEY /
@@ -261,8 +301,8 @@ What the backend holds of a handoff is ciphertext.
 **The handoff itself.** `send` seals it on your machine before anything leaves:
 AES-256-GCM, under a random 256-bit key made for this one handoff. The backend
 stores two sealed parts. The page holds the report, the conversation, and the
-prompt with the code. The pickup holds the code's patches and the session copy,
-and the backend serves it only to whoever holds the code's secret. The key is
+prompt with the code. The pickup holds the code's patches, your files and the
+session copy (over 5 MB it is stored in 4 MB parts of one ciphertext), and the backend serves it only to whoever holds the code's secret. The key is
 in the link's `#k=` part and in the code, and nowhere on the backend. A browser
 never sends the part of a link after `#`, so the page at `o.openonion.ai/h/<id>`
 decrypts in the reader's browser, and `co handoff accept` decrypts on the
@@ -352,18 +392,14 @@ named in what they will read; `--mentions <name>` lists each place and sends
 nothing. Masking removes contact details, not what the session says about the
 person reading it.
 
-Before the preview, your own coding agent reads every sentence that would go,
-yours and the AI's, the whole reply and not only the quoted part, and the report
-on top: Codex for a Codex session, Claude Code for a Claude Code one, on your own
-plan (the other one if that one is not installed, ConnectOnion's default model if
-neither is). Each sentence about someone's health, family, personal travel or
-home, money, visa or legal matters, or a third party's own business or contact
-details (also one cut short, like `name@gmail`, which no address rule matches) is replaced
-with `[removed: <why>]`, in the page and in the session copy, and a person's name
-no rule caught becomes `[person]`. It removes when unsure. The preview says how
-many went and from which messages; put any back with `--edit`. When the session
-read your mail or your co rem pages, the preview says so: that is where the AI's
-replies pick up private details.
+The calling agent reads every sentence that would go and replaces private ones
+(health, family, personal travel or home, money, visa or legal matters, a third
+party's own business) with `[removed: <why>]` before the user approves.
+`co handoff` still masks other people's email addresses, phone numbers, IP
+addresses and co rem names, and refuses credentials. The preview names each
+message that still mentions health, visas, the law or money; `--edit` removes
+them. When the session read your mail or your co rem pages, the preview says
+so: that is where the AI's replies pick up private details.
 
 A message you change with `--edit` goes into the session copy as you changed it,
 not as the session had it. The preview also names each message that still
@@ -453,8 +489,10 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
 - **Claude Code** (`--agent claude`) gets the same two turns, without the
   replayed thread. (Accept, run inside Claude Code, does write one.)
 
-Both turns run with full access in that folder (`codex exec -s danger-full-access`,
-`claude --permission-mode bypassPermissions`). Opening the same handoff again
+Both turns work inside that folder and co's own records, not the whole machine
+(`codex exec -s workspace-write`, `claude --permission-mode acceptEdits`).
+Claude Code may also read the files and session that came with this handoff.
+`--full-access` lifts that. Opening the same handoff again
 prints the existing session and creates no second one.
 
 The replay is written in Codex's own session format
@@ -471,4 +509,4 @@ the whole brief on stdin.
   running with full auto-approval can still pass `--yes` itself.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
-  an acceptance, question or answer arrives; `co ai` also prints them.
+  an acceptance, question or answer arrives; the Host also prints them.

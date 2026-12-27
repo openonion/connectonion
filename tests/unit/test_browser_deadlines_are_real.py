@@ -579,7 +579,10 @@ def test_a_closed_page_future_is_not_logged_as_never_retrieved():
 
 
 @pytest.mark.asyncio
-async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick):
+@pytest.mark.parametrize("mode", ["onion", "auto"])
+@pytest.mark.parametrize("allowance", [0.1, 2.0])
+async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick, allowance, mode):
+    monkeypatch.setattr(daemon_module.preparation, "ALLOWANCE", allowance)
     # #3183: the first `--engine wtf go_to` spent its 120 s on the one-time
     # browser download and was reported as "waiting on the page to load".
     import threading
@@ -587,25 +590,40 @@ async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick):
     monkeypatch.setattr(daemon_module, "OPERATION_TIMEOUT", 0.3, raising=False)
     release = threading.Event()
 
-    def downloading(mode):
-        release.wait(10)
+    def downloading(_mode):
+        release.wait(0.65 if allowance > 1 else 10)
         raise RuntimeError("released")
 
-    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
-    server.browser = AsyncBrowserCore(headless=True, engine_mode="onion", engine_resolver=downloading)
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode=mode)
+    server.browser = AsyncBrowserCore(headless=True, engine_mode=mode, engine_resolver=downloading)
     ok, _ = await server.dispatch_async(json.dumps({
         "v": 1, "caller": "t", "account": "", "tab": None,
-        "line": f"tab open {TAB} --who t --for test", "engine": "onion"}))
+        "line": f"tab open {TAB} --who t --for test", "engine": mode}))
     assert ok is True
     try:
         code, message = await asyncio.wait_for(
             server.dispatch_async(json.dumps({"v": 1, "caller": "t", "account": "", "tab": TAB,
                                               "line": "go_to https://example.com",
-                                              "engine": "onion"})), 10
+                                              "engine": mode})), 10
         )
     finally:
         release.set()
 
+    if allowance > 1:
+        assert code is False and "released" in message
+        return
     assert code == 1
     assert "still being prepared" in message and "one-time browser download" in message
     assert "page to load" not in message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["onion", "auto"])
+async def test_status_during_wtf_download_never_reports_system_chrome(mode):
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode=mode)
+    server.browser = AsyncBrowserCore(headless=True, engine_mode=mode)
+    server.browser._preparing_engine = True
+    ok, message = await server._status_async()
+    assert ok and "Preparing WTF Browser" in message
+    assert "resolved=preparing" in message
+    assert "patchright install chromium" not in message

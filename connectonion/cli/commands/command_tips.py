@@ -117,6 +117,25 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co jianying status": "co jianying drafts",
+    "co jianying drafts": 'co jianying edit "<what to change>" --draft <project_id>',
+    "co jianying edit": HANDLER,      # the preview names --yes; a started edit names its task command
+    "co jianying task": HANDLER,      # depends on the answer: wait on, answer a question, or export
+    "co jianying cancel": HANDLER,
+    "co jianying export": HANDLER,    # an unfinished export names the --request-id to repeat
+    "co jianying tools": HANDLER,
+    "co jianying call": HANDLER,
+    "co ros topics": "co ros read <topic>",
+    "co ros read": HANDLER,           # the message is the answer
+    "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
+    "co ros actions": "co ros goal <action> '<goal>'",
+    "co ros goal": HANDLER,           # the preview names --yes; a goal that failed names what to read or stop
+    "co ros drive": HANDLER,
+    "co ros stop": HANDLER,           # what was stopped is the answer
+    "co screen windows": "co screen shot --window <id>",
+    "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
+    "co screen record": HANDLER,      # in the background it names co screen stop
+    "co screen stop": HANDLER,        # the video is the answer
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
@@ -222,7 +241,16 @@ NEXT = {
     "co imessage chats": HANDLER,
     "co imessage log": "co imessage ls",
     "co imessage consume": "co imessage ls",
+    "co imessage recent": HANDLER,  # names the newest chat it listed
+    "co imessage read": HANDLER,
+    "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
+    "co discord export": HANDLER,
+    "co discord doctor": HANDLER,
+    "co discord scan": HANDLER,
+    "co discord automod list": HANDLER,
+    "co discord automod create": HANDLER,
+    "co discord automod delete": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,
@@ -311,6 +339,7 @@ NEXT = {
     "co email share": HANDLER,
     "co email unshare": "See remaining grants:  co email share --list",
     "co email upgrade": "See the new balance:  co status",
+    "co report": 'Only if there is more to add later:  co report <code> "<what changed>"',
     "co handoff send": HANDLER,
     "co handoff status": HANDLER,
     "co handoff contact": HANDLER,
@@ -392,6 +421,10 @@ NEXT = {
     # it found: `list` points at the first page, `search` at the first hit, a failed
     # `show` back at the category. A static line here would contradict that.
     "co rem *": HANDLER,
+    "co project show": "Record what you did:  co project update --help",
+    "co project find": "Read a whole project:  co project show <name>",
+    "co project update": HANDLER,  # `attention` in its reply is the next step
+    "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
     "co outlook accounts default": "co outlook accounts",
@@ -454,12 +487,20 @@ NEXT = {
     "co telegram consume": "co telegram ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
+    "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
     "co trust add": HANDLER,  # handler retains the selected trust directory
     "co trust remove": HANDLER,  # handler retains the selected trust directory
     "co trust block": HANDLER,  # handler retains the selected trust directory
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    "co trust phone list": HANDLER,  # handler retains the selected trust directory
+    "co trust phone remove": HANDLER,  # handler retains the selected trust directory
+    # co vault: the first entry that can be filled, or the tab that was signed in.
+    "co vault find": HANDLER,
+    "co vault fill": HANDLER,
+    # co mujoco: the same command line with the caller's own simulation file in it.
+    "co mujoco *": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,
@@ -492,6 +533,7 @@ NEXT = {
     "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
+    "co zapier *": HANDLER,  # each step names the next with the app filled in; a run prints Zapier's answer
 }
 
 
@@ -558,9 +600,14 @@ def print_next_step(path: str) -> None:
         tip = next_step_for(path)
     except KeyError:
         return          # the coverage test, not the user, reports this
-    if not tip:
-        return
-    _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
+    if tip:
+        say_next(tip)
+
+
+def say_next(tip: str) -> None:
+    """A handler's own `Next:` line, on stderr like the table's: stdout stays one JSON object."""
+    if success_tips_enabled():
+        _print_styled(f"Next: {selected_tip(tip)}", stderr=True)
 
 
 # What `co status` teaches, one per run. Each names a command, not a page:

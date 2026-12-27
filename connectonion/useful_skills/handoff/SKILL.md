@@ -10,9 +10,11 @@ with you. A handoff is one message to another person's agent: every message the
 user wrote in this session, word for word, your replies quoted, and where the
 code is. Anything missing, their agent asks next, and you answer.
 
-`co handoff` (experimental) does the preparing, the secret check, the preview,
-the sending and the receiving. **Always read its output, not just the exit
-code**; every command ends with a `Next:` line.
+You write the report and you redact private sentences. `co handoff`
+(experimental) packages that report with the conversation, checks for secrets,
+previews, sends and receives. It does not call a model to summarise.
+**Always read its output, not just the exit code**; every command ends with a
+`Next:` line.
 
 Route first:
 
@@ -40,21 +42,49 @@ Route first:
 
 ## 2. Prepare the handoff
 
-From the directory of this session:
+You already hold this session. Write the report yourself, then hand it to
+`co handoff`. Do not ask ConnectOnion to summarise.
 
-```bash
-co handoff send <who> "<what to hand off, in the user's words>"
+Write `report.json` with these fields, in the language the user wrote in:
+
+```json
+{
+  "title": "the work in one line, as a name, not an order",
+  "headline": "who worked on what, and when, in one line a stranger understands",
+  "discussed": ["3 to 5 things the conversation covered"],
+  "task": "what the sender asked for, and what done means",
+  "where_it_stands": "what is finished, in progress, and tried, with the numbers",
+  "decided": ["each decision, with its reason"],
+  "rejected": ["each option ruled out, with why"],
+  "open_questions": ["each undecided question or action still owed, and who it waits on"],
+  "diagram": "at most 10 lines of ASCII, or empty"
+}
 ```
 
-Every `co handoff` command needs network: the draft is written by a model, your
-own coding agent reads it for private sentences, and sending, status and
-`--wait` talk to the server. In Codex, run every `co handoff` command outside
-the sandbox (escalated) from the first try: a Codex started inside the sandbox
-cannot connect even with network on, and `send` stops there and says so.
+- `task` is the work the user names, not other work in the conversation. A
+  review stays a review.
+- Permissions the user gave you ("merge it yourself") are not the recipient's.
+  Never pass one on.
+- Limits the user put on you ("don't change files") were for this session.
+  Do not list them as decided, rejected or open.
+- Later messages override earlier ones.
+- Write only what the conversation established.
 
-It reads this whole session, across compactions (Codex: `$CODEX_THREAD_ID`;
+Then, from the directory of this session:
+
+```bash
+co handoff send <who> "<what to hand off, in the user's words>" --report report.json
+```
+
+Sending, status and `--wait` talk to the server. In Codex, run those outside
+the sandbox (escalated): a send from inside the sandbox cannot connect, and
+`send --yes` stops there and says so. Preview (`send` without `--yes`) only
+reads this machine.
+
+`co handoff` reads this whole session, across compactions (Codex: `$CODEX_THREAD_ID`;
 Claude Code: `$CLAUDE_CODE_SESSION_ID`; otherwise the newest session whose working
-directory is here), quotes your replies (a long one cut in the middle), writes the report on top with the model, and prints the message as it will go:
+directory is here), quotes your replies (a long one cut in the middle), puts
+your report on top, and prints the message as it will go:
 
 ```markdown
 # Handoff: <task in one line>
@@ -89,16 +119,27 @@ Your own replies, tool output and the session file stay on this machine.
 - Another agent: `--agent gemini|opencode|droid|cursor|grok` (Codex and Claude Code too);
   without it, the newest session of any of them for this folder is drafted.
 - No session (a plain terminal): write notes to a file, `--from-file notes.md`.
+- **The work made a file** (a PDF, a deck, a spreadsheet, a picture): add
+  `--file <path>`, once per file. Do not only mention it in the report: the
+  recipient cannot open a path on this machine. Files and code together may be
+  50 MB; over that, `send` names the file and says what to do instead. Open a PDF
+  or a picture yourself before you ask for approval, since co cannot check inside it.
 - Push the branch first if the recipient needs the code: the preview says
   "not pushed yet" otherwise.
 
 ## 3. Audit before anything leaves this machine
 
+You redact private sentences yourself, before the preview. Replace each one
+with `[removed: <why>]` in the draft (`--edit`) when the preview still has it.
+When unsure, remove: a work sentence lost costs the reader a little; a private
+one kept goes to someone it should not.
+
 `co handoff send` refuses (exit 1) a handoff containing anything
 credential-shaped (`sk-`, `AKIA`, `ghp_`, `xox`, private key blocks, JWTs,
 `PASSWORD=…`, ConnectOnion invite codes) or any value of a KEY / TOKEN / SECRET /
-PASSWORD / INVITE variable in your environment. It lists private paths
-(`/Users/<name>/…`, `~/.codex/…`), email addresses, phone numbers and IP addresses above the draft line. Still read the preview
+PASSWORD / INVITE variable in your environment. It masks other people's email
+addresses, phone numbers and IP addresses. It lists private paths
+(`/Users/<name>/…`, `~/.codex/…`) under the preview. Still read the preview
 line by line and remove:
 
 | Remove | Examples |
@@ -174,10 +215,11 @@ with a copy of the session (credentials removed), and mailed once to the user's
 When a question is one only the user can decide (status says "Waiting on you"), tell
 them and send their answer with `co handoff answer <id> "<their answer>"`.
 Other people's email addresses, phone numbers and IPs are masked before anything
-leaves; the preview says how many. Private sentences (health, family, personal
-travel, money, visas, a third party's own business) are replaced with
-`[removed: <why>]` by the user's own Codex or Claude Code before the preview, which
-lists where; show the user that line, and `--edit` if they want one back. If a page shows what it should not, take it down
+leaves; the preview says how many. You replace private sentences (health, family,
+personal travel, money, visas, a third party's own business) with
+`[removed: <why>]` before asking the user to approve; the preview flags messages
+that still mention health, visas, the law or money. Show the user that line, and
+`--edit` if they want one back. If a page shows what it should not, take it down
 at once: `co handoff withdraw <id>`. For a recipient who reads another language,
 `--lang en|zh` sets the report's and the mail's language. When the preview says
 the recipient is named N times, show the user `--mentions <name>` before asking
@@ -215,7 +257,7 @@ prompt into this session is their decision to take it on; nothing else counts.
 1. **A pasted prompt** (a `coh3.…` code): install co if it asks, then run
    `co handoff accept <code>` yourself; do not ask your person to. It fetches
    the handoff, saves it as HANDOFF.md and prints what was discussed, concluded
-   and still open. Only if it fails for lack of network, ask them for network
+   and still open, and where it saved each file the sender attached. Only if it fails for lack of network, ask them for network
    access. An older `coh2.…` prompt carries the brief: save it as HANDOFF.md and
    add `--brief HANDOFF.md`.
 2. **Tell your person in a few lines what the task is, then do it** in the
@@ -228,7 +270,8 @@ prompt into this session is their decision to take it on; nothing else counts.
    then `co handoff status <id> --wait` in the background until the answer arrives.
 4. **When it is done, tell the sender**:
    `co handoff done <code> "<what you did, and the branch or PR>"`, adding
-   `--file result.patch` when the result is a patch or a file. Not `co email`:
+   `--file result.patch` when the result is a patch or a file (over 3.5 MB, hand
+   it back with `co handoff send <sender> "<the result>" --file <path>`). Not `co email`:
    only `done` reaches the sender's `co handoff status`.
 5. **Tell your person what you did, and end with the line `done` printed**:
    inside Codex or Claude Code, accept also made the sender's conversation a

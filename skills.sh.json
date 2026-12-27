@@ -1,0 +1,10 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "groupings": [
+    {
+      "title": "ConnectOnion",
+      "description": "CLI-first skills for WeChat history, local REM memory and coding-session handoff.",
+      "skills": ["wechat-reader", "rem-memory", "session-handoff", "connectonion-cli"]
+    }
+  ]
+}

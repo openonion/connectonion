@@ -353,17 +353,10 @@ def test_the_mail_never_mixes_languages():
     assert "他们讨论了" not in text and "Switching handoff" not in text
 
 
-def test_the_report_is_written_in_the_language_the_sender_wrote_in(monkeypatch):
-    seen = []
-    import sys
-    import connectonion.llm_do  # noqa: F401  (the module, not the function the package re-exports)
-    monkeypatch.setattr(private, "reader", lambda agent="": "co")
-    monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", lambda prompt, output=None, **kw: (
-        seen.append(prompt), bundles.Top(title="t", task="t", where_it_stands="w"))[1])
-    bundles.draft([{"at": "", "user": "邮件只是让对方安装，或者起一个提醒作用", "ai": "好"}], "交接")
-    assert "Write every field in Chinese" in seen[-1]
-    bundles.draft([{"at": "", "user": "Keep the mail short", "ai": "ok"}], "the mail")
-    assert "Write every field in English" in seen[-1]
+def test_the_report_is_written_in_the_language_the_sender_wrote_in():
+    zh = bundles.draft([{"at": "", "user": "邮件只是让对方安装，或者起一个提醒作用", "ai": "好"}], "交接")
+    en = bundles.draft([{"at": "", "user": "Keep the mail short", "ai": "ok"}], "the mail")
+    assert "与" in zh.headline and " and " in en.headline
 
 
 def test_an_ai_turn_is_quoted_short_and_the_senders_words_whole():
@@ -657,17 +650,14 @@ def test_masking_also_reaches_cjk_glued_addresses_chinese_mobiles_and_every_peop
     assert "orgs/unsw.md" in out and "people/[person]" in out
 
 
-def test_the_title_is_the_work_not_an_order_so_the_subject_does_not_repeat_its_verb(monkeypatch):
+def test_the_title_is_the_work_not_an_order_so_the_subject_does_not_repeat_its_verb():
     """b26 review: 'Could you pick up "Pick up co rem improvements…"?'"""
-    import sys
-    import connectonion.llm_do  # noqa: F401
-    monkeypatch.setattr(private, "reader", lambda agent="": "co")
     for drafted, kept in [("Pick up co rem improvements", "co rem improvements"),
                           ("Continue: the login fix", "the login fix"), ("接着做 co rem 改进", "co rem 改进"),
                           ("co rem improvements", "co rem improvements")]:
-        monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", lambda prompt, output=None, **kw: (
-            bundles.Top(title=drafted, task="t", where_it_stands="w")))
-        assert bundles.draft([{"at": "", "user": "u", "ai": ""}], "w").title == kept
+        top = bundles.draft([{"at": "", "user": "u", "ai": ""}], "w",
+                            report=bundles.Top(title=drafted, task="t", where_it_stands="w"))
+        assert top.title == kept
 
 
 def test_a_one_word_lowercase_git_name_reads_as_a_name():

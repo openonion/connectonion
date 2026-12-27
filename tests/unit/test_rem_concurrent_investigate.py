@@ -190,7 +190,7 @@ def test_terminal_batch_summary_stays_short_and_empty_queue_is_clear(tmp_path, m
     empty = runner.invoke(app, ["rem", "--root", str(root), "investigate", "orgs"])
     assert empty.exit_code == 0, empty.output
     assert "All pending pages in orgs are current." in empty.output
-    assert "Pages: None" not in empty.output and empty.output.strip().endswith("list orgs")
+    assert "Pages: None" not in empty.output and empty.output.strip().endswith("search --in orgs")
 
 
 @pytest.mark.parametrize("category", ["people", "orgs"])
