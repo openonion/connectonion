@@ -12,6 +12,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]   # it installs two ve
 
 STABLE = "1.9.8.post1"
 WHEEL = os.environ.get("RELEASE_WHEEL")
+NOTEBOOK = sys.platform != "win32"   # REM has no scheduler there, so co init makes no notebook
 
 PAGE = """---
 type: person
@@ -51,7 +52,9 @@ def test_an_upgrade_keeps_the_identity_the_settings_and_the_notebook(tmp_path):
     co("env", "set", "MY_NOTE", "hello")
     co("env", "set", "MY_SECRET", "made-up", "--secret")
     home = me.home / ".co"
-    (home / "rem" / "people" / "李娜.md").write_text(PAGE, encoding="utf-8")
+    page = home / "rem" / "people" / "李娜.md"
+    if NOTEBOOK:
+        page.write_text(PAGE, encoding="utf-8")
     key = (home / "keys" / "agent.key").read_bytes()
 
     install(WHEEL)
@@ -60,7 +63,9 @@ def test_an_upgrade_keeps_the_identity_the_settings_and_the_notebook(tmp_path):
     assert (home / "keys" / "agent.key").read_bytes() == key
     assert "hello" in co("env", "get", "MY_NOTE")
     assert "made-up" in co("env", "get", "MY_SECRET")
-    assert "李娜" in co("rem", "search", "boxes")
+    if NOTEBOOK:
+        assert "李娜" in co("rem", "search", "boxes")
     co("init", "--yes", "--no-host")   # running it again repairs, and replaces nothing
     assert (home / "keys" / "agent.key").read_bytes() == key
-    assert (home / "rem" / "people" / "李娜.md").read_text(encoding="utf-8") == PAGE
+    if NOTEBOOK:
+        assert page.read_text(encoding="utf-8") == PAGE
