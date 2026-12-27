@@ -91,6 +91,6 @@ def handle_weather(name: str, days: int, hourly: bool, provider: str | None, uni
     else:
         print("\n".join(([_hour_line("now", hours[0])] if hours else []) + [_day_line(row, today.date()) for row in rows]))
     if others:
-        listed = "; ".join(f"{one['country_code']} {one['latitude']},{one['longitude']}" for one in others[:5])
+        listed = "; ".join(f"{one['country_code']} {round(one['latitude'], 2)},{round(one['longitude'], 2)}" for one in others[:5])
         print(f"Also called {place['name']}: {listed}. Give the coordinates to choose one.")
     print(f"Data from {source.NAME}. Not a storm warning service.")

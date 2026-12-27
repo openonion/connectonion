@@ -57,8 +57,8 @@ def agenda(tmp_path, monkeypatch):
     todos.save(root, FROZEN)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = FROZEN.isoformat()
         data["timezone"] = data["status"]["timezone"] = "UTC"
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"],

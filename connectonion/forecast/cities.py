@@ -58,8 +58,10 @@ def find(name: str) -> dict:
     """The largest city called `name`, or 'latitude,longitude' for a place the list lacks."""
     pair = re.fullmatch(r'\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*', name)
     if pair and abs(float(pair[1])) <= 90 and abs(float(pair[2])) <= 180:
-        return {'name': name.strip(), 'latitude': round(float(pair[1]), 2), 'longitude': round(float(pair[2]), 2),
-                'country_code': ''}
+        latitude, longitude = (round(float(part), 2) for part in pair.groups())
+        # The label is printed in text and JSON. Keep the same precision as the request.
+        label = f"{latitude},{longitude}" if re.search(r"\.\d{3}", name) else name.strip()
+        return {'name': label, 'latitude': latitude, 'longitude': longitude, 'country_code': ''}
     wanted, second = _fold(name.strip()), None
     for found, _, others in _rows():
         if _fold(found['name']) == wanted:

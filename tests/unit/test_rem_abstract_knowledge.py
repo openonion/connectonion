@@ -291,7 +291,7 @@ def test_abstract_help_plain_contract_and_offline_audit():
     assert result.exit_code == 0, result.output
     for text in ['decisions, knowledge, and principles, in that order', 'at least two pages',
                  'at least three decisions', 'Flags:', '--rounds N', '--help',
-                 'Example:  co rem catchup --only abstract --rounds 2', 'Next:     co rem list decisions']:
+                 'Example:  co rem catchup --only abstract --rounds 2', 'Next:     co rem search --in decisions']:
         assert text in result.output
     assert result.output.count('Example:') == 1
     assert 'Legacy session quotes' not in result.output and 'VERDICT' not in result.output
