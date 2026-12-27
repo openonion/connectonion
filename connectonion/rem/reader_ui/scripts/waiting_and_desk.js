@@ -129,10 +129,11 @@ function orderWaiting(entries) {
 function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
-  const snooze = el("button", { type: "button", text: t("Snooze") });
+  const readOnly = snapshotWhy("This is an offline snapshot; open REM to mark it.");
+  const snooze = el("button", { type: "button", text: t("Snooze"), ...readOnly });
   const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
-  const remove = el("button", { type: "button", text: t("Delete") });
+  const remove = el("button", { type: "button", text: t("Delete"), ...readOnly });
   remove.onclick = () => bauCloseEntry(entry, true, "ignored");
   more.appendChild(menu);
   menu.insertBefore(remove, menu.children[1] || null);
@@ -176,7 +177,7 @@ function waitingRow(entry, home = false) {
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
-    !liveHere() ? null : waitingMore(entry, detail)]);
+    home && !liveHere() ? null : waitingMore(entry, detail)]);
   return dressTodoRow(row, {
     done,
     why: snapshotWhy("This is an offline snapshot; open REM to mark it."),

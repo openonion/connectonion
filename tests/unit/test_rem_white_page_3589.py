@@ -95,6 +95,8 @@ def test_hover_and_more_keep_the_waiting_row_in_place(tmp_path):
         assert row.evaluate(ROW) == before
         row.locator("summary").click()
         assert row.get_by_role("button", name="Snooze").is_visible()
+        assert row.get_by_role("button", name="Snooze").is_disabled()
+        assert row.locator(".waiting-menu").get_by_role("button", name="Delete").is_disabled()
         assert row.get_by_role("link", name="Details").is_visible()
         assert row.evaluate(ROW) == before
     finally:
