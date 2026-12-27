@@ -118,7 +118,8 @@ def test_next_prepares_real_maintenance_without_model_or_notebook_copy(trial):
 def test_a_run_record_says_what_its_time_was_spent_on(trial, monkeypatch):
     """Native records had a start and an end only, so a slow night could not be explained (#2016)."""
     from datetime import timedelta
-    _feedback(trial)
+    record, _ = _feedback(trial)
+    size = len(Notebook(trial).read(record))
     clock = [service.now()]
     monkeypatch.setattr(service, "now", lambda: clock[0])
     task = native.next_task(trial)
@@ -136,6 +137,9 @@ def test_a_run_record_says_what_its_time_was_spent_on(trial, monkeypatch):
     assert run_id in (None, run["id"])
     assert run["stage_seconds"]["model"] == 90 and run["stage_seconds"]["checking"] == 20
     assert "preparing the next task" in run["stage_seconds"]
+    before, after = run["page_chars"][record]
+    assert before == size and after == len(Notebook(trial).read(record))
+    assert run["instructions_chars"] > 0
 
 
 @pytest.mark.parametrize("memory", ["", "Older discovery\n" + "x" * 4500 + "\nRecent tool discovery"],

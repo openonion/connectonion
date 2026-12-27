@@ -8,4 +8,4 @@ Now each record says where the time went. The collecting steps come first, each 
 
 It is measured by the clock on the wall. If the Mac falls asleep in the middle, the nap counts as thinking. We left that in. A record with a two-hour model step at 3 am tells you something true about the night, just not about the model.
 
-Two other things from the same report are still open: the size of the page and the size of the instructions are not in these records yet.
+The same report asked for sizes, and those are in too. A record gives each page's length before and after, so a page that doubles overnight is easy to spot. And a turn whose page was refused now keeps the length of its instructions. It used to drop it, although a refused turn costs as much as an accepted one.

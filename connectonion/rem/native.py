@@ -1607,13 +1607,17 @@ def _accept(root, cursor, task, result):
     measured = changed if task["handler"] in ("runner", "project", "tag-node") else [p for p in changed if p in before]
     additions = result["added_lines"] if "added_lines" in result else added_counts(Notebook(root), before, measured)
     record = task["record"]
+    # Each page's size before and after, the task's own page also when nothing changed (#2016).
+    book = Notebook(root)
+    pages = {*measured, *([record] if record in before else [])}
+    sizes = {page: [len(before.get(page, "")), len(book.read(page))] for page in sorted(pages) if book.exists(page)}
     if record and record in changed and task["operation"] == "batch" and record.startswith("people/"):
         from .catchup import _new_wechat_citations, number
         sources = {m["source"] for m in _batch_material(task, task["task"]["items"])
                    if m.get("source", "").startswith("wechat:")}
         if sources and _new_wechat_citations(before.get(record, ""), Notebook(root).read(record), sources):
             audit.update(wechat_summary=record, wechat_summary_night=number(root))
-    _log(root, task, "completed", changed=changed, added_lines=additions,
+    _log(root, task, "completed", changed=changed, added_lines=additions, page_chars=sizes,
          record=task["record"], report=result.get("report", ""), render_stage=task["render_stage"],
          **({'draft': result['draft']} if task['handler'] == 'draft' and result.get('draft') else {}), **audit)
     write_json(Path(task["directory"]) / "task.json", task, readable=True)
