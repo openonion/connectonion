@@ -56,9 +56,11 @@ back beside it.
 
 - Sites you signed in to with `co browser` before are in the installed Chrome's
   profile. The WTF Browser has its own, so it starts signed out. Use
-  `--engine system` to go on with the old one, or carry a site over:
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
 
   ```bash
+  co browser close
   co browser --engine system tab open old --who me --for "carry a login over"
   co browser -t old go_to https://example.com
   co browser -t old cookies save /tmp/example.json
