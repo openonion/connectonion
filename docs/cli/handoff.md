@@ -208,7 +208,7 @@ handoffs each acceptor took.
 
 | who | command | what it does |
 |---|---|---|
-| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code) |
+| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code). Files and code that came with it are saved, and accept prints where. `--no-thread` adds no conversation to Codex or Claude Code; `co handoff open` uses it, because it has made one |
 | recipient | `co handoff ask <code> "<question>"` | sends a question about this handoff |
 | recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed; hand a larger one back with `co handoff send … --file`). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
 | sender | `co handoff status <id>` | one line first, such as "bob finished it · their file saved · 2 questions (you answered 1)", then who accepted, each question with how it was answered ("You answered", "Answered automatically", or "Waiting on you"), and "Done, …". A file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>`, and when it is a patch the Next line is the `git apply` (or `git am`) that applies it. `--verbose` adds agent addresses and the content hash |
@@ -489,8 +489,9 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
 - **Claude Code** (`--agent claude`) gets the same two turns, without the
   replayed thread. (Accept, run inside Claude Code, does write one.)
 
-Both turns run with full access in that folder (`codex exec -s danger-full-access`,
-`claude --permission-mode bypassPermissions`). Opening the same handoff again
+Both turns work inside that folder and co's own records, not the whole machine
+(`codex exec -s workspace-write`, `claude --permission-mode acceptEdits`).
+`--full-access` lifts that. Opening the same handoff again
 prints the existing session and creates no second one.
 
 The replay is written in Codex's own session format

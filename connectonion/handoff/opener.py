@@ -33,6 +33,7 @@ from pathlib import Path
 
 from ..environment import global_config_dir
 from .bundle import brief_markdown, language, person_name, report
+from .replies import parse_code
 
 CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 
@@ -53,7 +54,8 @@ Without asking me:
 Do not change any file in this turn.{drafted}"""
 
 WORK = """Now do the work, here in {cwd}. The code: when accepting printed "The code is in …", work
-there; when it printed how to rebuild it on a clone, do that. Otherwise take it from the Code section of
+there; when it printed how to rebuild it on a clone, do that. A file the sender sent is where accepting
+printed "The sender's file is saved". Otherwise take it from the Code section of
 the brief, and rebuild what you need from the sender's session ({session}, when it is there: search it
 before asking anything). Ask the sender only for what is not in it.
 
@@ -92,9 +94,9 @@ def thread_name(bundle: dict) -> str:
 
 
 def report_prompt(bundle: dict, brief: Path, cwd: Path, code: str | None) -> str:
-    # A coh3 code fetches the handoff, the code and the session copy itself; --brief would skip all three.
-    with_brief = "" if code and code.startswith("coh3.") else f" --brief {brief}"
-    accept = (f"Accept the handoff: co handoff accept {code}{with_brief}" if code
+    # A code that names a drop fetches the handoff, its code, its files and the session copy; --brief would skip them all.
+    brief_or_not = f" --brief {brief}" if code and "drop" not in parse_code(code) else ""
+    accept = (f"Accept the handoff: co handoff accept {code} --no-thread{brief_or_not}" if code
               else "Skip accepting: no handoff code came with this copy.")
     drafted = (f"\n\nThe sender's side drafted this overview when it sent the handoff; start from it, check it "
                f"against the turns above, and keep its diagram if it is right:\n\n{report(bundle)}"

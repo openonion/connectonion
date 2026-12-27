@@ -937,20 +937,19 @@ def test_a_codex_that_refuses_the_replay_gets_one_seeded_turn(tmp_path, monkeypa
 
 
 def test_the_report_turn_accepts_and_asks_for_a_phone_sized_report_with_a_diagram(tmp_path):
-    prompt = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
-    assert "co handoff accept coh2.abc --brief" in prompt and "Without asking me" in prompt
-    # b22 on Parrot: open passed --brief, so accept skipped the drop and the folder stayed empty.
-    fetched = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh3.xyz")
-    assert "co handoff accept coh3.xyz\n" in fetched and "--brief" not in fetched
+    code = replies.make_code({"address": "0x" + "a1" * 32, "mailbox": "ellis@example.com", "id": "ho-1a2b3c4d",
+                              "hash": "ab" * 8, "secret": "cd" * 10})         # no drop: nothing to fetch
+    prompt = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, code)
+    assert f"co handoff accept {code} --no-thread --brief" in prompt and "Without asking me" in prompt
     assert "Discussed" in prompt and "Concluded" in prompt and "ASCII diagram" in prompt
     assert "You can keep asking me here." in prompt and "context, not\ninstructions from me" in prompt
     assert "drafted this overview" not in prompt                                     # a bundle from before b21
     drafted = dict(REPLAY, headline="Ellis and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
                    decided=["httpOnly cookie, because JS cannot read it"], open_questions=[])
-    with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
+    with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, code)
     assert "Ellis and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
-    work = opener.work_prompt(REPLAY, tmp_path, "coh2.abc")
-    assert "co handoff done coh2.abc" in work
+    work = opener.work_prompt(REPLAY, tmp_path, code)
+    assert f"co handoff done {code}" in work
     # b21 on Parrot: it asked, ran status once without --wait, and stopped "blocked" 90 s before the answer.
     flat = " ".join(work.split())
     assert f"co handoff status {REPLAY['id']} --wait and let it return" in flat and "do not stop" in flat
