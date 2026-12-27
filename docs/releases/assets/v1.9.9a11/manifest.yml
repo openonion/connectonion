@@ -1,0 +1,9 @@
+version: v1.9.9a11
+images:
+- file: sandbox.png
+  alt: Python sandbox preview showing network access off and the organization credit warning
+  caption: Preview the setup without creating a sandbox. Add --yes to spend organization credits.
+  scenario: Inspect the Python template before creation
+  viewport: 940x314, dark terminal
+  commit: 07d7a07e2b1b9a697cb000d490a496327f59f6f0
+  source_run: Local co sandbox create --template python with stdout formatted by python -m json.tool
