@@ -16,6 +16,8 @@ Components under test:
 """
 
 
+import base64
+
 import pytest
 from unittest.mock import Mock
 from connectonion.useful_plugins.image_result_formatter import (
@@ -604,3 +606,50 @@ def test_screenshot_path_becomes_an_attached_image(tmp_path, monkeypatch):
         "no multimodal image message was inserted"
     assert "Screenshot saved to" not in str(messages[1].get("content")), \
         "the raw path should be replaced by a placeholder"
+
+
+@pytest.mark.parametrize("from_file", [True, False])
+def test_with_the_upload_quota_used_the_run_goes_on_without_the_image(tmp_path, monkeypatch, from_file):
+    """A 429 on one screenshot ended the whole run (oo-api#192). The words stay, base64 does not, and the
+    next step does not send the same image again."""
+    import requests
+    from importlib import import_module
+    fmt = import_module("connectonion.useful_plugins.image_result_formatter")
+    png = tmp_path / "shot.png"
+    png.write_bytes(base64.b64decode(PNG_BASE64))
+    result = f"Screenshot saved to: {png}" if from_file else f"data:image/png;base64,{PNG_BASE64}"
+    agent = FakeAgent(with_io=True)
+    agent.current_session = {
+        "messages": [{"role": "tool", "tool_call_id": "c1", "content": result}],
+        "trace": [{"type": "tool_result", "status": "success", "tool_id": "c1", "name": "bash", "result": result}],
+    }
+    posts = []
+
+    def refuse(url, **kwargs):
+        posts.append(url)
+        response = requests.Response()
+        response.status_code = 429
+        return response
+    monkeypatch.setattr("requests.post", refuse)
+    monkeypatch.setenv("OPENONION_API_KEY", "test-token")
+
+    fmt._format_image_result(agent)
+    fmt._format_image_result(agent)
+
+    (message,) = agent.current_session["messages"]
+    assert "not shown" in message["content"] and PNG_BASE64 not in str(agent.current_session)
+    assert (str(png) in message["content"]) is from_file
+    assert len(posts) == 1
+    agent.io.send_image.assert_not_called()
+
+
+def test_a_broken_upload_still_stops_loudly(monkeypatch):
+    import requests
+    from importlib import import_module
+    fmt = import_module("connectonion.useful_plugins.image_result_formatter")
+    response = requests.Response()
+    response.status_code = 500
+    monkeypatch.setattr("requests.post", lambda *a, **k: response)
+    monkeypatch.setenv("OPENONION_API_KEY", "test-token")
+    with pytest.raises(requests.HTTPError):
+        fmt._upload_to_oo_api(PNG_BASE64, "image/png")
