@@ -17,6 +17,7 @@ Usage:
 import html
 import json
 import re
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -35,6 +36,11 @@ NOTES_SCOPES = ("Notes.ReadWrite", "Notes.ReadWrite.All")
 # took 6-8 s, past httpx's 5 s default, and the ReadTimeout reached the
 # terminal as a traceback.
 TIMEOUT = 60
+# A page made through the API is listed without its title until the title is
+# written once more; one left alone was still untitled after 31 minutes. The new
+# page answers 404 for its first seconds, so that write is tried again (#4781).
+TITLE_TRIES = 8
+TITLE_WAIT = 2
 NO_ANSWER = ("OneNote did not answer within {seconds} s (the OneNote API is slow on large sections). "
              "Try again: co onenote ls")
 
@@ -98,6 +104,21 @@ class OneNote:
 
     def _raw(self, method: str, endpoint: str, *, content: bytes | None = None,
              content_type: str | None = None) -> httpx.Response:
+        """A page request that must succeed; anything else is raised."""
+        response = self._response(method, endpoint, content=content, content_type=content_type)
+        if response.status_code == 404:
+            raise ValueError("OneNote found no such page or section. One created moments ago can take a "
+                             "minute to be ready; otherwise see: co onenote pages")
+        if response.status_code not in (200, 201, 204):
+            from ..provider_credentials import ProviderCredentialError
+            raise ProviderCredentialError(
+                "permission_denied" if response.status_code == 403 else "provider_unavailable",
+                f"OneNote request failed (HTTP {response.status_code}).", "co auth microsoft",
+                status=response.status_code)
+        return response
+
+    def _response(self, method: str, endpoint: str, *, content: bytes | None = None,
+                  content_type: str | None = None) -> httpx.Response:
         """Page content is HTML both ways, so it cannot go through the JSON path."""
         url = f"{Outlook.GRAPH_API_URL}{endpoint}"
         headers = {"Authorization": f"Bearer {self._graph._get_access_token()}"}
@@ -114,15 +135,6 @@ class OneNote:
             headers["Authorization"] = f"Bearer {self._graph._access_token}"
             response = self._send(method, url, headers, content)
         self._refuse_personal_account(response.status_code == 401)
-        if response.status_code == 404:
-            raise ValueError("OneNote found no such page or section. One created moments ago can take a "
-                             "minute to be ready; otherwise see: co onenote pages")
-        if response.status_code not in (200, 201, 204):
-            from ..provider_credentials import ProviderCredentialError
-            raise ProviderCredentialError(
-                "permission_denied" if response.status_code == 403 else "provider_unavailable",
-                f"OneNote request failed (HTTP {response.status_code}).", "co auth microsoft",
-                status=response.status_code)
         return response
 
     def _notebooks(self) -> list:
@@ -244,7 +256,25 @@ class OneNote:
         created = self._raw("POST", f"/me/onenote/sections/{found['id']}/pages",
                             content=document.encode("utf-8"), content_type="text/html").json()
         link = ((created.get("links") or {}).get("oneNoteWebUrl") or {}).get("href", "")
-        return f"Created page {created.get('id', '')} in {found.get('displayName')}" + (f": {link}" if link else "")
+        result = f"Created page {created.get('id', '')} in {found.get('displayName')}" + (f": {link}" if link else "")
+        if not self._list_title(created.get("id", ""), title):
+            result += "\nOneNote may list it as (untitled) for now; use its id or number, and do not create it again."
+        return result
+
+    def _list_title(self, page_id: str, title: str) -> bool:
+        """Write a new page's title once more, so that lists and search show it. False when it did not take."""
+        change = json.dumps([{"target": "title", "action": "replace", "content": title}]).encode("utf-8")
+        for attempt in range(TITLE_TRIES):
+            if attempt:
+                time.sleep(TITLE_WAIT)
+            try:
+                response = self._response("PATCH", f"/me/onenote/pages/{page_id}/content",
+                                          content=change, content_type="application/json")
+            except ValueError:   # the page exists: an error here would read as a failed create
+                return False
+            if response.status_code != 404:
+                return response.status_code == 204
+        return False
 
     def append_page(self, page_id: str, text: str) -> str:
         """Add plain text at the end of an existing page. What the page already says is not changed."""

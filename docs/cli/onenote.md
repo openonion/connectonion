@@ -37,9 +37,12 @@ co onenote pages 2 --ids                       # also print page IDs for scripts
   not downloaded.
 - `create` writes the text as paragraphs. It never changes an existing page.
 - `search` looks in page titles only, in any case, for the words together as you
-  typed them. Microsoft offers no search of page text. A page made with `create`
-  can be listed as `(untitled)` at first, and then `search` and its exact title
-  do not find it; use its number from `pages` or its ID.
+  typed them. Microsoft offers no search of page text.
+- `create` takes about 6 seconds longer than the page itself: OneNote lists a new
+  page without its title until the title is written once more. If that does not
+  work, `create` says so; use the page's number or ID, and do not create it again.
+  Pages made by an older `co` stay `(untitled)` in the list, and `search` cannot
+  find them.
 - `append` adds paragraphs at the end of a page and leaves the rest as it is. It
   takes a number, an exact title or an ID; a bare number shows the page's title
   and asks first, like `create`. Without text it reads stdin. If it times out,

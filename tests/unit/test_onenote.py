@@ -148,11 +148,12 @@ def test_create_page_posts_escaped_html_to_the_section_and_returns_its_link():
     request, calls = _graph({
         ("GET", "/me/onenote/notebooks"): (200, NOTEBOOKS),
         ("POST", "/me/onenote/sections/s2/pages"): (201, {"id": "p9", "links": {"oneNoteWebUrl": {"href": "https://onenote/p9"}}}),
+        ("PATCH", "/me/onenote/pages/p9/content"): (204, ""),
     })
     with patch("connectonion.useful_tools.onenote.httpx.request", request), \
             patch("connectonion.useful_tools.outlook.httpx.request", request):
         result = OneNote().create_page("Readings", "Week <6>", "Line one\n\nLine & two")
-    method, url, headers, kwargs = calls[-1]
+    method, url, headers, kwargs = next(call for call in calls if call[0] == "POST")
     assert headers["Content-Type"] == "text/html"
     body = kwargs["content"].decode()
     assert "<title>Week &lt;6&gt;</title>" in body and "<p>Line &amp; two</p>" in body
@@ -492,3 +493,37 @@ class TestSearchAndAppend:
         assert "Add to the end of 'Week 5'?" in capsys.readouterr().err
         onenote_commands.handle_onenote_append("1", "More", listing=token)
         note.append_page.assert_called_once_with("0-A!42", "More")
+
+
+class TestANewPageIsListedWithItsTitle:
+    """#4781: Graph listed 11 of 13 new pages with an empty title until it was written again."""
+
+    @staticmethod
+    def _create(monkeypatch, title_answers):
+        from connectonion.useful_tools import onenote
+        monkeypatch.setattr(onenote, "TITLE_WAIT", 0)
+        monkeypatch.setattr(OneNote, "_section", lambda self, section: {"id": "s2", "displayName": "Readings"})
+        answers, sent = iter(title_answers), []
+
+        def request(method, url, headers=None, content=None, timeout=None):
+            sent.append((method, content))
+            if method == "POST":
+                return MagicMock(status_code=201, json=MagicMock(return_value={"id": "p9"}))
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return MagicMock(status_code=answer)
+        with patch("connectonion.useful_tools.onenote.httpx.request", request):
+            return OneNote().create_page("Readings", "Week <6>", "Body"), sent
+
+    def test_the_title_is_written_again_once_the_page_is_ready(self, monkeypatch):
+        result, sent = self._create(monkeypatch, [404, 404, 204])
+        assert [method for method, _ in sent] == ["POST", "PATCH", "PATCH", "PATCH"]
+        assert json.loads(sent[-1][1]) == [{"target": "title", "action": "replace", "content": "Week <6>"}]
+        assert result == "Created page p9 in Readings"
+
+    @pytest.mark.parametrize("answers", [[404] * 8, [500], [httpx.ReadTimeout("slow")]])
+    def test_a_title_that_does_not_take_is_not_a_failed_create(self, monkeypatch, answers):
+        result, sent = self._create(monkeypatch, answers)
+        assert "Created page p9" in result and "do not create it again" in result
+        assert [method for method, _ in sent].count("POST") == 1
