@@ -62,6 +62,11 @@ def _row(root, task):
         request_key = task["source"][0].removeprefix(PREFIX)
         if re.fullmatch("[0-9a-f]{32}", request_key):
             row["request_key"] = request_key
+    if _personal(task) and not row["done"] and not task["bot"] and not fields.get("target"):
+        row["editable_details"] = True
+    for event in task["history"][1:]:
+        if event["who"] == "owner" and event["verb"] == "context":
+            fields.update((k, v) for k, v in event["keys"] if k in ("planned", "notes"))
     for key in ("planned", "notes"):
         if fields.get(key):
             row[key] = fields[key]
@@ -300,7 +305,9 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
             for task in tasks.listing(root, source_prefix=source):
                 if task["source"] == [source]:
                     fields = dict(task["history"][0]["keys"])
-                    if (task["title"] != title.strip() or task["about"] != details["about"]
+                    # A replay compares the original request, never later edits.
+                    original_refs = [v for k, v in task["history"][0]["keys"] if k == "about"]
+                    if (task["title"] != title.strip() or original_refs != details["about"]
                             or any(fields.get(k, "") != details[k] for k in ("target", "planned", "notes"))):
                         raise RemError("Task already exists")
                     return _row(root, task)
