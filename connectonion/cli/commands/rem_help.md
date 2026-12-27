@@ -1009,8 +1009,8 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
           notify.channel                 none (default) | telegram | lark | whatsapp | email
           notify.target                  your own chat ID or personal email address
           limits.workers                 16: concurrent pages for init and investigate CATEGORY
-          limits.runner_calls_per_day    6
-          limits.timeout_seconds         600
+          limits.runner_calls_per_day    200: model calls a day; translation is not counted
+          limits.timeout_seconds         1200: how long one model turn may take
           limits.abstract_rounds_per_night 6: successive abstract slices after summaries
           limits.investigations_per_night 12: pages investigated a night; the rest wait for later nights
           limits.skill_pages_per_night   3: skill pages investigated a night, counted on their own
