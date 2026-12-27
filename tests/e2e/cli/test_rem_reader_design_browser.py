@@ -5182,7 +5182,7 @@ def test_person_page_leads_with_the_record_one_today_link_timeline_and_rail(read
     # The person page is her record; what you owe her is done from Today (owner, 2026-11-08).
     assert _green_primaries(page) == []
     today = page.locator(".r4-today")
-    assert re.fullmatch(r"今天里有 \d+ 件", today.inner_text()) and today.get_attribute("href") == "#"
+    assert re.fullmatch(r"今天里有 \d+ 件", today.inner_text()) and today.get_attribute("href").startswith("#view=open&item=")
     assert today.bounding_box()["y"] + today.bounding_box()["height"] <= 844, "the Today link is on the first screen"
     assert page.locator(".r4-stats > div").count() >= 1  # mails, reply time, last word, as known (the first exchange is under the rhythm)
     assert page.locator(".r4-person #open-threads, .owe").count() == 0
@@ -5323,28 +5323,91 @@ def test_a_person_page_carries_no_open_topics_and_leads_with_what_happened(reade
     assert page.evaluate(GREEN, isolated_context=False) == 0
 
 
-def test_today_not_done_yet_keeps_a_looks_handled_item_open_everywhere(today):
-    # The live reader: a snapshot shows Not done yet disabled, as it does its closes (#2990 review).
-    page, _, _ = today
-    uri = BASE
-    page.evaluate("""() => {
-      REM.live = true;
-      // Your later mail looks like it settled her ask: REM would call it handled.
+def _reply_in_current_queue(page, live):
+    page.evaluate("""live => {
+      REM.live = live;
       const row = REM.today_queue.find(row => row.record === 'people/mara-ostrowski.md' && row.dir === 'mine');
       row.reply = {state: 'replied', since: REM.as_of.slice(0, 10), promise: 'Signed and attached.'};
-      threadEntries.cached = null; render();
-    }""", isolated_context=False)
-    card = page.locator('.qcard[data-path="people/mara-ostrowski.md"]')
-    assert card.get_attribute("data-step") == "done"
-    page.locator('.deal[data-path="people/mara-ostrowski.md"]').click()  # N3: her face deals her card onto the desk
-    card.get_by_role("button", name="Not done yet", exact=True).click()
+      threadEntries.cached = null;
+      render();
+    }""", live, isolated_context=False)
+
+
+@pytest.mark.parametrize('width', [390, 1440])
+def test_today_not_done_yet_keeps_a_looks_handled_item_open_everywhere(today, width):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = lambda body: (200, {**body, 'at': '2026-10-01T12:00:00+00:00'})
+    page.set_viewport_size({'width': width, 'height': 844})
+    _reply_in_current_queue(page, True)
+    page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-subject').click()
+    page.locator('.bau-detail').wait_for(timeout=3000)
+    button = page.get_by_role('button', name='Not done yet', exact=True)
+    expect(button).to_be_visible(timeout=1500)
+    assert button.bounding_box()['height'] >= 44
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'detail-{width}.png')
+    box = button.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] - 2
+    page.mouse.dblclick(x, y, delay=30)
+    expect(button).to_have_count(0)
+    expect(page.locator('.bau-reply-state')).to_contain_text('Kept open')
+    assert not page.evaluate('(p) => Boolean(document.elementFromPoint(...p)?.closest("button,a"))', [x, y])
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'kept-{width}.png')
     assert page.evaluate("notDoneKeys.size", isolated_context=False) == 1
     assert page.evaluate("readerStorage(notDoneStorageKey())", isolated_context=False)
-    card = page.locator('.qcard[data-path="people/mara-ostrowski.md"]')
-    assert card.get_attribute("data-step") != "done" and card.get_by_role("button", name="Not done yet").count() == 0
-    page.goto(uri + "#c=people")
-    row = page.locator(".people-table tbody tr").filter(has_text="Mara Ostrowski")
-    assert int(row.locator("td.c-open").inner_text()) >= 1, "still open in the People table"
+    page.reload()
+    page.locator('.bau-detail').wait_for(timeout=3000)
+    _reply_in_current_queue(page, True)
+    expect(button).to_have_count(0)
+    expect(page.locator('.bau-reply-state')).to_contain_text('Kept open')
+    page.locator('.bau-pwho').first.click()
+    link = page.locator('.r4-today')
+    expect(link).to_be_visible(timeout=2500)
+    link.click()
+    expect(page.locator('.bau-ptitle')).to_contain_text('Data-sharing addendum')
+    assert not calls
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => { await threadWrite; return Object.values(notebookThreads).some(t => t.state === "done"); }',
+                         isolated_context=False)
+    assert [path for path, _ in calls] == ['/rem/thread']
+    page.goto(BASE + '#r=people%2Fmara-ostrowski.md')
+    expect(page.locator('.r4-person')).to_be_visible()
+    expect(link).to_have_count(0)
+
+
+def test_reply_correction_storage_denied_is_session_only(today):
+    from patchright.sync_api import expect
+    page, calls, _ = today
+    _reply_in_current_queue(page, True)
+    page.evaluate("""() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === notDoneStorageKey()) throw new DOMException('Storage blocked');
+        return write.call(this, key, value);
+      };
+    }""", isolated_context=False)
+    page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-subject').click()
+    page.get_by_role('button', name='Not done yet').click(timeout=2500)
+    expect(page.locator('.bau-reply-state')).to_contain_text('this session only')
+    assert not calls
+
+
+def test_snapshot_detail_prevents_temporary_completion(today):
+    from patchright.sync_api import expect
+    page, calls, _ = today
+    _reply_in_current_queue(page, False)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    expect(row.locator('.waiting-check')).to_be_disabled(timeout=1500)
+    expect(row.locator('.todo-delete')).to_be_disabled()
+    row.locator('.waiting-subject').click()
+    expect(page.locator('.bau-cta')).to_be_disabled()
+    expect(page.get_by_role('button', name='Not done yet')).to_be_disabled()
+    for button in page.locator('button.bau-dact').all():
+        expect(button).to_be_disabled()
+    expect(page.locator('a.bau-back')).to_be_visible()
+    assert not calls
 
 
 def test_person_fuse_does_not_burn_once_today_has_it_handled(reader):
