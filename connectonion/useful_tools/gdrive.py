@@ -71,7 +71,8 @@ FILE_FIELDS = "id, name, mimeType, modifiedTime, size, webViewLink"
 # Checksums and ownership ride along on every listing, so an agent can prove a
 # local file is already on Drive without reaching into private methods, and
 # can tell its own copy from one somebody shared (#3574).
-CHECK_FIELDS = "md5Checksum, sha256Checksum, ownedByMe"
+# driveId is there only for a file in a shared drive, which nobody owns.
+CHECK_FIELDS = "md5Checksum, sha256Checksum, ownedByMe, driveId"
 LIST_FIELDS = f"nextPageToken, files({FILE_FIELDS}, {CHECK_FIELDS})"
 # What `--type` accepts besides a full MIME type.
 TYPE_SHORTHANDS = {"video": "video/", "image": "image/", "audio": "audio/", "pdf": "application/pdf",
@@ -198,6 +199,7 @@ class GDrive:
             **({"md5": item["md5Checksum"]} if item.get("md5Checksum") else {}),
             **({"sha256": item["sha256Checksum"]} if item.get("sha256Checksum") else {}),
             **({"owned_by_me": bool(item["ownedByMe"])} if "ownedByMe" in item else {}),
+            **({"shared_drive": item["driveId"]} if item.get("driveId") else {}),
         }
 
     def _list(self, query: str, last) -> list:
@@ -575,7 +577,8 @@ class GDrive:
     def verify(self, paths: list, folder: str | None = None) -> list:
         """Whether each local file already has a byte-identical copy on Drive (#3574). Read-only.
 
-        `on_drive`: a file of the same size and md5 that this account owns.
+        `on_drive`: a file of the same size and md5 that this account owns, or
+        that is in the shared drive `folder` names (nobody owns a file there).
         `shared_copy`: the same bytes, but in a file somebody else owns, which
         disappears when they delete it, so it is not a backup. `differs`: a
         file of that name with other bytes. `missing`: no file of that name.
@@ -596,7 +599,7 @@ class GDrive:
                 query += f" and '{_quoted_id(folder)}' in parents"
             same_name = self._list(query, None)
             same = [f for f in same_name if f.get("md5") == md5 and f["size"] == size]
-            owned = [f for f in same if f.get("owned_by_me")]
+            owned = [f for f in same if f.get("owned_by_me") or (folder and f.get("shared_drive"))]
             status = ("on_drive" if owned else "shared_copy" if same
                       else "differs" if same_name else "missing")
             match = (owned or same or same_name or [{}])[0]

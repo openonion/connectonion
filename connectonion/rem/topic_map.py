@@ -295,9 +295,11 @@ def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(
 
 
 def map_topics(notebook: Notebook, *, rows=None) -> tuple[list[dict], list[str]]:
-    """File qualifying stubs and exact-alias merges; caller holds the maintenance lock."""
+    """File qualifying stubs and exact-alias merges; caller holds the maintenance lock. A page that only mentions
+    a topic is not asked about: `topic_material` hands it to the turn that investigates the topic (#4165)."""
     from .merge import merge_into, weight
-    from .reviews import ingest
+    from .reviews import withdraw_links
+    withdraw_links(notebook.root)
     candidates = rows if rows is not None else scan_topics(notebook, backfill=True)
     rows, created = [], []
     for row in candidates:
@@ -323,15 +325,6 @@ def map_topics(notebook: Notebook, *, rows=None) -> tuple[list[dict], list[str]]
             updated = text.replace('\n', '\n' + alias_line + '\n', 1)
         if updated != text:
             notebook.write(row['record'], updated)
-        def _named(rec):
-            # The question is read by the owner, so name the page, not its file path (people/…-fb3e61a907.md).
-            aliases = topic_aliases(notebook.read(rec))
-            return aliases[0] if aliases else rec
-        proposals = [{'kind': 'link', 'subjects': [row['record'], d['record']],
-                      'question': f"Does {_named(d['record'])} concern this topic?", 'basis': d['sentence']}
-                     for d in row['doubtful']]
-        for proposal in proposals:
-            ingest(notebook.root, [proposal])
         rows.append(row)
     return rows, created
 
@@ -369,6 +362,12 @@ def topic_material(notebook, record):
     items = [{'role': 'extract', 'source': 'investigation:topic-candidate',
               'sources': sorted({e['source'] for e in row['evidence']}),
               'timestamp': stamp, 'text': json.dumps(row, ensure_ascii=False)}]
+    said_no = re.findall(r'<!-- topic-negative: (.+?) -->', notebook.read(record)) if notebook.exists(record) else []
+    if undecided := [d for d in row['doubtful'] if d['record'] not in said_no]:
+        items.append({'role': 'context', 'source': 'investigation:topic-doubtful', 'timestamp': stamp, 'text':
+                      'These pages mention the topic without a source. Decide each one yourself: link it only when an '
+                      'original you read shows it matters here, and cite that original. Otherwise leave it out. Ask nobody.\n'
+                      + '\n'.join(f"- {d['record']}: {d['sentence']}" for d in undecided)})
     for target in row['records']:
         items.append({'role': 'context', 'source': f'investigation:topic-page:{target}',
                       'timestamp': stamp, 'text': f'Notebook context, not primary proof: {target}\n' + notebook.read(target)})
