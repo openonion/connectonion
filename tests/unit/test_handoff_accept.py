@@ -1281,4 +1281,4 @@ def test_send_says_when_the_host_has_nobody_to_mail(world, monkeypatch):
     monkeypatch.setattr("connectonion.cli.commands.handoff_commands._my_email", lambda: "")
     world["be"](SENDER)
     _host_answers(monkeypatch, SENDER)
-    assert "co does not know your email" in _told(world)
+    assert "there is no email address to mail" in _told(world)

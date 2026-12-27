@@ -632,7 +632,7 @@ def _who_tells_you(owner: str) -> str:
     if host and owner:
         return f"The Host on this machine mails {owner} when they ask something or finish."
     missing = ("no Host is running for this agent (co host shows how to start it)" if owner else
-               "co does not know your email (co auth google, or git config --global user.email)")
+               "there is no email address to mail (co auth google, or git config --global user.email)")
     return f"Nothing will tell you when they ask something or finish: {missing}. Ask for the status when you want to know."
 
 
