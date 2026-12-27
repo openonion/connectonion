@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from ...network.host import schedule
 from ...project import project_co_dir
@@ -27,7 +28,7 @@ EXAMPLE = '''  - name: morning report
 
 
 def _refuse(message: str, next_step: str) -> None:
-    console.print(f"[red]✗[/red] {message}")
+    console.print(f"[red]✗[/red] {escape(message)}")
     console.print(f"Next: {next_step}")
     raise typer.Exit(1)
 
@@ -37,7 +38,7 @@ def _entries():
     co_dir = project_co_dir()
     path = co_dir / schedule.SCHEDULE_FILE
     if not path.is_file():
-        console.print(f"[red]✗[/red] No schedule: {path} does not exist.")
+        console.print(f"[red]✗[/red] No schedule: {escape(str(path))} does not exist.")
         console.print(f"Create it with an entry like:\n{EXAMPLE}")
         console.print("Next: co schedule check")
         raise typer.Exit(1)
@@ -87,24 +88,24 @@ def handle_list(as_json: bool) -> None:
         console.print("No valid entries.")
     for row in rows:
         state_word = "paused" if row["paused"] else (row["status"] or "not yet run")
-        console.print(f"[bold]{row['name']}[/bold]  {row['when']}  · {state_word}")
+        console.print(f"[bold]{escape(row['name'])}[/bold]  {row['when']}  · {state_word}")
         next_moment = datetime.fromisoformat(row["next_run"]) if row["next_run"] else None
         console.print(f"  next: {_when(next_moment, now)}   last: {row['last_run'] or '-'}")
         if row["reason"]:
-            console.print(f"  reason: {row['reason']}")
+            console.print(f"  reason: {escape(row['reason'])}")
         if row["session_id"]:
             console.print(f"  session: {row['session_id']}")
     for problem in problems:
-        console.print(f"[yellow]ignored:[/yellow] {problem}")
+        console.print(f"[yellow]ignored:[/yellow] {escape(problem)}")
 
 
 def handle_check() -> None:
     co_dir, entries, problems = _entries()
     for problem in problems:
-        console.print(f"[red]✗[/red] {problem}")
+        console.print(f"[red]✗[/red] {escape(problem)}")
     if problems:
         console.print(f"{len(entries)} valid, {len(problems)} ignored by the scheduler.")
-        console.print(f"Fix {co_dir / schedule.SCHEDULE_FILE}, then run: co schedule check")
+        console.print(f"Fix {escape(str(co_dir / schedule.SCHEDULE_FILE))}, then run: co schedule check")
         raise typer.Exit(1)
     console.print(f"[green]✓[/green] {len(entries)} entries, all valid.")
 
@@ -112,18 +113,18 @@ def handle_check() -> None:
 def handle_run(name: str) -> None:
     co_dir = _named(name)
     schedule.set_flag(co_dir, name, "run_requested", True)
-    console.print(f"[green]✓[/green] {name} will run on the agent's next tick (within a minute), "
+    console.print(f"[green]✓[/green] {escape(name)} will run on the agent's next tick (within a minute), "
                   "or when the agent next starts.")
 
 
 def handle_pause(name: str) -> None:
     co_dir = _named(name)
     schedule.set_flag(co_dir, name, "paused", True)
-    console.print(f"[green]✓[/green] {name} is paused. schedule.yaml is unchanged.")
-    console.print(f"Next: co schedule resume {name!r}")
+    console.print(f"[green]✓[/green] {escape(name)} is paused. schedule.yaml is unchanged.")
+    console.print(f"Next: co schedule resume {escape(repr(name))}")
 
 
 def handle_resume(name: str) -> None:
     co_dir = _named(name)
     schedule.set_flag(co_dir, name, "paused", False)
-    console.print(f"[green]✓[/green] {name} is back on its schedule.")
+    console.print(f"[green]✓[/green] {escape(name)} is back on its schedule.")
