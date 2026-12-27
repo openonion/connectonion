@@ -43,6 +43,7 @@ co gmail                     # bare command = inbox, 10 most recent
 co gmail inbox -n 25 -u      # last 25, unread only
 co gmail inbox --since 7d    # the whole window; add -n to keep only the newest N
 co gmail read 3 --listing <listing-id>              # token from the displayed listing
+co gmail read <message-id> --thread                 # the whole conversation, oldest first
 co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
 ```
@@ -188,18 +189,19 @@ co gmail send bob@example.com "Subject" "Body text"
 co gmail reply 18f2c9d0a1b2c3d4 "Sounds good, see you then."
 co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --attach signed.pdf
 co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft   # unsent, in the thread
+co gmail reply 18f2c9d0a1b2c3d4 "On it" --at +30m            # later, in the thread
+co gmail send bob@example.com "Quote" "Attached." --attach quote.pdf --draft   # unsent
 co gmail send bob@example.com "Report" - < body.md      # '-' body reads stdin
 co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoice.pdf
 ```
 
 `--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
 and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
-`--draft` saves the reply unsent in its thread for `draft review` / `send`.
-`co gmail send --at +2h` (or a UTC ISO time) schedules a new email. Gmail itself has no
+`--draft` saves a reply (in its thread) or a new email unsent for `draft review` / `send`.
+`--at +2h` (or a UTC ISO time) on `send` or `reply` schedules it; with `--draft` it is refused. Gmail itself has no
 scheduled send, so this computer holds the message and sends it: if the computer is asleep
 at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
-sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
-`--draft` is the hold. Attachments are checked before the send: a missing file or a set
+sender after a reboot); `co gmail cancel <id>` takes one back. Attachments are checked before the send: a missing file or a set
 over the size limit (25MB for Gmail and Outlook) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —

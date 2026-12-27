@@ -188,3 +188,21 @@ def test_a_reply_encodes_the_name_and_leaves_the_address_readable(tmp_path, draf
     assert _people(message["Cc"]) == [
         ("李, 四", "li@example.cn"), ("José", "jose@example.com"), ("", "plain@example.com")]
     assert _people(message["Bcc"]) == [("王五", "wang@example.cn")]
+
+
+def test_a_new_draft_carries_its_files_in_the_one_request_that_creates_it(tmp_path):
+    letter = tmp_path / "letter.pdf"
+    letter.write_bytes(b"%PDF")
+    gmail, service = _gmail(tmp_path)
+
+    saved = gmail.create_draft("dana@uni.example.edu", "Letter", "Attached.", cc="sam@mybiz.com",
+                               attachments=[str(letter)])
+
+    created = service.users().drafts().create.call_args.kwargs["body"]["message"]
+    message = _decoded(created)
+    assert "threadId" not in created
+    assert (message["To"], message["Cc"], message["Subject"]) == ("dana@uni.example.edu", "sam@mybiz.com", "Letter")
+    assert _files(message) == {"letter.pdf": b"%PDF"}
+    assert (saved["id"], [item["name"] for item in saved["attachments"]]) == ("D1", ["letter.pdf"])
+    service.users().drafts().create.assert_called_once()
+    service.users().messages().send.assert_not_called()

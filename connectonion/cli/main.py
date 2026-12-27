@@ -3188,26 +3188,30 @@ def gmail_inbox(
 
 
 @gmail_app.command("read", cls=MailboxCommand,
-                   epilog="Example:  co gmail read <message-id>  |  co gmail read 3 --listing <listing-id>")
+                   epilog="Example:  co gmail read <message-id>  |  co gmail read 3 --listing <listing-id>  |  "
+                          "co gmail read <message-id> --thread")
 def gmail_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    mark_read: bool = typer.Option(False, "--mark-read", help="Mark the email as read after showing it"),
+    thread: bool = typer.Option(False, "--thread", help="Show the whole conversation the email belongs to, oldest first"),
+    mark_read: bool = typer.Option(False, "--mark-read", help="Mark what was shown as read"),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gmail inbox, sent or search; needed with a row number"),
     json_output: bool = typer.Option(False, "--json", help="Print JSON with full IDs and the account used"),
 ):
-    """Show one email's full body without changing its unread state. Read-only unless --mark-read."""
+    """Show one email with its Cc, attachment names and full body, without changing its unread state. Read-only unless --mark-read."""
     if json_output:
         from .commands.gmail_mailbox_commands import handle_mailbox
-        return handle_mailbox("read", json_output=json_output, email_id=email_id, mark_read=mark_read, listing=listing)
+        return handle_mailbox("read", json_output=json_output, email_id=email_id, mark_read=mark_read, listing=listing,
+                              thread=thread)
     from .commands.gmail_commands import handle_gmail_read
-    handle_gmail_read(email_id, mark_read=mark_read, listing=listing)
+    handle_gmail_read(email_id, mark_read=mark_read, listing=listing, thread=thread)
 
 
 @gmail_app.command("reply", epilog="Examples:  co gmail reply <message-id> \"Sounds good\"  |  "
                                     "co gmail reply 3 \"Sounds good\" --listing <listing-id>  |  "
                                     "co gmail reply <message-id> \"Signed copy attached\" --cc sam@example.com --attach signed.pdf  |  "
                                     "co gmail reply <message-id> \"Thanks both\" --all  |  "
-                                    "co gmail reply <message-id> \"Draft for review\" --draft")
+                                    "co gmail reply <message-id> \"Draft for review\" --draft  |  "
+                                    "co gmail reply <message-id> \"Good morning\" --at +12h")
 def gmail_reply(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
     message: str = typer.Argument(..., help="Reply body, or '-' to read stdin"),
@@ -3217,16 +3221,19 @@ def gmail_reply(
     attach: list[str] = typer.Option(None, "--attach", "-a", help="File to attach (repeat for several)"),
     reply_all: bool = typer.Option(False, "--all", help="Reply to everyone on the email (original To and Cc), not only the sender"),
     draft: bool = typer.Option(False, "--draft", help="Save the reply as a draft in the same thread instead of sending; "
-                                                       "finish it with co gmail draft attach, review and send. Gmail has no "
-                                                       "scheduled send, so this is the way to hold a reply before it goes"),
+                                                       "finish it with co gmail draft attach, review and send"),
+    at: Optional[str] = typer.Option(None, "--at", help="Send the reply later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
+                                     "This computer sends it, so it goes late if the computer is asleep; "
+                                     "see or take it back with co gmail scheduled and co gmail cancel <id>"),
 ):
-    """Reply to an email in its thread. Sends immediately, without a preview, unless --draft saves it for review first."""
+    """Reply to an email in its thread. Sends immediately, without a preview, unless --draft saves it for review or --at schedules it."""
     from .commands.gmail_commands import handle_gmail_reply
     handle_gmail_reply(email_id, message, listing=listing, cc=cc, bcc=bcc, attachments=attach,
-                       reply_all=reply_all, draft=draft)
+                       reply_all=reply_all, draft=draft, at=at)
 
 
 @gmail_app.command("send", epilog="Examples:  co gmail send a@b.com \"Hi\" \"Quick note\"  |  "
+                                  "co gmail send a@b.com \"Report\" \"Attached.\" --attach report.pdf --draft  |  "
                                   "cat body.txt | co gmail send a@b.com \"Report\" -")
 def gmail_send(
     to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
@@ -3239,22 +3246,24 @@ def gmail_send(
     at: Optional[str] = typer.Option(None, "--at", help="Send later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
                                      "This computer sends it, so it goes late if the computer is asleep; "
                                      "see or take it back with co gmail scheduled and co gmail cancel <id>"),
+    draft: bool = typer.Option(False, "--draft", help="Save it as a Gmail draft instead of sending; "
+                                                       "finish it in Gmail or with co gmail draft attach, review and send"),
 ):
-    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it."""
+    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it or --draft saves it."""
     from .commands.gmail_commands import handle_gmail_send
-    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at, draft=draft)
 
 
 @gmail_app.command("scheduled", epilog="Example:  co gmail scheduled")
 def gmail_scheduled():
-    """List emails waiting to be sent by co gmail send --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
+    """List emails waiting to be sent by co gmail send --at or reply --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
     from .commands.gmail_commands import handle_gmail_scheduled
     handle_gmail_scheduled()
 
 
 @gmail_app.command("cancel", epilog="Example:  co gmail cancel <id>")
 def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail scheduled")):
-    """Cancel an email scheduled with co gmail send --at. Removes it from this computer's queue, so it is never sent."""
+    """Cancel an email scheduled with co gmail send --at or reply --at. Removes it from this computer's queue, so it is never sent."""
     from .commands.gmail_commands import handle_gmail_cancel
     handle_gmail_cancel(job_id)
 

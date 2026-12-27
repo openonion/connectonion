@@ -92,9 +92,16 @@ def _perform(client, operation: str, args: dict) -> tuple[dict, str]:
         if scopes and not scopes.intersection({'gmail.modify','https://mail.google.com/'}):
             raise MailboxError('permission_denied', 'Gmail modify permission is required for this action.')
     if operation == 'read':
-        data = client.read_message(id)
+        unread = [id]
+        if args.pop('thread', False):
+            data = client.read_thread(id)
+            unread = [row['id'] for row in data['items'] if row['unread']]
+            id = data['items'][-1]['id']
+        else:
+            data = client.read_message(id)
         if mark_read:
-            client.mark_read(id)
+            for message_id in unread:
+                client.mark_read(message_id)
         return {**data, 'marked_read':mark_read, 'complete':True}, f'co gmail reply {shlex.quote(id)} <message>'
     if operation == 'attachments':
         return {'id':id, 'items':client.list_attachments(id), 'complete':True}, f'co gmail download {shlex.quote(id)} --all --to <directory>'

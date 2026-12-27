@@ -54,6 +54,18 @@ def test_read_json_does_not_mutate_unless_requested(client):
     client.mark_read.assert_not_called()
 
 
+def test_read_thread_json_is_one_envelope_and_marks_only_what_was_unread(client):
+    client.read_thread.return_value = {'thread_id':'T1', 'items':[
+        {'id':'one', 'body':'First', 'unread':False}, {'id':'two', 'body':'Second', 'unread':True}]}
+    result = CliRunner().invoke(app, ['gmail','read','one','--thread','--mark-read','--json'])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data['operation'] == 'read' and data['data']['thread_id'] == 'T1'
+    assert [row['body'] for row in data['data']['items']] == ['First', 'Second']
+    assert data['next_command'] == 'co gmail reply two <message>'
+    client.mark_read.assert_called_once_with('two')
+
+
 def test_known_readonly_grant_blocks_mutation_and_returns_typed_error(client):
     client._credentials.scopes = {'gmail.readonly'}
     result = CliRunner().invoke(app, ['gmail','read','message-id','--mark-read','--json'])

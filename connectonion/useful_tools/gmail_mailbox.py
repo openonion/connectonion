@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import ssl
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from uuid import uuid4
 
 import requests
@@ -72,7 +72,7 @@ def _page(items: list, response: dict, context: dict) -> dict:
 
 
 def _attachment_parts(payload: dict) -> list[dict]:
-    stack, result, visited = [(payload, '0', 0)], [], 0
+    stack, result, visited, html = [(payload, '0', 0)], [], 0, b''
     while stack:
         part, location, depth = stack.pop()
         visited += 1
@@ -82,16 +82,36 @@ def _attachment_parts(payload: dict) -> list[dict]:
         disposition = headers.get('content-disposition', '').split(';', 1)[0].strip().casefold()
         filename = part.get('filename', '')
         body = part.get('body', {})
+        if part.get('mimeType') == 'text/html':
+            html += base64.urlsafe_b64decode(body.get('data', '') + '==')
         container_only = bool(part.get('parts')) and 'data' not in body and not body.get('attachmentId')
         if (filename or disposition in {'inline', 'attachment'}) and not container_only:
             result.append({'id': body.get('attachmentId') or f"part:{part.get('partId') or location}",
                 'filename': filename, 'mime_type': part.get('mimeType', 'application/octet-stream'),
-                'size': body.get('size', 0), 'inline': disposition == 'inline', '_body': body})
+                'size': body.get('size', 0), 'inline': disposition == 'inline', '_body': body,
+                '_cid': headers.get('content-id', '').strip('<> ')})
         stack.extend((child, f'{location}.{i}', depth + 1)
                      for i, child in reversed(list(enumerate(part.get('parts', [])))))
     if len(result) > MAX_ATTACHMENTS or len({row['id'] for row in result}) != len(result):
         raise MailboxError('attachment_limit', 'Too many attachments or duplicate provider part identifiers.')
+    # A phone marks a photo "inline" as a signature does its logo; only the logo is shown by the text itself.
+    shown = {unquote(cid) for cid in re.findall(r'cid:([^"\'\s)>]+)', html.decode('utf-8', 'replace'))}
+    for row in result:
+        row['_embedded'] = row['_cid'] in shown
     return result
+
+
+def _public(rows: list[dict]) -> list[dict]:
+    return [{k:v for k,v in row.items() if not k.startswith('_')} for row in rows]
+
+
+def attached_files(message: dict) -> list[dict] | None:
+    """The files a reader would call attached: named, and not a picture inside the text. None when past the limits."""
+    try:
+        rows = _attachment_parts(message.get('payload', {}))
+    except MailboxError:  # a mail too big to download from can still be read
+        return None
+    return _public([row for row in rows if row['filename'] and not row['_embedded']])
 
 
 def _filename(value: str) -> str:
@@ -201,10 +221,26 @@ class GmailMailbox:
         return _page(items, response, context)
 
     def read_message(self, email_id: str) -> dict:
-        """Read full IDs, headers and body without changing labels."""
-        message = self._mailbox_get(f'messages/{quote(email_id, safe="")}', params={'format':'full'})
+        """Read full IDs, headers, body and attachment names without changing labels."""
+        return self._message_data(self._mailbox_get(f'messages/{quote(email_id, safe="")}', params={'format':'full'}))
+
+    def _message_data(self, message: dict) -> dict:
         return {**_summary(message), 'headers': _headers(message), 'labels': message.get('labelIds', []),
-                'body': self._extract_body(message.get('payload', {})), 'body_truncated': False}
+                'body': self._extract_body(message.get('payload', {})), 'body_truncated': False,
+                'attachments': attached_files(message)}
+
+    def _thread_messages(self, email_id: str) -> list[dict]:
+        """Every message in this one's conversation, oldest first, without drafts nobody has sent."""
+        users = self._get_service().users()
+        thread_id = users.messages().get(userId='me', id=email_id, format='minimal').execute()['threadId']
+        messages = users.threads().get(userId='me', id=thread_id, format='full').execute()['messages']
+        sent = [message for message in messages if 'DRAFT' not in message.get('labelIds', [])]
+        return sorted(sent or messages, key=lambda message: int(message.get('internalDate', 0)))
+
+    def read_thread(self, email_id: str) -> dict:
+        """The whole conversation an email belongs to, oldest first, each message as read_message returns it."""
+        messages = self._thread_messages(email_id)
+        return {'thread_id': messages[0]['threadId'], 'items': [self._message_data(message) for message in messages]}
 
     def draft_page(self, last: int = 20, cursor: str | None = None) -> dict:
         """Fetch one draft page with full provider IDs and continuation context."""
@@ -250,7 +286,7 @@ class GmailMailbox:
     def list_attachments(self, email_id: str) -> list[dict]:
         """Include nested named attachments and explicitly inline MIME parts."""
         message = self._mailbox_get(f'messages/{quote(email_id, safe="")}', params={'format':'full'})
-        return [{k:v for k,v in row.items() if k != '_body'} for row in _attachment_parts(message.get('payload', {}))]
+        return _public(_attachment_parts(message.get('payload', {})))
 
     def download_attachments(self, email_id: str, directory: str | Path, *,
                              attachment_id: str | None = None, all_attachments: bool = False) -> dict:

@@ -38,7 +38,7 @@ class FakeGmail:
     def compose_raw(self, to, subject, body, cc=None, bcc=None, attachments=None):
         return base64.urlsafe_b64encode(f"To: {to}\nSubject: {subject}\n\n{body}".encode()).decode()
 
-    def send_raw(self, raw):
+    def send_raw(self, raw, thread_id=None):
         if self.fail:
             self.fail -= 1
             raise _answer(429)
@@ -189,3 +189,42 @@ def test_the_sender_exits_when_nothing_is_left():
     gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", gs._iso(now - 1))
     gs.run_sender(lambda: gmail, sleep=lambda s: None)
     assert len(gmail.sent) == 1 and gs.pending() == []
+
+
+def test_a_scheduled_reply_goes_out_in_its_thread():
+    # The real Gmail tool on a fake service: Gmail puts mail in a thread only when the request names it.
+    from unittest.mock import MagicMock
+    from connectonion.useful_tools.gmail import Gmail
+
+    now = time.time()
+    service = MagicMock()
+    service.users().messages().get().execute.return_value = {"threadId": "T1", "payload": {"headers": [
+        {"name": "From", "value": "Alice <alice@example.com>"}, {"name": "Subject", "value": "Quote"},
+        {"name": "Message-ID", "value": "<q1@example.com>"}]}}
+    service.users().messages().send().execute.return_value = {"id": "S1"}
+    service.users().messages().send.reset_mock()
+    gmail = Gmail.__new__(Gmail)
+    gmail._get_service = lambda: service
+    gmail.my_addresses = lambda: {"me@example.com"}
+    gmail.get_account_email = lambda: "me@example.com"
+
+    gs.schedule_reply(gmail, "M1", "On it", _due(60, now), cc="bob@example.com")
+    service.users().messages().send.assert_not_called()
+    [waiting] = gs.jobs()
+    assert (waiting["to"], waiting["subject"]) == ("Alice <alice@example.com>", "Re: Quote")
+
+    [result] = gs.send_due(gmail, now=now + 61)
+    assert result["state"] == "sent"
+    body = service.users().messages().send.call_args.kwargs["body"]
+    message = base64.urlsafe_b64decode(body["raw"]).decode()
+    assert body["threadId"] == "T1"
+    assert "In-Reply-To: <q1@example.com>" in message and "Cc: bob@example.com" in message
+
+
+def test_an_email_scheduled_before_replies_could_be_is_still_sent():
+    now = time.time()
+    gmail = FakeGmail()
+    job = gs.schedule(gmail, "alice@example.com", "Quote", "Attached.", _due(60, now))
+    path = gs.directory() / f"{job['id']}.json"
+    path.write_text(json.dumps({key: value for key, value in json.loads(path.read_text()).items() if key != "thread_id"}))
+    assert [result["state"] for result in gs.send_due(gmail, now=now + 61)] == ["sent"]
