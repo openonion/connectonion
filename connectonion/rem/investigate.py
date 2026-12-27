@@ -99,7 +99,8 @@ def _nothing_found(record: str, subject: str, coverage: list[str], *, me: bool =
 def org_domains(text: str) -> list[str]:
     """Mail domains from the page, even after its title becomes a company name."""
     section = text.partition("## Domains\n")[2].split("\n## ", 1)[0]
-    values = [line[2:].split()[0].casefold() for line in section.splitlines() if line.startswith("- ") and line[2:].strip()]
+    # A written page cites the line, with or without a space: `- example.com[2]`.
+    values = [line[2:].replace("[", " [").split()[0].casefold() for line in section.splitlines() if line.startswith("- ") and line[2:].strip()]
     return sorted({match[1] for value in values if (match := DOMAIN_HANDLE.fullmatch(value))})
 
 
@@ -2446,7 +2447,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         raise RemError(f"Unknown investigation mode {mode!r}; expected rewrite or none")
     notebook = Notebook(root)
     if not notebook.exists(record):
-        raise RemError(f"{record} does not exist; create it with `co rem stub` first")
+        raise RemError(f"{record} does not exist; name its kind and how to recognise it, as in: co rem investigate person \"NAME\" --email ADDRESS")
     if runner is None and not prepare_only:
         # Seconds now, not after the gather: the model's co ai once could not
         # find this Skill, and said so only after minutes of fetching mail.
