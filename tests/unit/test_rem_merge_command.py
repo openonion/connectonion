@@ -1,6 +1,7 @@
 """Manual page merges through the public co rem command."""
 
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -210,3 +211,43 @@ def test_an_undo_cut_short_is_finished_by_running_it_again(notebook, monkeypatch
 
     assert data["kept_restored"] is True and pages(notebook) == before
     assert read_json(state_path(notebook.root, "aliases.json"), {}) == {}
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_undo_identical_links_restores_the_right_team(notebook, old_first):
+    record = "people/bob.md"
+    first, second = (OLD, KEPT) if old_first else (KEPT, OLD)
+    note = (f"# Bob\n\n## Team A\n- [Alice](./{Path(first).name}) helped.\n"
+            f"## Team B\n- [Alice](./{Path(second).name}) helped.\n")
+    notebook.write(record, note)
+    assert invoke(notebook, KEPT, OLD).exit_code == 0
+    assert invoke(notebook, "--undo", OLD).exit_code == 0
+    assert notebook.read(record) == note
+
+
+def test_undo_leaves_edited_duplicate_links_alone(notebook):
+    record = "people/bob.md"
+    note = "# Bob\n\n## A\n- [Alice](./alice.md) helped.\n## B\n- [Alice](./alice-copy.md) helped.\n"
+    notebook.write(record, note)
+    assert invoke(notebook, KEPT, OLD).exit_code == 0
+    newer = notebook.read(record).replace("## B", "## New team")
+    notebook.write(record, newer)
+    result = invoke(notebook, "--undo", OLD, json_output=True)
+    assert notebook.read(record) == newer
+    assert json.loads(result.stdout)["data"]["links_unknown"] is True
+
+
+def test_retry_old_undo_with_no_original_positions_keeps_other_teams_link(notebook):
+    record = "people/bob.md"
+    before = "# Bob\n\n## A\n- [Alice](./alice.md) helped.\n## B\n- [Alice](./alice-copy.md) helped.\n"
+    notebook.write(record, before)
+    assert invoke(notebook, KEPT, OLD).exit_code == 0
+    receipt = state_path(notebook.root, f"merge-undo/{OLD}.json")
+    data = read_json(receipt, {})
+    data.pop("digests")
+    data["lines"][record] = [line[:2] for line in data["lines"][record]]
+    receipt.write_text(json.dumps(data))
+    notebook.write(record, before)  # interrupted after restoring the link and before dropping the alias
+    result = invoke(notebook, "--undo", OLD, json_output=True)
+    assert notebook.read(record) == before
+    assert json.loads(result.stdout)["data"]["links_unknown"] is True
