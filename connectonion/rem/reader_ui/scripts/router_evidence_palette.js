@@ -809,6 +809,7 @@ function openMissingSource(number, trigger) {
 const qInput = document.getElementById("q");
 const qClear = document.getElementById("q-clear");
 let qTimer = null;
+let returningFromSearch = false;
 // Keep the record (including its directory return link) below a single search
 // entry. A pasted search URL has no known in-reader predecessor.
 function updateReaderSearch(query) {
@@ -817,6 +818,10 @@ function updateReaderSearch(query) {
   if (!query) {
     if (!searching) return;
     if (history.state?.remSearch) {
+      // Two clears can arrive before the first history traversal completes.
+      if (returningFromSearch) return;
+      returningFromSearch = true;
+      window.addEventListener("popstate", () => { returningFromSearch = false; }, { once: true });
       history.back();
       return;
     }

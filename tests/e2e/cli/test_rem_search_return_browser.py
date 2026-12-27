@@ -102,7 +102,7 @@ def test_explicit_shortcut_from_work(notebook):
 
 
 @pytest.mark.parametrize("width", [375, 960])
-@pytest.mark.parametrize("leave", ["back", "clear", "escape"])
+@pytest.mark.parametrize("leave", ["back", "clear", "escape", "double"])
 def test_search_from_person_preserves_the_directory(notebook, width, leave):
     from patchright.sync_api import sync_playwright
 
@@ -126,6 +126,8 @@ def test_search_from_person_preserves_the_directory(notebook, width, leave):
         page.wait_for_url(notebook + "#q=Mara")
         if leave == "back":
             page.go_back()
+        elif leave == "double":
+            page.locator("#q-clear").evaluate("b => { b.click(); b.click(); }")
         elif leave == "clear":
             page.locator("#q-clear").click()
         else:
@@ -133,6 +135,12 @@ def test_search_from_person_preserves_the_directory(notebook, width, leave):
         page.wait_for_url(person)
         page.locator("#main.reading").wait_for()
         assert field.input_value() == ""
+        if leave == "double":
+            page.go_forward()
+            page.wait_for_url(notebook + "#q=Mara")
+            assert field.input_value() == "Mara"
+            page.go_back()
+            page.wait_for_url(person)
         page.go_back()
         page.wait_for_url(notebook + "#c=people")
         browser.close()

@@ -1,6 +1,6 @@
 # Back from a Memory search
 
-I opened a person in Memory and searched for a project. Back skipped the person I had just been reading. Clearing the search worked, which made the two routes surprisingly different.
+I opened a person in Memory and searched for a project. Back skipped the person I had just been reading. Clearing the search took me back to the person.
 
 The first search had overwritten the person's entry in browser history. The reader now adds one entry when search starts and updates that entry as the query changes. Back returns to the person in one step. When a search link opens directly, clearing it stays inside Memory.
 
