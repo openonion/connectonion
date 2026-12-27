@@ -683,7 +683,8 @@ def _classify_single_command(command: str, root: Path | None = None) -> dict:
     if any(word.split("=", 1)[0] in _RECIPIENT_FLAGS for word in words[1:]):
         return decision("external_effect", "ask", "the command names people it will reach", "call", requires_human=True)
     verbs = set() if first in _NO_SUBCOMMANDS | _PATH_READING_COMMANDS | _PATH_WRITING_COMMANDS else _subcommand_verbs(words)
-    if verbs & _OUTWARD_SUBCOMMANDS:
+    # `forward` sends a mail in co and opens a port in adb and kubectl.
+    if verbs & _OUTWARD_SUBCOMMANDS or (first == "co" and "forward" in verbs):
         return decision("external_effect", "ask", "sending something to other people requires human approval", "call", requires_human=True)
     if verbs & _DELETING_SUBCOMMANDS:
         return decision("deletion", "ask", "deleting or cancelling through a command requires human approval", "call", requires_human=True)
@@ -1450,8 +1451,8 @@ _SPECIAL_OF_EFFECT = {
 # The owner's own accounts. A method of one of these classes that reaches
 # other people does so in the owner's name.
 _OWNER_ACCOUNT_SENDS = {
-    "Gmail": {"send", "reply"},
-    "Outlook": {"send", "reply"},
+    "Gmail": {"send", "reply", "forward"},
+    "Outlook": {"send", "reply", "forward"},
     "Teams": {"send_message"},
     "GoogleCalendar": {"create_event", "create_meet", "update_event", "delete_event"},
     "MicrosoftCalendar": {"create_event", "create_teams_meeting", "update_event", "delete_event"},
@@ -1464,9 +1465,11 @@ _CO_SPECIAL_PATHS = {
     ("transfer",): "money",
     ("gmail", "send"): "as_owner",
     ("gmail", "reply"): "as_owner",
+    ("gmail", "forward"): "as_owner",
     ("gmail", "draft", "send"): "as_owner",
     ("outlook", "send"): "as_owner",
     ("outlook", "reply"): "as_owner",
+    ("outlook", "forward"): "as_owner",
     ("teams", "send"): "as_owner",
     ("gcalendar", "create"): "as_owner",
     ("gcalendar", "update"): "as_owner",

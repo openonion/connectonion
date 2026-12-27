@@ -473,6 +473,29 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
     _after_send(send_at, draft)
 
 
+@microsoft_errors("co outlook sent")
+def handle_outlook_forward(email_id: str, to: str, message: str = "", *, attachments: list = None,
+                           cc: str = None, bcc: str = None, listing: str | None = None, draft: bool = False):
+    """Forward an email with its attachments; --draft saves it to Drafts. A message of '-' reads stdin."""
+    if message == "-":
+        message = sys.stdin.read()
+    if attachments:
+        _check_attachments(attachments)
+
+    outlook = _outlook()
+    result = outlook.forward(_resolve_email_id(outlook, email_id, listing=listing), to, message,
+                             attachments=attachments, cc=cc, bcc=bcc, draft=draft)
+    if draft:
+        _print_draft(result)
+    else:
+        console.print(f"\n[green]✓[/green] {escape(result)}", highlight=False, soft_wrap=True)
+    if cc:
+        console.print(f"  Cc: {escape(cc)}")
+    if bcc:
+        console.print(f"  Bcc: {escape(bcc)}")
+    _after_send(None, draft)
+
+
 def _mark_listened_done(message_id: str) -> None:
     """A reply, sent now or scheduled, handles an email `co outlook listen`
     queued, so it leaves the queue instead of coming back from receive an hour

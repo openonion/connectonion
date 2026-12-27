@@ -298,6 +298,31 @@ conversation instead of going out as a new email. Attachments and `--at`
 combine — a scheduled reply keeps its files (they are added to the reply
 draft before it is scheduled).
 
+### `co outlook forward <#> <to> [message]` — Forward
+
+```bash
+co outlook forward <message-id> sam@example.com
+co outlook forward 3 sam@example.com "For your review" --listing <listing-id>
+co outlook forward <message-id> sam@example.com "With our quote" --cc lee@example.com --attach quote.pdf
+co outlook forward <message-id> sam@example.com --draft
+```
+
+Sends the email on with your note above it. Exchange builds the forward from the
+message it holds, so the original's headers, formatting and attachments go along
+without passing through your computer. Use `-` as the message to read the note
+from stdin.
+
+**Options**
+- `--listing` — listing ID printed with the table; required with a `#`
+- `--cc`, `--bcc` — more recipients (comma-separated)
+- `--attach, -a FILE` — add a local file beside the original's own; repeat for multiple
+- `--draft` — save the forward to your Outlook Drafts and print a link that opens it
+
+The subject gets one `Fwd:`, however often the email was forwarded before.
+`--attach` and `--draft` need the `Mail.ReadWrite` scope. With `--attach`, the
+original's files and yours may come to 25 MB together; over that it exits `1`
+and lists each file with its size, and nothing is sent.
+
 ### `co outlook send <to> <subject> <message>` — Send
 
 ```bash

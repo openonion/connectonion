@@ -23,6 +23,7 @@ Usage:
     # - get_email_body(email_id)
     # - send(to, subject, body, cc, bcc, attachments, send_at)
     # - reply(email_id, body, send_at, *, attachments, cc, bcc)
+    # - forward(email_id, to, body, *, cc, bcc, attachments, draft)
     # - get_scheduled(max_results)
     # - add_contact(name, email)
     # - list_contacts(max_results)
@@ -58,6 +59,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
+from .mail_forward import forward_subject
 from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
 
 # Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
@@ -919,10 +921,7 @@ class Outlook:
         """
         if draft and send_at:
             raise ValueError("A draft is not sent, so it cannot be scheduled: pass draft or send_at, not both")
-        # Graph renders the comment as HTML, so plain-text newlines collapse
-        # into one blob — escape and convert paragraphs to <p>/<br>.
-        paragraphs = [html.escape(p.strip()).replace("\n", "<br>") for p in body.split("\n\n") if p.strip()]
-        body = "".join(f"<p>{p}</p>" for p in paragraphs)
+        body = self._comment(body)
 
         # Encode first: a rejected file must not leave a reply already sent
         # (or a draft already created) and unattached.
@@ -972,6 +971,69 @@ class Outlook:
             data["message"] = extra
         self._request("POST", f"/me/messages/{email_id}/{action}", json=data)
         return f"Reply sent successfully{suffix}"
+
+    @staticmethod
+    def _comment(body: str) -> str:
+        """Graph renders a comment as HTML, so plain-text newlines collapse into
+        one blob: escape and convert paragraphs to <p>/<br>."""
+        paragraphs = [html.escape(p.strip()).replace("\n", "<br>") for p in body.split("\n\n") if p.strip()]
+        return "".join(f"<p>{p}</p>" for p in paragraphs)
+
+    def forward(self, email_id: str, to: str, body: str = "", *, cc: str = None, bcc: str = None,
+                attachments: list = None, draft: bool = False) -> str:
+        """Forward an email with every file it carries, or save the forward to Drafts.
+
+        Exchange builds the forward from the message it holds, so the original's
+        headers, formatting and files never pass through here.
+
+        Args:
+            email_id: Outlook message ID to forward
+            to: Recipient email address (comma-separated for several)
+            body: Optional note above the forwarded email (plain text)
+            cc: Optional CC recipients (comma-separated)
+            bcc: Optional BCC recipients (comma-separated)
+            attachments: Optional list of local file paths to attach beside the
+                original's own files, 25MB together (needs Mail.ReadWrite)
+            draft: Save the forward in Drafts instead of sending it (needs Mail.ReadWrite)
+
+        Returns:
+            Confirmation message
+        """
+        encoded = self._encoded_attachments(attachments) if attachments else []
+        if encoded or draft:
+            self._require_scope("Mail.ReadWrite")
+        original = self._request("GET", f"/me/messages/{email_id}?$select=subject,hasAttachments")
+        if encoded:
+            files = [(file["filename"], file["size"] or 0) for file in self.list_attachments(email_id)]
+            files += [(file["name"], len(file["contentBytes"]) * 3 // 4) for file in encoded]
+            total = sum(size for _, size in files)
+            if total > OUTLOOK_ATTACHMENT_LIMIT:
+                raise ValueError(f"Nothing was forwarded: Outlook sends 25 MB of files at most and these are {total / 1e6:.1f} MB: "
+                                 + ", ".join(f"{name} ({size / 1e6:.1f} MB)" for name, size in files))
+
+        message = {"subject": forward_subject(original.get("subject") or ""), "toRecipients": self._recipients(to)}
+        if cc:
+            message["ccRecipients"] = self._recipients(cc)
+        if bcc:
+            message["bccRecipients"] = self._recipients(bcc)
+        request = {"comment": self._comment(body), "message": message}
+        carried = ["the original's"] if original.get("hasAttachments") else []
+        suffix = self._attachment_suffix(carried + (attachments or []))
+
+        if not (encoded or draft):
+            self._request("POST", f"/me/messages/{email_id}/forward", json=request)
+            return f"Email forwarded to {to}{suffix}"
+
+        # Added files go to a draft that already holds the original's. Graph does not
+        # say whether files named in the forward itself join those or replace them.
+        saved = self._request("POST", f"/me/messages/{email_id}/createForward", json=request)
+        if not saved.get("id"):
+            raise ValueError("Microsoft Graph createForward response did not include an id")
+        self._attach(saved["id"], encoded)
+        if draft:
+            return f"Forward draft saved for {to}{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
+        self._request("POST", f"/me/messages/{saved['id']}/send")
+        return f"Email forwarded to {to}{suffix}"
 
     def _original_cc_without_me(self, email_id: str) -> list:
         """The original Cc, minus the owner's own address.

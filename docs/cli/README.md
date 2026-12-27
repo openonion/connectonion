@@ -537,6 +537,7 @@ co gdrive put report.pdf               # upload
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
 - `co gmail read <#>` - show one email; add `--mark-read` to consume it
 - `co gmail reply <#> <message>` - threaded reply (`-` reads stdin)
+- `co gmail forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
 - `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
@@ -748,6 +749,7 @@ co outlook contact search nadia                       # find by name/email
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
 - `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
 - `co outlook sent` - list recently sent emails
 - `co outlook search <query>` - search subject and body
 - `co outlook contact add <name> <email>` - save a contact

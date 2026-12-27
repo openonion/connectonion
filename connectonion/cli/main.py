@@ -3226,6 +3226,26 @@ def gmail_reply(
                        reply_all=reply_all, draft=draft)
 
 
+@gmail_app.command("forward", epilog="Examples:  co gmail forward <message-id> sam@example.com  |  "
+                                      "co gmail forward 3 sam@example.com \"For your review\" --listing <listing-id>  |  "
+                                      "co gmail forward <message-id> sam@example.com \"With our quote\" --attach quote.pdf  |  "
+                                      "co gmail forward <message-id> sam@example.com --draft")
+def gmail_forward(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
+    message: str = typer.Argument("", help="Optional note above the forwarded email, or '-' to read stdin"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gmail inbox, sent or search; needed with a row number"),
+    cc: str = typer.Option(None, "--cc", help="CC recipients (comma-separated)"),
+    bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
+    attach: list[str] = typer.Option(None, "--attach", "-a", help="File to add beside the original's own (repeat for several)"),
+    draft: bool = typer.Option(False, "--draft", help="Save the forward as a draft instead of sending; "
+                                                       "finish it with co gmail draft attach, review and send"),
+):
+    """Forward an email with all its attachments, your note on top. Sends immediately, without a preview, unless --draft saves it for review first. If the files are more than Gmail takes (25 MB), nothing is sent."""
+    from .commands.gmail_commands import handle_gmail_forward
+    handle_gmail_forward(email_id, to, message, listing=listing, cc=cc, bcc=bcc, attachments=attach, draft=draft)
+
+
 @gmail_app.command("send", epilog="Examples:  co gmail send a@b.com \"Hi\" \"Quick note\"  |  "
                                   "cat body.txt | co gmail send a@b.com \"Report\" -")
 def gmail_send(
@@ -4517,6 +4537,25 @@ def outlook_reply(
     from .commands.outlook_commands import handle_outlook_reply
     handle_outlook_reply(email_id, message, attachments=attach, at=at, cc=cc, bcc=bcc, listing=listing,
                          reply_all=reply_all, draft=draft)
+
+
+@outlook_app.command("forward", rich_help_panel="Send", epilog="Examples:  co outlook forward <message-id> sam@example.com  |  "
+                                       "co outlook forward 3 sam@example.com \"For your review\" --listing <listing-id>  |  "
+                                       "co outlook forward <message-id> sam@example.com \"With our quote\" --attach quote.pdf  |  "
+                                       "co outlook forward <message-id> sam@example.com --draft")
+def outlook_forward(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
+    message: str = typer.Argument("", help="Optional note above the forwarded email (plain text, or '-' to read from stdin)"),
+    cc: Optional[str] = typer.Option(None, "--cc", help="CC recipients (comma-separated)"),
+    bcc: Optional[str] = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
+    attach: Optional[List[str]] = typer.Option(None, "--attach", "-a", help="File to add beside the original's own (repeat for multiple)"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+    draft: bool = typer.Option(False, "--draft", help="Save the forward to your Outlook Drafts instead of sending, to finish and send yourself; prints a link that opens it"),
+):
+    """Forward an email with all its attachments, your note on top. Sends from your Outlook account now, or saves with --draft."""
+    from .commands.outlook_commands import handle_outlook_forward
+    handle_outlook_forward(email_id, to, message, attachments=attach, cc=cc, bcc=bcc, listing=listing, draft=draft)
 
 
 # Outlook as an inbox, beside co telegram and co whatsapp (#1733): the same

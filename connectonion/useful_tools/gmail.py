@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [os, base64, google.oauth2.credentials, googleapiclient.discovery, googleapiclient.errors] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth google' | tested by [tests/unit/test_gmail.py]
   Data flow: Agent calls Gmail methods → refreshes the locally held Google token through oo-api's stateless exchange → builds Gmail API service → direct calls to Gmail REST endpoints → returns formatted results (email summaries, bodies, send confirmations)
   State/Effects: reads GOOGLE_* env vars and OPENONION_API_KEY | persists refreshed tokens only to the selected record (process overrides remain in memory) | makes HTTP calls to Gmail API | can modify mailbox state (mark read/unread, archive, star, send emails)
-  Integration: exposes Gmail class with read_inbox(), get_sent_emails(), search_emails(), get_email_body(), draft CRUD/attachment methods, send(), reply(), mark_read(), mark_unread(), archive_email(), star_email(), get_labels(), add_label(), count_unread(), get_all_contacts(), analyze_contact(), get_unanswered_emails(), update_contact() | used as agent tool via Agent(tools=[Gmail()])
+  Integration: exposes Gmail class with read_inbox(), get_sent_emails(), search_emails(), get_email_body(), draft CRUD/attachment methods, send(), reply(), forward(), mark_read(), mark_unread(), archive_email(), star_email(), get_labels(), add_label(), count_unread(), get_all_contacts(), analyze_contact(), get_unanswered_emails(), update_contact() | used as agent tool via Agent(tools=[Gmail()])
   Performance: network I/O per API call | batch fetching for list operations | email body fetched separately (lazy loading)
   Errors: raises ValueError if OAuth not configured | HttpError from Google API propagates | returns error strings for display to user
 
@@ -25,6 +25,7 @@ Usage:
     # - get_email_attachments(email_id)
     # - send(to, subject, body, cc, bcc)
     # - reply(email_id, body)
+    # - forward(email_id, to, body, cc, bcc, attachments, draft)
     # - mark_read(email_id)
     # - mark_unread(email_id)
     # - archive_email(email_id)
@@ -71,6 +72,7 @@ from ..provider_credentials import resolve_provider_credentials, refresh_credent
 from ..project import project_root
 from ._attachment_files import path_of_open_file
 from .gmail_mailbox import GmailMailbox, retry_mailbox_read
+from .mail_forward import forward_message
 
 GMAIL_ATTACHMENT_LIMIT = 25_000_000
 GOOGLE_API_TIMEOUT_SECONDS = 30
@@ -1049,12 +1051,17 @@ class Gmail(GmailMailbox):
 
     def _reply_draft_message(self, body: str, attachments: list[str]):
         """Build the entire unsent message before creating a draft in Gmail."""
-        import mimetypes
-        from contextlib import ExitStack
         from email.message import EmailMessage
 
         message = EmailMessage()
         message.set_content(body)
+        self._attach_local_files(message, attachments)
+        return message
+
+    def _attach_local_files(self, message, attachments: list[str]) -> None:
+        import mimetypes
+        from contextlib import ExitStack
+
         remaining = GMAIL_ATTACHMENT_LIMIT
         with ExitStack() as stack:
             for name, handle in self._open_attachments(attachments, stack):
@@ -1063,7 +1070,59 @@ class Gmail(GmailMailbox):
                     raise ValueError("Attachments exceed Gmail's 25MB send limit.")
                 remaining -= len(contents)
                 self._attach_draft_bytes(message, name, mimetypes.guess_type(name)[0], contents, {"source": "local"})
-        return message
+
+    def forward(self, email_id: str, to: str, body: str = "", cc: str = None, bcc: str = None,
+                attachments: list = None, draft: bool = False) -> str | dict:
+        """Forward an email with every file it carries, or save the forward as a draft.
+
+        Args:
+            email_id: Gmail message ID to forward
+            to: Recipient email address (comma-separated for several)
+            body: Optional note above the forwarded email (plain text)
+            cc: Optional CC recipients (comma-separated)
+            bcc: Optional BCC recipients (comma-separated)
+            attachments: Optional list of file paths to attach beside the original's own
+            draft: Save the forward as an unsent draft instead of sending
+
+        Returns:
+            Confirmation message naming the files, or the draft dict when draft=True
+
+        Raises:
+            ValueError: naming the files, when they are more than Gmail takes in one mail; nothing is sent
+        """
+        from .gmail_draft_sources import SOURCE_HEADER
+
+        if draft:
+            self._require_draft_write_scope()
+        original = self._get_service().users().messages().get(userId='me', id=email_id, format='raw').execute()
+        message = forward_message(base64.urlsafe_b64decode(original['raw'] + '=' * (-len(original['raw']) % 4)), body)
+        for part in message.walk():     # a sender's own claim of where a file came from
+            del part[SOURCE_HEADER]
+        self._attach_local_files(message, attachments or [])
+        message['To'] = self._address_header(to)
+        if cc:
+            message['Cc'] = self._address_header(cc)
+        if bcc:
+            message['Bcc'] = self._address_header(bcc)
+
+        parts = self._attachment_parts(message)
+        files = [self._attachment_dict(part) for _, part in parts]
+        total = sum(file['size'] for file in files)
+        if total > GMAIL_ATTACHMENT_LIMIT:
+            raise ValueError(f"Nothing was forwarded: Gmail sends 25 MB of files at most and these are {total / 1e6:.1f} MB: "
+                             + ", ".join(f"{file['name']} ({file['size'] / 1e6:.1f} MB)" for file in files))
+        if draft:
+            return self._save_new_draft(message, original.get('threadId'))
+
+        for part in message.walk():     # a note for co gmail draft, not for the recipient
+            del part[SOURCE_HEADER]
+        sent = self._get_service().users().messages().send(
+            userId='me', body={'raw': self._encode_message(message), 'threadId': original.get('threadId', '')}
+        ).execute()
+        # Pictures shown inside the text go along too, and are not files to a reader.
+        names = [file['name'] for file, (parent, _) in zip(files, parts) if parent.get_content_subtype() != 'related']
+        return (f"Email forwarded to {to}" + (f" with attachment(s): {', '.join(names)}" if names else "")
+                + f". Message ID: {sent['id']}")
 
     def _reply_envelope(self, email_id: str, cc: str | None, reply_all: bool):
         """Who a reply goes to, its subject, its Cc, its threading headers and its thread."""
