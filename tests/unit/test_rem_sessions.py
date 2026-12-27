@@ -674,7 +674,7 @@ def test_rem_import_sessions_cli_json(notebook):
     assert result.exit_code == 0, result.output
     output = json.loads(result.stdout)
     assert output["ok"] is True and output["data"]["imported"] == 1
-    assert "list sessions" in str(output["next"])
+    assert "search --in sessions" in str(output["next"])
 
 
 @pytest.fixture
