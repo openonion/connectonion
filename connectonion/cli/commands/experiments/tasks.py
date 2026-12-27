@@ -133,7 +133,7 @@ def card_comment(
     text: str = typer.Argument(..., help="Comment text"),
     yes: bool = typer.Option(False, help="Add the comment; otherwise preview"),
 ):
-    """Adds a comment that everyone on the board can read, only with --yes."""
+    """Creates a comment that everyone on the board can read, only with --yes."""
     body = {"text": text}
     if mutation(yes, "Comment on Trello card", body, {"card": card}):
         emit(trello(f"cards/{segment(card)}/actions/comments", method="POST", body=body))
