@@ -1279,10 +1279,6 @@ function sourceSummary(r, src) {
   // An attachment's id is its mail's id plus the file name; the mail carries the subject and sender.
   const id = sourceId(src.text, src.plain), all = REM.source_context || {};
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
-  // A note next to a WeChat id may itself repeat the message or name the sender.
-  if (privacyLevel === "public" && (id.startsWith("wechat:") || context?.source === "wechat")) {
-    return { n: src.n, id, kind: "other", title: t("WeChat"), who: "", channel: "", day: "", publicWechat: true };
-  }
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note beside a message's id can repeat its sender or its words.
@@ -1340,15 +1336,14 @@ function sourceRow(r, s) {
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.unnamed ? "" : s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
   li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
-  if (s.publicWechat) {
+  if (s.unnamed) {
     privacyRemoved = true;
     li.removeAttribute("title");
-    li.search = s.title.toLowerCase();
     return li;
   }
   // Late originals must keep the same button, focus target and position in the list.
   li.showWechat = (id, message) => {
-    if (s.unnamed || id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
+    if (id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
     li.classList.add("wechat-preview");
     chip.classList.remove("missing");
     chip.title = t("Source: {label}", { label: t("WeChat") });

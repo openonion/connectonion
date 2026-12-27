@@ -412,3 +412,27 @@ def test_wechat_public_reopen_does_not_read_a_private_original(project_page, cac
     title.click()
     page.locator(".wechat-history [aria-current]").wait_for(timeout=4000)
     assert len(reads) == 1
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_passages_removes_wechat_subject_from_citation(project_page, width):
+    page, _ = project_page
+    title = _live_chat(page, width)
+    page.evaluate("""() => {
+      REM.source_context["wechat:000000000003"] = {
+        source:"wechat", subject:"SecretStudio",sender:"Ada",excerpt:"PrivateMessage",
+        time:"2026-12-20T03:00:00Z"
+      };
+      setPrivacy("all", {save:false});
+      drawKeepingView(true);
+    }""", isolated_context=False)
+    assert "PrivateMessage" in title.inner_text()
+    row = page.locator(".deep-sources li#src-3")
+    for scope in ("passages", "public"):
+        page.evaluate("level=>setPrivacy(level,{save:false})", scope, isolated_context=False)
+        visible = row.evaluate("li=>[li.outerHTML,li.search].join(' ')", isolated_context=False)
+        assert "WeChat" in visible
+        for secret in ("SecretStudio", "PrivateMessage", "Ada", "000000000003"):
+            assert secret.lower() not in visible.lower()
+    page.evaluate("setPrivacy('all',{save:false})", isolated_context=False)
+    assert "PrivateMessage" in title.inner_text()

@@ -99,6 +99,8 @@ def test_public_only_takes_labelled_text_out_of_the_page_and_says_how_much(tmp_p
         html = page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
         assert page.locator("#main .public-gate").count() == 1
         assert SECRET_SAYS not in html and PERSONAL_SAYS not in html and "Wren runs the venue" not in html
+        if SHOTS:
+            page.screenshot(path=str(SHOTS / "privacy-public-1440.png"))
         # As a remote reader starts with it, the page is drawn and only its labelled passages leave.
         page.evaluate("setPrivacy('public', { save: false, started: true })", isolated_context=False)
         page.locator("#main h1").first.wait_for()
@@ -107,7 +109,7 @@ def test_public_only_takes_labelled_text_out_of_the_page_and_says_how_much(tmp_p
         assert "Wren runs the venue" in html                                                # unlabelled text stays
         assert page.locator("#main .privacy-count").first.inner_text().endswith("处已隐藏")
         if SHOTS:
-            page.screenshot(path=str(SHOTS / "privacy-public-1440.png"))
+            page.screenshot(path=str(SHOTS / "privacy-passages-1440.png"))
         page.locator("#privacy-level").click()
         page.get_by_role("menuitemradio", name="全部显示").click()
         page.wait_for_function("privacyLevel === 'all'")
