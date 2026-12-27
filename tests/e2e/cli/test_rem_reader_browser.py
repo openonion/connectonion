@@ -498,8 +498,8 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
                          'sources': ['gmail:fern']})
     snapshot = rem_reader.snapshot
 
-    def frozen_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def frozen_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = moment.isoformat()
         data['status']['worker']['enabled'] = True
         data['status']['mailboxes']['outlook'] = 'last read failed 2026-11-07'

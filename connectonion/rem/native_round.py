@@ -241,11 +241,11 @@ def _read_sources(root, selected, progress, config, set_aside):
 def _admit_correspondents(root, sources, since, set_aside):
     """List who wrote since the last round; a mailbox that fails is stopped for the turn and the rest are listed."""
     from .people_pages import correspondents_since
-    clients = {kind: client for kind, client in daily._clients(sources).items()
-               if kind not in fetch_stalls.stopped(root)}
+    stopped = fetch_stalls.stopped(root)
+    clients = {kind: client for kind, client in daily._clients(sources).items() if kind not in stopped}
     while True:
         try:
-            return correspondents_since(root, fetch_stalls.labelled(clients), since=since, lock_held=True)
+            return correspondents_since(root, fetch_stalls.labelled(clients), since=since, lock_held=True, stopped=stopped)
         except Exception as error:  # noqa: BLE001 -- anything not a known mailbox's failure is re-raised
             reason, kind = fetch_stalls.failure(error), getattr(error, "rem_provider", None)
             if reason is None or kind not in clients:

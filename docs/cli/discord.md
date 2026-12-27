@@ -170,6 +170,8 @@ open, and no OpenOnion credential is involved.
    DISCORD_BOT_TOKEN=...
    ```
 
+   `co env set DISCORD_BOT_TOKEN <token> --secret` keeps it encrypted instead.
+
 The token is read only by the local process. It is never sent to OpenOnion,
 never written into the inbox, and never included in an error. `co status` and
 `co keys` show whether it was found and hide its value.
