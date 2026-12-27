@@ -1341,12 +1341,12 @@ def handle_follow(handoff_id: str, agent: str, session: str, cwd: Path, full_acc
     from .project_cmd_lib import load_api_key
     load_api_key()
     bundle = _find(handoff_id)
-    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), full_access)
+    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), handoff_id, full_access)
     seen = {a["at"] for a in _answers_by_hand(handoff_id)}   # the work turn waited for these itself
     deadline = time.time() + FOLLOW_DAYS * 86400
     while not (_home() / "accepted" / handoff_id / "done.json").exists() and time.time() < deadline:
         for answer in [a for a in _answers_by_hand(handoff_id) if a["at"] not in seen]:
-            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), full_access)
+            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), handoff_id, full_access)
             seen |= {a["at"] for a in _answers_by_hand(handoff_id)}
         time.sleep(60)
 

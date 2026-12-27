@@ -586,8 +586,24 @@ def test_claude_open_reads_the_result_event_from_claude_codes_event_list(monkeyp
     events = [{"type": "system"}, {"type": "result", "session_id": "s-1", "result": "Goal: ..."}]
     monkeypatch.setattr(opener.subprocess, "run", lambda *a, **k: opener.subprocess.CompletedProcess(
         a, 0, stdout=json.dumps(events), stderr=""))
-    started = opener._start_claude("seed", tmp_path)
+    started = opener._start_claude("seed", tmp_path, "ho-1a2b3c4d")
     assert started["session"] == "s-1" and "claude --resume s-1" in started["resume"]
+
+
+def test_claude_open_never_puts_the_prompt_after_the_list_of_allowed_tools(monkeypatch, tmp_path):
+    """Claude Code 2.1.358: the prompt "was read as a value of --allowedTools, not as a prompt", and open failed."""
+    calls = []
+
+    def run(argv, **options):
+        calls.append((argv, options.get("input")))
+        return opener.subprocess.CompletedProcess(argv, 0, stdout='{"session_id": "s-1", "result": "Goal"}', stderr="")
+    monkeypatch.setattr(opener.subprocess, "run", run)
+    opener._start_claude("the whole prompt", tmp_path, "ho-1a2b3c4d")
+    [(argv, given)] = calls
+    assert given == "the whole prompt" and "the whole prompt" not in argv
+    # The sender's files are saved outside the work folder; "not permitted to open order.csv" was its first question.
+    [readable] = [rule for rule in argv if rule.startswith("Read(")]
+    assert readable.startswith("Read(//") and readable.endswith("/handoff/accepted/ho-1a2b3c4d/**)")
 
 
 # ---- a handoff sent to an ordinary email (#2378) ----

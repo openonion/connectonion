@@ -38,3 +38,14 @@ thread. So `open` now passes `--no-thread`.
 The old test had a made-up `coh3.xyz` in it, and stayed green for two months.
 The new one sends a file, takes the exact command `open` gives the agent, runs
 it, and looks for the file.
+
+## The same command with Claude Code
+
+`co handoff open --agent claude` did not start at all. It put the prompt after
+`--allowedTools`, and Claude Code 2.1.358 reads whatever follows that option as
+one more tool. The prompt now goes in on stdin.
+
+Then Claude asked Alice to paste the CSV into an answer. Accept had saved it, but
+outside the work folder, where Claude Code may not read. It may now read the
+folder of this one handoff. It still cannot open the rest of `~/.co`, which holds
+keys.

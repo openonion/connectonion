@@ -119,7 +119,7 @@ def start(agent: str, bundle: dict, brief: Path, cwd: Path, code: str | None, fu
     if agent == "codex":
         started = _start_codex(bundle, report, cwd, full_access)
     else:
-        started = _start_claude(f"{report}\n\n{brief_markdown(bundle)}", cwd, full_access)
+        started = _start_claude(f"{report}\n\n{brief_markdown(bundle)}", cwd, bundle["id"], full_access)
     log = brief.parent / f"work-{agent}.log"
     follow = [sys.executable, "-c", "from connectonion.cli.main import app; app()", "handoff", "follow",
               bundle["id"], "--agent", agent, "--session", started["session"], "--cd", str(cwd),
@@ -130,10 +130,10 @@ def start(agent: str, bundle: dict, brief: Path, cwd: Path, code: str | None, fu
     return {**started, "log": str(log)}
 
 
-def turn(agent: str, session: str, cwd: Path, prompt: str, full_access: bool = False) -> subprocess.CompletedProcess:
+def turn(agent: str, session: str, cwd: Path, prompt: str, handoff_id: str, full_access: bool = False) -> subprocess.CompletedProcess:
     """One more turn in the opened session, with the same access as the first."""
     argv = (_exec(cwd, session, full_access) + ["-"] if agent == "codex" else
-            ["claude", "-p", *_claude_access(full_access), "--resume", session, "-"])
+            ["claude", "-p", *_claude_access(handoff_id, full_access), "--resume", session, "-"])
     return subprocess.run(argv, input=prompt, text=True, encoding="utf-8", cwd=cwd)
 
 
@@ -324,15 +324,18 @@ def _codex_access(full_access: bool) -> list[str]:
             "--add-dir", str(global_config_dir())]
 
 
-def _claude_access(full_access: bool) -> list[str]:
+def _claude_access(handoff_id: str, full_access: bool) -> list[str]:
+    """Accept saves the sender's files and session outside the work folder: Claude Code may read this handoff's, no other's."""
     if full_access:
         return ["--permission-mode", "bypassPermissions"]
-    return ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(co handoff:*)"]
+    saved = global_config_dir() / "handoff" / "accepted" / handoff_id
+    return ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(co handoff:*)", f"Read(/{saved.as_posix()}/**)"]
 
 
-def _start_claude(prompt: str, cwd: Path, full_access: bool = False) -> dict:
-    out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(full_access), prompt],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+def _start_claude(prompt: str, cwd: Path, handoff_id: str, full_access: bool = False) -> dict:
+    # On stdin: after --allowedTools, Claude Code 2.1.358 reads an argument as one more tool and stops.
+    out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(handoff_id, full_access)],
+                         input=prompt, capture_output=True, text=True, encoding="utf-8",
                          errors="replace", cwd=cwd)
     _require_ok(out, "claude -p")
     result = json.loads(out.stdout)

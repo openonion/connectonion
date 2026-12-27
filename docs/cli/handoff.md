@@ -491,6 +491,7 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
 
 Both turns work inside that folder and co's own records, not the whole machine
 (`codex exec -s workspace-write`, `claude --permission-mode acceptEdits`).
+Claude Code may also read the files and session that came with this handoff.
 `--full-access` lifts that. Opening the same handoff again
 prints the existing session and creates no second one.
 
