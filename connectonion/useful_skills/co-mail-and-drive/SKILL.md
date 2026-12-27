@@ -200,7 +200,7 @@ scheduled send, so this computer holds the message and sends it: if the computer
 at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
 sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
 `--draft` is the hold. Attachments are checked before the send: a missing file or a set
-over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
+over the size limit (25MB for Gmail and Outlook) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —
 before 1.8.4b1 copying a third person meant a fresh `send` with "RE:" in the
