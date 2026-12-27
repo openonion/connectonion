@@ -126,7 +126,7 @@ def test_import_writes_through_add_cookies_into_the_paid_engine_by_default(chrom
     assert li_at["value"] == "li-at-SECRET-1" and li_at["sameSite"] == "None"
     assert re.search(r"linkedin\.com\s+wrote 2 cookie\(s\)\s+\(skipped 1 expired\)", text)
     assert "Keychain" in text
-    assert "Next: co browser --engine wtf go_to https://linkedin.com" in text
+    assert "co browser --engine wtf -t check go_to https://linkedin.com" in text
 
 
 def test_a_site_the_target_is_signed_in_to_is_left_alone(chrome_home, monkeypatch, capsys):

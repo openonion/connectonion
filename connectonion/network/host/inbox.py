@@ -87,8 +87,12 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
                              "group": provider.chat_identity(message.chat)}
 
             session_id = session_id_for(channel.provider, message)
+            # A read-only source (GitHub) is a record to act on, not a chat to
+            # answer: the agent gets the whole record, event included, and its
+            # result stays in this Host's session store.
+            local = bool(getattr(provider, "read_only", False))
             prompt = message.text
-            if message.attachments or message.kind != "text":
+            if local or message.attachments or message.kind != "text":
                 prompt = message.to_json()  # Normalized source metadata, never raw.
             # The requester is an argument, not a key of the session dict: that
             # dict is treated as a client's copy and its `requester` is thrown
@@ -106,6 +110,9 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
                 requester=requester,
                 owner=f"inbox:{channel.provider}:{message.chat}",
             )
+            if local:
+                inbox.log(f"{message.id} handled locally; {channel.provider} is read-only, no reply sent")
+                return
             reply = (result.get("result") or "").strip()
             if not reply:
                 inbox.log(f"nothing to say for {message.id}")

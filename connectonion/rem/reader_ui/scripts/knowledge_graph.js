@@ -1462,6 +1462,7 @@ function principlesNote() {
 function entrySourceWords(source) {
   const id = sourceId(source.text, source.plain), context = (REM.source_context || {})[id], kind = (context?.source || id.split(":")[0]).toLowerCase();
   const day = context?.time ? calendarDay(context.time) : /\d{4}-\d{2}-\d{2}/.exec(source.text)?.[0];
+  if (sourceUnnamed(id, context)) return [sourceChannel(id.split(":")[0]), day ? calendarDate(day) : ""].filter(Boolean).join(uiLanguage === "zh" ? "，" : ", ");
   const who = context ? sourceSender(context) : "";
   const what = /^(?:codex|claude)/.test(kind) ? entryT("Coding session") : /^(?:gmail|outlook)/.test(kind) ? entryT(who ? "Mail from {who}" : "Mail", { who })
     : kind === "whatsapp" ? entryT(who ? "WhatsApp from {who}" : "WhatsApp message", { who }) : id ? sourceChannel(kind) : source.text;
@@ -1470,9 +1471,10 @@ function entrySourceWords(source) {
 function entrySourceRow(r, source, refs) {
   const origin = safeHref(r.path, "../" + (/originating page:\s*([\w./-]+\.md)/.exec(source.text)?.[1] || "")), words = entrySourceWords(source);
   const backs = (refs.get(source.n) || []).map(id => el("a", { class: "entry-back", href: href(r) + "&h=" + id, "aria-label": entryT("Back to where the text cites this"), text: "↩" }));
-  return el("li", { ...(source.n ? { id: "src-" + source.n.toLowerCase() } : {}), title: source.text }, [el("span", { class: "entry-n", text: source.n || "·" }),
+  const id = sourceId(source.text, source.plain), written = sourceUnnamed(id, REM.source_context?.[id]) ? words : source.text;
+  return el("li", { ...(source.n ? { id: "src-" + source.n.toLowerCase() } : {}), title: written }, [el("span", { class: "entry-n", text: source.n || "·" }),
     el("span", { class: "entry-what" }, [origin && byPath(decodeURIComponent(origin.href.slice(3))) ? el("a", { href: origin.href, text: words }) : words, ...backs]),
-    el("code", { class: "entry-id", text: source.text })]);
+    el("code", { class: "entry-id", text: written })]);
 }
 // Sources once, last: one list for every section, each row in words, back-links to the marks that cite it.
 function entrySources(r, model, refs) {

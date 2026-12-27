@@ -35,3 +35,6 @@ design-decisions/*
 !design-decisions/071-control-center-revisions-and-runtime-approval.md
 !design-decisions/073-watch-events-as-user-turns.md
 !design-decisions/081-sqlite-first-live-rem-reader.md
+!design-decisions/082-a-flow-is-approved-not-a-permission.md
+!design-decisions/085-a-push-approval-is-a-ceiling.md
+!design-decisions/086-device-trust-starts-from-itself.md

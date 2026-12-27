@@ -630,6 +630,13 @@
   padding: var(--u3) 0; background: var(--raised); border-top: var(--hair) solid var(--rule);
 }
 :root:not(.hide-private) .mail-review.private[data-level] { text-decoration: none; }
+.mail-review textarea.mail-address {
+  field-sizing: content; overflow-wrap: anywhere; resize: none;
+  scroll-margin-block: 12px calc(96px + env(safe-area-inset-bottom));
+}
+@media (max-width: 720px) {
+  body:has(.mail-review :is(textarea, input):focus) #tabbar { display: none; }
+}
 .mail-review legend { padding: 0 var(--u2); color: var(--grey); font-size: var(--s-ui); }
 @media (max-width: 480px) {
   .mail-confirm dl { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }

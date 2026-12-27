@@ -197,8 +197,8 @@ first source and patching with the rest loses that.
   does) and never a title. A mailbox provider names no employer — pages had
   "Company: Gmail".
 - **Org pages.** Institutional detail lives on the org page so it is written
-  once; two people from one domain with no page is what `co rem scan orgs` /
-  `co rem stub org` are for.
+  once; two people from one domain with no page is what `co rem map orgs --scan` /
+  `co rem investigate org NAME --domain DOMAIN` are for.
 - **Attachments are where the terms are.** The mail says "please see
   attached"; the attachment says 7.5% of Net Booking Revenue. An unreadable file
   is a known gap, not an absence.
@@ -211,7 +211,7 @@ first source and patching with the rest loses that.
 ## What to produce
 
 - The person template's headings and `Contact` labels are read back by the
-  roster behind `co rem list people --aliases`; a renamed section is invisible
+  roster behind `co rem search --in people --aliases`; a renamed section is invisible
   and the next batch meets the person as a stranger again.
 - **`Open threads` mandatory.** From a real investigation: "the contract is still
   in draft, the listings are already co-hosted, and reported income is A$0
@@ -487,7 +487,7 @@ site footer); Handles (company team page, public GitHub).
 ```
 CO_WHO=rem-investigate co browser status
 CO_WHO=rem-investigate co browser tab ls
-CO_WHO=rem-investigate co browser tab open rem-subject --for "co rem subject lookup" --needs 10m
+CO_WHO=rem-investigate co browser tab open rem-subject --who rem-investigate --for "co rem subject lookup" --needs 10m
 CO_WHO=rem-investigate co browser -t rem-subject go_to "https://<domain>"
 CO_WHO=rem-investigate co browser -t rem-subject get_text
 CO_WHO=rem-investigate co browser tab close rem-subject
@@ -495,7 +495,7 @@ CO_WHO=rem-investigate co browser tab close rem-subject
 
 Tab taken → use an unused name. Same `CO_WHO`/`-t` throughout; check each
 result, not the exit code; close only your tab. Run it as a shell
-command, never a computer-use/`cua_repl` plugin; `co browser "<instruction>"` is not needed. One
+command, never a computer-use/`cua_repl` plugin; `co browser -t <tab> "<instruction>"` is not needed. One
 site, one read, one fact; stop by ten loads. **Never open LinkedIn.** Never web-fill
 `Who they are` or `Our relationship`. Cite: `- Phone: +61 2 9385 1000 [W1]`,
 `[W1] unsw.edu.au/contact — observed <date>`. Misses → `Uncertainties`. No guesses.
@@ -567,8 +567,8 @@ checkout. New captures and manual repairs do not prove model semantic reliabilit
 ## Mail bodies remain available after investigation
 
 Live provider reads retain the full rendering privately before quote cleaning.
-New snapshots live in `.state/mail/observed/<provider>/`; thin metadata is
-indexed separately from the initial source inventory. They do not extend the
+New snapshots are rows in `notebook.db`, marked apart from the first window's.
+They do not extend the
 initial mailbox window, change its saved-body count or enter initial domain
 material. An existing initial snapshot is reused. The first retained rendering
 and its headers are also the version supplied to investigation, so a later
@@ -577,7 +577,7 @@ provider rendering cannot silently replace the cited body.
 Opening archived mail checks its exact provider and native message identity.
 The short citation hash identifies a message, not a validated claim or body
 revision. Mail excerpts begin after the provider's Email Body delimiter and
-remain bounded to 4,096 characters; the uncleaned rendering stays on disk.
+remain bounded to 4,096 characters; the uncleaned rendering stays in the notebook.
 From/To/Cc are available through a private disclosure. Sent time, retrieval
 time and later recovery-retention time have separate meanings. A recovered
 body with no recorded original retrieval time leaves it unknown; its Archived

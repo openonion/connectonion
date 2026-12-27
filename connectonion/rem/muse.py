@@ -40,13 +40,14 @@ def ledger_dir(root, record) -> Path:
 
 
 def _archive_note(root) -> str:
-    return (f"Raw mail archive: {root}/.state/mail/messages (search with rg -il). "
+    from .mail_store import search_command
+    return (f"Saved mail: search it with `{search_command(root)}`, then `show` the source it prints. "
             f"Attachments: {root}/.state/attachments.")
 
 
 def _page(root: Path, record: str, stage: str, runner):
     notebook = Notebook(root)
-    if not notebook.path(record).is_file():
+    if not notebook.exists(record):
         raise RemError(f"{record} does not exist; create a page before running {stage}.")
     if not record.startswith(("people/", "projects/", "orgs/")):
         raise RemError(f"{stage.capitalize()} needs a page under people/, projects/ or orgs/.")

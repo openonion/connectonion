@@ -58,7 +58,8 @@ grounded in the actual CLI code:
   `patchright` library but no Chrome; `co browser` fails with *"Chrome failed to start"*
   until you run `patchright install chromium` or have desktop Chrome. And `co doctor` does
   **not** catch this — it only checks the patchright library, so the skill proves the
-  browser with a real `co browser go_to example.com`.
+  browser with a real `co browser -t setup go_to example.com` (after `co browser tab open
+  setup --who installer --for "check the browser launches"`).
 - **`co browser` runs natively on all three OSes from 1.2.1** — Unix-socket daemon on
   macOS/Linux, native named pipes on Windows. Versions before 1.2.1 need WSL on Windows.
 
@@ -82,7 +83,7 @@ grounded in the actual CLI code:
     🌐  Browser (co browser):                ready
     📦  Installed:                           connectonion vX.Y.Z
 
-    What you can do now: co status · co email · co browser "…" · python agent.py
+    What you can do now: co status · co email · co browser -t <tab> "…" · python agent.py
   ```
 
 ## See Also

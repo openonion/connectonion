@@ -67,6 +67,11 @@ or credentials; configure provider options in its own configuration. A saved
 baseline allows normal interpreter upgrades and reruns without repeating port
 options, while preserving actual plist edits.
 
+The service saves the Codex launcher, not the release it points to, so upgrading Codex
+does not stop the Bot. A service set up by an older co may still name a release that an
+upgrade removed: after updating co, restart the Host (`co host --background`) and it finds
+Codex again. A `CODEX_CMD` you set to any other path is kept.
+
 Provider executable validation happens only when starting a native profile.
 Status, stop and uninstall remain usable with invalid Codex settings. Generic
 `agent.py` services load their provider settings through the normal selected

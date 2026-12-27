@@ -44,8 +44,9 @@ remote = connect("0x3d4017c3...")           # add keys=... for strict-trust agen
 print(remote.call("bash", command="co status").text)
 
 # Drive the browser through the co CLI — text and screenshots come back as output
-remote.call("bash", command="co browser go_to https://example.com")
-shot = remote.call("bash", command="co browser take_screenshot")
+remote.call("bash", command="co browser tab open shot --who caller --for 'screenshot'")
+remote.call("bash", command="co browser -t shot go_to https://example.com")
+shot = remote.call("bash", command="co browser -t shot take_screenshot")
 
 # Image out — the screenshot is base64 in the output; .images extracts it
 if shot.images:
@@ -54,7 +55,7 @@ if shot.images:
     open("page.png", "wb").write(png)
 ```
 
-> Browser control goes through `co browser <verb>`, not the browser tools
+> Browser control goes through `co browser -t <tab> <verb>`, not the browser tools
 > directly — see [Driving a browser](#driving-a-browser) for why.
 
 `remote.call` runs over the **same authenticated WebSocket** as `input()`, so
@@ -67,7 +68,8 @@ The same thing without writing Python — the remote twin of `co browser`:
 
 ```bash
 co call 0x3d40... co status
-co call --out shot.png 0x3d40... co browser take_screenshot
+co call 0x3d40... co browser tab open shot --who caller --for "screenshot"
+co call --out shot.png 0x3d40... co browser -t shot take_screenshot
 ```
 
 `co call <address> <command...>` maps to `connect(address).call("bash",
@@ -167,7 +169,7 @@ A fresh `host()` ships a whitelist of safe, read-only commands. Highlights:
 | Group | Entries |
 |---|---|
 | Read-only agent tools | `read`, `read_file`, `glob`, `grep`, `search`, `list_files`, `ask_user` |
-| ConnectOnion CLI (incl. browser) | `Bash(co *)` — includes `co browser <verb>` |
+| ConnectOnion CLI (incl. browser) | `Bash(co *)` — includes `co browser -t <tab> <verb>` |
 | File viewing | `cat *`, `head *`, `tail *`, `nl *`, `wc *`, `file *`, `stat *`, `diff *`, `tree *`, `du *` |
 | Path helpers | `basename *`, `dirname *`, `realpath *`, `readlink *` |
 | Text (read-only) | `echo *`, `sort *`, `uniq *`, `cut *`, `tr *`, `column *`, `jq *` |
@@ -190,16 +192,20 @@ Deliberately **not** included: anything with side effects (`sed -i`,
 Steer the remote browser through the **`co browser`** CLI, over `bash`:
 
 ```python
-remote.call("bash", command="co browser go_to https://example.com")
-remote.call("bash", command="co browser click 'Sign in'")
-shot = remote.call("bash", command="co browser take_screenshot")   # base64 in .images
+remote.call("bash", command="co browser tab open mytask --who caller --for 'sign in'")
+remote.call("bash", command="co browser -t mytask go_to https://example.com")
+remote.call("bash", command="co browser -t mytask click 'Sign in'")
+shot = remote.call("bash", command="co browser -t mytask take_screenshot")   # base64 in .images
+remote.call("bash", command="co browser tab close mytask")
 ```
 
 `co browser <verb>` talks to a persistent **browser daemon** — a separate
 background process that owns one Chrome and arbitrates tabs, ownership, and
-lifecycle on its own. A bare command uses the shared `main` tab; add `-t <name>`
-to drive an isolated tab (`co browser tab open mytask`, then `co browser -t
-mytask go_to …`). The daemon registers the tab before running, so navigation
+lifecycle on its own. Every page command names its tab: open it once
+(`co browser tab open mytask --who <you> --for "<task>"`), then `co browser -t
+mytask go_to …`; a page command without `-t` stops with exit 2. Later `-t mytask`
+commands act for whoever opened it, so each separate `remote.call` needs no
+extra identity. The daemon registers the tab before running, so navigation
 never trips the "who is this for?" guard, and the whole thing round-trips as
 ordinary command output.
 
@@ -210,8 +216,8 @@ ordinary command output.
 | | In-process browser tool | `co browser` daemon |
 |---|---|---|
 | Where Chrome runs | inside the agent process | a separate daemon process |
-| Tab routing | `bind_browser_session` plugin, per chat session | the daemon, via `-t` / `main` |
-| Driven by | `agent.input()` (the LLM) | `co browser <verb>` commands |
+| Tab routing | `bind_browser_session` plugin, per chat session | the daemon, via `-t <tab>` (required) |
+| Driven by | `agent.input()` (the LLM) | `co browser -t <tab> <verb>` commands |
 | Under `remote.call` | ⚠️ skips the plugin → shared tab + a purpose/who guard meant for the LLM | ✅ daemon handles everything |
 
 `remote.call` runs a tool **directly**, with no event/plugin hooks — so the
@@ -254,7 +260,8 @@ user granted interactively.
 Inside an event loop, use the async form:
 
 ```python
-result = await remote.call_async("bash", command="co browser take_screenshot", timeout=30)
+await remote.call_async("bash", command="co browser tab open shot --who caller --for 'screenshot'", timeout=30)
+result = await remote.call_async("bash", command="co browser -t shot take_screenshot", timeout=30)
 ```
 
 `remote.call(...)` is the sync wrapper; calling it from within a running event

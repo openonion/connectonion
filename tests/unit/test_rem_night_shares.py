@@ -161,7 +161,7 @@ def test_the_next_night_continues_with_the_pages_that_waited(notebook, monkeypat
     # The next round's own listing finds only one of them due (the others' mail predates the last round).
     monkeypatch.setattr(native_round, '_jobs', lambda *a, **k: [person('sorrel'), person('heron')])
     book.write('people/sorrel.md', '# Fixture\n')
-    book.path('people/lark.md').unlink()  # merged away since: not carried
+    book.delete('people/lark.md')  # merged away since: not carried
     with catchup.scope(notebook, 2):
         cursor = native_round.prepare(notebook, read_config(notebook), scheduled=False)
         # The page only the waiting list remembers leads; a page listed again keeps its listed place, once.

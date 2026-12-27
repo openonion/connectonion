@@ -66,10 +66,10 @@ class TestTextResult:
 
     def test_command_is_forwarded_verbatim(self, monkeypatch):
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
-        handle_call(["0xabc", "co", "browser", "go_to", "https://x.com"])
+        handle_call(["0xabc", "co", "browser", "-t", "shot", "go_to", "https://x.com"])
         # everything after the address is joined into one bash command
         assert fake.calls[0]["tool"] == "bash"
-        assert fake.calls[0]["command"] == "co browser go_to https://x.com"
+        assert fake.calls[0]["command"] == "co browser -t shot go_to https://x.com"
 
     def test_remote_command_keeps_its_own_flags(self, monkeypatch):
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))

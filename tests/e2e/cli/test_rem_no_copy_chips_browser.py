@@ -150,7 +150,8 @@ def test_a_held_redraw_says_updates_are_waiting_and_draws_when_the_field_is_left
     page, _ = live
     page.goto(BASE + "/rem")
     page.locator("#main").wait_for()
-    page.locator("#q").focus()
+    page.keyboard.press("/")
+    page.locator("#q").wait_for()
     page.evaluate("() => window.dispatchEvent(new Event('focus'))", isolated_context=False)
     mark = page.get_by_role("button", name="Updates waiting")
     mark.wait_for()

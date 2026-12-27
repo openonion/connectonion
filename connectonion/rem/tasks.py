@@ -149,6 +149,10 @@ def _prompt(receipt):
     if receipt.get('branch'):
         place += (f"Your copy is the worktree {receipt['cwd']} on branch {receipt['branch']}: "
                   'change files there and leave them uncommitted for review.\n')
+    if receipt.get('first_try'):
+        place += (f"This is the second and last try. The first ended like this: {receipt['first_try']['reason']} "
+                  f"What it left is in {receipt['first_try']['folder']}. Find out why it failed and go about it differently; "
+                  'if it needs something only the owner has, write exactly that as the result.\n')
     return (receipt['prompt'] + '\n\n' + place +
             f"Done means: produce reviewable work satisfying this obligation: {receipt['text']} "
             'Include evidence and validation. If inputs are missing, explain them and do not claim completion.\n'
@@ -156,8 +160,9 @@ def _prompt(receipt):
             f"Write the report in the notebook owner's language: {native_name(language)} ({language}). "
             'Start with a one-line summary, then the full report. '
             'Put any proposed reply in a fenced block marked reply (```reply\n...\n```). '
-            f'For browser work, first run co browser tab open {tab}; use -t {tab} on every browser command. '
-            f'At the end, close your tab with co browser tab close {tab}. Never use the default shared tab. '
+            f'For browser work, first run co browser tab open {tab} --who rem-{receipt.get("agent", "codex")} '
+            f'--for "rem task {receipt["id"]}"; use -t {tab} on every browser command. '
+            f'At the end, close your tab with co browser tab close {tab}. '
             'Never push, merge, send mail or post: those stay the owner\'s click. '
             'do not send anything to anyone; write the result and stop')
 
@@ -542,8 +547,15 @@ def resume(root, task_id):
     return _project(receipt)
 
 
+def _one_more_try(receipt):
+    """Whether the night may try this task again: REM started it, it broke by itself, and once is all it gets (#4165).
+    A task somebody stopped, dismissed or started is theirs to start again."""
+    return (receipt.get('by') == 'rem' and receipt.get('result') in ('failed', 'timed-out')
+            and not receipt.get('attempt') and not receipt.get('dismissed') and not receipt.get('bot'))
+
+
 def auto_dispatch(root, config):
-    """After the night's drafts, start the next owed task REM may start; the rest wait with a reason."""
+    """After the night's drafts, start the next owed task REM may start, and once more one that failed; the rest wait with a reason."""
     if not config['tasks']['auto']:
         _forget_unstarted(root)
         return []
@@ -552,19 +564,34 @@ def auto_dispatch(root, config):
     from .night import listing
     launched = []
     for row in listing(root):
-        if (row['kind'] != 'task' or withdrawn(root, row['key']) or receipt_for(root, row['key'])
-                or (directory(root, identity(row['key'])) / 'receipt.json').is_file()
-                or gate(root, config, row['key'])):
+        folder = directory(root, identity(row['key']))
+        if row['kind'] != 'task' or withdrawn(root, row['key']):
+            continue
+        saved = _reconcile(root, folder) if (folder / 'receipt.json').is_file() else {}
+        if (saved and not _one_more_try(saved)) or gate(root, config, row['key']):
             continue
         # A hand-off is a flow to the agent and whoever it acts for. With a policy file for that agent the
         # policy decides; an ask becomes a Today card and the task waits for it (#3542).
         decided = policy.gate_task(root, row, 'codex')
         if decided is not None and not decided.allowed:
             continue
-        receipt = reserve(root, row, by='rem')
+        if saved:
+            with _lock(folder.parent, folder.name + '.retry.lock'):
+                left = _set_aside(folder, saved)
+                receipt = reserve(root, row, by='rem', agent=saved.get('agent', 'codex'))
+                receipt.update(attempt=1, first_try={'reason': _why(saved), 'folder': str(left)})
+                write_json(Path(receipt['receipt']), receipt)
+        else:
+            receipt = reserve(root, row, by='rem')
         policy.released(root, started(root, row, receipt))
         launched.append(start(root, receipt['id']))
     return launched
+
+
+def _why(receipt):
+    if receipt['result'] == 'timed-out':
+        return 'it ran out of time.'
+    return (receipt.get('reason') or f"the agent ended with exit code {receipt.get('exit_code')}").rstrip('.')[:500] + '.'
 
 
 def _forget_unstarted(root):
@@ -682,6 +709,42 @@ def start_handoff(root, receipt, agent=None, *, bot_turn=None, retrying=False):
     return start(root, receipt['id'], agent)
 
 
+def answer_receipt(root, reference: str) -> dict:
+    """Read only the original handoff, without loading runtime output."""
+    key = f"answer:{reference}"
+    saved = read_json(directory(root, identity(key)) / "receipt.json", {})
+    return saved if saved.get("key") == key else {}
+
+
+class _UnmatchedAnswer(RemError):
+    """A committed reply cannot safely continue in this session."""
+
+
+def _answer_prompt(root, receipt):
+    """Recover the exact committed question even for queued pre-upgrade replies."""
+    from . import task_records
+
+    task = task_records.read(root, receipt['decision_task'])
+    q = receipt['answer_q']
+    question = None
+    for event in task['history']:
+        fields = dict(event['keys'])
+        if fields.get('q') != q:
+            continue
+        if event['verb'] == 'ask':
+            question = fields
+        elif event['verb'] == 'answer' and fields.get('receipt') == receipt['id']:
+            if not question or question.get('from') != receipt['bot_session']:
+                break
+            context = json.dumps({'title': task['title'], 'question': question['text']}, ensure_ascii=False)
+            from .work import display
+            prompt = receipt["prompt"]
+            if prompt != fields["value"] and display(prompt) != fields["value"]:
+                break
+            return f"REM decision {task['id']}#{q} {context}\nReply: {prompt}"
+    raise _UnmatchedAnswer('Cannot match this reply to its original Bot question.')
+
+
 def deliver_bot(root, task_id, bot_turn):
     folder = directory(root, task_id)
     with _lock(folder):
@@ -689,9 +752,15 @@ def deliver_bot(root, task_id, bot_turn):
         if receipt['result'] == 'queued':
             if bot_turn is None:
                 raise RemError("The Bot session needs an active Host.")
-            prompt = receipt['prompt']
-            if not receipt.get('answer_q'):
-                prompt = f"Task {receipt['decision_task']}\n\n{prompt}"
+            if receipt.get('answer_q'):
+                try:
+                    prompt = _answer_prompt(root, receipt)
+                except _UnmatchedAnswer as error:
+                    receipt.update(result='failed', reason=str(error), finished_at=now().isoformat())
+                    write_json(folder / 'receipt.json', receipt)
+                    return receipt
+            else:
+                prompt = f"Task {receipt['decision_task']}\n\n{receipt['prompt']}"
             if bot_turn(receipt['bot_session'], prompt) is not False:
                 receipt.update(result='handed', finished_at=now().isoformat())
                 write_json(folder / 'receipt.json', receipt)
@@ -748,11 +817,7 @@ def retry(root, task_id, agent=None, bot=None, *, bot_turn=None):
                     'continuation': {k: saved[k] for k in fields if k in saved}}
         else:
             work = unfinished(root, saved['key']) if '\n' in saved['key'] else investigation(root, saved['key'])
-        history = folder.parent / 'history'
-        history.mkdir(exist_ok=True, mode=0o700)
-        archived = history / f"{folder.name}-{time.time_ns()}"
-        folder.rename(archived)
-        _archive_receipt(saved, folder, archived)
+        _set_aside(folder, saved)
         receipt = reserve(root, work, by='owner', agent=agent or saved.get('agent', 'codex'), bot=bot)
         receipt['attempt'] = saved.get('attempt', 0) + 1
         write_json(Path(receipt['receipt']), receipt)
@@ -760,6 +825,16 @@ def retry(root, task_id, agent=None, bot=None, *, bot_turn=None):
             from .task_questions import deliver
             return deliver(root, receipt['id'], bot_turn=bot_turn)
         return start_handoff(root, receipt, agent, bot_turn=bot_turn)
+
+
+def _set_aside(folder, saved):
+    """Move a finished attempt out of the way, whole; the folder it is kept in."""
+    history = folder.parent / 'history'
+    history.mkdir(exist_ok=True, mode=0o700)
+    archived = history / f"{folder.name}-{time.time_ns()}"
+    folder.rename(archived)
+    _archive_receipt(saved, folder, archived)
+    return archived
 
 
 def _archive_receipt(saved, folder, archived):

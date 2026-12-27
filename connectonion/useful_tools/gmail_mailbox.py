@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import time
 from urllib.parse import quote
 from uuid import uuid4
@@ -137,11 +138,26 @@ def _save_unique(directory: Path, filename: str, data: bytes) -> Path:
             os.close(descriptor)
 
 
+def retry_mailbox_read(read, *args, **kwargs):
+    """Allow one transport retry on reads, including initial account discovery."""
+    try:
+        return read(*args, **kwargs)
+    except (ProviderCredentialError, requests.ConnectionError, requests.Timeout,
+            ConnectionError, TimeoutError, ssl.SSLEOFError) as error:
+        if isinstance(error, ProviderCredentialError) and error.code != "network_error":
+            raise
+    time.sleep(1)
+    return read(*args, **kwargs)
+
+
 class GmailMailbox:
     """Provider methods shared by Gmail's SDK and machine-readable CLI."""
 
     def _mailbox_get(self, path: str, *, params: dict | None = None,
                      ensure_service: bool = True) -> dict:
+        return retry_mailbox_read(self._mailbox_read, path, params=params, ensure_service=ensure_service)
+
+    def _mailbox_read(self, path, *, params, ensure_service):
         # Reuse the bound record and broker refresh; never load a second account.
         # REM's parallel metadata reads follow a successful list call on this
         # same client. Initialising a fresh SDK service in each worker would

@@ -237,7 +237,7 @@ def _candidate(group, pages, extracts, source_records, page_index, archived=()):
             'qualified': bool(requested or (len(sources) >= 3 and span >= 14 and len(records) >= 2))}
 
 
-def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=()) -> list[dict]:
+def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(), existing_only: bool = False) -> list[dict]:
     """Return candidates with aliases and evidence; never write, merge or call a model."""
     records = [r for r in notebook.list() if not r.startswith(('logs/', 'notes/')) and r != 'skills/catalog/index.md']
     coverage = coverage if coverage is not None else {}
@@ -281,7 +281,10 @@ def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(
         discovered, archived = _backfill_seeds(notebook, pages, excluded, coverage, proposed)
         known = {a.casefold() for seed in seeds for a in seed['aliases']}
         seeds += [seed for seed in discovered if seed['name'].casefold() not in known]
-    rows = [_candidate(group, pages, notes, source_records, page_index, archived) for group in _merge_groups(seeds)]
+    # Reader pages use only filed topics. New seeds may still connect two
+    # existing aliases, so keep them until all groups have been merged.
+    rows = [_candidate(group, pages, notes, source_records, page_index, archived)
+            for group in _merge_groups(seeds) if not existing_only or group['existing']]
     used = set(pages)
     for row in rows:
         if not row['existing'] and row['record'] in used:
@@ -292,9 +295,11 @@ def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(
 
 
 def map_topics(notebook: Notebook, *, rows=None) -> tuple[list[dict], list[str]]:
-    """File qualifying stubs and exact-alias merges; caller holds the maintenance lock."""
+    """File qualifying stubs and exact-alias merges; caller holds the maintenance lock. A page that only mentions
+    a topic is not asked about: `topic_material` hands it to the turn that investigates the topic (#4165)."""
     from .merge import merge_into, weight
-    from .reviews import ingest
+    from .reviews import withdraw_links
+    withdraw_links(notebook.root)
     candidates = rows if rows is not None else scan_topics(notebook, backfill=True)
     rows, created = [], []
     for row in candidates:
@@ -320,15 +325,6 @@ def map_topics(notebook: Notebook, *, rows=None) -> tuple[list[dict], list[str]]
             updated = text.replace('\n', '\n' + alias_line + '\n', 1)
         if updated != text:
             notebook.write(row['record'], updated)
-        def _named(rec):
-            # The question is read by the owner, so name the page, not its file path (people/…-fb3e61a907.md).
-            aliases = topic_aliases(notebook.read(rec))
-            return aliases[0] if aliases else rec
-        proposals = [{'kind': 'link', 'subjects': [row['record'], d['record']],
-                      'question': f"Does {_named(d['record'])} concern this topic?", 'basis': d['sentence']}
-                     for d in row['doubtful']]
-        for proposal in proposals:
-            ingest(notebook.root, [proposal])
         rows.append(row)
     return rows, created
 
@@ -366,6 +362,12 @@ def topic_material(notebook, record):
     items = [{'role': 'extract', 'source': 'investigation:topic-candidate',
               'sources': sorted({e['source'] for e in row['evidence']}),
               'timestamp': stamp, 'text': json.dumps(row, ensure_ascii=False)}]
+    said_no = re.findall(r'<!-- topic-negative: (.+?) -->', notebook.read(record)) if notebook.exists(record) else []
+    if undecided := [d for d in row['doubtful'] if d['record'] not in said_no]:
+        items.append({'role': 'context', 'source': 'investigation:topic-doubtful', 'timestamp': stamp, 'text':
+                      'These pages mention the topic without a source. Decide each one yourself: link it only when an '
+                      'original you read shows it matters here, and cite that original. Otherwise leave it out. Ask nobody.\n'
+                      + '\n'.join(f"- {d['record']}: {d['sentence']}" for d in undecided)})
     for target in row['records']:
         items.append({'role': 'context', 'source': f'investigation:topic-page:{target}',
                       'timestamp': stamp, 'text': f'Notebook context, not primary proof: {target}\n' + notebook.read(target)})
@@ -389,22 +391,18 @@ def _bounded_files(folder, limit, coverage, key, *, suffixes):
 
 
 def _archived_material(root, coverage):
-    mail = state_path(root, 'mail')
-    paths = []
-    for kind in ('messages', 'observed'):
-        paths += _bounded_files(mail / kind, BACKFILL_MAIL - len(paths), coverage, kind, suffixes={'.json'})
-    coverage['mail'] = len(paths)
-    found = {}
-    for path in paths:
-        value = read_json(path, {})
-        provider, identifier = value.get('provider'), value.get('id')
-        day = str(value.get('date') or '')[:10]
-        if provider not in ('gmail', 'outlook') or not identifier or not _valid_day(day):
-            continue
-        source = f'{provider}:{identifier}'
-        found.setdefault(source, {'source': source, 'date': day, 'speaker': '',
-                                  'sentence': (str(value.get('subject') or '') + '\n' + str(value.get('body') or ''))[:BACKFILL_TEXT]})
-    return [{**item, 'folded': item['sentence'].casefold()} for item in found.values()]
+    from . import mail_store
+    held = sum(mail_store.count(root).values())
+    coverage['mail'] = min(held, BACKFILL_MAIL)
+    coverage['truncated'] = coverage.get('truncated', False) or held > BACKFILL_MAIL
+    found = []
+    for mail in islice(mail_store.listing(root), BACKFILL_MAIL):
+        day = str(mail.get('date') or '')[:10]
+        if _valid_day(day):
+            sentence = (str(mail.get('subject') or '') + '\n' + mail['body'])[:BACKFILL_TEXT]
+            found.append({'source': f"{mail['provider']}:{mail['id']}", 'date': day, 'speaker': '',
+                          'sentence': sentence, 'folded': sentence.casefold()})
+    return found
 
 
 # Choosing what counts as a subject is judgement: counted phrases came back as

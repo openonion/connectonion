@@ -2,11 +2,11 @@
 
 import json
 import re
-import ssl
 import time
 
 import httpx
 
+from .synology_connection import endpoint, failure, tls_context
 from .synology_profiles import validate_settings
 from .synology_transport import SynologyError
 
@@ -15,7 +15,7 @@ MAX_DISCOVERY_BYTES=1024*1024
 
 
 def _read_discovery(method: str, url: str, *, timeout: float, ca_cert=None, **kwargs) -> dict:
-    verification=ssl.create_default_context(cafile=ca_cert) if ca_cert else True
+    verification=tls_context(ca_cert)
     deadline=time.monotonic()+timeout
     try:
         with httpx.stream(method,url,timeout=timeout,verify=verification,follow_redirects=False,**kwargs) as reply:
@@ -30,7 +30,10 @@ def _read_discovery(method: str, url: str, *, timeout: float, ca_cert=None, **kw
         if not isinstance(body,dict):
             raise ValueError
         return body
-    except (httpx.TransportError,ValueError):
+    except httpx.TransportError as error:
+        _,reason,message=failure(error,url)
+        raise SynologyError(message, 'discovery_failed', reason) from None
+    except ValueError:
         raise SynologyError('NAS discovery could not verify a DSM endpoint; supply --url and a trusted --ca-cert.', 'discovery_failed') from None
 
 
@@ -95,6 +98,7 @@ def _regional_relay(base: str, deadline: float, ca_cert: str | None) -> str | No
 def pick_reachable(candidates: list, timeout: float = 15, ca_cert: str | None = None) -> str:
     """Probe within one total budget; TLS failures never cause insecure fallback."""
     deadline=time.monotonic()+timeout
+    tried=[]
     for base in candidates:
         remaining=deadline-time.monotonic()
         if remaining<=0:
@@ -103,11 +107,13 @@ def pick_reachable(candidates: list, timeout: float = 15, ca_cert: str | None = 
         try:
             body=_read_discovery('GET',f'{base}/webapi/query.cgi',timeout=min(3,remaining),ca_cert=ca_cert,
                                  params={'api':'SYNO.API.Info','version':1,'method':'query','query':'SYNO.API.Auth'})
-        except SynologyError:
+        except SynologyError as error:
+            tried.append(f'{endpoint(base)} ({(error.reason or error.code).replace("_"," ")})')
             relay=_regional_relay(base,deadline,ca_cert)
             if relay:
                 return relay
             continue
         if body.get('success') is True:
             return base
-    raise SynologyError('Could not reach a verified NAS endpoint. Use co syno login --url HTTPS_URL --ca-cert FILE.', 'tls_setup_required')
+    detail=' Tried '+', '.join(tried)+'.' if tried else ''
+    raise SynologyError('Could not reach a verified NAS endpoint.'+detail+' Use co syno login --url HTTPS_URL --ca-cert FILE.', 'tls_setup_required')

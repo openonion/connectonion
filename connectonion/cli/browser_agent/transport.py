@@ -247,6 +247,41 @@ def pid_path(address: str) -> str:
     return address + ".pid"
 
 
+def tabs_path(address: str) -> str:
+    """Sidecar holding the tab board of a daemon whose browser died, for the next one.
+
+    POSIX: `<address>.tabs.json`. Written only when the browser died under its
+    tabs, read and removed by the next daemon on the same address (#2884).
+    """
+    if IS_WINDOWS:
+        return str(_sidecar_dir() / (_addr_key(address) + ".tabs.json"))
+    return address + ".tabs.json"
+
+
+# A reply may start with a note for the person or agent at the other end, kept
+# apart from the result: stdout is often data (JSON from run_page_script), and
+# a note in front of it would break whatever reads it. The client prints the
+# note on stderr, or after the result where a program reads the reply (#2884).
+NOTE_MARK = "\x1eco-browser-note\x1e"
+
+
+def split_note(payload):
+    """(note, result) from a reply; note is None when the reply carries none."""
+    if isinstance(payload, str) and payload.startswith(NOTE_MARK):
+        note, sep, result = payload[len(NOTE_MARK):].partition(NOTE_MARK)
+        if sep:
+            return note, result
+    return None, payload
+
+
+def note_inline(payload):
+    """A reply with its note, if any, after the result as plain text."""
+    note, result = split_note(payload)
+    if note is None:
+        return payload
+    return f"{result}\n\n{note}" if result else note
+
+
 def lock_path(address: str) -> str:
     """Sidecar holding the lifetime singleton lock. POSIX: `<address>.lock` (unchanged)."""
     if IS_WINDOWS:

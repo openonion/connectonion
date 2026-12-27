@@ -97,8 +97,10 @@ def test_login_prompt_uses_ask_user_and_screenshot():
     assert "log in" in prompt
     assert "sign in" in prompt
     # The login flow now goes through the CLI, not in-process browser tools.
-    assert "co browser go_to" in prompt
-    assert "co browser take_screenshot" in prompt
+    # Every page command names its tab (#2297).
+    assert "co browser tab open" in prompt and "--who" in prompt and "--for" in prompt
+    assert "co browser -t mytask go_to" in prompt
+    assert "co browser -t mytask take_screenshot" in prompt
     assert "go_to" in prompt
     assert "take_screenshot" in prompt
     assert "ask_user" in prompt

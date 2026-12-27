@@ -52,13 +52,16 @@ def written(page: str) -> bool:
     return not mapped_only(page)
 
 
-def last_activity(page: str) -> str:
-    """The latest date the page itself gives for activity, else its last investigation, or ''."""
+def last_activity(page: str, *, contact: bool = False) -> str:
+    """The latest date the page itself gives for activity, else its last investigation, or ''.
+
+    `contact` is for pages whose date reads "Last contact": the day REM worked on
+    the page is not a day anyone was in touch, so without a contact date it is '' (#2629)."""
     explicit = PROJECT_ACTIVITY.findall(page)
     if explicit:
         return max(explicit)
     days = [day for match in ACTIVITY.finditer(page) for day in match.groups() if day]
-    return max(days, default="") or max(WORKED.findall(page), default="")
+    return max(days, default="") or ("" if contact else max(WORKED.findall(page), default=""))
 
 
 def _counted(record: str) -> bool:
@@ -210,7 +213,8 @@ def _pages(root: Path, *, records: list[dict] | None = None) -> dict:
         session_day = re.search(rf"^- Date:\s*{DAY}$", text, re.M) if category == "sessions" else None
         found[record] = {
             "category": category, "written": category == "sessions" or written(text),
-            "last": (session_day[1] if session_day else "") if category == "sessions" else last_activity(text),
+            "last": (session_day[1] if session_day else "") if category == "sessions"
+                    else last_activity(text, contact=category in ("people", "orgs")),
             "held": record in held, "duplicate": duplicate, "owner": record == owner,
             "service": category == 'people' and record != owner and is_machine(title, text, emails, rows.get(record), automated, marks, orgs, handles)}
         # An assistant or one the owner called 不是人: the reader lists it under agents and services, with 是人.

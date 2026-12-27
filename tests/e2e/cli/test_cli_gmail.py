@@ -67,7 +67,7 @@ def test_gmail_send_routes_arguments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc="carol@example.com", bcc=None, attachments=None,
+        cc="carol@example.com", bcc=None, attachments=None, at=None,
     )
 
 
@@ -81,7 +81,18 @@ def test_gmail_send_routes_repeated_attachments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc=None, bcc=None, attachments=["one.pdf", "two.csv"],
+        cc=None, bcc=None, attachments=["one.pdf", "two.csv"], at=None,
+    )
+
+
+def test_gmail_send_routes_a_scheduled_time():
+    with patch("connectonion.cli.commands.gmail_commands.handle_gmail_send") as handler:
+        result = runner.invoke(app, ["gmail", "send", "bob@example.com", "Hi", "Body", "--at", "+2h"])
+
+    assert result.exit_code == 0
+    handler.assert_called_once_with(
+        "bob@example.com", "Hi", "Body",
+        cc=None, bcc=None, attachments=None, at="+2h",
     )
 
 
@@ -130,7 +141,7 @@ def test_gmail_send_routes_bcc():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "-",
-        cc=None, bcc="dan@example.com", attachments=None,
+        cc=None, bcc="dan@example.com", attachments=None, at=None,
     )
 
 
@@ -251,7 +262,8 @@ def test_gmail_inbox_forwards_a_window():
     with patch("connectonion.cli.commands.gmail_commands.handle_gmail_inbox") as handler:
         result = runner.invoke(app, ["gmail", "inbox", "--since", "30d", "--until", "2026-09-01"])
     assert result.exit_code == 0
-    handler.assert_called_once_with(last=10, unread=False, since="30d", until="2026-09-01")
+    # No -n with --since is the whole window, so no count is passed (#4048).
+    handler.assert_called_once_with(last=None, unread=False, since="30d", until="2026-09-01")
 
 
 def test_gmail_inbox_composes_a_window_with_the_envelope():
@@ -268,5 +280,7 @@ def test_gmail_inbox_composes_a_window_with_the_envelope():
     with patch("connectonion.cli.commands.gmail_mailbox_commands.handle_mailbox") as handler:
         result = runner.invoke(app, ["gmail", "inbox", "--since", "30d", "--json"])
     assert result.exit_code == 0, result.output
-    handler.assert_called_once_with("inbox", json_output=True, last=10, unread=False,
+    # With --since and no -n the JSON envelope asks for its largest page and
+    # follows next_cursor for the rest of the window (#4048).
+    handler.assert_called_once_with("inbox", json_output=True, last=500, unread=False,
                                     cursor=None, since="30d", until=None)

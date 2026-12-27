@@ -25,7 +25,7 @@ def _run_reader_js(script):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
-    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
         if "function " + name + "(" not in script:
             privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
@@ -33,6 +33,8 @@ def _run_reader_js(script):
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -554,7 +556,7 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
-    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor", "sourceUnnamed"):
         if "function " + name + "(" not in script:
             privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
@@ -562,6 +564,8 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
     if "function snapshotWhy" not in script:
         script = re.search(r"function snapshotWhy\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    if "publicClosing =" not in script and "function publicClosing" not in script:
+        script = "function publicClosing() { return false; }\n" + script
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
@@ -3042,6 +3046,27 @@ def test_schedule_failure_header_uses_interface_language(language, code):
                 ('zh', 'repeated_failure'): '最近两轮定时任务都没有跑完；REM 会自动重试。',
                 ('en', 'repeated_failure'): 'The last two scheduled rounds did not finish; REM retries them automatically.'}
     assert text == expected[(language, code)]
+
+
+@pytest.mark.parametrize('language, used, said', [
+    ('en', 96, "This week's Codex allowance is 96% used: investigation is paused, translation and tagging continue. "
+               "Resumes Wed 17:46, when it resets."),
+    ('en', 99, "This week's Codex allowance is 99% used: investigation, translation and tagging are paused. "
+               "Resumes Wed 17:46, when it resets."),
+    ('zh', 96, '本周 Codex 额度已用 96%，调查先暂停，翻译和标签照常；周三 17:46 额度重置后继续。'),
+])
+def test_today_says_the_week_is_used_up_and_when_rem_goes_on(language, used, said):
+    """Two nights stopped at the floor, and Today showed nothing about it (#2938)."""
+    function = re.search(r'function quotaPause\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    result = _run_reader_js(function + r"""
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
+      uiLanguage = """ + json.dumps(language) + r""";
+      const REM = {timezone: 'Australia/Sydney', status: {paused: {used_percent: """ + str(used) + r""", ceiling: 97, resets_at: 1762929960}}};
+      const text = quotaPause().text;
+      REM.status.paused = null;
+      console.log(JSON.stringify([text, quotaPause()]));
+    """)
+    assert result == [said, None]
 
 
 def test_quiet_threads_on_home_show_the_thread_words_even_before_translation():

@@ -76,6 +76,57 @@ def _failure(
     }
 
 
+def _display_state() -> tuple[bool, str]:
+    """Whether a browser on this Host can open a window, and why not.
+
+    The private daemon is spawned by this process and inherits its
+    environment, so what this process sees is what the browser gets.
+    """
+    import platform
+
+    from ...useful_tools.browser_tools.chrome_finder import has_a_display
+
+    if has_a_display():
+        return True, ""
+    if platform.system() == "Linux":
+        return False, "DISPLAY and WAYLAND_DISPLAY are unset for this host's service"
+    if platform.system() == "Windows":
+        return False, "this host runs in Windows session 0, which has no desktop"
+    return False, "this host's session has no display"
+
+
+def _host_time_zone() -> str:
+    """This Host's time zone as pages will read it, e.g. ``UTC (+00:00)``."""
+    name = os.environ.get("TZ") or ""
+    if not name:
+        try:
+            link = os.readlink("/etc/localtime")
+        except OSError:
+            link = ""
+        if "zoneinfo/" in link:
+            name = link.split("zoneinfo/", 1)[1]
+    now = time.localtime()
+    offset = None
+    if name:
+        # The offset comes from the named zone itself. On Windows TZ does not
+        # move time.localtime(), so reading the clock there gave Sydney +00:00.
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+
+            delta = datetime.now(ZoneInfo(name)).utcoffset()
+            offset = int(delta.total_seconds()) if delta is not None else None
+        except Exception:
+            offset = None
+    else:
+        name = now.tm_zone or "unknown"
+    if offset is None:
+        offset = now.tm_gmtoff or 0
+    sign = "-" if offset < 0 else "+"
+    hours, minutes = divmod(abs(offset) // 60, 60)
+    return f"{name} ({sign}{hours:02d}:{minutes:02d})"
+
+
 class RemoteBrowserService:
     """Persistent authority registry delegating lifecycle to BrowserDaemon."""
 
@@ -520,8 +571,50 @@ class RemoteBrowserService:
                 "navigation_policy": "not_enabled",
             },
         }
-        status["result"]["checks"]["proxy_mode"] = status["result"]["proxy_mode"]
-        status["warnings"] = [
+        checks = status["result"]["checks"]
+        checks["proxy_mode"] = status["result"]["proxy_mode"]
+        warnings = [
             "The WTF Browser egress boundary is ready; remote page commands remain disabled."
         ]
+        # A headless browser and a time zone that does not fit the exit are
+        # the two things that turned a working session into one that only
+        # ever saw verification pages, with nothing anywhere saying so (#1536).
+        has_display, no_display_reason = _display_state()
+        with self._lock:
+            session = self._owned(self._load(), session_id, owner) or {}
+        requested_headless = bool(session.get("headless"))
+        checks["display"] = "available" if has_display else "none"
+        checks["headless"] = requested_headless or not has_display
+        if not has_display and not requested_headless:
+            warnings.append(
+                f"This host has no display ({no_display_reason}), so the browser "
+                "runs headless although a window was asked for. Sites with bot "
+                "protection often answer a headless browser with verification "
+                "pages. To run with a window, give the host's service a display "
+                "(for example Xvfb and DISPLAY=:99) and restart it."
+            )
+        elif requested_headless:
+            warnings.append(
+                "This session was started headless. Sites with bot protection "
+                "often answer a headless browser with verification pages."
+            )
+        zone = _host_time_zone()
+        checks["host_time_zone"] = zone
+        # Where traffic leaves from is not known on this Host: the shared exit
+        # is the caller's computer, and the direct exit's location would need
+        # an outside lookup. Say so rather than guess.
+        checks["time_zone_match"] = "unchecked"
+        exit_point = (
+            "your computer" if checks["proxy_mode"] == "shared"
+            else "this host's own connection"
+        )
+        warnings.append(
+            f"This host's time zone is {zone}, and pages can read it. Traffic "
+            f"leaves from {exit_point}; where that is is not known here, so the "
+            "two could not be compared. A time zone that does not fit where "
+            "traffic leaves from makes sites more likely to serve verification "
+            "pages. If they differ, set TZ=<zone> (for example "
+            "TZ=Australia/Sydney) for the host's service and restart it."
+        )
+        status["warnings"] = warnings
         return status

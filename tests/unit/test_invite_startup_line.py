@@ -43,9 +43,13 @@ class TestWhatItPrints:
 
         assert "B7HSW-6Y6P4-BZC5Z" not in line
 
-    def test_it_says_where_the_code_lives(self, monkeypatch):
+    def test_it_says_where_the_code_lives(self, monkeypatch, tmp_path):
         """Sending someone to .env for a code that is in trust.md wastes their
         afternoon. The line names the place it actually is."""
+        from connectonion import environment
+
+        monkeypatch.setattr(environment, "_loaded", {})
+        monkeypatch.setattr(environment, "_sources", {})
         monkeypatch.delenv("CO_INVITE_CODE", raising=False)
         literal = _invite_line({"onboard": {"invite_code": ["B7HSW-6Y6P4"]}})
         assert ".env" not in literal
@@ -53,8 +57,13 @@ class TestWhatItPrints:
 
         monkeypatch.setenv("CO_INVITE_CODE", "U262R-7WA6E")
         from_env = _invite_line({"onboard": {"invite_code": ["$CO_INVITE_CODE"]}})
-        assert ".env" in from_env
-        assert "CO_INVITE_CODE" in from_env
+        assert "CO_INVITE_CODE in the process environment" in from_env
+
+        monkeypatch.delenv("CO_INVITE_CODE")
+        (tmp_path / ".env").write_text("CO_INVITE_CODE=U262R-7WA6E\n")
+        environment.load_project_env(tmp_path / ".env")
+        from_env = _invite_line({"onboard": {"invite_code": ["$CO_INVITE_CODE"]}})
+        assert f"{tmp_path.name}/.env (set by the project)" in from_env
 
     def test_a_deployed_agent_names_the_systemd_env_file(self, monkeypatch):
         """The server has no project .env: deploy writes a root-owned file

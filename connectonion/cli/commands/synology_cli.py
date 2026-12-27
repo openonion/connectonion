@@ -17,7 +17,7 @@ def common_params():
     return [typer.core.TyperOption(param_decls=['--nas'],type=str,default=None,help='Select a saved NAS for this invocation.'),
             typer.core.TyperOption(param_decls=['--json'],is_flag=True,default=False,help='Emit one JSON result; never prompt.'),
             typer.core.TyperOption(param_decls=['--non-interactive'],is_flag=True,default=False,help='Never prompt.'),
-            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Command waiting budget in seconds (0 < seconds <= 3600).')]
+            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Limit for the whole command in seconds (0 < seconds <= 3600). Default 60; without it, upload and download stop only after 60 seconds with no progress.')]
 
 
 class SynologyCommand(typer.core.TyperCommand):
@@ -52,7 +52,7 @@ class SharingGroup(SynologyGroup):
 
 class SynologyRoot(SynologyGroup):
     def parse_args(self,ctx,args):
-        options={'nas':None,'json':False,'non_interactive':False,'timeout':60.0}
+        options={'nas':None,'json':False,'non_interactive':False,'timeout':60.0,'timeout_given':False}
         seen={}; remaining=[]; index=0
         try:
             while index<len(args):
@@ -83,6 +83,7 @@ class SynologyRoot(SynologyGroup):
                 if key in seen and seen[key]!=value:
                     raise UsageError(f'Conflicting repeated {flag} values.')
                 options[key]=seen[key]=value
+                options['timeout_given']='timeout' in seen
                 index+=1
             ctx.ensure_object(dict)
             ctx.obj['_synology']=options

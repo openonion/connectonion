@@ -428,7 +428,7 @@ class TestHandleOutlookReply:
     def test_oversize_attachments_exit_without_replying(self, tmp_path, monkeypatch, capsys):
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
         outlook = MagicMock()
 
         with pytest.raises(typer.Exit):
@@ -436,7 +436,7 @@ class TestHandleOutlookReply:
                         attachments=[str(huge)])
 
         outlook.reply.assert_not_called()
-        assert "3MB" in capsys.readouterr().out
+        assert "25MB" in capsys.readouterr().out
 
     def test_unknown_email_number_does_not_reply(self, tmp_path, monkeypatch, capsys):
         report = tmp_path / "report.pdf"
@@ -875,3 +875,74 @@ class TestOutlookDraftCommands:
             with pytest.raises(typer.Exit):
                 outlook_commands.handle_outlook_delete_draft("1")
         assert outlook.delete_draft.call_count == 1
+
+
+class TestOutlookInboxWindow:
+    """#4048: --since without -n is the whole window, with or without --json."""
+
+    ROWS = [{"id": f"m{i}", "from": "a@b.c", "subject": "s", "unread": False,
+             "date": f"2026-12-{10 + i // 24:02d}T{i % 24:02d}:00:00Z"} for i in range(60)]
+
+    @pytest.fixture
+    def outlook(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(outlook_commands, "INBOX_CACHE", tmp_path / ".co" / "outlook_last_inbox.json")
+        monkeypatch.setattr(outlook_commands, "LISTINGS", tmp_path / ".co" / "outlook-listings")
+        monkeypatch.setattr(outlook_commands, "console", Console(force_terminal=False, width=200))
+        outlook = MagicMock()
+        outlook.list_between.side_effect = lambda start, end, count, newest_first=False, **where: [
+            row for row in self.ROWS
+            if start.replace("+00:00", "Z") <= row["date"] < end.replace("+00:00", "Z")][-count:]
+        outlook._format_dicts.side_effect = lambda emails: "\n".join(e["id"] for e in emails)
+        with patch.dict(os.environ, CONNECTED_ENV, clear=False):
+            with patch.object(outlook_commands, "_outlook", return_value=outlook):
+                yield outlook
+
+    def test_json_without_a_count_is_the_whole_window(self, outlook, capsys):
+        handle_outlook_inbox(last=None, since="2026-12-01", until="2026-12-20", json_output=True)
+
+        assert len(json.loads(capsys.readouterr().out)) == 60
+        outlook.list_inbox.assert_not_called()
+
+    def test_a_count_still_caps_the_window(self, outlook, capsys):
+        handle_outlook_inbox(last=7, since="2026-12-01", until="2026-12-20", json_output=True)
+
+        assert [row["id"] for row in json.loads(capsys.readouterr().out)] == [f"m{i}" for i in range(53, 60)]
+
+    @pytest.mark.parametrize("json_output", [False, True])
+    def test_a_window_lists_the_inbox_and_keeps_unread(self, outlook, json_output):
+        handle_outlook_inbox(last=None, unread=True, since="2026-12-01", until="2026-12-20", json_output=json_output)
+        handle_outlook_inbox(last=10, unread=True, until="2026-12-20", json_output=json_output)
+
+        outlook.list_inbox.assert_not_called()
+        assert all(call.kwargs == {"newest_first": True, "inbox": True, "unread": True}
+                   for call in outlook.list_between.call_args_list)
+
+
+@pytest.mark.parametrize("text", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_mail_and_contact_text_stay(tmp_path, monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open.
+
+    `co outlook send --cc "J [/a] <j@x.com>"` crashed that way after the mail had gone."""
+    monkeypatch.setattr(outlook_commands, "LISTINGS", tmp_path / "outlook-listings")
+    monkeypatch.setattr(outlook_commands, "INBOX_CACHE", tmp_path / "last.json")
+    monkeypatch.setattr(outlook_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    contact = {"id": "c1", "name": text, "email": "jonathan.appleseed@example.com"}
+    outlook = MagicMock()
+    outlook.list_inbox.return_value = [{**sample_emails(1)[0], "from_name": text, "subject": text}]
+    outlook.get_scheduled.return_value = [
+        {"id": "s1", "to": text, "subject": text, "send_at": "2026-12-26T10:00:00Z"}]
+    outlook.get_email_body.return_value = f"From: {text}\nSubject: {text}\n--- Email Body ---\n{text}"
+    outlook.add_contact.return_value = contact
+    outlook.search_contacts.return_value = [contact]
+
+    with patch.dict(os.environ, CONNECTED_ENV, clear=False), \
+            patch.object(outlook_commands, "_outlook", return_value=outlook):
+        for run, times in ((handle_outlook_inbox, 2),
+                           (outlook_commands.handle_outlook_scheduled, 2),
+                           (lambda: outlook_commands.handle_outlook_read("AAMk-full-id"), 3),
+                           (lambda: handle_outlook_send("j@x.com", "s", "m", cc=text, bcc=text), 2),
+                           (lambda: handle_outlook_reply("AAMk-full-id", "m", cc=text, bcc=text), 2),
+                           (lambda: handle_outlook_contact_add(text, "j@x.com"), 1),
+                           (lambda: handle_outlook_contact_search(text), 2)):
+            run()
+            assert capsys.readouterr().out.count(text) == times

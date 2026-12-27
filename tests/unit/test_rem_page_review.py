@@ -1,4 +1,7 @@
+"""Review citations on supported Python versions without deprecated source splitting."""
+
 import json
+import os
 import re
 from pathlib import Path
 
@@ -10,6 +13,8 @@ from connectonion.rem.config import default_config, prepare
 from connectonion.rem.files import Notebook, RemError
 from connectonion.rem.page_review import normalize, normalize_numbered_sources, repair_project_overview, validate
 from connectonion.rem.runner import RunFailed, run_stage, task_prompt
+
+pytestmark = pytest.mark.filterwarnings("error:.*maxsplit.*:DeprecationWarning:connectonion.rem.page_review")
 
 
 def test_numbered_card_source_is_defined_and_survives_page_review():
@@ -1117,10 +1122,37 @@ def test_project_page_keeps_unretained_file_citation_for_review(tmp_path):
     path.write_text(candidate)
     items = [{'role': 'page', 'record': 'projects/atlas.md', 'text': old},
              {'source': 'codex:abc', 'text': 'Collect first.'}]
-    with pytest.raises(runner.RunFailed, match='Cited file needs a hash or exact Git commit in a mapped repository'):
+    with pytest.raises(runner.RunFailed, match="Cited file is outside this project's folders"):
         runner._promote_candidate(nb, 'projects/atlas.md', path, old, items, tmp_path, None)
     assert nb.read('projects/atlas.md') == old
     assert path.read_text() == candidate
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='file citations use POSIX paths')
+def test_valid_hashed_file_in_a_windows_mapped_non_git_project_passes_validation(monkeypatch, tmp_path):
+    import hashlib
+
+    from connectonion.rem import investigate
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import Notebook
+    from connectonion.rem.page_review import validate
+
+    prepare(tmp_path)
+    project = tmp_path / 'Projects' / 'PROJECT_NAME'
+    project.mkdir(parents=True)
+    readme = project / 'README.md'
+    readme.write_text('A local project without Git metadata.\n')
+    monkeypatch.setattr(investigate, 'local_path', lambda value: str(project))
+    notebook = Notebook(tmp_path)
+    notebook.stub_project('projects/atlas.md', 'Atlas', paths=[r'D:\Projects\PROJECT_NAME'])
+    original = notebook.read('projects/atlas.md')
+    citation = f'file:{readme}@{hashlib.sha256(readme.read_bytes()).hexdigest()}'
+    candidate = (original.replace('## Overview\n- Unknown', '## Overview\nA local project. [1]')
+                 .replace('- (none yet)', f'- [1] {citation} — project README'))
+
+    errors = validate('projects/atlas.md', candidate, original, [])
+
+    assert not any('citation' in error.lower() or 'mapped project' in error.lower() for error in errors)
 
 
 def test_the_project_skills_require_evidence_for_overview_and_no_placeholder_or_guessed_name():
@@ -2306,6 +2338,61 @@ def test_superseded_names_exact_line_in_its_section_and_keeps_privacy():
     assert merge_patch(result, patch) == result
     with pytest.raises(RemError, match="Fee is \\$20"):
         merge_patch(before, patch.replace("## Terms", "## History"))
+
+
+def test_superseded_fact_field_name_accepted_with_cited_replacement():
+    from connectonion.rem.page_review import retention_errors
+    before = "# Alice\n\n## Facts\n- First contact: 2026-10-08 [1]\n"
+    after = (
+        "# Alice\n\n## Facts\n"
+        "- First contact: 2026-09-28 (earliest supplied mail) [6]\n"
+        "- Superseded: First contact — 2026-10-08 was the date of the group invitation; an earlier one replaces it [8][6].\n"
+    )
+    assert retention_errors(before, after) == []
+
+    # Without a cited replacement for that field, it must still be rejected.
+    uncited = (
+        "# Alice\n\n## Facts\n"
+        "- First contact: 2026-09-28\n"
+        "- Superseded: First contact — 2026-10-08 was the date of the group invitation [8].\n"
+    )
+    assert any("First contact: 2026-10-08" in err for err in retention_errors(before, uncited))
+
+    # Privacy marks must still be preserved on the Superseded entry.
+    private_before = "# Alice\n\n## Facts\n- First contact: 2026-10-08 [1] [sensitive]\n"
+    assert any("Preserve privacy marks" in err for err in retention_errors(private_before, after))
+
+
+@pytest.mark.parametrize("mark", ["[sensitive]", "[#private]", "[personal]"])
+def test_corrected_fact_keeps_privacy_on_both_lines(mark):
+    from connectonion.rem.page_review import retention_errors
+
+    header = "# Alice\n\n## Facts\n"
+    before = header + f"- Company: Old Co [1] {mark}\n"
+    correction = f"- Superseded: Company — changed employer [2] {mark}\n"
+    replacement = "- Company: New Co [2]"
+    assert retention_errors(before, header + correction + replacement + f" {mark}\n") == []
+    errors = retention_errors(before, header + correction + replacement + "\n")
+    assert any("Preserve privacy marks" in error for error in errors)
+
+
+def test_the_first_investigation_may_correct_what_the_map_filled_in():
+    """#4071: the mail showed an earlier First contact than the map, and the whole page was thrown away."""
+    from connectonion.rem.page_review import retention_errors
+    mapped = ("# Alice\n\nInvestigation: mapped 2026-12-20 · not investigated yet\n\n## Facts\n"
+              "- Company: Example Pty Ltd [1]\n- First contact: 2026-10-08 [1]\n- Email: alice@example.org [1]\n")
+    corrected = (mapped.replace("2026-10-08 [1]", "2026-09-28 [6]").replace("Example Pty Ltd [1]", "Example Group [6]"))
+    assert retention_errors(mapped, corrected) == []
+
+    # Only with a citation, only those two fields, and only while nobody has investigated the page.
+    assert retention_errors(mapped, corrected.replace("2026-09-28 [6]", "2026-09-28"))
+    assert retention_errors(mapped, corrected.replace("alice@example.org [1]", "alice@example.com [6]"))
+    investigated = mapped.replace("not investigated yet", "investigated 2026-12-21")
+    assert len(retention_errors(investigated, corrected)) == 2
+
+    # What the owner marked private stays private on the new value.
+    private = mapped.replace("2026-10-08 [1]", "2026-10-08 [1] [sensitive]")
+    assert any("Preserve privacy marks" in error for error in retention_errors(private, corrected))
 
 
 def test_patch_preserves_code_examples_spacing_and_existing_source_numbers():

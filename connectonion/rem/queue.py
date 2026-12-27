@@ -131,7 +131,7 @@ def _hollow_investigations(root) -> set:
         if record.startswith(("people/", "orgs/")) and run.get("outcome") == "completed" \
                 and run.get("started_at", "") > latest.get(record, {}).get("started_at", ""):
             latest[record] = run
-    return hollow | {record for record, run in latest.items() if notebook.path(record).is_file()
+    return hollow | {record for record, run in latest.items() if notebook.exists(record)
                      and (_material_read(run.get("coverage") or []) == 0
                      or any(re.search(r"summarised in 0 chunk", line) for line in run.get("coverage") or []))}
 
@@ -178,7 +178,7 @@ def _order(root, category: str, today: date) -> list[dict]:
     # A hollow page may have had its Unknowns written over with nothing; it is
     # unfinished all the same.
     entries += [{"path": path, "unknown": 0, "status": ""} for path in sorted(hollow - listed)
-                if path.startswith(prefix) and notebook.path(path).is_file()]
+                if path.startswith(prefix) and notebook.exists(path)]
     rows = []
     for entry in entries:
         path = entry["path"]
@@ -202,7 +202,7 @@ def own_orgs(notebook: Notebook, owner: dict | None) -> set:
     from .investigate import org_domains
     from .org_map import own_company
     record = (owner or {}).get("record")
-    page = notebook.read(record) if record and notebook.path(record).is_file() else ""
+    page = notebook.read(record) if record and notebook.exists(record) else ""
     projects = [notebook.read(p) for p in notebook.list("projects")]
     return {record for record in notebook.list("orgs")
             if any(own_company(domain, page, projects, (owner or {}).get("addresses", []))

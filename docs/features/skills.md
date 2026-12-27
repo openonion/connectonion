@@ -113,7 +113,7 @@ agent then behaves differently for a reason nothing in its output explains.
 
 `co skills list` marks each one, `co doctor` counts them per tier, and both deploy
 paths name the ones being left behind. **To make a skill travel, move it into the
-project's `.co/skills/`** (or pass it with `co deploy --skills PATH`).
+project's `.co/skills/`**.
 
 ### 2. Invocation
 

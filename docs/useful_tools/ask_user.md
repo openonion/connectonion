@@ -51,6 +51,33 @@ connection.receive() ← waits for response
 Returns answer to agent
 ```
 
+## On a Host: the Trust Agent first
+
+When the agent runs on a Host, in the owner's own session, a question with
+options goes to the Host's Trust Agent before it reaches the owner. With
+[`trust_model:`](../network/host-config.md#trust-agent) in `host.yaml` a model reads
+the owner's rules. When one of them settles it, the answer comes back with that rule:
+
+```
+Yes
+
+Answered by the Trust Agent, not by the owner. It goes by people/mira-osei.policy.md: "demo schedule: flows by itself, the owner chose that"
+```
+
+A refusal starts with `NO.` and tells the agent not to try another way.
+Everything else reaches the owner as before. That includes every question about
+money, permanent deletion, passwords or trust, every form (`fields`), every
+question without options or with `multi_select`, and every question in someone
+else's session.
+
+Who answered, and why, is one line in `co approvals`. An answer to a question
+about a password or key is not written down, and neither is a form.
+
+At night REM turns the owner's lasting answers into rules, so the same question
+need not reach them again.
+
+Try a question without asking anyone: [`co trust ask`](../cli/trust.md#test-a-decision-co-trust-ask).
+
 ## Parameters
 
 | Parameter | Type | Required | Description |

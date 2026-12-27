@@ -16,6 +16,7 @@ def ready_resolution():
     )
     client = SimpleNamespace(
         client_version=engine.MIN_ONIONWRIGHT_VERSION,
+        latest_revision=lambda: "150.0.0.0",
         prepare=lambda revision: prepared,
     )
     return engine.resolve(
@@ -49,7 +50,7 @@ def test_launch_passes_the_same_prepared_result_to_onionwright(monkeypatch):
     assert calls == [(
         "playwright",
         result.client,
-        engine.BROWSER_REVISION,
+        "150.0.0.0",
         "stable-idempotency-key",
         {"prepared": result.prepared, "user_data_dir": True, "headless": True},
     )]
@@ -80,7 +81,7 @@ async def test_async_launch_passes_same_prepared_result_to_onionwright(monkeypat
     assert calls == [(
         "async-playwright",
         result.client,
-        engine.BROWSER_REVISION,
+        "150.0.0.0",
         "stable-idempotency-key",
         {"prepared": result.prepared, "user_data_dir": True, "headless": True},
     )]
@@ -108,6 +109,9 @@ def test_missing_onionwright_is_named_rather_than_silently_free():
 def test_prepare_exception_is_typed_and_explicit_onion_fails():
     class FailedClient:
         client_version = engine.MIN_ONIONWRIGHT_VERSION
+
+        def latest_revision(self):
+            return "150.0.0.0"
 
         def prepare(self, revision):
             exc = RuntimeError("offline")

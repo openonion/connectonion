@@ -51,8 +51,8 @@ def reader(tmp_path, monkeypatch):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"], states=data["threads"], as_of=frozen.date())
         return data
@@ -97,7 +97,7 @@ def reader(tmp_path, monkeypatch):
 
 def _open(page, language):
     page.goto(BASE)
-    page.locator("#main .count-line .count").wait_for()
+    page.locator("#main h1").first.wait_for()
     # The fixture stands in for the owner's live reader on this computer, so it starts where that one does:
     # sensitive covered, the rest shown (#2840); a test that wants labelled passages hidden says so itself.
     page.evaluate(f"() => {{ REM.live = true; setPrivacy('cover', {{ save: false, redraw: false }}); setInterfaceLanguage('{language}'); dealCard('{SHOP}'); scrollTo(0, 0); }}",

@@ -294,15 +294,19 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 // What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
 // what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
 function policyChanges() {
-  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
-  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
-  if (!rows.length && !projects.length) return null;
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
+  // A rule is a sentence that may name anyone, so none is drawn at Public only.
+  const rules = publicClosing() ? [] : REM.policy_changes?.rules || [];
+  if (!rows.length && !projects.length && !rules.length) return null;
   const join = uiLanguage === "zh" ? "、" : ", ";
   const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
   return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
-    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+    el("ul", { class: "pol-changes" }, (rules.length ? [el("li", { class: "pol-rules" }, [
+      el("p", { class: "pol-change", text: t("Learned from your answers. Your agents go by it now; tell yours to take a rule out if it is wrong.") }),
+      ...rules.map(rule => el("p", { class: "pol-rule", text: rule }))])] : []).concat(rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))
       // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
       .concat(projects.length ? [el("li", { class: "pol-projects" }, [
         el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."
@@ -1200,6 +1204,20 @@ function overview() {
     REM.shared ? null : homeNightResults(all), weeklyPagesFold()]));
   if (todayCal.expanded) tcalScroll();
 }
+// The weekly model allowance is used up to the floor kept for the owner (#2938): what stopped and when it goes on,
+// in the words of the morning note. Two such nights looked like nothing had needed doing.
+function quotaPause() {
+  const pause = REM.status?.paused;
+  if (!pause) return null;
+  const zh = uiLanguage === "zh", cheap = pause.used_percent < (pause.ceiling ?? 0);
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
+  const when = pause.resets_at ? new Date(pause.resets_at * 1000).toLocaleString(zh ? "zh-CN" : "en-GB",
+    { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).replace(",", "").replace(/(周.)(?=\d)/, "$1 ") : "";
+  const text = zh
+    ? `本周 Codex 额度已用 ${pause.used_percent}%，${cheap ? "调查先暂停，翻译和标签照常" : "调查、翻译和标签都先暂停"}；${when ? `${when} 额度重置后继续` : "额度重置后继续"}。`
+    : `This week's Codex allowance is ${pause.used_percent}% used: ${cheap ? "investigation is paused, translation and tagging continue" : "investigation, translation and tagging are paused"}. ${when ? `Resumes ${when}, when it resets.` : "Resumes when it resets."}`;
+  return el("p", { class: "quiet-line quota-pause", role: "status", text });
+}
 function homeNightResults(entries) {
   const today = agToday(), yesterday = agDay(today, -1);
   const rows = [];
@@ -1213,8 +1231,8 @@ function homeNightResults(entries) {
     rows.push(el("li", {}, [el("span", { text: t(closed ? "Completed: " : "Drafted reply: ") }),
       waitingSubject(entry, waitingTitle(entry), openHref({ dir: "mine", tag: "", item: openItemId(entry) }))]));
   }
-  return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }),
-    rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })]);
+  return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }), quotaPause(),
+    rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })].filter(Boolean));
 }
 function scheduleFailure() {
   const failure = REM.status?.schedule_failure;

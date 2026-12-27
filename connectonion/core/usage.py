@@ -192,42 +192,51 @@ DEFAULT_CONTEXT_LIMIT = 128000
 # The model every entry point uses when the user configures nothing. One
 # constant, imported by Agent, llm_do, transcribe, and the CLI — because
 # "what is the default model" was previously answered by separate literals
-# that drifted apart. The previous default stays on FREE_MANAGED_MODELS
-# below as the rollback.
-# Gemini 4 Hydrogen, by the owner's decision (2026-11-13): the cheapest
-# Gemini 4 model, $1.50/$7.50 against 3.8 Flash's $0.75/$3.75 until that
-# promotion ends on 2027-01-01. Carbon and Argon stay one name away for hard
-# reasoning. Verified from a fresh free identity: a tool-calling Agent and an
-# audio transcription both completed. Earlier (#1869): 1.8.9b10 made the free
+# that drifted apart. The rollback, co/gemini-3.8-flash, stays on
+# PAID_MANAGED_MODELS below.
+# Gemini 3.6 Flash, by the owner's decision (2026-12-25): the
+# everyday Flash, the one model a free account can call. Gemini 4 is retired.
+# Earlier defaults: 4 Hydrogen from 2026-11-13, 3.8 Flash before it. #1869: 1.8.9b10 made the free
 # co/llama the default; free models are what `co status` suggests when the
 # balance reaches 0, not what every new Agent silently gets.
-DEFAULT_MODEL = "co/gemini-4-hydrogen"
+DEFAULT_MODEL = "co/gemini-3.6-flash"
 DEFAULT_DIRECT_GEMINI_MODEL = DEFAULT_MODEL.removeprefix("co/")
 
 # Which managed models a free account can call. The backend refuses the rest
-# with error='paid_account_required': "Your free $5 credits work with
-# Google-routed models."
+# with error='paid_account_required' and names its one free model in
+# `free_model` (oo-api llm/billing.py FREE_MODEL, since 2026-12-21): "Free
+# credits only cover co/gemini-3.6-flash. Other models require a purchase."
 #
 # Another model fact, so it lives with the other two tables. The CLI prints it
 # after `co auth` and PaidModelRequiredError offers it when a free account picks
 # a paid model — one list, because the two copies it replaced had gone stale in
-# different directions. Verified by authenticating a fresh identity and
-# completing a real call per model; see
-# tests/unit/test_the_models_we_advertise_answer.py.
-FREE_MANAGED_MODELS = (
-    "co/gemini-4-hydrogen",
+# different directions. It went stale once more after the Dec 2026 credit
+# farming: the server narrowed free access to one model and retired Gemini 4,
+# while this tuple still offered nine. See
+# tests/unit/test_free_models_match_the_server.py.
+FREE_MANAGED_MODELS = ("co/gemini-3.6-flash",)
+
+# Real and reachable, once the account has a purchase. The other Gemini models,
+# llama and gemma moved here when free access narrowed to one model. The
+# rollback, co/gemini-3.8-flash, stays one name away for a paying account.
+# Gemini 4 (carbon, hydrogen, argon) is on neither list: the backend answers
+# every account 410 model_retired.
+PAID_MANAGED_MODELS = (
     "co/gemini-3.8-flash",
-    "co/llama",
-    "co/gemma",
     "co/gemini-3.7-flash",
-    "co/gemini-3.6-flash",
     "co/gemini-3.5-flash",
     "co/gemini-2.5-pro",
     "co/gemini-2.5-flash",
+    "co/llama",
+    "co/gemma",
+    "co/gpt-5",
+    "co/o4-mini",
+    "co/claude-sonnet-4",
 )
 
-# Real and reachable, once the account has credits.
-PAID_MANAGED_MODELS = ("co/gpt-5", "co/o4-mini", "co/claude-sonnet-4")
+# Retired managed models: the backend refuses them for every account with
+# 410 error='model_retired'. ModelRetiredError names the default instead.
+RETIRED_MANAGED_MODELS = ("co/gemini-4-carbon", "co/gemini-4-hydrogen", "co/gemini-4-argon")
 
 
 def _priced_name(model: str) -> str:

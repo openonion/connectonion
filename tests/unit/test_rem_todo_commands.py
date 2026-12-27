@@ -108,3 +108,16 @@ def test_reviewed_reference_survives_release_once(night, monkeypatch):
         approvals.release(night, at=service.now() + timedelta(minutes=11))
     client.reply.assert_called_once()
     assert client.reply.call_args.args[1] == "See section [2]"
+
+
+def test_edit_is_not_approval(night):
+    import json
+    card = _card(night, 'approval')
+    edit = dict(to=card['draft']['to'], cc='', bcc='', subject='Meeting', body='Tuesday', files=[])
+    frame = {**_approve_frame(card), 'type':'REM_DRAFT_EDIT', 'edit':json.dumps(edit)}
+    assert not _command(night, frame, address='peer')['ok']
+    assert _command(night, frame)['ok']
+    assert _card(night, 'approval')['draft']['body'] == 'Tuesday'
+    assert not _command(night, frame)['ok']
+    assert not _command(night, _approve_frame(card))['ok']
+    assert not read_json(state_path(night, 'approvals.json'), {})
