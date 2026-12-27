@@ -270,7 +270,9 @@ class PaidModelRequiredError(LLMProviderError):
             f"❌ '{self.model_requested}' needs purchased credits\n"
             f"{'='*70}\n"
             f"\n"
-            f"Free credits cover only these models:\n"
+            f"Your balance may be above $0 and still not cover it. Credit you were\n"
+            f"given (a bonus, a grant or a transfer) is not a purchase, and covers\n"
+            f"only these models:\n"
             f"{offered}\n"
             f"\n"
             f"{free_tip}"
@@ -283,7 +285,8 @@ class PaidModelRequiredError(LLMProviderError):
 
 
 class ModelRetiredError(LLMProviderError):
-    """Raised when the backend has retired the requested model (410 model_retired).
+    """Raised when the requested model is retired: before sending for the names in
+    RETIRED_MANAGED_MODELS, or when the backend says so (410 model_retired).
 
     Gemini 4 (carbon, hydrogen, argon) was retired for every account in Dec
     2026. Before this, the 410 reached the user as a raw openai.APIStatusError
