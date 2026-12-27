@@ -17,6 +17,10 @@ _REFUSALS = {
     "storageQuotaExceeded": "The Google storage of this account is full. Free some space, then try again.",
     "accessNotConfigured": _SWITCHED_OFF, "SERVICE_DISABLED": _SWITCHED_OFF,
     "insufficientFilePermissions": _NOT_YOURS, "forbidden": _NOT_YOURS, "PERMISSION_DENIED": _NOT_YOURS,
+    # Drive's answer to `share --no-notify` for an address without a Google account.
+    "invalidSharingRequest": "Google did not share it with that address. An address without a Google account "
+                             "needs the sharing email: leave out --no-notify.",
+    "notFound": "Google has no such item, or this account may not see it.",
 }
 
 
