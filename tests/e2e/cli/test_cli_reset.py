@@ -378,3 +378,28 @@ class TestHandleResetDirectoryStructure:
             keys_dir = fake_home / ".co" / "keys"
             assert keys_dir.exists()
 
+
+class TestHandleResetSelectedIdentity:
+    """$AGENT_CONFIG_PATH names the identity every other command acts as."""
+
+    def test_reset_replaces_the_selected_identity_and_leaves_home_alone(self, tmp_path, monkeypatch, capsys):
+        from connectonion import address
+        from connectonion.cli.commands import reset_commands
+
+        home, other = Path.home() / ".co", tmp_path / "other" / ".co"
+        for folder in (home, other):
+            address.save(address.generate(), folder)
+            (folder / "keys.env").write_text(f"MARK={folder}\n")
+        before = {folder: address.load(folder)["address"] for folder in (home, other)}
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(other))
+        monkeypatch.setattr(reset_commands.Prompt, "ask", lambda *_: "Y")
+        monkeypatch.setattr(reset_commands, "authenticate", lambda *_, **__: True)
+
+        reset_commands.handle_reset()
+
+        assert address.load(home)["address"] == before[home]
+        assert (home / "keys.env").read_text() == f"MARK={home}\n"
+        assert address.load(other)["address"] != before[other]
+        assert "MARK" not in (other / "keys.env").read_text()
+        printed = capsys.readouterr().out.replace("\n", "")
+        assert str(other) in printed and "~/.co" not in printed
