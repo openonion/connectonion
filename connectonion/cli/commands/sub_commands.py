@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [json, base64, binascii, os, re, shutil, tempfile, pathlib, httpx, rich.console, rich.table, .fanout] | imported by [cli/main.py via handle_sub_sync_one/sync_all/list/remove] | tested by [tests/unit/test_sub_commands.py, tests/cli/test_cli_sub.py]
   Data flow:
     sync_one(target, relay?) → validate/pin 0x publisher address → lock its durable local freshness watermark → GET signed profile metadata + every published body and companion files → reconstruct the exact profile and verify its Ed25519 profile-v2 signature + monotonic revision before filesystem writes → advance watermark → strip remote tools grants → stage and replace ~/.co/subs/<alias>/ → reconcile owned fan-out paths → record subscription
-    sync_all(relay?) → walks ~/.co/subscriptions.txt, calls sync_one per entry, stops on the first failure
+    sync_all(relay?) → walks ~/.co/subscriptions.txt, calls sync_one per entry, names each refused publisher, exits 1 if any was
     list() → reads ~/.co/subscriptions.txt + ~/.co/subs/<alias>/agent.json → Rich table with alias, full address, version, listed/mirrored counts and installed counts
     remove(target) → match by address or alias → fanout.uninstall_all() drops every per-tool install → rmtree ~/.co/subs/<alias>/ → rewrite subscriptions.txt without the line
   State/Effects: atomically writes ~/.co/subscriptions.txt | stages ~/.co/subs/<alias>/agent.json + skills/<name>/SKILL.md and signed companion files before replacing the previous mirror | symlinks/files under ~/.<tool>/ via fanout | one synchronous httpx.get per profile + per skill body (no auth, no cache)
@@ -38,6 +38,7 @@ from typing import Optional
 
 import httpx
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from ...backend import backend_url
@@ -358,13 +359,24 @@ def _resolve_target(target: str) -> tuple[str, Optional[str]]:
 
 
 def handle_sub_sync_all(relay: Optional[str] = None) -> None:
-    """Walk ~/.co/subscriptions.txt and sync each entry. Fails fast on first error."""
+    """Sync every subscription. One publisher that is refused does not stop the rest."""
     subs = _read_subs()
     if not subs:
         console.print("\n[dim]No subscriptions yet. Try `co sub sync 0x...`[/dim]\n")
         return
-    for address, _alias in subs:
-        handle_sub_sync_one(address, relay=relay)
+    refused = 0
+    for address, alias in subs:
+        try:
+            handle_sub_sync_one(address, relay=relay)
+        except (ValueError, httpx.HTTPStatusError) as exc:
+            refused += 1
+            # soft_wrap: the address and the command are for copying.
+            console.print(f"[red]✗ {alias} ({address}) not refreshed:[/red] {escape(str(exc))}", soft_wrap=True)
+            console.print(f"  To stop following it: [cyan]co sub remove {alias}[/cyan]", soft_wrap=True)
+    if refused:
+        console.print(f"\n{len(subs) - refused} of {len(subs)} refreshed. "
+                      "A refused publisher keeps the skills it already installed.", soft_wrap=True)
+        raise SystemExit(1)
 
 
 def handle_sub_sync_one(target: str, relay: Optional[str] = None) -> None:
