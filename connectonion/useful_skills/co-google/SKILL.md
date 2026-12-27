@@ -46,7 +46,8 @@ co gcalendar delete EVENT_ID
 
 Mutations above preview locally. Review the exact arguments, then add `--yes`
 only with user approval. Primary calendar only. Naive timestamps mean UTC;
-free slots use 09:00–17:00 UTC and do not check attendees' calendars. Empty update
+`today` and `free` (09:00–17:00) go by this computer's clock. Give `create` the
+offset `free` prints. Free slots do not check attendees' calendars. Empty update
 fields do not clear existing fields. A transport failure may have completed a write:
 inspect the listing before retrying.
 
