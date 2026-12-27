@@ -148,7 +148,7 @@ def test_file_reader_navigation_search_and_mobile(tmp_path, monkeypatch):
             page.route("http://**/*", lambda route: route.abort())
             page.route("https://**/*", lambda route: route.abort())
             page.goto(page_path.as_uri())
-            page.locator("#main .count-line .count").wait_for()
+            page.locator("#main h1").first.wait_for()
             page.screenshot(path=str(shots / "rem-desktop.png"), full_page=True)
             page.locator('#nav a[href="#view=memory"]').click()  # Projects is a section of Memory (#3669)
             page.locator('#main .hub a[href="#c=projects"]').click()
@@ -198,7 +198,7 @@ def test_reader_runs_inside_opaque_rem_iframe(tmp_path, monkeypatch):
         page.locator("iframe").evaluate("(frame, content) => frame.srcdoc = content",
                                          html.replace("<head>", "<head>" + csp))
         frame = page.frame_locator("iframe")
-        frame.locator("#main .count-line .count").wait_for()
+        frame.locator("#main h1").first.wait_for()
         assert frame.locator('.today-brief').is_visible()
         assert frame.locator("body").evaluate("body => getComputedStyle(body).fontFamily")
         browser.close()
@@ -320,7 +320,7 @@ def test_reader_contains_overflow_and_keeps_content_visible(reader_page, tmp_pat
     shots.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(shots / f"reader-{width}.png"), full_page=True)
     page.evaluate("location.hash = ''")  # Today (the brand on a desk, the Today tab on a phone)
-    page.locator("#main .count-line .count").wait_for()
+    page.locator("#main h1").first.wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(shots / f"contents-{width}.png"), full_page=True)
     page.emulate_media(color_scheme="dark")
@@ -498,8 +498,8 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
                          'sources': ['gmail:fern']})
     snapshot = rem_reader.snapshot
 
-    def frozen_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def frozen_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = moment.isoformat()
         data['status']['worker']['enabled'] = True
         data['status']['mailboxes']['outlook'] = 'last read failed 2026-11-07'
