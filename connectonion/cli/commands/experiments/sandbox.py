@@ -24,7 +24,7 @@ sandbox_app = typer.Typer(
     help=(
         "Experimental: private Daytona sandboxes through OpenOnion. Setup: co auth. "
         "Read-only by default. Changes require --yes, including local downloads. "
-        "No outbound network. Save results before stopping. "
+        "Offline by default. Save results before stopping. "
         f"Problems? Write to {CONTACT} or open {ISSUES}."
     ),
     epilog="Example: co sandbox list",
@@ -40,9 +40,9 @@ AUTH = "Sign in with co auth. 请运行 co auth 登录或重新认证。"
 TIMEOUT = "Timed out. Check state before retrying. 请求超时，请先检查状态。"
 ERRORS = {
     401: AUTH,
-    403: "Permission denied. 当前账号没有操作权限。",
+    403: "Preview or network access denied. 当前账号没有预览或联网权限。",
     404: "Sandbox, path or API not found. 找不到沙箱、路径或接口，请检查账号和服务版本。",
-    413: "File exceeds 10 MiB. 文件超过 10 MiB 上限。",
+    413: "File exceeds 10 MiB or setup exceeds 512 KiB. 文件或初始化参数过大。",
     422: "Check the request parameters. 请检查请求参数。",
     429: "Quota reached. Delete an unused sandbox first. 沙箱配额已满，请先删除不用的沙箱。",
     502: "Upstream sandbox operation failed. 沙箱上游服务操作失败，请检查沙箱状态和文件路径。",
@@ -116,6 +116,10 @@ def request(method: str, path: str, as_json: bool, *, response_type=Box, expecte
         message = ERRORS.get(status, f"Unexpected HTTP {status}. 后端响应异常。")
         if status == 429 and b"creation already in progress" in response.content:
             message = "Creation in progress. Wait and list before retrying. 正在创建，请稍后查看列表。"
+        if status == 503 and b"Video snapshot" in response.content:
+            message = "Video snapshot unavailable. 请联系管理员配置视频快照。"
+        if status == 502 and b"nitialization failed" in response.content:
+            message = "Initialization failed. Check the list before retrying. 初始化失败，请检查列表并清理残留沙箱。"
         fail(message, as_json, status)
     if expected == 204:
         return None
@@ -146,18 +150,58 @@ def show_boxes(boxes, as_json):
         typer.echo(f"{box['id']}\t{box['state'] or '-'}\t{box['task_id'] or '-'}")
 
 
-@sandbox_app.command("create", epilog="Example: co sandbox create --task-id demo --yes")
+@sandbox_app.command("create", epilog="Example: co sandbox create --template python --env MODE=demo --yes")
 def create(
-    task_id: str | None = typer.Option(None, "--task-id", help="Optional task label."),
+    task_id: str | None = typer.Option(None, "--task-id", help="Optional public task label."),
+    template: str = typer.Option(
+        "default", "--template", help="default, python, node, video-render or a trusted JSON file."
+    ),
+    init_script: str | None = typer.Option(
+        None, "--init-script", help="Shell file or command. Use file: or cmd: to disambiguate."
+    ),
+    env: list[str] = typer.Option([], "--env", help="Non-sensitive NAME=value. Repeatable. Never put secrets in argv."),
+    env_file: str | None = typer.Option(
+        None, "--env-file", help="Dedicated sandbox dotenv. All remaining values are private."
+    ),
+    secret: list[str] = typer.Option([], "--secret", help="NAME only. Prompt without echo. Repeatable."),
+    copy_env: list[str] = typer.Option([], "--copy-env", help="Copy one named local setting privately. Repeatable."),
+    secret_file: list[str] = typer.Option(
+        [], "--secret-file", help="NAME=path. Set NAME to the uploaded credential path."
+    ),
+    allow_network: bool = typer.Option(False, "--allow-network", help="Request only operator-approved domains."),
     yes: bool = YES,
     as_json: bool = JSON,
 ):
-    """Creates a private sandbox using organization credits. Preview without --yes."""
+    """Creates a private sandbox using organization credits. Secret inputs silence command output. Preview without --yes."""
+    from .sandbox_setup import PRESETS, SetupError, build_setup
+
     if task_id is not None and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", task_id):
         raise typer.BadParameter("Use 1–128 letters, digits, dots, underscores or hyphens for --task-id.")
-    body = {"task_id": task_id} if task_id else {}
-    if mutation(yes, "Create sandbox", body, note="Uses organization credits."):
-        show_boxes(request("POST", "", as_json, expected=201, json=body), as_json)
+    preview = {
+        "template": template if template in PRESETS else "local JSON",
+        "allow_network": allow_network,
+        "init_script": init_script is not None,
+        "private_inputs": bool(secret or copy_env or secret_file or env_file),
+    }
+    if not mutation(
+        yes, "Create sandbox", preview, note="Uses organization credits. Review scripts before sharing credentials."
+    ):
+        return
+    if env or env_file or secret or copy_env or secret_file or init_script or template not in PRESETS:
+        if not backend_url().lower().startswith("https://"):
+            fail("Setup requires HTTPS. 初始化数据只能通过 HTTPS 传输。", as_json)
+    try:
+        body = build_setup(template, init_script, env, env_file, secret, copy_env, secret_file, allow_network)
+    except SetupError as exc:
+        fail(str(exc), as_json)
+    except (OSError, ValueError, RuntimeError, EOFError, Warning):
+        fail("Cannot read setup inputs safely. 请检查模板、文件和密钥来源。", as_json)
+    if task_id:
+        body["task_id"] = task_id
+    if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()) > 524288:
+        fail(ERRORS[413], as_json)
+    timeout = 180 + 120 * len(body.get("init_scripts", []))
+    show_boxes(request("POST", "", as_json, expected=201, json=body, timeout=timeout), as_json)
 
 
 @sandbox_app.command("list", epilog="Example: co sandbox list --json")
@@ -184,7 +228,7 @@ def execute(
     body = {"command": command, "timeout": timeout}
     if not 1 <= len(command) <= 65536:
         raise typer.BadParameter("Command must contain 1–65536 characters.")
-    if not mutation(yes, "Run command", body, {"id": check_id(box)}):
+    if not mutation(yes, "Run command", {"timeout": timeout}, {"id": check_id(box)}):
         return
     result = request("POST", f"/{box}/exec", as_json, response_type=Result, json=body, timeout=timeout + 30)
     if as_json:

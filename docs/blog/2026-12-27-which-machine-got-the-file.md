@@ -28,3 +28,16 @@ Daytona. The file was called `报告 #1&+.bin`. An unescaped hash would cut the
 path short, and a plus could come back as a space. The directory listing
 returned the full name. The two bytes we got back were the ones we sent,
 `00 ff`. That last byte catches a client that quietly treats a file as UTF-8.
+
+A Google credentials file has the same problem in reverse. Copy the value
+of `GOOGLE_APPLICATION_CREDENTIALS` and the remote program gets a path on
+your laptop. It needs the file at the other end of that path. With
+`--secret-file GOOGLE_APPLICATION_CREDENTIALS=./job-credentials.json`, the
+CLI sends the contents and the backend sets the variable to the new path.
+
+We tried that path with a throwaway value, a local HTTPS server and the
+real CLI. A setup script checked that the uploaded file matched a separately
+injected value. We ran FFmpeg in a local stand-in for the sandbox and got
+an empty output string. That was intentional. A shell with access to
+credentials could print them. We checked the exit code, downloaded the
+clip and asked ffprobe what was inside. Twelve H.264 frames, one second of blue.
