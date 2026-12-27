@@ -229,7 +229,8 @@ _CHANGED = "this code is cut off or has a typo; copy it again, character for cha
 # 1.9.9a7: no handoff transport change; the recipient installs this release too.
 # 1.9.9a10 keeps the handoff transport unchanged.
 # 1.9.9a11: a handoff may carry files in parts, which an older version cannot read.
-MIN_VERSION = "1.9.9a11"
+# 1.9.9a12: co handoff open fetches the files; an older one leaves them behind (#4729).
+MIN_VERSION = "1.9.9a12"
 # From the floor's own tag, so what runs is the script that was released, not whatever main has now.
 INSTALLER = f"https://raw.githubusercontent.com/openonion/connectonion/v{MIN_VERSION}/install.sh"
 
