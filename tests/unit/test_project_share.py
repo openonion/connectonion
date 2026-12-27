@@ -197,7 +197,7 @@ def test_nothing_left_out_says_nothing(root):
 
 @pytest.mark.parametrize("who, says", [
     ("bots/coding.md", "--with takes one page"), ("people/a/b.md", "--with takes one page"), ("fern", "--with takes one page"),
-    ("people/fren.md", "Did you mean people/fern.md"), ("orgs/nobody.md", "co rem list orgs")])
+    ("people/fren.md", "Did you mean people/fern.md"), ("orgs/nobody.md", "co rem search --in orgs")])
 def test_the_reader_has_to_be_someone_rem_knows(root, who, says):
     with pytest.raises(RemError) as refused:
         share(root, who, trust=no_trust)
