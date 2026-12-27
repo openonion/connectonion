@@ -125,6 +125,8 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         if not interrupted and getattr(connection, "connecting_to_engine", False) is True:
             record.metadata["bot_connection_failed"] = True
         record.duration_ms = int((time.monotonic() - start) * 1000)
+        if watch_event is None:
+            _keep_message(record.session, prompt)
         if mode_policy is not None:
             record.session = _normalized_host_result(
                 record.session,
@@ -155,6 +157,19 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         "chat_items": chat_items,
         "server_newer": server_newer,
     }
+
+
+def _keep_message(session: dict, prompt: str) -> None:
+    """Leave a failed turn's words in the conversation, counted as Agent.input() counts a turn.
+
+    Text only: an image the provider refused would fail every later turn too.
+    Iteration 0 lets a client that followed the turn keep its fuller copy
+    (merge_sessions), while one still on the turn before takes this one.
+    """
+    session["turn"] += 1
+    session["iteration"] = 0
+    session["messages"].append({"role": "user", "content": prompt})
+    session["trace"].append({"type": "user_input", "content": prompt, "turn": session["turn"], "ts": time.time()})
 
 
 def _extend_for_watches(record, agent, session_id: str) -> None:

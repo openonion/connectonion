@@ -19,8 +19,8 @@ WRITE = {"need": ("drive", "documents", "presentations", "forms.body"),
          "missing": "Your Google sign-in has read-only Drive access, so it cannot create or change files. "
                     "Next: co auth google."}
 TASKS_SCOPE = {"need": ("tasks", "tasks.readonly"),
-               "missing": "Your Google sign-in does not include Google Tasks (the tasks permission), "
-                          "and co auth google does not ask for it yet."}
+               "missing": "Your Google sign-in does not include Google Tasks (the tasks permission). "
+                          "Next: co auth google --tasks"}
 TASKS_WRITE = {"need": ("tasks",), "missing": TASKS_SCOPE["missing"]}
 
 
@@ -166,7 +166,7 @@ TASKS = "https://tasks.googleapis.com/tasks/v1"
 gtasks_app = group(
     "gtasks",
     "Google Tasks: task lists, tasks, create and complete.",
-    "co auth google, but its sign-in does not ask for the tasks permission yet, so this cannot work until it does",
+    "co auth google, then co auth google --tasks once to add the tasks permission",
     "lists",
 )
 

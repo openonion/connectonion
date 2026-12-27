@@ -136,7 +136,7 @@ llm_do("Hello", model="co/claude-sonnet-4")
 
 ### Google Models
 ```python
-llm_do("Hello", model="co/gemini-4-hydrogen")
+llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
 ## Real-World Examples

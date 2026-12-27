@@ -121,22 +121,24 @@ def test_mobile_record_keeps_freshness_and_primary_navigation_in_reach(reader):
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
     assert page.locator('h1').bounding_box()['y'] <= 140
     assert page.locator('#mobile-status').count() == 0
-    for selector in ('#tabbar .tab-search', '.nav-toggle'):
+    for selector in ('.top .tab-search', '.nav-toggle'):
         assert page.locator(selector).bounding_box()['height'] >= 44
     assert page.locator('#crumb a').first.is_visible()  # People, in the top bar
     assert page.get_by_role('heading', name='Full memory and sources').is_visible()
     assert page.locator('details.deep-note').get_attribute('open') is not None  # open on arrival (#3104)
     memory_open(page)
     assert page.locator('.deep-note .note').is_visible()
-    assert page.locator('.deep-note .note').bounding_box()['y'] < page.locator('.deep-note .side').bounding_box()['y']
+    assert page.locator('.deep-note .note').bounding_box()['y'] < page.locator('.deep-sources').bounding_box()['y']
     page.locator('.nav-toggle').click()
     page.locator('.settings-open').click()
+    page.locator('.settings-advanced:not([open]) summary').first.click()
     assert 'Updated ' in page.locator('#foot').inner_text()  # the render time (2026-11-09; was "Snapshot")
     assert 'Nightly updates are off.' in page.locator('.reader-settings').inner_text()  # D-60 (build 3b review): Reader settings states things in words, never a command to copy.
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.reload()
     page.locator('.settings-open').click()
+    page.locator('.settings-advanced:not([open]) summary').first.click()
     assert 'Nightly updates are off.' in page.locator('#foot').inner_text()  # D-60: words, no command
     assert 'Not started' not in page.locator('#foot').inner_text()
     assert '`' not in page.locator('#foot').inner_text()
@@ -199,11 +201,28 @@ def test_mobile_browse_privacy_control_remains_a_full_touch_target(reader):
     privacy.focus()
     privacy.press('Enter')
     item = page.get_by_role('menuitemradio', name=re.compile('Public only'))
-    assert item.evaluate('(node) => node === document.activeElement') or page.locator('.display-pop [data-level]').count() == 3
-    item.press('Enter')
+    assert page.locator('.display-pop [data-level]').count() == 4
+    current = page.locator('.display-pop [data-level][aria-checked=true]')
+    assert current.evaluate('(node) => node === document.activeElement')
+    page.keyboard.press('Escape')
+    assert privacy.evaluate('(node) => node === document.activeElement')
+    assert not page.locator('.display-pop').count()
+    privacy.press('Enter')
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('ArrowDown')
+    assert item.evaluate('(node) => node === document.activeElement')
+    page.keyboard.press('Enter')
     assert page.evaluate('privacyLevel', isolated_context=False) == 'public'
     assert privacy.evaluate('(node) => node === document.activeElement')
     assert privacy.get_attribute('aria-label').endswith('Public only')
+    page.set_viewport_size({'width': 568, 'height': 320})
+    privacy.press('Enter')
+    assert item.evaluate('(node) => node === document.activeElement')
+    assert item.evaluate('n => n.getBoundingClientRect().bottom <= innerHeight && n.getBoundingClientRect().top >= 0')
+    page.keyboard.press('End')
+    assert page.locator('.display-pop .dp-cmd').evaluate('n => n === document.activeElement && n.getBoundingClientRect().bottom <= innerHeight')
+    page.keyboard.press('Escape')
+    assert privacy.evaluate('node => node === document.activeElement')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -224,8 +243,8 @@ def reader(tmp_path, monkeypatch):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False, public_only=False):
-        data = snapshot(root, local, today=today, public_only=public_only)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         from connectonion.rem.today import queue
         data['today_queue'] = queue(root, records=data['records'], contexts=data['source_context'], states=data['threads'], as_of=frozen.date())
@@ -293,6 +312,7 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     page.set_viewport_size({'width': width, 'height': 900})
     page.evaluate("""() => {
       const start = new Date(REM.as_of).getTime() - 4 * HOUR;
+      REM.night_runs = []; // Replace the fixture’s summary as well as its detailed log.
       REM.logs = Array.from({length: 22}, (_, n) => {
         const at = start + (n < 20 ? n * 90e3 : HOUR + (n - 20) * 90e3);
         return {started_at: new Date(at).toISOString(), finished_at: new Date(at + 60e3).toISOString(),
@@ -304,15 +324,24 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     page.evaluate('() => { location.hash = "#view=activity"; render(); }', isolated_context=False)
     band = page.locator('.night').first
     hypno = band.locator('.hypno')
+    assert band.locator('.night-head .when').evaluate('''n => {
+      const style = getComputedStyle(n);
+      return style.color === getComputedStyle(n.closest(".night").querySelector(".stages .stat .k")).color;
+    }''')
     assert hypno.locator('.dot.changed').count() == 2
-    assert hypno.locator('.dot.woke').count() == 1
+    # Short failed runs stay at the top. Only a long stuck run gets an amber marker.
+    assert hypno.locator('.dot.woke').count() == 0
     assert hypno.locator('.dot.dawn').count() == 1
     assert re.fullmatch(r'\d{2}:\d{2}–\d{2}:\d{2} · 20 runs · 20 pages changed',
                         hypno.locator('.dot.changed').first.get_attribute('title'))
-    assert '2 runs stopped early' in hypno.locator('.dot.woke').get_attribute('title')
+    assert page.evaluate('lastPass().failed.length', isolated_context=False) == 2
     assert '22 runs in 2 stretches' in hypno.get_attribute('aria-label')
-    # A sleep chart since sprint T3: each dense stretch is one step to its stage and back, never a comb of 20 runs.
-    assert hypno.locator('.trace').get_attribute('d').count(' L') <= 10
+    # Two short failures split the first cluster into three successful groups.
+    assert page.evaluate('''() => {
+      const asOf = Date.parse(REM.as_of);
+      const {segments, x} = hypnoScale(asOf);
+      return segments.map(s => sleepSteps(s.list, asOf, x).map(step => step.band === "awake"));
+    }''', isolated_context=False) == [[False, True, False, True, False], [False]]
     dots = [dot.bounding_box() for dot in hypno.locator('.dot').all()]
     for n, a in enumerate(dots):
         for b in dots[n + 1:]:
@@ -326,6 +355,12 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     assert '2 stopped early' in stages.inner_text()
     assert stages.locator('.stat').count() == 4
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # With no failures the same 22 runs draw just two dense stretches.
+    page.evaluate("""() => {
+      REM.logs.forEach(run => run.outcome = 'completed');
+      render();
+    }""", isolated_context=False)
+    assert hypno.locator('.trace').get_attribute('d').count(' L') <= 10
 
 
 def test_home_opens_on_what_to_remember_and_what_is_owed(reader):
@@ -2672,7 +2707,7 @@ def session_reader(tmp_path, monkeypatch):
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     original = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
         data = original(root, local)
         data["as_of"] = "2026-10-15T14:30:00+00:00"  # Already Friday in the notebook.
         data["status"]["timezone"] = "Australia/Sydney"
@@ -4052,8 +4087,8 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
     monkeypatch.setattr('connectonion.rem.languages.owner_languages', lambda root: {'languages': ['zh', 'en'], 'from': 'detected'})
     snapshot = rem_reader.snapshot
 
-    def frozen_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def frozen_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = now.isoformat()
         data['shared'] = True  # Default hidden-labelled mode, without a local storage override.
         return data
@@ -5811,8 +5846,8 @@ def org_reader(tmp_path, monkeypatch):
     now = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = now.isoformat()
         data['today_queue'] = queue(root, records=data['records'], contexts=data['source_context'], states=data['threads'], as_of=now.date())
         return data

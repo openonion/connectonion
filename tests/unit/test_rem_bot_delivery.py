@@ -129,6 +129,32 @@ def test_failed_turn_does_not_publish_files(run):
         run(lambda folder: (folder / 'draft.txt').write_text('private'), failure=True)
 
 
+def test_a_message_the_engine_failed_on_stays_in_the_chat(tmp_path, monkeypatch):
+    root = tmp_path / 'rem'
+    root.mkdir()
+    bots.provision(root)
+    factory = host_agent_factory(tmp_path, tmp_path, model='codex')
+    storage = SessionStorage(tmp_path / 'sessions.jsonl')
+    storage.bot_root = root
+    routes = dict(rem_root=root, bot_storage=storage, bot_registry={}, trust_agent=Trust())
+    prompts = []
+
+    def say(text, exit_code=0):
+        monkeypatch.setattr(coding_agents, '_run_codex', lambda **kwargs: prompts.append(kwargs['prompt'])
+                            or json.dumps(dict(last_message='Ready', exit_code=exit_code)))
+        input_handler(factory, storage, text, 3600, {'session_id': 'bot-code'},
+                      requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
+
+    say('FIRST')
+    with pytest.raises(RuntimeError):
+        say('SECOND', exit_code=1)
+    view = bot_conversation(routes, 'bots/code')
+    assert view['failed'] and [m['text'] for m in view['messages']] == ['FIRST', 'Ready', 'SECOND']
+    say('THIRD')
+    assert [m['text'] for m in bot_conversation(routes, 'bots/code')['messages']] == [
+        'FIRST', 'Ready', 'SECOND', 'THIRD', 'Ready']
+
+
 def test_no_files_keeps_plain_reply(run):
     routes = run(lambda folder: None)
     view = bot_conversation(routes, 'bots/code')
@@ -341,3 +367,28 @@ def test_bot_preparation_does_not_claim_connection_failure(run, codex):
     assert seen == ["connecting" if codex else "working"]
     view = bot_conversation(routes, "bots/code")
     assert view["failed"] and not view.get("connection_failed")
+
+
+@pytest.mark.parametrize("harness, provider, phase", [
+    ("codex", "_run_codex", "connecting"),  # Codex reports working itself, once its turn starts
+    ("claude-code", "run_co_claude", "working"),
+    ("antigravity", "_run_antigravity", "working"),
+])
+def test_progress_never_says_working_before_the_engine_runs(tmp_path, monkeypatch, harness, provider, phase):
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    bots.provision(tmp_path)
+    bots.configure(tmp_path, "bots/code", harness, "", "")
+    io = BotApprovalIO(tmp_path, "bot-code")
+    agent = host_agent_factory(tmp_path, tmp_path, model="codex", rem_root=tmp_path)("bot-code")
+    agent.io = io
+    seen = [io.bot_progress()["phase"]]
+
+    def engine(**kwargs):
+        seen.append(io.bot_progress()["phase"])
+        raise RuntimeError("engine stopped")
+
+    monkeypatch.setattr(coding_agents, provider, engine)
+    with pytest.raises(RuntimeError):
+        agent.input("Hello")
+    assert seen == ["connecting", phase]
