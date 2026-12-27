@@ -46,7 +46,7 @@ class Provider:
     # How the catalogue is asked: "ollama" (/api/tags), "openai" (/models, Bearer),
     # "anthropic" (/v1/models, x-api-key), "" where there is no list route.
     catalogue: str
-    # What `co rem models` tells the user to run when this provider does not answer.
+    # What `co rem config models` tells the user to run when this provider does not answer.
     connect: str
     # Name families `co ai` routes here without a prefix (llm.py:1785-1792).
     families: tuple[str, ...] = ()
