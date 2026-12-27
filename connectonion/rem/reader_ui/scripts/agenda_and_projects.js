@@ -1104,16 +1104,23 @@ function projectLiveLate(r) {
   const mark = projectLateMarks(r, false)[0];
   return mark ? { ...mark, days: daysSince(mark.day) } : null;
 }
-function projectTodayCount(r) { return (REM.today_queue || []).filter(row => row.record === r.path && !row.closed && !row.quiet).length; }
-function projectTodayLink(r, words) {
-  // A project's open items live in Today under their correspondents, never as one project card in the reply deck,
-  // so this opens the Waiting view filtered to the project — the very place and filter id ("project:" + title)
-  // that project's own chip uses there (openTags/openChips) — instead of the deck. todayLead could only reorder
-  // the deck, which holds no card keyed to a project, so a project page's "N open items are in Today" line used to
-  // land on an unrelated card or an empty, off-screen panel (#3165). One shared filter, same as every chip.
-  return el("a", { class: "project-today-link", href: "#view=open&tag=" + encodeURIComponent("project:" + r.title), text: words });
+// Build once per view. Context-only rows have no destination. Deferred actions still do.
+function projectQueues() {
+  const queues = new Map();
+  for (const entry of threadEntries()) {
+    if (entry.r.category !== "projects" || !waitingVisible(entry) || isDone(entry)) continue;
+    const dir = projectQueueDirection(entry);
+    if (!dir) continue;
+    const queue = queues.get(entry.r.path) || { count: 0, dir };
+    queue.count++;
+    if (dir === "mine") queue.dir = dir;
+    queues.set(entry.r.path, queue);
+  }
+  return queues;
 }
-
+function projectTodayLink(r, queue, words) {
+  return el("a", { class: "project-today-link", href: openHref({ dir: queue.dir, tag: "project:" + r.path }), text: words });
+}
 // ---- the head: the page's name and its three views ----
 function pdParams() {
   const p = new URLSearchParams(location.hash.slice(1));
@@ -1140,22 +1147,24 @@ function projectNameNode(r) {
 }
 
 // ---- the list: the timeline's rows as a table, at body size ----
-function projectListRow(r) {
-  const late = projectLiveLate(r), open = projectTodayCount(r);
+function projectListRow(r, queue) {
+  const late = projectLiveLate(r);
   return el("div", { class: "pl-row reader-row", role: "row", "data-path": r.path }, [
     el("div", { class: "pl-name", role: "cell" }, [el("a", { class: "pa-title", href: href(r), text: r.title }), projectSayNode(r)]),
     el("div", { class: "pl-state", role: "cell" }, [el("span", { class: "reader-status", text: projectStateWord(r) }), late ? el("span", { class: "red reader-status reader-warning", text: pdT("{n} days late", { n: late.days }) }) : null]),
     el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) }),
     el("div", { class: "pl-strip", role: "cell" }, [paMini(r)]),
-    el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : null])]);
+    el("div", { class: "pl-open", role: "cell" }, [queue ? projectTodayLink(r, queue, pdT("{n} in Today", { n: queue.count })) : null])]);
 }
 function projectList(all) {
+  const queues = projectQueues();
+  const row = r => projectListRow(r, queues.get(r.path));
   const [live, still] = paSplit(all);
   const head = el("div", { class: "pl-row pl-head", role: "row" }, ["Project", "Status", "Last active", "Last 12 weeks", "Open"].map(name =>
     el("div", { role: "columnheader", text: pdT(name) })));
   return el("section", { class: "pa pl-wrap" }, [paKey(),
-    el("div", { class: "pl reader-sheet", role: "table" }, [head, ...live.map(projectListRow),
-      still.length ? el("div", { class: "pa-divider", text: paDividerWords(still.length) }) : null, ...still.map(projectListRow)])]);
+    el("div", { class: "pl reader-sheet", role: "table" }, [head, ...live.map(row),
+      still.length ? el("div", { class: "pa-divider", text: paDividerWords(still.length) }) : null, ...still.map(row)])]);
 }
 
 // ---- the board: the axis is a question ----
