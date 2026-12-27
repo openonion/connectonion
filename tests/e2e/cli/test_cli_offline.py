@@ -64,3 +64,17 @@ def test_no_identity_names_co_init(co, args):
 
     assert code == 1
     assert "Next: co init" in output.out + output.err
+
+
+def test_announce_connection_errors_keep_relay_credentials_out_of_output(co, identity, monkeypatch):
+    from connectonion.cli.commands import announce_commands
+
+    async def offline(message, relay_url):
+        raise OSError("offline")
+
+    monkeypatch.setattr(announce_commands, "_send", offline)
+    code, output = co("announce", "--relay", "wss://user:example-secret@relay.invalid/ws?token=example-token")
+    assert code == 1
+    text = output.out + output.err
+    assert "relay.invalid" in text
+    assert "example-secret" not in text and "example-token" not in text

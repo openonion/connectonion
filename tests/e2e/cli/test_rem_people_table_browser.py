@@ -47,8 +47,8 @@ def _reader_html(tmp_path, monkeypatch, extra=0):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = frozen.isoformat()
         example = next(r for r in data["records"] if r["title"] == "Mara Ostrowski")
         # A real-size roster: every invented correspondent with a long page, open threads and mail statistics.

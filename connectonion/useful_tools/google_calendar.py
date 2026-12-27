@@ -42,7 +42,7 @@ Example:
 """
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from google.oauth2.credentials import Credentials
@@ -51,6 +51,14 @@ from googleapiclient.discovery import build
 from ..backend import backend_url
 from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
+
+
+def _only_dates(*typed: str) -> bool:
+    """Whether every time given is a date without a time of day, which is how an all-day event is written."""
+    try:
+        return all(date.fromisoformat(value) for value in typed if value)
+    except ValueError:
+        return False
 
 
 def _addresses(attendees) -> list:
@@ -186,7 +194,13 @@ class GoogleCalendar:
         return refresh_credentials(self._credentials, backend=backend_url(),
                                    api_key=api_key)
 
-    def _confirmed_time(self, typed: str, converted: datetime) -> str:
+    def _stored_time(self, time: datetime, all_day: bool) -> dict:
+        """A start or end as Google stores it: a date for an all-day event, else a UTC time."""
+        if all_day:
+            return {'date': time.date().isoformat()}
+        return {'dateTime': time.isoformat(), 'timeZone': 'UTC'}
+
+    def _confirmed_time(self, typed: str, converted: datetime, all_day: bool = False) -> str:
         """The time as the caller wrote it, when they said which zone they meant.
 
         `_parse_time` converts to UTC and drops the offset, so confirming the
@@ -199,6 +213,8 @@ class GoogleCalendar:
         which is the whole job of a confirmation. A naive input has no zone to
         preserve and falls back to the converted value, labelled UTC.
         """
+        if all_day:
+            return f"{converted.date()} (all day)"
         try:
             original = datetime.fromisoformat(str(typed).replace('Z', '+00:00'))
         except (TypeError, ValueError):
@@ -216,8 +232,11 @@ class GoogleCalendar:
         interprets correctly. The event was fine; the sentence about it was not.
 
         A value carrying its own offset keeps it, because relabelling that as
-        UTC would be the same bug pointed the other way.
+        UTC would be the same bug pointed the other way. An all-day event has
+        a date and no time, and a midnight it never had would be an invention.
         """
+        if 'T' not in dt_str:
+            return f"{dt_str} (all day)"
         dt = datetime.fromisoformat(dt_str.replace('Z', '+00:00'))
         shown = dt.strftime('%Y-%m-%d %I:%M %p')
         if dt.tzinfo is None:
@@ -283,7 +302,7 @@ class GoogleCalendar:
         return "\n".join(output)
 
     def get_today_events(self) -> str:
-        """Get today's calendar events.
+        """Get today's calendar events, from midnight to midnight on this computer's clock.
 
         Returns:
             Formatted string with today's events
@@ -291,9 +310,9 @@ class GoogleCalendar:
         service = self._get_service()
 
         # Get start and end of today
-        now = datetime.utcnow()
-        start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat() + 'Z'
-        end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=999999).isoformat() + 'Z'
+        now = datetime.now()
+        start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone().isoformat()
+        end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=999999).astimezone().isoformat()
 
         events_result = service.events().list(
             calendarId='primary',
@@ -339,7 +358,7 @@ class GoogleCalendar:
 
         summary = event.get('summary', 'No title')
         start = event['start'].get('dateTime', event['start'].get('date'))
-        end = event['end'].get('dateTime', event['end'].get('date'))
+        end = event['end'].get('dateTime')
         description = event.get('description', 'No description')
         location = event.get('location', 'No location')
 
@@ -355,7 +374,7 @@ class GoogleCalendar:
         output = [
             f"Event: {summary}",
             f"Start: {self._format_datetime(start)}",
-            f"End: {self._format_datetime(end)}",
+            f"End: {self._format_datetime(end) if end else event['end']['date'] + ' (not included)'}",
             f"Description: {description}",
             f"Location: {location}",
             f"Meet: {meet_link}",
@@ -375,8 +394,8 @@ class GoogleCalendar:
 
         Args:
             title: Event title
-            start_time: Start time (ISO format or natural like "2024-01-15 14:00")
-            end_time: End time (ISO format or natural like "2024-01-15 15:00")
+            start_time: Start time (ISO format or natural like "2024-01-15 14:00"; two dates make an all-day event)
+            end_time: End time (ISO format or natural like "2024-01-15 15:00"; for an all-day event, the day after its last)
             description: Optional event description
             attendees: Optional comma-separated email addresses
             location: Optional location
@@ -389,17 +408,12 @@ class GoogleCalendar:
         # Parse times
         start_dt = self._parse_time(start_time)
         end_dt = self._parse_time(end_time)
+        all_day = _only_dates(start_time, end_time)
 
         event = {
             'summary': title,
-            'start': {
-                'dateTime': start_dt.isoformat(),
-                'timeZone': 'UTC',
-            },
-            'end': {
-                'dateTime': end_dt.isoformat(),
-                'timeZone': 'UTC',
-            },
+            'start': self._stored_time(start_dt, all_day),
+            'end': self._stored_time(end_dt, all_day),
         }
 
         if description:
@@ -419,7 +433,7 @@ class GoogleCalendar:
         ).execute()
 
         return (f"Event created: {title}\n"
-                f"Start: {self._confirmed_time(start_time, start_dt)}\n"
+                f"Start: {self._confirmed_time(start_time, start_dt, all_day)}\n"
                 f"{_invited_line(invited)}"
                 f"Event ID: {created_event['id']}\n"
                 f"Link: {created_event.get('htmlLink', '')}")
@@ -430,8 +444,8 @@ class GoogleCalendar:
 
         Args:
             title: Meeting title
-            start_time: Start time (ISO format or natural)
-            end_time: End time (ISO format or natural)
+            start_time: Start time (ISO format or natural; two dates make an all-day event)
+            end_time: End time (ISO format or natural; for an all-day event, the day after its last)
             attendees: Comma-separated email addresses
             description: Optional meeting description
 
@@ -443,19 +457,14 @@ class GoogleCalendar:
         # Parse times
         start_dt = self._parse_time(start_time)
         end_dt = self._parse_time(end_time)
+        all_day = _only_dates(start_time, end_time)
 
         attendee_list = [{'email': email} for email in _addresses(attendees)]
 
         event = {
             'summary': title,
-            'start': {
-                'dateTime': start_dt.isoformat(),
-                'timeZone': 'UTC',
-            },
-            'end': {
-                'dateTime': end_dt.isoformat(),
-                'timeZone': 'UTC',
-            },
+            'start': self._stored_time(start_dt, all_day),
+            'end': self._stored_time(end_dt, all_day),
             'attendees': attendee_list,
             'conferenceData': {
                 'createRequest': {
@@ -478,7 +487,7 @@ class GoogleCalendar:
         meet_link = created_event.get('hangoutLink', 'No Meet link generated')
 
         return (f"Meeting created: {title}\n"
-                f"Start: {self._confirmed_time(start_time, start_dt)}\n"
+                f"Start: {self._confirmed_time(start_time, start_dt, all_day)}\n"
                 f"Meet link: {meet_link}\n"
                 f"{_invited_line([a['email'] for a in attendee_list])}"
                 f"Event ID: {created_event['id']}")
@@ -491,7 +500,7 @@ class GoogleCalendar:
         Args:
             event_id: Calendar event ID
             title: Optional new title
-            start_time: Optional new start time
+            start_time: Optional new start time; without end_time the event keeps its length
             end_time: Optional new end time
             description: Optional new description
             attendees: Optional new comma-separated attendees
@@ -515,18 +524,15 @@ class GoogleCalendar:
             event['description'] = description
         if location:
             event['location'] = location
-        if start_time:
-            start_dt = self._parse_time(start_time)
-            event['start'] = {
-                'dateTime': start_dt.isoformat(),
-                'timeZone': 'UTC',
-            }
-        if end_time:
-            end_dt = self._parse_time(end_time)
-            event['end'] = {
-                'dateTime': end_dt.isoformat(),
-                'timeZone': 'UTC',
-            }
+        if start_time or end_time:
+            all_day = _only_dates(start_time, end_time) and ('date' in event['start'] or bool(start_time and end_time))
+            old_start, old_end = (self._parse_time(event[side].get('dateTime') or event[side]['date']) for side in ('start', 'end'))
+            start = self._parse_time(start_time) if start_time else old_start
+            # A new start alone moves the event: the old end may lie before it.
+            end = self._parse_time(end_time) if end_time else start + (old_end - old_start)
+            if start_time:
+                event['start'] = self._stored_time(start, all_day)
+            event['end'] = self._stored_time(end, all_day)
         if attendees:
             event['attendees'] = _kept_attendees(event.get('attendees'), attendees)
 
@@ -611,7 +617,7 @@ class GoogleCalendar:
         return "\n".join(output)
 
     def find_free_slots(self, date: str, duration_minutes: int = 60) -> str:
-        """Find free time slots on a specific date.
+        """Find free time slots between 09:00 and 17:00 on a specific date, on this computer's clock.
 
         Args:
             date: Date to check (YYYY-MM-DD format)
@@ -625,9 +631,10 @@ class GoogleCalendar:
         # Parse date
         if duration_minutes <= 0:
             raise ValueError("Duration must be positive")
-        target_date = datetime.strptime(date, '%Y-%m-%d').replace(tzinfo=timezone.utc)
-        start_of_day = target_date.replace(hour=9, minute=0, second=0).isoformat()
-        end_of_day = target_date.replace(hour=17, minute=0, second=0).isoformat()
+        target_date = datetime.strptime(date, '%Y-%m-%d')
+        current_time = target_date.replace(hour=9).astimezone()
+        end_time = target_date.replace(hour=17).astimezone()
+        start_of_day, end_of_day = current_time.isoformat(), end_time.isoformat()
 
         # Get events for the day
         events_result = service.events().list(
@@ -653,14 +660,15 @@ class GoogleCalendar:
 
         # Find gaps
         free_slots = []
-        current_time = target_date.replace(hour=9, minute=0)
-        end_time = target_date.replace(hour=17, minute=0)
+        zone = timezone(current_time.utcoffset())
 
         for event in events:
             if event.get('status') == 'cancelled' or event.get('transparency') == 'transparent':
                 continue
-            event_start = self._parse_time(event['start'].get('dateTime') or event['start']['date']).replace(tzinfo=timezone.utc)
-            event_end = self._parse_time(event['end'].get('dateTime') or event['end']['date']).replace(tzinfo=timezone.utc)
+            # An all-day event has a date and no zone: that day on this computer.
+            event_start, event_end = (
+                datetime.fromisoformat((event[side].get('dateTime') or event[side]['date']).replace('Z', '+00:00')).astimezone(zone)
+                for side in ('start', 'end'))
             event_start = min(event_start, end_time)
 
             # Check if there's a gap before this event
@@ -676,7 +684,7 @@ class GoogleCalendar:
         if not free_slots:
             return f"No free slots available on {date} for {duration_minutes} minute meetings."
 
-        return f"Free slots on {date} ({duration_minutes}+ minutes):\n" + "\n".join(f"  - {slot}" for slot in free_slots)
+        return f"Free slots on {date} ({duration_minutes}+ minutes, times in {zone}):\n" + "\n".join(f"  - {slot}" for slot in free_slots)
 
     def _parse_time(self, time_str: str) -> datetime:
         """Parse time string to datetime object.
