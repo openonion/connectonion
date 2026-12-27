@@ -542,3 +542,20 @@ def test_personal_detail_edit_never_rewrites_dispatched_work(case):
         work.command(case.root, dict(action="edit_task", task=case.task, revision=row["edit_revision"],
                                      title="Other", notes="Do this instead"))
     assert next(item for item in work.rows(case.root) if item["id"] == case.task) == row
+
+
+def test_owner_replacing_memory_links_preserves_project_assignment():
+    history = [
+        dict(verb="create", who="owner", keys=[
+            ("title", "Review"), ("status", "in_progress"), ("about", "people/old.md"),
+            ("project", "projects/demo.md"), ("due", "2026-12-30"), ("owner", "owner"),
+        ]),
+        dict(verb="context", who="owner", keys=[("replace_refs", "1"), ("about", "people/new.md")]),
+        dict(verb="context", who="bot", keys=[("replace_refs", "1"), ("about", "people/other.md")]),
+    ]
+    summary = task_records._summary(history)
+    assert summary["about"] == ["people/new.md"]
+    assert summary["status"] == "in_progress"
+    assert summary["project"] == "projects/demo.md"
+    assert summary["due"] == "2026-12-30"
+    assert summary["owner"] == "owner"
