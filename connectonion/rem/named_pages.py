@@ -23,6 +23,10 @@ PLURALS = {"people": "person", "orgs": "org", "projects": "project", "tags": "ta
 ALIASES = {"topic": "tag", "topics": "tags"}
 
 
+class NoSuchPage(RemError):
+    """No page of that kind has the name; `investigate` can start one."""
+
+
 def canonical(word: str) -> str:
     """topic and topics are the same words as tag and tags (#3140)."""
     return ALIASES.get(word, word)
@@ -72,7 +76,7 @@ def resolve(root: Path, kind: str, name: str) -> str:
         listed = "; ".join(f"{_title(root, record)} ({record})" for record in found)
         raise RemError(f"{len(found)} {PLURAL_OF[kind]} are named {name!r}: {listed}. Use a fuller name or one of these paths")
     if not found:
-        raise RemError(f"No {kind} is named {name!r}. Find it with: co rem search {name!r}")
+        raise NoSuchPage(f"No {kind} is named {name!r}. Find it with: co rem search {name!r}")
     return found[0]
 
 

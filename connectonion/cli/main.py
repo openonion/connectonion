@@ -65,7 +65,7 @@ from ..core.usage import DEFAULT_MODEL
 console = Console(highlight=False)
 
 
-from .typer_groups import NegativeIds, _OneSuggestion
+from .typer_groups import NegativeIds, PrivateValue, _OneSuggestion
 
 
 def _typer_app(**kwargs) -> typer.Typer:
@@ -1421,8 +1421,10 @@ def env_get(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_K
     handle_env_get(key)
 
 
-@env_app.command("set", epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
-                                "co env set GITHUB_TOKEN ghp_... --secret")
+@env_app.command("set", cls=PrivateValue,
+                 context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+                 epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
+                        "co env set GITHUB_TOKEN ghp_... --secret")
 def env_set(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_KEY"),
             value: str = typer.Argument(..., help="Value; quote it if it has spaces"),
             from_console: bool = typer.Option(
@@ -1449,7 +1451,7 @@ def env_rotate(key: str = typer.Argument(..., help="An encrypted setting, e.g. L
 
 @env_app.command("unset", epilog="Example:  co env unset OPENAI_API_KEY")
 def env_unset(key: str = typer.Argument(..., help="Setting name; a GOOGLE_*/MICROSOFT_* account field removes the whole record")):
-    """Remove one setting from the selected file. Removes it from that file only; your shell is untouched."""
+    """Remove one setting. Removes it from the selected file and, without --env-file, from the encrypted store; your shell is untouched."""
     from .commands.env_commands import handle_env_unset
     handle_env_unset(key)
 
@@ -1795,7 +1797,7 @@ def trust_ask(
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
-    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Your rules are read only with trust_model: in host.yaml. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
     from .commands.trust_commands import handle_trust_ask, trust_target
     handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
@@ -3590,14 +3592,28 @@ def gdrive_verify(
     handle_gdrive_verify(paths, folder=folder, as_json=as_json)
 
 
-@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"")
+@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"  |  co gdrive put film.mp4 --in <folder-id> --json")
 def gdrive_put(
     path: str = typer.Argument(..., help="Local file to upload"),
     name: str = typer.Option(None, "--name", help="Name to give it in Drive"),
+    folder: Optional[str] = typer.Option(None, "--in", "--folder", metavar="FOLDER_ID", help="Drive folder to put it in; without it, the top of My Drive"),
+    keep_both: bool = typer.Option(False, "--keep-both", help="With --in: upload even if the folder already has a file of that name"),
+    as_json: bool = typer.Option(False, "--json", help="Print the created file as JSON, with id, size and md5"),
+    quiet: bool = typer.Option(False, "--quiet", help="No progress lines on stderr"),
 ):
-    """Upload a local file to Drive. Uploads it immediately."""
+    """Upload a local file to Drive. Uploads it immediately.
+
+    With --in it goes into that folder, and is refused (exit 1) when the folder
+    already has a file of that name. Nothing on Drive is ever overwritten.
+
+    A large file goes up in 8 MB chunks, with a progress line (bytes, rate,
+    time left) on stderr. After a dropped connection or a Drive server error
+    it carries on from what Drive already has, up to 5 tries without progress.
+    A new run starts from the beginning.
+    """
     from .commands.gdrive_commands import handle_gdrive_put
-    handle_gdrive_put(path, name=name)
+    options = {key: value for key, value in (("folder", folder), ("keep_both", keep_both), ("as_json", as_json)) if value}
+    handle_gdrive_put(path, name=name, quiet=quiet, **options)
 
 
 @gdrive_app.command("rm", epilog="Example:  co gdrive rm <file-id>  |  co gdrive rm 2 --listing <listing-id>")
@@ -4726,6 +4742,7 @@ def cli():
     from ..provider_credentials import ProviderCredentialError
     from .commands.experiments.api import ExperimentError
     import httpx
+    import requests
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
@@ -4739,6 +4756,13 @@ def cli():
         # message carries no URL, so no token in a query string reaches a log.
         Console(stderr=True, highlight=False).print(
             "API connection failed. Inspect provider state before retrying a write.", markup=False)
+        raise SystemExit(1) from None
+    except (requests.ConnectionError, requests.Timeout) as error:
+        # The host only, for the same reason: a query string can carry a token.
+        host = httpx.URL(error.request.url).host if error.request else "the server"
+        Console(stderr=True, highlight=False).print(
+            f"No answer from {host}. Check your connection. Before you repeat a command that "
+            "changes something, check whether it already went through.", markup=False, soft_wrap=True)
         raise SystemExit(1) from None
 
 

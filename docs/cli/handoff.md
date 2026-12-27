@@ -104,7 +104,8 @@ being online:
   uncommitted changes …"), the credential check covers their text (it cannot read a binary
   file), and the approved bundle records their digest. Without a remote, accept rebuilds the repository
   in the current folder and says "The code is in …"; with one, it saves the
-  patches and says how to apply them to a clone. Over 50 MB, files included, it
+  patches and says how to apply them to a clone. On a computer without git, accept saves
+  the patches and says how to rebuild the repository once git is there. Over 50 MB, files included, it
   does not go; the preview names its largest file and says to push, or to send
   the files that matter with `--file`. A file that is not UTF-8 (an old Latin-1 or GBK
   file, say) goes as its exact bytes: send does not stop on it, and after
@@ -207,7 +208,7 @@ handoffs each acceptor took.
 
 | who | command | what it does |
 |---|---|---|
-| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code) |
+| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code). Files and code that came with it are saved, and accept prints where. `--no-thread` adds no conversation to Codex or Claude Code; `co handoff open` uses it, because it has made one |
 | recipient | `co handoff ask <code> "<question>"` | sends a question about this handoff |
 | recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed; hand a larger one back with `co handoff send … --file`). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
 | sender | `co handoff status <id>` | one line first, such as "bob finished it · their file saved · 2 questions (you answered 1)", then who accepted, each question with how it was answered ("You answered", "Answered automatically", or "Waiting on you"), and "Done, …". A file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>`, and when it is a patch the Next line is the `git apply` (or `git am`) that applies it. `--verbose` adds agent addresses and the content hash |
@@ -217,9 +218,9 @@ handoffs each acceptor took.
 
 Each is a small base64 block sent to the other agent's inbox (see
 [Transport](#transport)). While the sender's agent is hosted, however it was
-started (`co host`, `python agent.py`, `co deploy`, `co ai`), it reads the
-mailbox and the agent inbox every minute when a handoff sent in the last 14 days
-is waiting, and prints
+started (the Host `co init` leaves running, `co host`, `python agent.py`,
+`co deploy`, `co ai`), it reads the mailbox and the agent inbox every minute when
+a handoff sent in the last 14 days is waiting, and prints
 `[handoff] ho-… accepted by …`, each new question, and `[handoff] ho-… done: …` once.
 
 ### Questions are answered automatically
@@ -244,7 +245,11 @@ left open, so each new question is also mailed to you once, at your
 `git config --global user.email` when it is set, with the
 `co handoff answer <id> "…"` line that answers it, and the recipient is told a
 person may still answer and to keep `status --wait` running. Handoffs drafted from a notes file
-(`--from-file`) have no session to copy and are not answered automatically.
+(`--from-file`) have no session to copy, so nothing is answered automatically and
+each question is mailed to you as "Waiting on you". When the work is done, one more
+mail says so: its subject is `Done:` and the title you gave the handoff, and what
+they wrote is in the body. A mail that does not go is tried again a minute later,
+and goes from your agent's mailbox when your own Gmail or Outlook refuses it.
 
 ## What is sent
 
@@ -484,8 +489,10 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
 - **Claude Code** (`--agent claude`) gets the same two turns, without the
   replayed thread. (Accept, run inside Claude Code, does write one.)
 
-Both turns run with full access in that folder (`codex exec -s danger-full-access`,
-`claude --permission-mode bypassPermissions`). Opening the same handoff again
+Both turns work inside that folder and co's own records, not the whole machine
+(`codex exec -s workspace-write`, `claude --permission-mode acceptEdits`).
+Claude Code may also read the files and session that came with this handoff.
+`--full-access` lifts that. Opening the same handoff again
 prints the existing session and creates no second one.
 
 The replay is written in Codex's own session format
@@ -502,4 +509,4 @@ the whole brief on stdin.
   running with full auto-approval can still pass `--yes` itself.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
-  an acceptance, question or answer arrives; `co ai` also prints them.
+  an acceptance, question or answer arrives; the Host also prints them.
