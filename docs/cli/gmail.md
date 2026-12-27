@@ -285,9 +285,12 @@ sender on this computer sends it when it is due and exits when nothing is left.
   `co gmail scheduled` (or schedule another), which starts the sender again.
 - **Gmail is signed in as another account by then:** it is not sent, and
   `co gmail scheduled` says so.
-- **A send fails** (network, quota, expired token): it is retried, up to five
+- **This computer is offline, or signed out of Google:** the email waits and is
+  tried again every minute, so it goes out late, once Gmail can be reached.
+- **Gmail refuses the send** (quota, rate limit): it is retried, up to five
   tries, then shown as not sent with the reason.
-- **The sender stopped in the middle of a send:** the email is shown as "may
+- **The sender stopped in the middle of a send, or Gmail's answer was lost** (a
+  timeout, a dropped connection, a server error): the email is shown as "may
   have been sent" and is never sent a second time. Check `co gmail sent`.
 
 `--at` takes `+30m`, `+2h`, or a UTC ISO time with a zone, like Outlook's.
