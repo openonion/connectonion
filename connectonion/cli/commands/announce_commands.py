@@ -20,6 +20,7 @@ import json
 import re
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from rich.console import Console
 
@@ -175,7 +176,10 @@ def handle_announce(relay: Optional[str] = None, dry_run: bool = False):
             profile=profile,
         )
 
-        console.print(f"[cyan]Announcing[/cyan] {addr_data['address']} → {relay_url}")
+        # Relay URLs can include credentials, signed paths and query tokens.
+        parts = urlsplit(relay_url)
+        relay_origin = f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1]}"
+        console.print(f"[cyan]Announcing[/cyan] {addr_data['address']} → {relay_origin}")
         console.print(f"  alias:  {profile['alias']}")
         console.print(f"  revision: {revision}")
         print_announce_summary(profile['alias'], skills)
@@ -184,6 +188,12 @@ def handle_announce(relay: Optional[str] = None, dry_run: bool = False):
             console.print_json(data=message)
             return
 
-        asyncio.run(_send(message, relay_url))
+        from websockets.exceptions import WebSocketException
+        try:
+            asyncio.run(_send(message, relay_url))
+        except (OSError, WebSocketException):
+            console.print(f"[red]Could not reach the relay at {relay_origin}.[/red] "
+                          "Check your connection, then run co announce again.")
+            raise SystemExit(1) from None
         write_state(state_path, revision)
     console.print("[green]✓ Announced.[/green]")
