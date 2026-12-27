@@ -272,7 +272,7 @@ function evidenceText(range) {
 // The words a quote shows: no chips, labels or a copy button's hidden "Copied" (rc35 hunt: a profile-card row
 // quoted as "mara@…Copiedworkmara@…Copiedpersonal"), and each value and its qualifier apart.
 function evidenceWords(copy) {
-  copy.querySelectorAll(".cite, .privacy-tag, .dir, .age, .when, .pc-done, .pc-cites").forEach(node => node.remove());
+  copy.querySelectorAll(".cite, .badge.reader-tag, .privacy-tag, .dir, .age, .when, .pc-done, .pc-cites").forEach(node => node.remove());
   copy.querySelectorAll(".pc-item + .pc-item").forEach(node => node.before(" · "));
   copy.querySelectorAll(".pc-after, .qual").forEach(node => node.before(" "));
   return copy.textContent.replace(/\u2060/g, "").replace(/[ \t]+/g, " ").trim();

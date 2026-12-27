@@ -588,6 +588,7 @@
   .fact-missing { margin: var(--u2) 0 0; color: var(--grey); font: var(--s-ui)/var(--lh-body) var(--font); }
   .fact-pending summary { cursor: pointer; width: fit-content; }
   .fact-pending p { margin: var(--u1) 0 0; }
+  .evidence-panel .evidence-in-sources, .evidence-panel .private-hidden-notice .btn-action { min-height: var(--control-size); min-width: var(--control-size); }
   .evidence-in-sources { margin-top: var(--u3); margin-right: 12px; }
 
   /* where it stands: a status block */
@@ -1150,7 +1151,7 @@
   .evidence-panel .evidence-original { border: 0; padding-top: 0; }
   .evidence-panel blockquote { margin: 14px 0; padding: 12px 16px; background: var(--viridian-wash); border: 0; border-left: 3px solid var(--viridian); border-radius: var(--r-inner); border-top-left-radius: 0; border-bottom-left-radius: 0; font: var(--s-body)/1.6 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
   .evidence-panel .evidence-meta { font: var(--s-meta)/1.5 var(--font); }
-  .evidence-source-select { display: block; width: 100%; min-height: 36px; margin-top: 14px; padding: 6px; border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink); background: var(--paper); font: var(--s-meta) var(--font); }
+  .evidence-source-select { display: block; width: 100%; min-height: var(--control-size); margin-top: 14px; padding: 6px; border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink); background: var(--paper); font: var(--s-meta) var(--font); }
   @media (max-width: 1099px) { body.evidence-open { overflow: hidden; } }
   @media (max-width: 640px) {
     .evidence-panel { max-height: 82vh; max-height: 82dvh; padding-top: 8px; }
