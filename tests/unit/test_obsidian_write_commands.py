@@ -181,3 +181,31 @@ def test_leading_dash_paths_have_replayable_confirm_and_read(write_cli, folder, 
         read = runner.invoke(app, shlex.split(read_line.removeprefix("Next: "))[1:])
         assert read.exit_code == 0, read.output
         assert "text" in read.stdout
+
+
+@POSIX_WRITE
+def test_replace_by_row_previews_both_texts_and_next_writes_it(write_cli):
+    vault, _, runner, app = write_cli
+    note = vault / "Course/A.md"
+    note.write_text("It's due -- \"Friday\" $5\nOther\n")
+    assert runner.invoke(app, ["obsidian", "ls", "--vault", str(vault), "--folder", "Course"]).exit_code == 0
+    shown = runner.invoke(app, ["obsidian", "replace", "1", "--old", "-- \"Friday\" $5", "--content", "'Monday'"])
+    assert shown.exit_code == 0, shown.output
+    assert "Text to replace:" in shown.output and "With:" in shown.output
+    result = runner.invoke(app, ["obsidian", "replace", "1", "--old", "-- \"Friday\" $5",
+                                 "--content", "'Monday'", "--json"])
+    next_line = next(line for line in result.stderr.splitlines() if line.startswith("Next: "))
+    applied = runner.invoke(app, shlex.split(next_line.removeprefix("Next: "))[1:])
+    assert applied.exit_code == 0, applied.output
+    assert note.read_text() == "It's due 'Monday'\nOther\n"
+
+
+@POSIX_WRITE
+def test_a_replacement_of_several_lines_is_piped_twice(write_cli):
+    vault, invoke, _, _ = write_cli
+    first = invoke("replace", "Course/A.md", "-", ["--old", "Original", "--json"], input="One\nTwo")
+    token = json.loads(first.stdout)["expect"]
+    done = invoke("replace", "Course/A.md", "-", ["--old", "Original", "--yes", "--expect", token], input="One\nTwo")
+    assert done.exit_code == 0, done.output
+    assert "Replaced" in done.output
+    assert (vault / "Course/A.md").read_text() == "One\nTwo\n"

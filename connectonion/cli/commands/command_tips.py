@@ -367,6 +367,7 @@ NEXT = {
     "co obsidian show": HANDLER,
     "co obsidian create": HANDLER,
     "co obsidian append": HANDLER,
+    "co obsidian replace": HANDLER,
     "co onenote ls": HANDLER,        # each handler names the next onenote command (#1887)
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
