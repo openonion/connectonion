@@ -117,7 +117,7 @@ def _append(root, task, who, fields):
 
 
 def edit(root: Path, task: dict, request: dict) -> None:
-    from .work import _personal, _delivery
+    from .work import _personal, _delivery, _details, _row
     title = request.get("title")
     if (not _personal(task) or task["status"] != "open" or
             (not task["bot"] and _delivery(root, task) in ("uncertain", "queued", "accepted")) or
@@ -126,8 +126,26 @@ def edit(root: Path, task: dict, request: dict) -> None:
     row = projection(task)
     if row["edit_revision"] != request.get("revision"):
         raise RemError("Task changed")
+    changes = {}
     if row["display_title"] != title.strip():
-        _append(root, task, "owner", {"display_title": title.strip()})
+        changes["display_title"] = title.strip()
+    if "bot" in request:
+        raise RemError("Assignment is not a task edit")
+    if {"planned", "notes", "refs"}.intersection(request):
+        current = _row(root, task)
+        if not current.get("editable_details"):
+            raise RemError("Cannot change details after handoff")
+        try:
+            details = _details(root, request)
+        except ValueError as error:
+            raise RemError("Invalid task details") from error
+        for key in ("planned", "notes"):
+            if key in request and details[key] != current.get(key, ""):
+                changes[key] = details[key]
+        if "refs" in request and details["about"] != task["about"]:
+            changes.update(replace_refs="1", about=details["about"])
+    if changes:
+        _append(root, task, "owner", changes)
 
 
 def reconcile(root: Path, storage, registry, host: str, sid: str = "") -> bool:

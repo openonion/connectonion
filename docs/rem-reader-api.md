@@ -260,3 +260,7 @@ Only that explicit refusal permits automatic retry with the exact original packe
 ### Search history
 
 The first query adds one browser history entry. Refining the query updates that entry. Back, Clear and Escape in the populated field return to the original page. Clearing a bookmarked search opens Memory. See the [phone and desktop captures](acceptance/rem-search-return-4190/README.md).
+
+### Editing personal reminders (#4703)
+
+Rows with `editable_details: true` accept optional `planned` (local YYYY-MM-DDTHH:MM), `notes` and `refs` (JSON list of memory paths) alongside `title`, `task` and `revision` in `edit_task`. Omit a field to keep it, send an empty string or empty list to clear. The Host validates the whole change under the existing maintenance lock. It appends one owner event without rewriting the creation request or sending a message. Reopen the current task on a revision conflict. Existing title-only clients remain supported. Assignment and completion are separate actions.
