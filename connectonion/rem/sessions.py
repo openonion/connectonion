@@ -977,7 +977,17 @@ def _decision_row(decision, row: dict) -> dict | None:
 
 
 def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[dict]]:
-    from .quote_check import correct, whole_clause
+    from .quote_check import correct
+
+    def completion(quote, minute):
+        from .quote_check import whole_clause
+        # Several corrections may share one HH:MM. Their order cannot identify the source.
+        clauses = {whole_clause(quote, m["text"]) for m in row["messages"]
+                   if m["time"] == minute and _quoted_in(quote, m["text"])}
+        if clauses:
+            return clauses.pop() if len(clauses) == 1 else quote
+        return None
+
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise runner.RunFailed("Session summary needs a title")
@@ -988,17 +998,16 @@ def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[d
     decisions, dropped = [], []
     for decision in value.get("decisions", []):
         cited = _decision_row(decision, row)
-        said = next((message["text"] for message in row["messages"] if cited and message["time"] == decision.get("time")
-                     and _quoted_in(cited["quote"], message["text"])), None)
+        said = completion(cited["quote"], decision.get("time")) if cited else None
         if said is not None:
-            decisions.append({"time": decision["time"], "quote": whole_clause(cited["quote"], said)})
+            decisions.append({"time": decision["time"], "quote": said})
             continue
         # One character off lost a decision without a word (#2836): take the message's own words instead.
         _, refused, fixed = correct(cited["line"], [cited], answers) if cited else ("", [], [])
         if fixed and fixed[0]["now"]:
-            source = fixed[0]["source"]
-            decisions.append({"time": source.split(" ")[0],
-                              "quote": whole_clause(fixed[0]["now"], cited["originals"][source])})
+            minute = fixed[0]["source"].split(" ")[0]
+            quote = fixed[0]["now"]
+            decisions.append({"time": minute, "quote": completion(quote, minute) or quote})
         else:
             dropped.append({"session": row["key"], "quote": str((cited or {}).get("quote") or "")[:300],
                             "reason": (refused[0]["reason"] if refused else "") or "not in what the owner typed"})

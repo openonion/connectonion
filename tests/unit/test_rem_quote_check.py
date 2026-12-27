@@ -236,3 +236,22 @@ def test_a_session_decision_cut_at_its_lead_in_says_what_was_decided(tmp_path, m
     result, prompts = _session(tmp_path, monkeypatch, [_summary([{"time": "09:12", "quote": "Use the cheaper reg"}])])
     assert result["summaries"][0]["decisions"][0]["quote"] == "Use the cheaper region and keep it until June"
     assert len(prompts) == 1 and result["dropped"] == []
+
+
+@pytest.mark.parametrize("first,second,minute,expected", [
+    ("publish", "wait", "09:12", "The plan is"),
+    ("wait", "publish", "09:12", "The plan is"),
+    ("wait", "wait", "09:12", "The plan is: wait"),
+    ("wait", "publish", "09:13", "The plan is: wait"),
+])
+def test_only_expand_a_decision_when_its_sources_agree(first, second, minute, expected):
+    from connectonion.rem.sessions import _validated_summary
+
+    value = dict(title="Release", summary="Choose a plan", decisions=[{"time": "09:12", "quote": "The plan is"}])
+    row = {"key": "preview", "turns": 2, "messages": [
+        {"time": "09:12", "text": f"The plan is: {first}."},
+        {"time": minute, "text": f"The plan is: {second}."},
+    ]}
+    summary, dropped = _validated_summary(value, row)
+    assert not dropped
+    assert summary["decisions"] == [{"time": "09:12", "quote": expected}]
