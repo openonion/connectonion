@@ -12,6 +12,8 @@ co onenote ls                                  # notebooks; sections numbered 1,
 co onenote pages 2                             # pages in section 2, numbered 1, 2, ...
 co onenote read 1                              # read page 1 from that list
 co onenote create 2 "Week 5" "Results went here."  # confirm the target section, then create
+co onenote search "week 5"                     # pages with these words in the title
+co onenote append "Week 5" "One more result."  # add to the end of that page
 co onenote                                     # recent pages across all notebooks
 co onenote pages                               # same, with --limit 20 by default
 co onenote ls --ids                            # also print section IDs for scripts
@@ -34,6 +36,15 @@ co onenote pages 2 --ids                       # also print page IDs for scripts
 - `read` converts the page's HTML to text. Images and attachments are named,
   not downloaded.
 - `create` writes the text as paragraphs. It never changes an existing page.
+- `search` looks in page titles only, in any case, for the words together as you
+  typed them. Microsoft offers no search of page text. A page made with `create`
+  can be listed as `(untitled)` at first, and then `search` and its exact title
+  do not find it; use its number from `pages` or its ID.
+- `append` adds paragraphs at the end of a page and leaves the rest as it is. It
+  takes a number, an exact title or an ID; a bare number shows the page's title
+  and asks first, like `create`. Without text it reads stdin. If it times out,
+  read the page before trying again, or the text may be there twice.
+- A page created moments ago can answer "found no such page" for a short while.
 - Graph can be slow. Calls wait up to 60 seconds; a timeout prints one recovery
   line instead of a Python traceback.
   If `create` times out, check the section before retrying: the page may exist.
@@ -89,7 +100,8 @@ agent.input("What did I write about the week 5 results?")
 ```
 
 `OneNote()` exposes `list_notebooks`, `list_sections`, `list_pages`,
-`list_recent_pages`, `read_page`, `read_page_by_title` and `create_page`; the
+`list_recent_pages`, `search_pages`, `read_page`, `read_page_by_title`,
+`create_page` and `append_page`; the
 terminal's row numbers do not change these agent methods. It uses the same
 credentials, refresh and throttling retries as `Outlook()`.
 

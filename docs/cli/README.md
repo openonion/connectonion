@@ -686,6 +686,8 @@ See [notion.md](notion.md).
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
+`co onenote search "week 5"` finds pages by title and
+`co onenote append "Week 5" "One more result."` adds to the end of one.
 The row list lasts 15 minutes; page and section IDs remain available for
 scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 `co onenote changes --since <ISO> --section <id> --json` and

@@ -5,6 +5,7 @@ could not grant it. The tool shares Outlook's credentials, refresh and throttlin
 retries; these tests stand in for Microsoft Graph.
 """
 
+import json
 import os
 import re
 from types import SimpleNamespace
@@ -415,3 +416,79 @@ class TestARealNotebook:
         from connectonion.useful_tools.onenote import _page_text
         text = _page_text("<html><body><p>&lt;div&gt;￼  &lt;div&gt;01&lt;/div&gt;￼&lt;/div&gt;</p></body></html>")
         assert "￼" not in text and "<div>01</div>" in text.splitlines()
+
+
+class TestSearchAndAppend:
+    """#4212: find a page by words in its title, and add to it without a second page."""
+
+    def test_search_filters_titles_in_any_case_newest_first(self):
+        request, calls = _graph({("GET", "/me/onenote/pages"): (200, {"value": [
+            {"id": "0-A!42", "title": "Ellis's Plan", "lastModifiedDateTime": "2026-09-28T02:00:00Z"}]})})
+        with patch("connectonion.useful_tools.outlook.httpx.request", request):
+            assert "0-A!42" in OneNote().search_pages("ELLIS'S plan")
+        params = calls[0][3]["params"]
+        assert params["$filter"] == "contains(tolower(title),'ellis''s plan')"
+        assert params["$orderby"] == "lastModifiedDateTime desc"
+
+    def test_an_empty_search_is_refused_before_any_request(self):
+        with pytest.raises(ValueError, match="Nothing to search for"):
+            OneNote().search_pages("  ")
+
+    def test_append_adds_escaped_paragraphs_at_the_end_of_the_body(self):
+        request, calls = _graph({("PATCH", "/me/onenote/pages/0-A!42/content"): (204, "")})
+        with patch("connectonion.useful_tools.onenote.httpx.request", request):
+            OneNote().append_page("0-A!42", "Line <one>\n\nLine & two\nsame paragraph")
+        assert json.loads(calls[0][3]["content"]) == [{
+            "target": "body", "action": "append",
+            "content": "<p>Line &lt;one&gt;</p><p>Line &amp; two<br/>same paragraph</p>"}]
+        assert calls[0][2]["Content-Type"] == "application/json"
+
+    def test_empty_text_is_refused_before_any_request(self):
+        with pytest.raises(ValueError, match="Nothing to add"):
+            OneNote().append_page("0-A!42", " \n")
+
+    def test_an_unconfirmed_append_says_to_read_the_page_first(self):
+        def slow(method, url, **kwargs):
+            raise httpx.ReadTimeout("slow")
+        with patch("connectonion.useful_tools.onenote.httpx.request", slow):
+            with pytest.raises(ValueError, match="there twice"):
+                OneNote().append_page("0-A!42", "More")
+
+    def test_a_404_does_not_send_anyone_to_sign_in_again(self):
+        request, _ = _graph({("PATCH", "/me/onenote/pages/0-A!42/content"): (404, "")})
+        with patch("connectonion.useful_tools.onenote.httpx.request", request):
+            with pytest.raises(ValueError, match="a minute to be ready") as refused:
+                OneNote().append_page("0-A!42", "More")
+        assert "co auth" not in str(refused.value)
+
+    def test_a_found_page_can_be_read_by_its_number(self, monkeypatch, cli_listings):
+        from typer.testing import CliRunner
+        from connectonion.cli.commands import onenote_commands
+        from connectonion.cli.main import app
+        note = SimpleNamespace(search_items=lambda words, max_results: [{"id": "0-A!42", "title": "Week 5"}],
+                               read_page=MagicMock(return_value="Body"))
+        monkeypatch.setattr(onenote_commands, "_onenote", lambda: note)
+        found = CliRunner().invoke(app, ["onenote", "search", "week"])
+        assert found.exit_code == 0 and "1. Week 5" in found.output
+        assert CliRunner().invoke(app, ["onenote", "read", "1"]).exit_code == 0
+        note.read_page.assert_called_once_with("0-A!42")
+
+    def test_a_bare_number_is_confirmed_and_a_pinned_one_is_not(self, monkeypatch, capsys, cli_listings):
+        from connectonion.cli.commands import onenote_commands
+        note = SimpleNamespace(page_items=lambda *args, **kwargs: [{"id": "0-A!42", "title": "Week 5"}],
+                               _json=lambda endpoint: {"title": "Week 5"},
+                               append_page=MagicMock(return_value="Added"))
+        monkeypatch.setattr(onenote_commands, "_onenote", lambda: note)
+        onenote_commands.handle_onenote_pages()
+        token = re.search(r"Listing: ([a-f0-9]{32})", capsys.readouterr().out).group(1)
+        monkeypatch.setattr(onenote_commands, "_can_confirm", lambda: False)
+        with pytest.raises(SystemExit):
+            onenote_commands.handle_onenote_append("1", "More")
+        monkeypatch.setattr(onenote_commands, "_can_confirm", lambda: True)
+        monkeypatch.setattr(onenote_commands.typer, "confirm", lambda *args, **kwargs: False)
+        with pytest.raises(onenote_commands.typer.Exit):
+            onenote_commands.handle_onenote_append("1", "More")
+        note.append_page.assert_not_called()
+        assert "Add to the end of 'Week 5'?" in capsys.readouterr().err
+        onenote_commands.handle_onenote_append("1", "More", listing=token)
+        note.append_page.assert_called_once_with("0-A!42", "More")

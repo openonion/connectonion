@@ -4166,6 +4166,24 @@ def _onenote_read(page: Optional[str] = typer.Argument(None, help="Page number f
     handle_onenote_read(page, listing=listing)
 
 
+@onenote_app.command("search", epilog='Example:  co onenote search "week 5" && co onenote read 1')
+def _onenote_search(words: str = typer.Argument(..., help="Words to find in page titles, together and in any case"),
+                    limit: int = typer.Option(20, "--limit", min=1, max=100, help="At most this many pages"),
+                    show_ids: bool = typer.Option(False, "--ids", help="Also show full page IDs for scripts")):
+    """Find pages by words in their title, numbered for read and append. Page text is not searched. Read-only."""
+    from .commands.onenote_commands import handle_onenote_search
+    handle_onenote_search(words, limit, show_ids=show_ids)
+
+
+@onenote_app.command("append", epilog='Example:  co onenote append "Week 5" "One more result."')
+def _onenote_append(page: str = typer.Argument(..., help="Page number from co onenote pages or search, exact title or id"),
+                    text: Optional[str] = typer.Argument(None, help="Text to add; omitted means stdin"),
+                    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID to pin a page number")):
+    """Add text at the end of a page; what is already there stays as it is. Prints the page id. Writes to OneNote."""
+    from .commands.onenote_commands import handle_onenote_append
+    handle_onenote_append(page, text, listing=listing)
+
+
 @onenote_app.command("create", epilog='Example:  co onenote create 2 "Week 5" "Results went here."')
 def _onenote_create(section: str = typer.Argument(..., help="Section number from co onenote ls, exact name or id"),
                     title: str = typer.Argument(..., help="Page title"),

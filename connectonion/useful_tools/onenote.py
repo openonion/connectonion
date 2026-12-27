@@ -2,12 +2,12 @@
 Purpose: OneNote notebooks for agents and the CLI via Microsoft Graph (#1887)
 LLM-Note:
   Dependencies: imports from [html, re, httpx, useful_tools/outlook.Outlook] | imported by [useful_tools/__init__.py, cli/commands/onenote_commands.py] | requires Notes.ReadWrite (or, work/school, Notes.ReadWrite.All) from 'co auth microsoft' | tested by [tests/unit/test_onenote.py]
-  Data flow: OneNote methods → JSON Graph calls go through Outlook's authenticated _request (token refresh, 429/503/504 retries) → page content (HTML in, HTML out) goes through _raw(), which uses the same token and refreshes once on 401 → read_page() turns the page's HTML into text; create_page() escapes the text into paragraphs
-  State/Effects: reads MICROSOFT_* credentials | create_page() adds a page to a section; nothing here edits or deletes an existing page
-  Integration: exposes OneNote with list_notebooks(), list_sections(notebook), list_pages(section), list_recent_pages(), read_page(page_id), read_page_by_title(title), create_page(section, title, text) | the CLI uses structured notebook_items() and page_items() for numbered rows
+  Data flow: OneNote methods → JSON Graph calls go through Outlook's authenticated _request (token refresh, 429/503/504 retries) → page content (HTML in, HTML out) goes through _raw(), which uses the same token and refreshes once on 401 → read_page() turns the page's HTML into text; create_page() and append_page() escape the text into paragraphs
+  State/Effects: reads MICROSOFT_* credentials | create_page() adds a page to a section; append_page() adds paragraphs at the end of a page; nothing here changes or deletes what a page already says
+  Integration: exposes OneNote with list_notebooks(), list_sections(notebook), list_pages(section), list_recent_pages(), read_page(page_id), read_page_by_title(title), search_pages(words), create_page(section, title, text), append_page(page_id, text) | the CLI uses structured notebook_items() and page_items() for numbered rows
   Errors: ValueError naming `co auth microsoft` when no OneNote scope was granted, or when OneNote answers 401 to a sign-in without Notes.ReadWrite (a personal account, #1910), or naming `co onenote ls` for an unknown or ambiguous section | Graph errors surface as ProviderCredentialError like Outlook's
 
-OneNote tool: list, read and create pages in the notebooks you can open.
+OneNote tool: list, search, read, create and add to pages in the notebooks you can open.
 
 Usage:
     from connectonion import Agent, OneNote
@@ -15,6 +15,7 @@ Usage:
 """
 
 import html
+import json
 import re
 from datetime import datetime, timezone
 
@@ -86,6 +87,9 @@ class OneNote:
             if method == "POST":
                 raise ValueError("OneNote did not confirm whether it created the page. It may exist; "
                                  "check the section before trying again.") from error
+            if method == "PATCH":
+                raise ValueError("OneNote did not confirm whether it added the text. Read the page before "
+                                 "trying again, or the text may be there twice: co onenote pages") from error
             raise ValueError(NO_ANSWER.format(seconds=TIMEOUT)) from error
 
     def _refuse_personal_account(self, unauthorized: bool) -> None:
@@ -110,7 +114,10 @@ class OneNote:
             headers["Authorization"] = f"Bearer {self._graph._access_token}"
             response = self._send(method, url, headers, content)
         self._refuse_personal_account(response.status_code == 401)
-        if response.status_code not in (200, 201):
+        if response.status_code == 404:
+            raise ValueError("OneNote found no such page or section. One created moments ago can take a "
+                             "minute to be ready; otherwise see: co onenote pages")
+        if response.status_code not in (200, 201, 204):
             from ..provider_credentials import ProviderCredentialError
             raise ProviderCredentialError(
                 "permission_denied" if response.status_code == 403 else "provider_unavailable",
@@ -186,6 +193,21 @@ class OneNote:
                           "&$select=id,title,lastModifiedDateTime"
                           "&$orderby=lastModifiedDateTime desc").get("value", [])
 
+    def search_pages(self, words: str, max_results: int = 20) -> str:
+        """Find pages whose title contains these words, in any case. Page text is not searched."""
+        pages = self.search_items(words, max_results=max_results)
+        return self._format_pages(pages) if pages else f"No page title contains {words!r}."
+
+    def search_items(self, words: str, max_results: int = 20) -> list[dict]:
+        """Metadata of pages whose title contains `words`, newest first."""
+        wanted = words.strip().lower().replace("'", "''")
+        if not wanted:
+            raise ValueError("Nothing to search for. Example: co onenote search \"week 5\"")
+        return self._json("/me/onenote/pages", params={
+            "$filter": f"contains(tolower(title),'{wanted}')", "$top": int(max_results),
+            "$select": "id,title,lastModifiedDateTime", "$orderby": "lastModifiedDateTime desc",
+        }).get("value", [])
+
     @staticmethod
     def _format_pages(pages: list[dict]) -> str:
         return "\n".join(f"{p.get('title') or '(untitled)'}  ({(p.get('lastModifiedDateTime') or '')[:10]}, "
@@ -193,6 +215,10 @@ class OneNote:
 
     def read_page_by_title(self, title: str) -> str:
         """Read a uniquely titled page without copying its long Graph id."""
+        return self.read_page(self._page_id(title))
+
+    def _page_id(self, title: str) -> str:
+        """The id of the one page with exactly this title; none or several is refused."""
         escaped = title.replace("'", "''")
         result = self._json("/me/onenote/pages", params={
             "$filter": f"title eq '{escaped}'", "$top": 100,
@@ -204,7 +230,7 @@ class OneNote:
         if len(matches) != 1 or result.get("@odata.nextLink"):
             ids = ", ".join(page.get("id", "") for page in matches)
             raise ValueError(f"Several pages are titled {title!r}: {ids}. Use the page id from co onenote pages.")
-        return self.read_page(matches[0]["id"])
+        return matches[0]["id"]
 
     def read_page(self, page_id: str) -> str:
         """Read one page as plain text. Images and attachments are named, not downloaded."""
@@ -213,14 +239,28 @@ class OneNote:
     def create_page(self, section: str, title: str, text: str = "") -> str:
         """Create a new page in a section (name or id) with a title and plain-text body."""
         found = self._section(section)
-        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
-        body = "".join(f"<p>{html.escape(p).replace(chr(10), '<br/>')}</p>" for p in paragraphs)
         document = (f"<!DOCTYPE html><html><head><title>{html.escape(title)}</title></head>"
-                    f"<body>{body}</body></html>")
+                    f"<body>{_paragraphs(text)}</body></html>")
         created = self._raw("POST", f"/me/onenote/sections/{found['id']}/pages",
                             content=document.encode("utf-8"), content_type="text/html").json()
         link = ((created.get("links") or {}).get("oneNoteWebUrl") or {}).get("href", "")
         return f"Created page {created.get('id', '')} in {found.get('displayName')}" + (f": {link}" if link else "")
+
+    def append_page(self, page_id: str, text: str) -> str:
+        """Add plain text at the end of an existing page. What the page already says is not changed."""
+        added = _paragraphs(text)
+        if not added:
+            raise ValueError("Nothing to add: the text is empty. Example: co onenote append 1 \"One more result\"")
+        change = [{"target": "body", "action": "append", "content": added}]
+        self._raw("PATCH", f"/me/onenote/pages/{page_id}/content",
+                  content=json.dumps(change).encode("utf-8"), content_type="application/json")
+        return f"Added to page {page_id}"
+
+
+def _paragraphs(text: str) -> str:
+    """Plain text as OneNote HTML: a blank line starts a paragraph, other line breaks are kept."""
+    blocks = [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
+    return "".join(f"<p>{html.escape(p).replace(chr(10), '<br/>')}</p>" for p in blocks)
 
 
 def _page_text(page_html: str) -> str:

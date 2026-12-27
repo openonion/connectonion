@@ -370,6 +370,8 @@ NEXT = {
     "co onenote ls": HANDLER,        # each handler names the next onenote command (#1887)
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
+    "co onenote search": HANDLER,
+    "co onenote append": HANDLER,
     "co onenote create": HANDLER,
     "co onenote changes": HANDLER,
     "co onenote show": HANDLER,
