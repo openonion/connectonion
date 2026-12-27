@@ -524,7 +524,8 @@ def prepare_batch(root, cursor, config, directory):
     if batch["done"] or _finish_batch(root, cursor):
         return None
     if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
-        raise RemError("Source progress changed between tasks; run co rem next --discard")
+        _abandon_batch(root, cursor)
+        return None
     if batch["record"]["extracted"] and batch["digested"] is None:
         task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True,
                                account=bool(batch.get("arrived")))
@@ -571,12 +572,28 @@ def _finish_batch(root, cursor):
                 write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
             write_json(path, batch["updated"])
         elif current != batch["updated"]:
-            raise RemError("Source progress changed between tasks; run co rem next --discard")
+            _abandon_batch(root, cursor)
+            return True
     batch["done"] = True
     for key in ("wechat_originals", "arrived", "answers", "changed"):
         batch.pop(key, None)
     extract.forget_digest(root)
     return True
+
+
+def _abandon_batch(root, cursor):
+    """Something else saved reading progress while this batch was open: it is read again from there.
+
+    This used to raise "run co rem next --discard". Nobody runs that at night, so every scheduled turn
+    met the same error (52 times in two days on one notebook), and it throws the whole round away. The newer progress
+    stays as it is, and so does a finished digest: the same material read again need not be digested twice."""
+    batch = cursor["batch"]
+    reason = "other work saved reading progress while this batch was open; it is read again next time"
+    batch.update(abandoned=True, abandoned_reason=reason, done=True)
+    for key in ("wechat_originals", "arrived", "answers", "changed"):
+        batch.pop(key, None)
+    cursor.setdefault("set_aside", []).append(reason)
+    _progress_not_saved(root, cursor, batch)
 
 
 def _batch_pages(cursor):
