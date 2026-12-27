@@ -172,6 +172,10 @@ Running: wikipedia_lookup
 ✓ 1 passed
 ```
 
+An eval that could not run (no agent, agent file not found, no turns) is shown as
+`✗ not run`, whatever its file says from an earlier run. `co eval` exits 0 only when
+something passed, nothing failed and every eval ran.
+
 ## Best Practices
 
 ### Write Good Expected Criteria

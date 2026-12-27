@@ -46,6 +46,13 @@ def _err(response) -> str:
 
 
 def _read_failure(exc, mailbox: str):
+    """Say why mail could not be read, name the next command and exit 1."""
+    _explain(exc, mailbox)
+    console.print(f"Next: co email {'sent' if mailbox == 'sent' else 'inbox'}", markup=False)
+    raise typer.Exit(1) from exc
+
+
+def _explain(exc, mailbox: str):
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         status = exc.response.status_code
         if status in (401,403):
@@ -82,9 +89,9 @@ def handle_email_send(
     )
 
     if result.get("success"):
-        console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
+        console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
         console.print(f"  From:       {result.get('from', '')}")
-        console.print(f"  Message ID: {result.get('message_id', '')}")
+        console.print(f"  Message ID: {result.get('message_id', '')}", soft_wrap=True)
         if result.get('charged_usd') is not None:
             from decimal import Decimal
             charged=Decimal(str(result['charged_usd']))
@@ -135,7 +142,7 @@ def _granted_read_addresses(token: str) -> list[str]:
         timeout=10,
     )
     if not response.ok:
-        console.print(f"\n[red]✗ {_err(response)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(response))}[/red]\n")
         raise typer.Exit(1)
     return [
         str(row["address"])
@@ -182,7 +189,10 @@ def handle_email_inbox(
         return
 
     from ...useful_tools.get_emails import get_emails
-    emails = get_emails(last=last, offset=offset, address=address)
+    try:
+        emails = get_emails(last=last, offset=offset, address=address)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "received")
     page_is_full = len(emails) == last
     # Empty is also what /received returns for an address this account cannot
     # read. Only that case is an error; a local --unread filter of a real page
@@ -197,7 +207,7 @@ def handle_email_inbox(
             _require_inbox_address(address)
         scope = "unread " if unread else ""
         where = f" at {address}" if address else ""
-        console.print(f"\n[cyan]Inbox:[/cyan] no {scope}emails{where}")
+        console.print(f"\n[cyan]Inbox:[/cyan] no {scope}emails{escape(where)}")
         if unread:
             console.print("[dim]Including read ones:[/dim] [bold]co email inbox[/bold]\n")
         else:
@@ -224,17 +234,24 @@ def handle_email_inbox(
 
     for email in emails:
         unread_mark = "" if email.get("read") else "[bold green]●[/bold green] "
-        row = [str(email.get("id", "")), str(email.get("from", ""))]
+        row = [str(email.get("id", "")), escape(str(email.get("from", "")))]
         if show_to:
-            row.append(str(email.get("to", "")))
+            row.append(escape(str(email.get("to", ""))))
         row += [
-            f"{unread_mark}{email.get('subject', '')}",
+            f"{unread_mark}{escape(str(email.get('subject', '')))}",
             str(email.get("timestamp", ""))[:19],
         ]
         table.add_row(*row)
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        # In a pipe Rich squeezes a table into 80 columns and cuts the addresses.
+        # Plain print, not console.print: Rich expands \t into spaces.
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('from', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t"
+                  f"{str(e.get('timestamp', ''))[:19]}\t{'read' if e.get('read') else 'unread'}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email read <#>[/bold]")
     if show_to:
         console.print(
@@ -246,7 +263,8 @@ def handle_email_inbox(
         address_flag = f" --address {address}" if address else ""
         console.print(
             "[dim]Next page:[/dim] "
-            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]"
+            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]",
+            soft_wrap=True,
         )
     console.print()
 
@@ -276,7 +294,7 @@ def handle_email_sent(last: int = 10, to: str = None):
 
     if not emails:
         scope = f" to {to}" if to else ""
-        console.print(f"\n[cyan]Sent:[/cyan] no emails{scope}")
+        console.print(f"\n[cyan]Sent:[/cyan] no emails{escape(scope)}")
         console.print('[dim]Send one:[/dim] [bold]co email send <to> "<subject>" "<body>"[/bold]\n')
         return
 
@@ -290,14 +308,18 @@ def handle_email_sent(last: int = 10, to: str = None):
     for email in emails:
         table.add_row(
             str(email.get("id", "")),
-            str(email.get("to", "")),
-            str(email.get("subject", "")),
+            escape(str(email.get("to", ""))),
+            escape(str(email.get("subject", ""))),
             str(email.get("status", "")),
             str(email.get("timestamp", ""))[:19],
         )
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t{e.get('status', '')}\t{str(e.get('timestamp', ''))[:19]}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email sent read <#>[/bold]\n")
 
 
@@ -311,8 +333,6 @@ def handle_email_sent_read(email_id: str):
         match = get_sent_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "sent")
-        console.print("Next: co email sent", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]To:[/cyan]         {escape(str(match.get('to', '')))}\n"
@@ -339,8 +359,6 @@ def handle_email_read(email_id: str, mark_read: bool = False):
         match = get_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "received")
-        console.print("Next: co email inbox", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]From:[/cyan]    {escape(str(match.get('from', '')))}\n"
@@ -387,7 +405,7 @@ def handle_email_default(address: str):
         timeout=10,
     )
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
 
     console.print(f"\n[green]✓[/green] {address} is now the default sender\n")
@@ -413,7 +431,7 @@ def _address_settings():
         headers={"Authorization": f"Bearer {token}"}, timeout=10,
     )
     if not response.ok:
-        console.print(f"\n[red]✗ {_err(response)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(response))}[/red]\n")
         raise typer.Exit(1)
     return token, response.json()
 
@@ -492,7 +510,7 @@ def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool 
     if not buy:
         refusal = _unsellable_name_reason(token, alias)
         if refusal:
-            console.print(f"\n[red]✗ {refusal}[/red]\n")
+            console.print(f"\n[red]✗ {escape(refusal)}[/red]\n")
             raise typer.Exit(1)
         console.print(f"{address}: ${settings['prices']['add']:.2f} one-time, from credits.", markup=False)
         console.print("Availability is checked when you buy; a taken address is not charged.")
@@ -505,7 +523,7 @@ def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool 
         json={"local_part": alias, "domain": domain, "make_default": make_default}, timeout=15,
     )
     if not response.ok:
-        console.print(f"\n[red]✗ {_err(response)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(response))}[/red]\n")
         raise typer.Exit(1)
     result = response.json()
     console.print(result["message"], markup=False)
@@ -543,7 +561,7 @@ def handle_email_addresses():
         timeout=10,
     )
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
 
     addresses = r.json().get("addresses", [])
@@ -595,7 +613,7 @@ def _parse_capabilities(can: str) -> dict:
             continue
         key = _CAPABILITIES.get(word)
         if not key:
-            console.print(f"\n[red]✗ Unknown capability: '{word}'.[/red] Use send, read, or both.\n")
+            console.print(f"\n[red]✗ Unknown capability: '{escape(word)}'.[/red] Use send, read, or both.\n")
             raise typer.Exit(1)
         flags[key] = True
     if not flags["can_send"] and not flags["can_read"]:
@@ -617,7 +635,10 @@ def _print_shares_table(title: str, rows: list, other_key: str):
             name for name, key in _CAPABILITIES.items() if row.get(key)
         )
         table.add_row(str(row.get("address", "")), str(row.get(other_key, "")), capabilities)
-    console.print(table)
+        if not console.is_terminal:
+            print(f"{row.get('address', '')}\t{row.get(other_key, '')}\t{capabilities}")
+    if console.is_terminal:
+        console.print(table)
     console.print()
 
 
@@ -634,7 +655,7 @@ def handle_email_share(
     if list_:
         r = requests.get(f"{backend_url()}/api/v1/email/share", headers=headers, timeout=10)
         if not r.ok:
-            console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+            console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
             raise typer.Exit(1)
         data = r.json()
         console.print()
@@ -653,7 +674,7 @@ def handle_email_share(
     payload = {"address": address, "grantee": with_, **_parse_capabilities(can)}
     r = requests.post(f"{backend_url()}/api/v1/email/share", json=payload, headers=headers, timeout=15)
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
 
     data = r.json()
@@ -678,7 +699,7 @@ def handle_email_unshare(address: str, *, with_: str):
         timeout=10,
     )
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
 
     console.print(f"\n[green]✓ Revoked {with_}'s access to {address}[/green]\n")
@@ -696,7 +717,7 @@ def handle_email_name(name: str, buy: bool = False, make_default: bool = False):
     if not buy:
         r = requests.get(f"{backend_url()}/api/v1/email/check-name", params={"name": name}, headers=headers, timeout=10)
         if not r.ok:
-            console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+            console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
             raise typer.Exit(1)
         data = r.json()
         if data.get("available"):
@@ -704,16 +725,16 @@ def handle_email_name(name: str, buy: bool = False, make_default: bool = False):
             console.print(f"[dim]Claim it:[/dim] [bold]co email name {name} --buy{' --default' if make_default else ''}[/bold]")
             console.print("[dim]Buying keeps your current default sender; add --default to send from it by default.[/dim]\n")
         else:
-            console.print(f"\n[yellow]✗ {data['email']} — {data.get('reason', 'unavailable')}[/yellow]\n")
+            console.print(f"\n[yellow]✗ {escape(data['email'])} — {escape(str(data.get('reason', 'unavailable')))}[/yellow]\n")
         return
 
     r = requests.post(f"{backend_url()}/api/v1/email/purchase-name",
                       json={"name": name, "make_default": make_default}, headers=headers, timeout=15)
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
     data = r.json()
-    console.print(f"\n[green]✓ {data['message']}[/green]")
+    console.print(f"\n[green]✓ {escape(str(data['message']))}[/green]")
     console.print(f"  Your address: [cyan]{data['email']}[/cyan]")
     _print_default_after_buy({**data, "address": data["email"]})
     console.print(f'[dim]Send from it:[/dim] [bold]co email send <to> "<subject>" "<body>" --from {data["email"]}[/bold]\n')
@@ -742,10 +763,10 @@ def handle_email_upgrade(
 
     r = requests.post(f"{backend_url()}/api/v1/email/upgrade", json=payload, headers=headers, timeout=15)
     if not r.ok:
-        console.print(f"\n[red]✗ {_err(r)}[/red]\n")
+        console.print(f"\n[red]✗ {escape(_err(r))}[/red]\n")
         raise typer.Exit(1)
     data = r.json()
-    console.print(f"\n[green]✓ {data['message']}[/green]")
+    console.print(f"\n[green]✓ {escape(str(data['message']))}[/green]")
     console.print(f"  Tier address: [cyan]{data['email_address']}[/cyan]")
     console.print(f"  Quota:   {data['emails_per_month']:,}/month")
     if data.get("balance") is not None:
@@ -756,16 +777,26 @@ def handle_email_upgrade(
 def handle_email_attachments(email_id: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import get_email_attachments
-    files = get_email_attachments(email_id, sent)
-    table = Table("ID", "Filename", "Type", "Bytes")
-    for file in files:
-        table.add_row(str(file["id"]), file["filename"], file["content_type"], str(file["size"]))
-    console.print(table if files else "No attachments saved for this email.")
+    try:
+        files = get_email_attachments(email_id, sent)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "sent" if sent else "received")
+    if files and not console.is_terminal:
+        for file in files:
+            print(f"{file['id']}\t{file['filename']}\t{file['content_type']}\t{file['size']}")
+    else:
+        table = Table("ID", "Filename", "Type", "Bytes")
+        for file in files:
+            table.add_row(str(file["id"]), escape(str(file["filename"])), escape(str(file["content_type"])), str(file["size"]))
+        console.print(table if files else "No attachments saved for this email.")
     console.print(f"Download: co email download {email_id} <attachment-id> --to <directory>" + (" --sent" if sent else ""))
 
 
 def handle_email_download(email_id: str, attachment_id: str, to: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import download_email_attachment
-    result = download_email_attachment(email_id, attachment_id, to, sent)
+    try:
+        result = download_email_attachment(email_id, attachment_id, to, sent)
+    except (OSError, ValueError) as exc:    # OSError: offline, or a file of that name is already there
+        _read_failure(exc, "sent" if sent else "received")
     console.print(f"Saved {result['path']} ({result['size']} bytes; SHA256 verified)", markup=False)

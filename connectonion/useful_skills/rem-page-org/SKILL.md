@@ -25,7 +25,7 @@ Create one only when **either** is true:
 Otherwise the company stays a `Company:` field on the person's page. A mailbox
 provider (`gmail.com`) is never an organisation.
 
-`co rem scan orgs --days 180` proposes domains passing the first test; you
+`co rem map orgs --scan --days 180` proposes domains passing the first test; you
 judge. Its `two_way` (people who wrote to the user and were answered)
 separates a counterparty from a vendor; read it against the names.
 

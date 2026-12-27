@@ -189,3 +189,13 @@ def test_a_provider_that_stalls_is_given_up_on(monkeypatch):
     with pytest.raises(TimeoutError):
         judge._in_time(release.wait)
     release.set()
+
+
+def test_a_provider_that_is_not_signed_in_is_named_and_the_owner_is_asked(co_dir, notebook):
+    def signed_out(name, text):
+        raise RuntimeError('\ncodex is not signed in. Run: codex login\nTraceback: more')
+
+    said = ask('May I send Mira the demo schedule?', co_dir, notebook, signed_out)
+
+    assert said.outcome == 'ask'
+    assert said.basis == 'the Trust Agent could not answer: RuntimeError: codex is not signed in. Run: codex login'
