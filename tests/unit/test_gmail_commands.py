@@ -578,8 +578,30 @@ class TestHandleGmailSent:
         gmail._format_dicts.return_value = '1. From: me@example.com ID: sent-a'
         with patch.object(gmail_commands, '_gmail', return_value=gmail):
             handle_gmail_sent(last=5)
-        gmail.list_search.assert_called_once_with('in:sent', max_results=5)
+        gmail.list_search.assert_called_once_with('in:sent', max_results=5, recipients=True)
         assert 'me@example.com' in capsys.readouterr().out
+
+    @pytest.mark.parametrize('terminal', [False, True])
+    def test_each_row_says_who_it_went_to(self, terminal, monkeypatch, capsys):
+        from connectonion.useful_tools.gmail import Gmail
+        monkeypatch.setattr(gmail_commands, 'console', Console(force_terminal=terminal, width=160))
+        headers = {'From': 'Me <me@example.com>', 'To': 'Ann <ann@example.com>, bob@example.com',
+                   'Subject': 'Quote', 'Date': 'Fri, 26 Dec 2026 10:00:00 +0000'}
+        messages = MagicMock()
+        messages.list().execute.return_value = {'messages': [{'id': 'sent-a'}]}
+        messages.get.side_effect = lambda **asked: MagicMock(execute=lambda **_: {'payload': {'headers': [
+            {'name': name, 'value': headers[name]} for name in asked['metadataHeaders'] if name in headers]}})
+        gmail = Gmail.__new__(Gmail)
+        gmail._account_email = 'me@example.com'
+        gmail._get_service = lambda: MagicMock(**{'users.return_value.messages.return_value': messages})
+
+        with patch.object(gmail_commands, '_gmail', return_value=gmail):
+            handle_gmail_sent()
+
+        output = capsys.readouterr().out
+        assert 'Ann <ann@example.com>' in output and 'Me <me@example.com>' not in output
+        assert ('To' if terminal else 'To: Ann <ann@example.com>, bob@example.com') in output
+        assert 'From' not in output
 
     def test_sent_preserves_the_explicit_inbox_listing(self, capsys):
         gmail = mail_mock()

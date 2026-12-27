@@ -245,15 +245,16 @@ class Gmail(GmailMailbox):
 
         return emails
 
-    def _format_dicts(self, emails):
-        """Format email dicts (from _email_dicts) into a readable list."""
+    def _format_dicts(self, emails, sent=False):
+        """Format email dicts (from _email_dicts) into a readable list; sent mail shows who it went to."""
         if not emails:
             return "No emails found."
 
         output = [f"Found {len(emails)} email(s):\n"]
         for i, email in enumerate(emails, 1):
             status = "[UNREAD]" if email['unread'] else ""
-            output.append(f"{i}. {status} From: {email['from']}")
+            person = f"To: {', '.join(email['to'])}" if sent else f"From: {email['from']}"
+            output.append(f"{i}. {status} {person}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
             output.append(f"   Preview: {email['snippet'][:80]}...")
@@ -302,8 +303,8 @@ class Gmail(GmailMailbox):
         self._last_message_page = results
         return self._email_dicts(results.get('messages', []), last)
 
-    def list_search(self, query: str, max_results: int = 10) -> list:
-        """Search emails and return them as dicts (same shape as list_inbox).
+    def list_search(self, query: str, max_results: int = 10, recipients: bool = False) -> list:
+        """Search emails and return them as dicts (same shape as list_inbox, `recipients` adds to and cc).
 
         Programmatic counterpart of search_emails() — used by the CLI.
         """
@@ -316,7 +317,7 @@ class Gmail(GmailMailbox):
         ).execute()
 
         self._last_message_page = results
-        return self._email_dicts(results.get('messages', []), max_results)
+        return self._email_dicts(results.get('messages', []), max_results, recipients)
 
     def read_inbox(self, last: int = 10, unread: bool = False) -> str:
         """Read emails from inbox.
