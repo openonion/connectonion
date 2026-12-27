@@ -371,6 +371,19 @@ def settle(record: dict, mails: list[dict] = None) -> dict:
     return state
 
 
+def remember(record: dict, *fields: str) -> None:
+    """Keep these fields of a sent handoff's record and leave the rest as it is on disk.
+
+    The Host's watcher, `co handoff status` and `co handoff answer` read the record, spend seconds on the
+    network, then save. Saving all of it put back what the others had not done yet when it was read, and
+    a question already mailed went to the sender again."""
+    path = global_config_dir() / "handoff" / "sent" / f"{record['id']}.json"
+    with env_lock(path, timeout=300):
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        on_disk.update({field: record[field] for field in fields if field in record})
+        path.write_text(json.dumps(on_disk, indent=2) + "\n", encoding="utf-8")
+
+
 # ---- the sender's agent answers by itself ----
 
 WITH_COPY = ("Answered automatically by the sender's agent. A copy of the session this handoff came from, "
@@ -400,14 +413,15 @@ EARLIER_CUT = "[The earlier part of this session was cut so the copy fits the ag
 
 
 def answer_automatically(record: dict, state: dict) -> list[str]:
-    """Answer each question not answered yet, without asking the sender (Aaron, 2026-10-11).
+    """Answer each question not answered yet, without asking the sender (Aaron, 2026-10-11), and mail them each once.
 
     The first answer carries a copy of the session the handoff was drafted from, bounded to the
     handed-off messages and the moment it was sent; later answers point to it. The record on disk
-    lists the questions answered, under a lock, so co ai's watcher and `co handoff status` running
-    at once answer each question once; `record` gets the same fields."""
+    lists the questions answered, under a lock, so the Host's watcher and `co handoff status` running
+    at once answer each question once; `record` gets the same fields. It is written after each question:
+    a connection that drops at the third must not answer the first two again."""
     who, session = state["accepted"], record.get("session")
-    if not who or not session:
+    if not who:
         return []
     path = global_config_dir() / "handoff" / "sent" / f"{record['id']}.json"
     with env_lock(path, timeout=300):
@@ -416,16 +430,27 @@ def answer_automatically(record: dict, state: dict) -> list[str]:
         record["copy_sent"] = on_disk.get("copy_sent", False)
         record["copy_with"] = on_disk.get("copy_with")
         record["waiting"] = on_disk.get("waiting", [])
+        record["told"] = on_disk.get("told", list(record["answered"]))   # an older record: each was mailed as it was answered
         news = []
-        for question in [q for q in state["questions"] if question_key(q) not in record["answered"]]:
-            sent, line = _answer(record, who, session, question, state["questions"])
-            news.append(line)
-            if not sent:
-                break
-        on_disk.update(answered=record["answered"], copy_sent=record["copy_sent"], copy_with=record["copy_with"],
-                       waiting=record["waiting"])
-        path.write_text(json.dumps(on_disk, indent=2) + "\n", encoding="utf-8")
+        for question in state["questions"]:
+            key = question_key(question)
+            if key not in record["answered"]:
+                sent, line = _answer(record, who, session, question, state["questions"])
+                news.append(line)
+                if not sent:
+                    break
+            elif key in record["told"]:
+                continue
+            _save(path, on_disk, record)
+            if _tell_owner(record, who, question):   # a mail that did not go is tried again on the next look
+                record["told"].append(key)
+                _save(path, on_disk, record)
     return news
+
+
+def _save(path: Path, on_disk: dict, record: dict) -> None:
+    on_disk.update({field: record[field] for field in ("answered", "copy_sent", "copy_with", "waiting", "told")})
+    path.write_text(json.dumps(on_disk, indent=2) + "\n", encoding="utf-8")
 
 
 # A question that says the copy does not answer it, or asks again, gets no second pointer to the copy
@@ -441,13 +466,12 @@ def _past_the_copy(record: dict, question: dict, questions: list[dict]) -> bool:
     return record["copy_sent"] and (asked_before or bool(COPY_WORDS.search(text) and NOT_THERE.search(text)))
 
 
-def _answer(record: dict, who: dict, session: dict, question: dict, questions: list[dict] = ()) -> tuple[bool, str]:
-    """One answer, and the line to tell the sender; marks the question answered in `record` when it went out."""
-    if _past_the_copy(record, question, questions):
+def _answer(record: dict, who: dict, session: dict | None, question: dict, questions: list[dict] = ()) -> tuple[bool, str]:
+    """One answer, and the line to tell the sender; marks the question answered in `record` when it went out.
+    With no session to copy (--from-file), or past what the copy says, it waits on the sender."""
+    if not session or _past_the_copy(record, question, questions):
         record["answered"].append(question_key(question))
         record["waiting"].append(question_key(question))
-        if record.get("owner"):
-            _tell_owner(record, who, question, waiting=True)
         return True, f"[handoff] {record['id']} waits on you: {question['text']}"
     copy = not record["copy_sent"] and Path(session["path"]).exists()
     extra = {"context": _copy(record, session)} if copy else {}
@@ -459,8 +483,6 @@ def _answer(record: dict, who: dict, session: dict, question: dict, questions: l
     record["answered"].append(question_key(question))
     record["copy_sent"] = record["copy_sent"] or copy
     record["copy_with"] = question_key(question) if copy else record["copy_with"]
-    if record.get("owner"):
-        _tell_owner(record, who, question)
     label = ", with the session copy" if copy else ""
     return True, f"[handoff] {record['id']} answered automatically{label}: {question['text']}"
 
@@ -490,10 +512,14 @@ def tell_taken(record: dict, state: dict) -> None:
         path.write_text(json.dumps(on_disk, indent=2) + "\n", encoding="utf-8")
 
 
-def _tell_owner(record: dict, who: dict, question: dict, waiting: bool = False) -> None:
-    """Mail the person who sent the handoff: the question, and the one line that answers it."""
+def _tell_owner(record: dict, who: dict, question: dict) -> bool:
+    """Mail the person who sent the handoff: the question, and the one line that answers it. False when it did not go."""
+    if not record.get("owner"):
+        return True
+    waiting = question_key(question) in record["waiting"]
     asked = html.escape(question["text"])
-    how = ("They have your session already and say the answer is not in it, so only you can answer. Answer"
+    how = ("No session went with this handoff, so only you can answer. Answer" if not record.get("session") else
+           "They have your session already and say the answer is not in it, so only you can answer. Answer"
            if waiting else "Your agent sent them your session to search. If the answer is not in it (a decision you "
            "have not made yet, say), answer")
     body = (f"<p>{html.escape(who['mailbox'])} asked about your handoff <b>{html.escape(record.get('subject', record['id']))}</b>:</p>"
@@ -501,21 +527,32 @@ def _tell_owner(record: dict, who: dict, question: dict, waiting: bool = False) 
             f"<p>{how} from any terminal on this machine, or ask your AI to:</p>"
             f"<pre>co handoff answer {record['id']} \"your answer\"</pre>")
     subject = "Waiting on you" if waiting else "Question"
-    transport.mail_person(record["owner"], f"[co handoff] {subject} on {record['id']}: {_short(question['text'])}",
-                          body, idempotency_key=f"{record['id']}-told-{hashlib.sha256(question_key(question).encode()).hexdigest()[:12]}")
+    result = transport.mail_person(
+        record["owner"], f"[co handoff] {subject} on {record['id']}: {_short(question['text'])}", body,
+        idempotency_key=f"{record['id']}-told-{hashlib.sha256(question_key(question).encode()).hexdigest()[:12]}")
+    return bool(result.get("success"))
 
 
 def tell_owner_of_done(record: dict, state: dict) -> None:
     """Mail the person who sent the handoff each result once (#2470): the text and, inline, a short file.
 
-    Whatever reads replies calls this (co handoff status, co ai's watcher); record["done_told"] keeps it to once."""
-    if not record.get("owner"):
+    Whatever reads replies calls this (co handoff status, the Host's watcher); done_told on disk, under the
+    lock, keeps it to once when both do. The subject names the handoff, by the title the sender gave it: the
+    result's own words can carry a path on the other machine (#2477), and they are in the mail."""
+    if not record.get("owner") or not state["done"]:
         return
-    told = record.setdefault("done_told", [])
-    for done in [d for d in state["done"] if d["at"] not in told]:
-        transport.mail_person(record["owner"], f"[co handoff] Done: {_short(done['text'])}",
-                              _done_body(record, state["accepted"], done), idempotency_key=f"{record['id']}-done-{done['at']}")
-        told.append(done["at"])
+    path = global_config_dir() / "handoff" / "sent" / f"{record['id']}.json"
+    with env_lock(path, timeout=300):
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        told = on_disk.get("done_told", [])
+        for done in [d for d in state["done"] if d["at"] not in told]:
+            result = transport.mail_person(
+                record["owner"], f"[co handoff] Done: {record.get('title') or record['id']}",
+                _done_body(record, state["accepted"], done), idempotency_key=f"{record['id']}-done-{done['at']}")
+            if result.get("success"):
+                told.append(done["at"])
+        on_disk["done_told"] = record["done_told"] = told
+        path.write_text(json.dumps(on_disk, indent=2) + "\n", encoding="utf-8")
 
 
 INLINE_FILE = 20_000   # a patch this short reads in the mail; a longer one waits in co handoff status

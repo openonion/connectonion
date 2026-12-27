@@ -12,7 +12,7 @@ import typer
 
 from ...rem.files import MAP_DAYS
 from . import rem_look
-from .rem_help import NIGHT_STAGES, only_stage, show, spelled, verbatim
+from .rem_help import NIGHT_STAGES, json_first, only_stage, show, spelled, verbatim
 from .rem_output import render
 
 
@@ -307,6 +307,20 @@ def _map_summary(report: dict, dry_run: bool) -> str:
     return "\n".join(lines) or "No enabled source yields that kind."
 
 
+def _new_page(root, kind, name, *, handle=(), path=(), domain=(), person=(), email=""):
+    """(record, created) for a subject the map did not find: its page with every section Unknown. An existing page is left alone."""
+    from ...rem.files import Notebook, RemError
+    slug = re.sub(r"[^a-z0-9一-鿿]+", "-", name.lower()).strip("-") or "page"
+    notebook = Notebook(root)
+    if kind == "person":
+        return f"people/{slug}.md", notebook.stub_person(f"people/{slug}.md", name, handle, email=email)
+    if kind == "project":
+        return f"projects/{slug}.md", notebook.stub_project(f"projects/{slug}.md", name, path)
+    if kind == "org":
+        return f"orgs/{slug}.md", notebook.stub_org(f"orgs/{slug}.md", name, domain, people=person)
+    raise RemError("A page made by hand is a person, an org or a project")
+
+
 def _handle(ctx, operation, recovery, *, retry=None, draw=None, resume=None):
     """Run a command's operation and print its result; `resume` is the Next line after Ctrl-C."""
     from ...rem.files import RemError
@@ -543,7 +557,7 @@ def _resolve_page(notebook, selector, *, next_args=("list",)):
         rows = [path + "  " + ", ".join(people.get(path, {}).get("emails", [])) for path in matches]
         raise RemError(f'More than one page matches "{selector}". Use an exact path:\n' + "\n".join(rows))
     raise RemError(f'No page matches "{selector}" in people, projects, orgs, skills or topics. '
-                   f'Search names and paths with `co rem {shlex.join(next_args)}`.')
+                   f'Search names and paths with `co rem {shlex.join(spelled(next_args))}`.')
 
 
 def _interactive() -> bool:
@@ -669,20 +683,20 @@ def _investigate_page(root, notebook, record, *, handle=(), days=None, eval_dir=
         stage_progress=update, retry_refused=retry_refused, rounds=rounds, mode=mode), quiet=quiet)
 
 
-def _page_steps(root, record, *, enrich=False, rewrite=False, handle=(), days=None, eval_dir=(),
+def _page_steps(root, record, *, enrich=False, insights=False, rewrite=False, handle=(), days=None, eval_dir=(),
                 progress=None, retry_refused=False, quiet=False):
-    """`co rem investigate PAGE`: write or append, then enrich if asked (#3105).
+    """`co rem investigate PAGE`: write or append, then enrich, then study for insights, each if asked (#3105, #4165).
 
-    The page before the run is kept for --undo; a rewrite is held as a draft and
-    the page put back. Enrich runs even when there was nothing new to append:
-    following a page's leads needs no new mail."""
+    The page before the run is kept for --undo; a rewrite that lost a quote or a
+    source is held as a draft and the page put back. The later steps run even when there was nothing new to
+    append: following a page's leads or thinking it through needs no new mail."""
     from ...rem import page_versions
     from ...rem.files import Notebook, RemError
     from ...rem.investigate import NothingFound
     notebook = Notebook(root)
-    if rewrite and enrich:
-        raise RemError("--rewrite makes a draft; enrich the page after you accept it: "
-                       f"co rem investigate {record} --accept-rewrite, then --enrich")
+    if rewrite and (enrich or insights):
+        step = "--enrich" if enrich else "--insights"
+        raise RemError(f"--rewrite works alone; run it first, then co rem investigate {record} {step}")
     if rewrite and not record.startswith(("people/", "orgs/", "projects/")):
         raise RemError("--rewrite applies to people, orgs and projects pages")
     before = notebook.read(record)
@@ -695,49 +709,38 @@ def _page_steps(root, record, *, enrich=False, rewrite=False, handle=(), days=No
     except NothingFound as nothing:
         # Nothing new is a finished run, not a failure: it read every source and
         # made no model call. It printed "Error:", exited 1 and told the user to
-        # run the same command again (#2034). Enrich has sources of its own (the
-        # saved archive, the page's links), so it runs after either.
+        # run the same command again (#2034). The later steps have sources of their
+        # own (the saved archive, the page and its links), so they run after either.
         from ...rem.investigate import NothingNew
-        if not enrich and isinstance(nothing, NothingNew):
-            return str(nothing)
-        if not enrich:
+        if not (enrich or insights):
+            if isinstance(nothing, NothingNew):
+                return str(nothing)
             raise
         result = {"record": record, "investigate": str(nothing), "changed": []}
     if rewrite:
-        result["rewrite"] = page_versions.hold_rewrite(root, record, before)
+        result["rewrite"] = page_versions.settle_rewrite(root, record, before)
         return result
-    if enrich:
-        from ...rem import muse as muse_module
-        found = _logged(root, record, "enrich", lambda update: muse_module.enrich(root, record, stage_progress=update),
-                        quiet=quiet)
-        result["enrich"] = {"changed": "yes" if found["changed"] else "no",
-                            "page_chars": "{:,} -> {:,}".format(*found["page_chars"]), "leads": found["report"]}
-    page_versions.keep_previous(root, record, before, notebook.read(record))
+    try:
+        if enrich:
+            result["enrich"] = _step_result(_depth_stage(root, record, "enrich", quiet=quiet), "leads")
+        if insights:
+            result["insights"] = _step_result(_depth_stage(root, record, "muse", quiet=quiet), "result")
+    finally:
+        # A later step that fails leaves what the earlier ones saved, so --undo must still reach it.
+        page_versions.keep_previous(root, record, before, notebook.read(record))
     return result
 
 
-def _deepen_page(ctx, page, stage):
-    from ...rem import muse as muse_module
-    from ...rem.files import Notebook
-
-    def operation(root):
-        record = _resolve_page(Notebook(root), page)
-        function = muse_module.enrich if stage == "enrich" else muse_module.muse
-        result = _logged(root, record, stage, lambda update: function(root, record, stage_progress=update))
-        before, after = result["page_chars"]
-        value = {"page": record, "changed": "yes" if result["changed"] else "no",
-                 "page_chars": f"{before:,} -> {after:,}"}
-        value["leads" if stage == "enrich" else "result"] = result["report"]
-        return value, ["show", record]
-
-    retry = [stage, page]
-    _handle(ctx, operation, retry, retry=retry, resume=retry)
+def _step_result(found, report):
+    """What one step did to the page, as `investigate` prints it."""
+    return {"changed": "yes" if found["changed"] else "no",
+            "page_chars": "{:,} -> {:,}".format(*found["page_chars"]), report: found["report"]}
 
 
-def _depth_stage(root, record, name):
+def _depth_stage(root, record, name, *, quiet=True):
     from ...rem import muse as muse_module
     function = muse_module.enrich if name == "enrich" else muse_module.muse
-    return _logged(root, record, name, lambda update: function(root, record, stage_progress=update), quiet=True)
+    return _logged(root, record, name, lambda update: function(root, record, stage_progress=update), quiet=quiet)
 
 
 # The first run investigates the owner and every eligible mapped page. The
@@ -1290,7 +1293,7 @@ def _install_upkeep(root, confirm, scheduler) -> dict:
 
 
 def _people_table(ctx, root, category, *, company, open_only, sort):
-    """`co rem list people --table`: rows from the index (#2067), most recent contact first."""
+    """`co rem search --in people --table`: rows from the index (#2067), most recent contact first."""
     from ...rem.files import RemError
     from ...rem.store import db_path, people_table
     if category != "people":
@@ -1728,6 +1731,9 @@ def make_rem_app(factory):
     base = verbatim("co rem", rem.info.cls)
 
     class RemGroup(base):
+        def parse_args(self, ctx, args):
+            return super().parse_args(ctx, json_first(self, list(args)))
+
         def invoke(self, ctx):
             # The callback below runs before Click prints a subcommand's help,
             # and by then the subcommand's arguments are gone from ctx; here
@@ -1832,10 +1838,16 @@ def make_rem_app(factory):
                          eval_dir: List[Path] = typer.Option([], "--eval-dir"),
                          retry_refused: bool = typer.Option(False, "--retry-refused"),
                          enrich: bool = typer.Option(False, "--enrich"),
+                         insights: bool = typer.Option(False, "--insights"),
+                         deepen: bool = typer.Option(False, "--deepen"),
                          rewrite: bool = typer.Option(False, "--rewrite"),
                          accept_rewrite: bool = typer.Option(False, "--accept-rewrite"),
                          discard_rewrite: bool = typer.Option(False, "--discard-rewrite"),
                          undo: bool = typer.Option(False, "--undo"),
+                         email: str = typer.Option("", "--email"),
+                         domain: List[str] = typer.Option([], "--domain"),
+                         path: List[str] = typer.Option([], "--path"),
+                         person: List[str] = typer.Option([], "--person"),
                          source: str = typer.Option("", "--source"),
                          new_only: bool = typer.Option(False, "--new"),
                          existing_only: bool = typer.Option(False, "--existing"),
@@ -2012,22 +2024,45 @@ def make_rem_app(factory):
             return (report if ctx.obj["json"] else tag_nodes.summary(report)), (["logs"] if report["failed"] else ["open"]), \
                 bool(report["failed"])
 
+        def deepen_round(root, records):
+            """Enrich, then insights, on the pages named or on the ones that need it most (`all`)."""
+            from ...rem import depth
+            extra = {"--enrich": enrich, "--insights": insights, "--rewrite": rewrite, "--quick": quick,
+                     "--accept-rewrite": accept_rewrite, "--discard-rewrite": discard_rewrite, "--undo": undo,
+                     "--retry-refused": retry_refused, "--list": list_only, "--budget": budget, "--workers": workers,
+                     "--days": days, "--handle": handle, "--eval-dir": eval_dir, "--source": source,
+                     "--recent-days": recent_days, "--limit": records and limit}
+            wrong = [flag for flag, on in extra.items() if on]
+            if wrong:
+                raise RemError(f"--deepen does not take {wrong[0]}. It follows leads and adds insights by itself; "
+                               "with all it takes --limit N, the number of pages")
+            return depth.slot(root, records=records, pages=limit or None, stage=_depth_stage, say=rem_look.step), ["logs"]
+
         def run(root):
             nonlocal target
             from ...rem.named_pages import canonical
             target = canonical(target)  # topic and topics are the same words as tag and tags (#3140)
             config = read_config(root)
             effective_workers = workers if workers is not None else (1 if (limit or budget) else config["limits"]["workers"])
-            steps = {"--enrich": enrich, "--rewrite": rewrite, "--accept-rewrite": accept_rewrite,
+            steps = {"--enrich": enrich, "--insights": insights, "--rewrite": rewrite, "--accept-rewrite": accept_rewrite,
                      "--discard-rewrite": discard_rewrite, "--undo": undo}
             asked = [flag for flag, on in steps.items() if on]
             one_page = bool(name) or "/" in target
+            if deepen and not one_page:
+                if target != "all":
+                    raise RemError("--deepen needs one page or all: co rem investigate person \"NAME\" --deepen, "
+                                   "or co rem investigate all --deepen")
+                return deepen_round(root, None)
             if asked and not one_page:
                 raise RemError(f"{asked[0]} needs one page: co rem investigate person \"NAME\" {asked[0]}")
             if quick and not one_page and target != "me":
                 raise RemError("--quick goes with me or one page: co rem investigate me --quick, or person \"NAME\" --quick")
             if retry_refused and not one_page:
                 raise RemError("--retry-refused needs one page: co rem investigate person \"NAME\" --retry-refused")
+            belongs = {"--email": (email, "person"), "--domain": (domain, "org"), "--person": (person, "org"), "--path": (path, "project")}
+            for flag, (given, kind) in belongs.items():
+                if given and not (target == kind and name):
+                    raise RemError(f"{flag} goes with one {kind}: co rem investigate {kind} \"NAME\" {flag} …")
             if budget and target not in runnable and target not in ("tags", "topics"):
                 raise RemError("--budget goes with a category: co rem investigate all --budget 10")
             if list_only and target not in runnable and target not in ("tags", "topics"):
@@ -2069,8 +2104,22 @@ def make_rem_app(factory):
                 return by_category(root, target, effective_workers)
             notebook = Notebook(root)
             # KIND NAME is one page (owner, 2026-11-19: a bare name is ambiguous); a path is the old form.
-            record = (named_pages.resolve(root, target, name) if target in named_pages.KINDS
-                      else _resolve_page(notebook, target, next_args=["investigate"]))
+            try:
+                record = (named_pages.resolve(root, target, name) if target in named_pages.KINDS
+                          else _resolve_page(notebook, target, next_args=["investigate"]))
+            except named_pages.NoSuchPage as missing:
+                known = {"person": email, "org": domain, "project": path}
+                if target not in known:
+                    raise
+                if not known[target]:
+                    raise RemError(f"{missing}. If it has no page yet, say how to recognise it and it gets one: "
+                                   + {"person": "--email ADDRESS", "org": "--domain DOMAIN", "project": "--path DIR"}[target])
+                record, _ = _new_page(root, target, name, handle=handle, path=path, domain=domain, person=person, email=email)
+                rem_look.step(f"Created {record}")
+            if (insights or deepen) and not record.startswith(("people/", "orgs/", "projects/")):
+                raise RemError(f"{'--deepen' if deepen else '--insights'} applies to people, orgs and projects pages")
+            if deepen:
+                return deepen_round(root, [record])
             slug = tag_nodes.topic_slug(root, record) if record.startswith("knowledge/") else ""
             if slug and not (accept_rewrite or discard_rewrite or undo):
                 # A tag page (#3140): the pages carrying the tag are its material; written when missing, appended to.
@@ -2080,27 +2129,29 @@ def make_rem_app(factory):
                 return ({**report, "tag": slug, "page": record} if ctx.obj["json"] else
                         f"Investigated the tag {slug}: {record}"), ["show", record]
             from ...rem import page_versions
-            if len(asked) > 1 and set(asked) - {"--enrich", "--rewrite"}:
+            if len(asked) > 1 and set(asked) - {"--enrich", "--insights", "--rewrite"}:
                 raise RemError("Use one of --accept-rewrite, --discard-rewrite and --undo at a time")
             if accept_rewrite or discard_rewrite or undo:
                 action = (page_versions.accept_rewrite if accept_rewrite else
                           page_versions.discard_rewrite if discard_rewrite else page_versions.undo)
                 return action(root, record), ["show", record]
-            result = _page_steps(root, record, enrich=enrich, rewrite=rewrite, handle=handle, days=days,
+            result = _page_steps(root, record, enrich=enrich, insights=insights, rewrite=rewrite, handle=handle, days=days,
                                  eval_dir=eval_dir, progress=progress, retry_refused=retry_refused)
             if isinstance(result, str):
                 return result, ["show", record]
-            if rewrite and result["rewrite"]["changed"]:
+            if rewrite and result["rewrite"].get("lost"):
                 return result, ["investigate", record, "--accept-rewrite"]
             return result, ["show", result["report"] if record.startswith("skills/") else record]
         retry = ["investigate", *([target] if target else []), *([name] if name else []),
                  *(["--days", str(days)] if days is not None else []),
                  *(["--quick"] if quick else []),
                  *(["--retry-refused"] if retry_refused else []),
-                 *(["--enrich"] if enrich else []), *(["--rewrite"] if rewrite else [])]
-        _handle(ctx, run, ["investigate"], retry=retry, resume=retry)
+                 *(["--enrich"] if enrich else []), *(["--insights"] if insights else []),
+                 *(["--deepen"] if deepen else []), *(["--rewrite"] if rewrite else [])]
+        from .rem_output import depth_summary
+        _handle(ctx, run, ["investigate"], retry=retry, resume=retry, draw=depth_summary if deepen else None)
 
-    @rem.command("enrich", cls=V("co rem enrich"))
+    @rem.command("enrich", help="Old name for `co rem investigate KIND NAME --enrich`; retained as a compatibility alias.")
     def enrich_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE")):
         from ...rem.files import Notebook
 
@@ -2115,11 +2166,20 @@ def make_rem_app(factory):
         retry = ["investigate", page, "--enrich"]
         _handle(ctx, operation, retry, retry=retry, resume=retry)
 
-    @rem.command("muse", cls=V("co rem muse"))
+    @rem.command("muse", help="Old name for `co rem investigate KIND NAME --insights`; retained as a compatibility alias.")
     def muse_page(ctx: typer.Context, page: str = typer.Argument(..., metavar="PAGE")):
-        _deepen_page(ctx, page, "muse")
+        from ...rem.files import Notebook
 
-    @rem.command("deepen", cls=V("co rem deepen"))
+        def operation(root):
+            record = _resolve_page(Notebook(root), page)
+            _moved(ctx, "muse", ["investigate", record, "--insights"])
+            return ({"page": record, **_step_result(_depth_stage(root, record, "muse", quiet=False), "result")},
+                    ["show", record])
+
+        retry = ["muse", page]
+        _handle(ctx, operation, retry, retry=retry, resume=retry)
+
+    @rem.command("deepen", help="Old name for `co rem investigate all --deepen`; retained as a compatibility alias.")
     def deepen_pages(ctx: typer.Context,
                      page: Optional[List[str]] = typer.Argument(None, metavar="PAGE..."),
                      pages: int = typer.Option(None, "--pages", min=1)):
@@ -2130,8 +2190,10 @@ def make_rem_app(factory):
         def operation(root):
             notebook = Notebook(root)
             records = [_resolve_page(notebook, selector) for selector in page] if page else None
+            _moved(ctx, "deepen", ["investigate", records[0] if records else "all", "--deepen",
+                                   *(["--limit", str(pages)] if pages and not records else [])])
             return depth.slot(root, records=records, pages=pages, stage=_depth_stage, say=rem_look.step), ["logs"]
-        _handle(ctx, operation, ["deepen"], draw=depth_summary)
+        _handle(ctx, operation, ["investigate", "all", "--deepen"], draw=depth_summary)
 
     # ------------------------------------------------------------------- Read
 
@@ -2361,10 +2423,73 @@ def make_rem_app(factory):
                 bool(report["failed"])
         _handle(ctx, operation, ["status"])
 
+    def scan_sources(ctx, what, *, days=150, min_mails=3, min_people=2, mine=()):
+        """What the raw sources hold, before any page is made or any source approved. No model."""
+        from ...rem.files import RemError
+        from ...rem.scan import scan_orgs, scan_people, scan_projects
+        from ...rem.service import mail_client, subscriptions
+
+        def run(root):
+            if what == 'topics':
+                from ...rem.topic_map import scan_topics
+                from ...rem.files import Notebook
+                return scan_topics(Notebook(root), backfill=True), ['investigate', 'topics', '--list']
+            if what == "projects":
+                rows = scan_projects(subscriptions(root), days, root)
+                return rows, (["stub", "project", rows[0]["name"], "--path", rows[0]["path"]]
+                              if rows else ["sources"])
+            if what not in ("people", "orgs"):
+                raise RemError("--scan takes people, orgs, projects or topics")
+            clients = {k: mail_client(k) for k in ("outlook", "gmail")}
+            rows = [p for p in scan_people(clients, days, set(mine)) if p["mails"] >= min_mails]
+            if what == "orgs":
+                own = set(mine) | {a for c in clients.values() for a in c.my_addresses()}
+                orgs = scan_orgs(rows, min_people=min_people, own_addresses=own)
+                return orgs, (["stub", "org", orgs[0]["domain"], "--domain", orgs[0]["domain"]]
+                              if orgs else ["sources"])
+            return rows, (["stub", "person", rows[0]["name"] or rows[0]["address"],
+                           "--email", rows[0]["address"], "--handle", rows[0]["address"]]
+                          if rows else ["sources"])
+        _handle(ctx, run, ["status"])
+
+    def map_skill_pages(ctx, skills_dir):
+        from ...rem.files import Notebook
+        from ...rem.skill_map import map_skills
+        _handle(ctx, lambda root: (map_skills(Notebook(root), skills_dir or None), ["list", "skills"]), ["status"])
+
+    def map_topic_pages(ctx, *, dry_run, propose):
+        from ...rem.files import Notebook
+        from ...rem.topic_map import backfill_topics
+        _handle(ctx, lambda root: (backfill_topics(Notebook(root), dry_run=dry_run, propose=propose),
+                                  ["investigate", "topics", "--list"]), ["status"])
+
     @rem.command("map", cls=V("co rem map"))
     def map_source(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                    source: str = typer.Option("", "--source"),
-                   dry_run: bool = typer.Option(False, "--dry-run")):
+                   dry_run: bool = typer.Option(False, "--dry-run"),
+                   skills_dir: List[Path] = typer.Option([], "--skills-dir"),
+                   propose: bool = typer.Option(False, "--propose"),
+                   scan: bool = typer.Option(False, "--scan"),
+                   days: Optional[int] = typer.Option(None, "--days", min=1),
+                   min_mails: Optional[int] = typer.Option(None, "--min-mails"),
+                   min_people: Optional[int] = typer.Option(None, "--min-people"),
+                   mine: List[str] = typer.Option([], "--mine")):
+        thresholds = {"--days": days, "--min-mails": min_mails, "--min-people": min_people, "--mine": mine or None}
+        for flag, given, fits, where in (
+                ("--skills-dir", skills_dir, kind == "skills", "co rem map skills --skills-dir DIR"),
+                ("--propose", propose, kind == "topics", "co rem map topics --propose"),
+                ("--source", source, kind not in ("skills", "topics") and not scan, "co rem map people --source NAME"),
+                ("--dry-run", dry_run, kind != "skills" and not scan, "co rem map people --dry-run"),
+                *((flag, value is not None, scan, f"co rem map people --scan {flag} …") for flag, value in thresholds.items())):
+            if given and not fits:
+                raise typer.BadParameter(f"{flag} does not fit here; use it as in: {where}")
+        if scan:
+            return scan_sources(ctx, kind or "people", days=days or 150, min_mails=3 if min_mails is None else min_mails,
+                                min_people=2 if min_people is None else min_people, mine=mine)
+        if kind == "skills":
+            return map_skill_pages(ctx, skills_dir)
+        if kind == "topics":
+            return map_topic_pages(ctx, dry_run=dry_run, propose=propose)
         # One source's pages, by the kinds it yields (#3331). No model; adds pages and handles only.
         from ...rem import onboard
         from ...rem.files import MAP_DAYS, RemError
@@ -2374,7 +2499,7 @@ def make_rem_app(factory):
             if kind == "devices":
                 return _map_devices(ctx, root, source, dry_run)
             if kind and kind not in onboard.KIND_WORDS:
-                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, devices: co rem map people --source wechat")
+                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, skills, topics, devices: co rem map people --source wechat")
             if not kind and not source:
                 raise RemError("Name a source or a kind: co rem map people --source wechat, or co rem map people")
             subs = subscriptions(root)
@@ -2398,17 +2523,35 @@ def make_rem_app(factory):
 
         _handle(ctx, operation, ["sources"])
 
-    @rem.command("list", cls=V("co rem list"))
-    def list_records(ctx: typer.Context, category: str = typer.Argument(""),
-                     aliases: bool = typer.Option(False, "--aliases"),
-                     review: bool = typer.Option(False, "--review"),
-                     table: bool = typer.Option(False, "--table", help="People as a table: company, role, email, "
-                                                "phone, last contact, mails, what is open"),
-                     company: str = typer.Option("", "--company", help="With --table: only this company"),
-                     open_only: bool = typer.Option(False, "--open", help="With --table: only people with "
-                                                    "something open"),
-                     sort: str = typer.Option("activity", "--sort", help="With --table: activity (default), name, company, role, "
-                                              "last_contact, mails or open_threads")):
+    @rem.command("show", cls=V("co rem show"))
+    def show_record(ctx: typer.Context, record: str = typer.Argument(...)):
+        from ...rem.files import CATEGORIES, Notebook, RemError, read_json, state_path
+        category = record.split("/")[0]
+        recovery = ["list", category] if category in CATEGORIES else ["list"]
+        def operation(root):
+            nonlocal category
+            page = record
+            if record == "me":
+                # The same owner `investigate me` uses; `show me` used to be
+                # read as a page called "me" and refused.
+                page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
+                if not page:
+                    raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
+                                    "name. Run `co rem init --name \"Your Name\"`")
+                category = page.split("/")[0]
+            elif not record.endswith(".md"):
+                from ...rem.mail_store import cited, written_out
+                if mail := cited(root, record):
+                    return written_out(mail), ["list"]
+                page = _resolve_page(Notebook(root), record)
+                category = page.split("/")[0]
+            from ...rem.merge import resolve
+            text = Notebook(root).read(resolve(root, page))
+            return text, (["investigate", record] if "Unknown" in text else ["list", category])
+        _handle(ctx, operation, recovery)
+
+    def list_pages(ctx, category="", *, aliases=False, review=False, table=False, company="", open_only=False, sort="activity"):
+        """`co rem search` without words: a category's pages, or every category with its count."""
         from ...rem.files import CATEGORIES, Notebook, RemError
         from ...rem.map import needs_review
 
@@ -2454,40 +2597,29 @@ def make_rem_app(factory):
             return None
         _handle(ctx, operation, ["list"], draw=drawn)
 
-    @rem.command("show", cls=V("co rem show"))
-    def show_record(ctx: typer.Context, record: str = typer.Argument(...)):
-        from ...rem.files import CATEGORIES, Notebook, RemError, read_json, state_path
-        category = record.split("/")[0]
-        recovery = ["list", category] if category in CATEGORIES else ["list"]
-        def operation(root):
-            nonlocal category
-            page = record
-            if record == "me":
-                # The same owner `investigate me` uses; `show me` used to be
-                # read as a page called "me" and refused.
-                page = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
-                if not page:
-                    raise RemError("No page for you yet: init makes it from a connected mailbox or from your "
-                                    "name. Run `co rem init --name \"Your Name\"`")
-                category = page.split("/")[0]
-            elif not record.endswith(".md"):
-                from ...rem.mail_store import cited, written_out
-                if mail := cited(root, record):
-                    return written_out(mail), ["list"]
-                page = _resolve_page(Notebook(root), record)
-                category = page.split("/")[0]
-            from ...rem.merge import resolve
-            text = Notebook(root).read(resolve(root, page))
-            return text, (["investigate", record] if "Unknown" in text else ["list", category])
-        _handle(ctx, operation, recovery)
-
     @rem.command("search", cls=V("co rem search"))
-    def search_records(ctx: typer.Context, query: str = typer.Argument(...),
+    def search_records(ctx: typer.Context, query: str = typer.Argument(""),
                        within: str = typer.Option("", "--in"),
                        old_type: str = typer.Option("", "--type"),
-                       mail: bool = typer.Option(False, "--mail")):
-        from ...rem.files import Notebook
+                       mail: bool = typer.Option(False, "--mail"),
+                       aliases: bool = typer.Option(False, "--aliases"),
+                       review: bool = typer.Option(False, "--review"),
+                       table: bool = typer.Option(False, "--table", help="People as a table: company, role, email, "
+                                                  "phone, last contact, mails, what is open"),
+                       company: str = typer.Option("", "--company", help="With --table: only this company"),
+                       open_only: bool = typer.Option(False, "--open", help="With --table: only people with "
+                                                      "something open"),
+                       sort: str = typer.Option("activity", "--sort", help="With --table: activity (default), name, company, role, "
+                                                "last_contact, mails or open_threads")):
+        from ...rem.files import Notebook, RemError
+        if not query and not mail:
+            return list_pages(ctx, within or old_type, aliases=aliases, review=review, table=table, company=company,
+                              open_only=open_only, sort=sort)
+
         def operation(root):
+            layout = next((flag for flag, on in (("--aliases", aliases), ("--review", review), ("--table", table)) if on), "")
+            if layout:
+                raise RemError(f"{layout} lists people and takes no words: co rem search --in people {layout}")
             if mail:
                 from ...rem.mail_store import search
                 found = search(root, query)
@@ -2617,7 +2749,13 @@ def make_rem_app(factory):
                 value.pop("translation_coverage", None)
                 value.pop("schedule_window", None)
                 value.pop("auto_upgrade", None)
-            return value, status_next(value)
+            next_step = status_next(value)
+            if value.get("configured"):
+                from ...rem.attention import attention
+                found = attention(root, str(value.get("state", "")), next_step)
+                next_step = found["attention"][0]["next"] if found["attention"] else next_step
+                value.update(found, attention=[{**item, "next": _next(ctx, item["next"])} for item in found["attention"]])
+            return value, next_step
         from ...rem.tags import held
         # The card asks for the run logs, the queues and the census again after
         # `status` returns; one hold across both reads the notebook once (#3514).
@@ -2772,7 +2910,7 @@ def make_rem_app(factory):
         if only:
             # A stage that can run alone never gets here: RemGroup hands it to its own command.
             raise typer.BadParameter(f"--only takes {', '.join(NIGHT_STAGES[:-1])} or {NIGHT_STAGES[-1]}. "
-                                     "For the other two run co rem investigate or co rem deepen.")
+                                     "For the other two run co rem investigate or co rem investigate all --deepen.")
         if retry_wechat:
             if nights != 1:
                 raise typer.BadParameter("Use --retry-wechat for one page without multiple nights.")
@@ -3094,22 +3232,62 @@ def make_rem_app(factory):
     @policy_app.callback(invoke_without_command=True)
     def policy_overview(ctx: typer.Context):
         if ctx.invoked_subcommand is None:
-            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "show", "--flows", "--owner"])
 
-    @policy_app.command("list", cls=V("co rem policy list"))
-    def policy_list(ctx: typer.Context):
-        _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
-
+    # Three commands (#4165): show reads, write is what an agent may put down, set is the owner's own choice.
+    # That line stays a line between two commands, so no flag turns an agent's note into the owner's word.
     @policy_app.command("show", cls=V("co rem policy show"))
-    def policy_show(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE")):
-        _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "flows", "--to", _named(node)])
+    def policy_show(ctx: typer.Context, node: str = typer.Argument("", metavar="[NODE]"),
+                    flows: bool = typer.Option(False, "--flows"),
+                    owner: bool = typer.Option(False, "--owner"),
+                    pending: bool = typer.Option(False, "--pending"),
+                    last: int = typer.Option(50, "--last", min=1)):
+        if flows or owner or pending:
+            following = ["policy", "show", *([_named(node)] if node else [])]
+            _policy(ctx, "flows", lambda policy, root: policy.flows(root, node, owner, last, pending), following)
+        elif node:
+            _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "show", _named(node), "--flows"])
+        else:
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "show", "--flows", "--owner"])
 
-    @policy_app.command("flows", cls=V("co rem policy flows"))
-    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
-                     owner: bool = typer.Option(False, "--owner"),
-                     last: int = typer.Option(50, "--last", min=1),
-                     pending: bool = typer.Option(False, "--pending")):
-        _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+    @policy_app.command("write", cls=V("co rem policy write"))
+    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
+                     identity: List[str] = typer.Option([], "--identity"),
+                     edge: List[str] = typer.Option([], "--edge"),
+                     seen: str = typer.Option("", "--seen"),
+                     topic: str = typer.Option("", "--open"),
+                     evidence: str = typer.Option("", "--evidence"),
+                     level: str = typer.Option("personal", "--level"),
+                     why: str = typer.Option("", "--why"),
+                     ask: str = typer.Option("", "--ask"),
+                     by: str = typer.Option("me", "--by"),
+                     tag: List[str] = typer.Option([], "--tag")):
+        if topic and ask:
+            raise typer.BadParameter("a topic either opens or asks first: give --open or --ask, not both")
+
+        def call(policy, root):
+            if topic:
+                return policy.settled(root, policy.open_topic(root, node, topic, tag, level, evidence, why))
+            if ask:
+                return policy.settled(root, policy.ask(root, node, ask, tag, by, seen))
+            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
+            return policy.settled(root, policy.write(root, node, body, identity, edge, seen))
+        _policy(ctx, "open" if topic else "ask" if ask else "write", call, ["policy", "show", _named(node)])
+
+    @policy_app.command("set", cls=V("co rem policy set"))
+    def policy_set(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                   topic: str = typer.Argument("", metavar="[TOPIC]"),
+                   mode: str = typer.Option("", "--mode"),
+                   tag: List[str] = typer.Option([], "--tag"),
+                   by: str = typer.Option("me", "--by"),
+                   level: str = typer.Option("", "--level")):
+        if bool(topic) != bool(mode) or bool(topic) == bool(level):
+            raise typer.BadParameter("give a TOPIC with --mode auto, ask, never or lift, or --level LEVEL for the node")
+        verb, call = (("level", lambda policy, root: policy.level(root, node, level)) if level else
+                      ("never", lambda policy, root: policy.never(root, node, topic, True)) if mode == "lift" else
+                      ("topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by)))
+        _policy(ctx, verb, call, ["policy", "show", _named(node)])
 
     @policy_app.command("migrate", cls=V("co rem policy migrate"))
     def policy_migrate(ctx: typer.Context, dry_run: bool = typer.Option(False, "--dry-run")):
@@ -3127,58 +3305,77 @@ def make_rem_app(factory):
                     f"Unbound open: {report['unbound_open']}. Cache-only never: {report['cache_only_never']}.")
         _handle(ctx, lambda root: (policy_migration.dry_run(root), command), command, draw=draw)
 
-    @policy_app.command("write", cls=V("co rem policy write"))
-    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
-                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
-                     identity: List[str] = typer.Option([], "--identity"),
-                     edge: List[str] = typer.Option([], "--edge"),
-                     seen: str = typer.Option("", "--seen")):
-        def call(policy, root):
-            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
-            return policy.write(root, node, body, identity, edge, seen)
-        _policy(ctx, "write", call, ["policy", "compile"])
+    # The old names, each with the arguments it had. They do what the new spelling does.
+    def _was(name, new):
+        """An old `co rem policy NAME`: it still works, and it says what it is called now."""
+        return policy_app.command(name, help=f"Old name for `co rem policy {new}`; retained as a compatibility alias.")
 
-    @policy_app.command("open", cls=V("co rem policy open"))
+    def _flags(name, values):
+        return [word for value in values for word in (name, value)]
+
+    @_was("list", "show")
+    def policy_list(ctx: typer.Context):
+        _moved(ctx, "policy list", ["policy", "show"])
+        policy_show(ctx, "", False, False, False, 50)
+
+    @_was("flows", "show NODE --flows")
+    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
+                     owner: bool = typer.Option(False, "--owner"),
+                     last: int = typer.Option(50, "--last", min=1),
+                     pending: bool = typer.Option(False, "--pending")):
+        _moved(ctx, "policy flows", ["policy", "show", *([_named(to)] if to else []), "--flows",
+                                     *(["--owner"] if owner else []), *(["--pending"] if pending else [])])
+        policy_show(ctx, to, True, owner, pending, last)
+
+    @_was("open", "write NODE --open TOPIC")
     def policy_open(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                     topic: str = typer.Option(..., "--topic"),
                     evidence: str = typer.Option("", "--evidence"),
                     tag: List[str] = typer.Option([], "--tag"),
                     level: str = typer.Option("personal", "--level"),
                     why: str = typer.Option("", "--why")):
-        _policy(ctx, "open", lambda policy, root: policy.open_topic(root, node, topic, tag, level, evidence, why),
-                ["policy", "compile"])
+        _moved(ctx, "policy open", ["policy", "write", _named(node), "--open", topic, *_flags("--tag", tag),
+                                    *(["--evidence", evidence] if evidence else [])])
+        policy_write(ctx, node, None, [], [], "", topic, evidence, level, why, "", "me", tag)
 
-    @policy_app.command("ask", cls=V("co rem policy ask"))
+    @_was("ask", "write NODE --ask TOPIC")
     def policy_ask(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                    topic: str = typer.Option(..., "--topic"),
                    tag: List[str] = typer.Option([], "--tag"),
                    by: str = typer.Option("me", "--by"),
                    seen: str = typer.Option("", "--seen")):
-        _policy(ctx, "ask", lambda policy, root: policy.ask(root, node, topic, tag, by, seen), ["policy", "compile"])
+        _moved(ctx, "policy ask", ["policy", "write", _named(node), "--ask", topic, *_flags("--tag", tag),
+                                   *(["--by", by] if by != "me" else [])])
+        policy_write(ctx, node, None, [], [], seen, "", "", "personal", "", topic, by, tag)
 
-    @policy_app.command("topic", cls=V("co rem policy topic"))
+    @_was("topic", "set NODE TOPIC --mode MODE")
     def policy_topic(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      topic: str = typer.Argument(..., metavar="TOPIC"),
                      mode: str = typer.Option(..., "--mode"),
                      tag: List[str] = typer.Option([], "--tag"),
                      by: str = typer.Option("me", "--by")):
-        _policy(ctx, "topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by),
-                ["policy", "show", _named(node)])
+        _moved(ctx, "policy topic", ["policy", "set", _named(node), topic, "--mode", mode, *_flags("--tag", tag),
+                                     *(["--by", by] if by != "me" else [])])
+        policy_set(ctx, node, topic, mode, tag, by, "")
 
-    @policy_app.command("compile", cls=V("co rem policy compile"))
-    def policy_compile(ctx: typer.Context):
-        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "list"])
-
-    @policy_app.command("never", cls=V("co rem policy never"))
+    @_was("never", "set NODE TOPIC --mode never")
     def policy_never(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      words: str = typer.Argument(..., metavar="WORDS"),
                      lift: bool = typer.Option(False, "--lift")):
+        _moved(ctx, "policy never", ["policy", "set", _named(node), words, "--mode", "lift" if lift else "never"])
         _policy(ctx, "never", lambda policy, root: policy.never(root, node, words, lift), ["policy", "show", _named(node)])
 
-    @policy_app.command("level", cls=V("co rem policy level"))
+    @_was("level", "set NODE --level LEVEL")
     def policy_level(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
                      level: str = typer.Argument(..., metavar="LEVEL")):
-        _policy(ctx, "level", lambda policy, root: policy.level(root, node, level), ["policy", "show", _named(node)])
+        _moved(ctx, "policy level", ["policy", "set", _named(node), "--level", level])
+        policy_set(ctx, node, "", "", [], "me", level)
+
+    @_was("compile", "show")
+    def policy_compile(ctx: typer.Context):
+        """Every write compiles; after an edit by hand this still reads the files again."""
+        _moved(ctx, "policy compile", ["policy", "show"])
+        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "show"])
 
     # --------------------------------------------------------------- Settings
 
@@ -3320,8 +3517,7 @@ def make_rem_app(factory):
             return value, ["config"]
         _handle(ctx, operation, ["config"])
 
-    @rem.command("models", cls=V("co rem models"))
-    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+    def survey_models(ctx, as_json):
         from ...rem.config import read_config
         from ...rem.models import survey
         from .rem_models import card
@@ -3339,6 +3535,10 @@ def make_rem_app(factory):
             config = read_config(root)
             return survey(config, routes=routing(root), reading=quota.read(config)), ["config"]
         _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
+
+    @config_app.command("models", cls=V("co rem config models"))
+    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+        survey_models(ctx, as_json)
 
     @rem.command("logs", cls=V("co rem logs"))
     def inspect_logs(ctx: typer.Context, run_id: str = typer.Argument(""),
@@ -3498,119 +3698,43 @@ def make_rem_app(factory):
 
     # --------------------------------------------------------------- Advanced
 
-    @rem.command("advanced", cls=V("co rem advanced"))
-    def advanced(ctx: typer.Context):
-        show("co rem advanced")
-
-    @rem.command("scan", cls=V("co rem scan"))
-    def scan_sources(ctx: typer.Context,
-                     what: str = typer.Argument("people"),
-                     days: int = typer.Option(150, "--days", min=1),
-                     min_mails: int = typer.Option(3, "--min-mails"),
-                     min_people: int = typer.Option(2, "--min-people"),
-                     mine: List[str] = typer.Option([], "--mine")):
-        from ...rem.files import RemError
-        from ...rem.scan import scan_orgs, scan_people, scan_projects
-        from ...rem.service import mail_client, subscriptions
-
-        def run(root):
-            if what == 'topics':
-                from ...rem.topic_map import scan_topics
-                from ...rem.files import Notebook
-                return scan_topics(Notebook(root), backfill=True), ['investigate', 'topics', '--list']
-            if what == "projects":
-                rows = scan_projects(subscriptions(root), days, root)
-                return rows, (["stub", "project", rows[0]["name"], "--path", rows[0]["path"]]
-                              if rows else ["sources"])
-            if what not in ("people", "orgs"):
-                raise RemError("scan takes people, orgs, projects or topics")
-            clients = {k: mail_client(k) for k in ("outlook", "gmail")}
-            rows = [p for p in scan_people(clients, days, set(mine)) if p["mails"] >= min_mails]
-            if what == "orgs":
-                own = set(mine) | {a for c in clients.values() for a in c.my_addresses()}
-                orgs = scan_orgs(rows, min_people=min_people, own_addresses=own)
-                return orgs, (["stub", "org", orgs[0]["domain"], "--domain", orgs[0]["domain"]]
-                              if orgs else ["sources"])
-            return rows, (["stub", "person", rows[0]["name"] or rows[0]["address"],
-                           "--email", rows[0]["address"], "--handle", rows[0]["address"]]
-                          if rows else ["sources"])
-        _handle(ctx, run, ["status"])
-
-    @rem.command("backfill", cls=V("co rem backfill"))
-    def backfill(ctx: typer.Context,
-                 what: str = typer.Argument(...),
-                 dry_run: bool = typer.Option(False, "--dry-run"),
-                 propose: bool = typer.Option(False, "--propose")):
-        from ...rem.files import Notebook, RemError
-        from ...rem.topic_map import backfill_topics
-
-        def run(root):
-            if what != "topics":
-                raise RemError("backfill takes topics")
-            return backfill_topics(Notebook(root), dry_run=dry_run, propose=propose), ["investigate", "topics", "--list"]
-        _handle(ctx, run, ["status"])
-
-    @rem.command("map-skills", cls=V("co rem map-skills"))
-    def map_skill_pages(ctx: typer.Context, skills_dir: List[Path] = typer.Option([], "--skills-dir")):
-        from ...rem.files import Notebook
-        from ...rem.skill_map import map_skills
-        _handle(ctx, lambda root: (map_skills(Notebook(root), skills_dir or None), ["list", "skills"]), ["status"])
-
-    @rem.command("stub", cls=V("co rem stub"))
-    def stub_page(ctx: typer.Context,
-                  kind: str = typer.Argument(...),
-                  name: str = typer.Argument(...),
-                  handle: List[str] = typer.Option([], "--handle"),
-                  path: List[str] = typer.Option([], "--path"),
-                  domain: List[str] = typer.Option([], "--domain"),
-                  person: List[str] = typer.Option([], "--person"),
-                  email: str = typer.Option("", "--email")):
-        import re
-        from ...rem.files import Notebook, RemError
-
-        def run(root):
-            slug = re.sub(r"[^a-z0-9一-鿿]+", "-", name.lower()).strip("-") or "page"
-            notebook = Notebook(root)
-            if kind == "person":
-                record = f"people/{slug}.md"
-                made = notebook.stub_person(record, name, handle, email=email)
-            elif kind == "project":
-                record = f"projects/{slug}.md"
-                made = notebook.stub_project(record, name, path)
-            elif kind == "org":
-                record = f"orgs/{slug}.md"
-                made = notebook.stub_org(record, name, domain, people=person)
-            else:
-                raise RemError("stub takes person, org or project")
-            return {"record": record, "created": made}, ["investigate", record, *sum((["--handle", h] for h in handle), [])]
-        _handle(ctx, run, ["investigate"])
+    def reflection_records(ctx, subject, compact):
+        from ...rem.reflections import compress, records
+        _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
+                                  ["list"]), ["list"])
 
     @rem.command("reflect", cls=V("co rem reflect"))
-    def reflect(ctx: typer.Context, subject: str, statement: str,
-                author: str = typer.Option(..., "--author"),
-                basis: str = typer.Option(..., "--basis"),
+    def reflect(ctx: typer.Context, subject: str = typer.Argument("", metavar="PAGE"),
+                statement: str = typer.Argument("", metavar="STATEMENT"),
+                author: str = typer.Option("", "--author"),
+                basis: str = typer.Option("", "--basis"),
+                compact: bool = typer.Option(False, "--compact"),
                 previous: str = typer.Option("", "--previous"),
                 applies: str = typer.Option("", "--applies"),
                 kind: str = typer.Option("reflection", "--kind"),
                 source: List[str] = typer.Option([], "--source"),
                 supersedes: List[str] = typer.Option([], "--supersedes")):
+        if not statement:
+            if author or basis:
+                raise typer.BadParameter("--author and --basis go with a STATEMENT")
+            return reflection_records(ctx, subject, compact)
+        missing = [flag for flag, given in (("--author", author), ("--basis", basis)) if not given]
+        if missing or compact:
+            raise typer.BadParameter(f"A statement needs {' and '.join(missing)}" if missing else
+                                     "--compact reads the records and takes no STATEMENT")
         from ...rem.reflections import add
         _handle(ctx, lambda root: (add(root, subject, statement, author=author, basis=basis,
                  previous=previous, applies=applies, kind=kind, sources=source, supersedes=supersedes),
                  ["investigate", subject]), ["list"])
 
-    @rem.command("reflections", cls=V("co rem reflections"))
-    def reflection_records(ctx: typer.Context, subject: str = typer.Argument(""),
-                           compact: bool = typer.Option(False, "--compact")):
-        from ...rem.reflections import compress, records
-        _handle(ctx, lambda root: (compress(root, subject) if compact else records(root, subject),
-                                  ["list"]), ["list"])
-
-    @rem.command("propose", cls=V("co rem propose"))
+    @rem.command("propose", help="Old command: REM decides links and questions about its own pages itself; "
+                                              "retained as a compatibility alias of a question kept by hand.")
     def propose_review(ctx: typer.Context, kind: str, subject: str, question: str,
                        basis: str = typer.Option(..., "--basis"),
                        related: str = typer.Option("", "--related")):
         from ...rem.reviews import propose
+        rem_look.line(f"REM settles its own pages now: `{_next(ctx, ['investigate', subject])}` looks for the answer in the "
+                      "sources. This question is kept for `co rem review`.", err=True)
         _handle(ctx, lambda root: (propose(root, kind, [subject, related] if related else [subject],
                                          question, basis), ["review"]), ["list"])
 
@@ -3655,7 +3779,7 @@ def make_rem_app(factory):
     from .rem_projects import add_projects_app
     add_projects_app(rem, factory, _handle, _logged)
     from .rem_decisions import add_decisions_app
-    add_decisions_app(rem, factory, _handle)
+    add_decisions_app(rem, _handle, _moved)
     from .rem_import import add_import_app
     add_import_app(rem, factory, _handle)
     from .rem_fleet import add_fleet_app
@@ -3674,7 +3798,72 @@ def make_rem_app(factory):
             return pages, ["investigate", pages[0]["path"]] if pages else ["list"]
         _handle(ctx, operation, ["status"])
 
-    @rem.command("people", help="Old name for `co rem list people --aliases`; retained as a compatibility alias.")
+    @rem.command("models", help="Old name for `co rem config models`; retained as a compatibility alias.")
+    def old_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+        _moved(ctx, "models", ["models"])
+        survey_models(ctx, as_json)
+
+    @rem.command("advanced", help="Old name for `co rem --help`, which lists every command; retained as a compatibility alias.")
+    def advanced(ctx: typer.Context):
+        show("co rem")
+
+    @rem.command("scan", help="Old name for `co rem map people --scan`; retained as a compatibility alias.")
+    def old_scan(ctx: typer.Context, what: str = typer.Argument("people"),
+                 days: int = typer.Option(150, "--days", min=1),
+                 min_mails: int = typer.Option(3, "--min-mails"),
+                 min_people: int = typer.Option(2, "--min-people"),
+                 mine: List[str] = typer.Option([], "--mine")):
+        _moved(ctx, "scan", ["scan", what])
+        scan_sources(ctx, what, days=days, min_mails=min_mails, min_people=min_people, mine=mine)
+
+    @rem.command("map-skills", help="Old name for `co rem map skills`; retained as a compatibility alias.")
+    def old_map_skills(ctx: typer.Context, skills_dir: List[Path] = typer.Option([], "--skills-dir")):
+        _moved(ctx, "map-skills", ["map-skills"])
+        map_skill_pages(ctx, skills_dir)
+
+    @rem.command("backfill", help="Old name for `co rem map topics`; retained as a compatibility alias.")
+    def old_backfill(ctx: typer.Context, what: str = typer.Argument("topics"),
+                     dry_run: bool = typer.Option(False, "--dry-run"),
+                     propose: bool = typer.Option(False, "--propose")):
+        if what != "topics":
+            raise typer.BadParameter("backfill takes topics")
+        _moved(ctx, "backfill", ["backfill", "topics"])
+        map_topic_pages(ctx, dry_run=dry_run, propose=propose)
+
+    @rem.command("stub", help="Old name for `co rem investigate KIND NAME --email ADDRESS`; retained as a compatibility alias.")
+    def old_stub(ctx: typer.Context, kind: str = typer.Argument(...), name: str = typer.Argument(...),
+                 handle: List[str] = typer.Option([], "--handle"),
+                 path: List[str] = typer.Option([], "--path"),
+                 domain: List[str] = typer.Option([], "--domain"),
+                 person: List[str] = typer.Option([], "--person"),
+                 email: str = typer.Option("", "--email")):
+        def run(root):
+            known = [("--email", email), *(("--domain", each) for each in domain), *(("--path", each) for each in path)]
+            _moved(ctx, "stub", ["stub", kind, name, *(word for flag, given in known if given for word in (flag, given))])
+            record, made = _new_page(root, kind, name, handle=handle, path=path, domain=domain, person=person, email=email)
+            return {"record": record, "created": made}, ["investigate", record, *sum((["--handle", h] for h in handle), [])]
+        _handle(ctx, run, ["investigate"])
+
+    @rem.command("list", help="Old name for `co rem search --in CATEGORY`; retained as a compatibility alias.")
+    def list_records(ctx: typer.Context, category: str = typer.Argument(""),
+                     aliases: bool = typer.Option(False, "--aliases"),
+                     review: bool = typer.Option(False, "--review"),
+                     table: bool = typer.Option(False, "--table"),
+                     company: str = typer.Option("", "--company"),
+                     open_only: bool = typer.Option(False, "--open"),
+                     sort: str = typer.Option("activity", "--sort")):
+        flags = [flag for flag, on in (("--aliases", aliases), ("--review", review), ("--table", table)) if on]
+        _moved(ctx, "list", ["list", *([category] if category else []), *flags])
+        list_pages(ctx, category, aliases=aliases, review=review, table=table, company=company,
+                   open_only=open_only, sort=sort)
+
+    @rem.command("reflections", help="Old name for `co rem reflect PAGE`; retained as a compatibility alias.")
+    def list_reflections(ctx: typer.Context, subject: str = typer.Argument(""),
+                         compact: bool = typer.Option(False, "--compact")):
+        _moved(ctx, "reflections", ["reflections", *([subject] if subject else []), *(["--compact"] if compact else [])])
+        reflection_records(ctx, subject, compact)
+
+    @rem.command("people", help="Old name for `co rem search --in people --aliases`; retained as a compatibility alias.")
     def list_people(ctx: typer.Context):
         _moved(ctx, "people", ["list", "people", "--aliases"])
         from ...rem.files import Notebook
@@ -3732,8 +3921,10 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map investigate deepen enrich muse headlines privacy-migrate catchup open list show search decisions start stop status exec next submit sources config models upgrade logs morning doctor history sync "
-             "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
-             "collect abstract translate tag unfinished people daily subscriptions subscribe unsubscribe route usage").split()
+    order = ("init map investigate catchup open show search merge person reflect start stop status exec next submit "
+             "sources config upgrade logs morning doctor headlines privacy-migrate history propose review capture sync "
+             "collect abstract translate tag deepen enrich muse list decisions reflections scan map-skills "
+             "backfill stub models advanced unfinished people daily subscriptions subscribe unsubscribe route "
+             "usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
     return rem
