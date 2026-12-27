@@ -109,6 +109,8 @@ def _add_routes(planes: list) -> str:
     except (ExperimentError, httpx.HTTPError) as error:  # the planes are still a good answer without their routes
         what = f"HTTP {error.status}" if isinstance(error, ExperimentError) else type(error).__name__
         known, note = [], f"The route lookup failed ({what}), so every route is unknown this time."
+    if not isinstance(known, list):  # with its route service down, adsb.lol answers 201 and an empty body
+        known, note = [], "adsb.lol's route lookup gave an empty answer, so every route is unknown this time."
     routes = {route["callsign"]: route for route in known if route.get("plausible") and route.get("_airports")}
     for plane in planes:
         route = routes.get(plane["flight"])
