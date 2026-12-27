@@ -17,7 +17,7 @@ actually used the gateway, and the paid engine pinned to all of it.
 
 None of that gives you a residential address. It is a wall.
 
-The pipe — the part that actually changes the address — took an afternoon.
+The pipe (the part that actually changes the address) took an afternoon.
 
 ## Why that ordering was not a mistake
 
@@ -29,8 +29,8 @@ those requests now originates from inside your house.
 
 The destination policy that keeps a remote caller off the *host's* private
 network is, unchanged, the thing that keeps it off yours. That is why the share
-is not a forwarder. It is the same gateway — same parser, same authentication,
-same policy, same limits — bound to a reachable address instead of loopback:
+is not a forwarder. It is the same gateway (same parser, same authentication,
+same policy, same limits) bound to a reachable address instead of loopback:
 
 ```python
 self._gateway = EgressGateway(
@@ -57,7 +57,7 @@ CONNECT example.com:443        ← what it never asks
 If it forwarded the hostname, your share would resolve it a second time, and
 the address your machine dialed could differ from the one the host approved.
 That is the same time-of-check/time-of-use gap that made us build a socket
-boundary instead of a URL check in the first place — it would have walked right
+boundary instead of a URL check in the first place: it would have walked right
 back in through the new door.
 
 Your share then applies its own policy to the address it was handed, so a
@@ -75,8 +75,8 @@ what the site saw               198.51.100.24
 
 The second number is the laptop's. Both are examples here, in place of the real
 addresses. The browser was launched with the full 1.8
-private policy — fixed loopback proxy, no direct fallback, browser-side DNS
-disabled, QUIC and non-proxied WebRTC UDP off — and it was the real paid
+private policy (fixed loopback proxy, no direct fallback, browser-side DNS
+disabled, QUIC and non-proxied WebRTC UDP off), and it was the real paid
 Chromium 151, downloaded through the signed release channel on the server, not
 a system Chrome standing in for it.
 

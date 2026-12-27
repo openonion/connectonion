@@ -13,7 +13,7 @@ agent's own key, and ConnectOnion now installs and requires 0.0.13.
 ## The default that pointed the wrong way
 
 There was a second bug hiding behind the first. The unreleased 0.0.13 client
-defaulted to the *preview* channel — reasonable while every build of it was a
+defaulted to the *preview* channel, reasonable while every build of it was a
 `.devN`. Installed on a production server it asked `browser-preview` for a
 manifest, was told the channel did not match, and reported `manifest_invalid`.
 The channel that could have authorized the spend was never contacted.
@@ -33,8 +33,8 @@ from 0.0.12 to 0.0.13.
 
 ## Measured
 
-The two-machine Remote Browser acceptance — a laptop behind a home router
-lending its connection to a browser on a GCP host — had been stuck at exactly
+The two-machine Remote Browser acceptance (a laptop behind a home router
+lending its connection to a browser on a GCP host) had been stuck at exactly
 this point: attached, session started, page blocked. With a client that can
 pay, the run went through in one sitting:
 

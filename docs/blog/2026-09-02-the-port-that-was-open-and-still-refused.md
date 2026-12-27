@@ -23,7 +23,7 @@ for exactly this reason.
 
 The rental host was not deployed that way. It was provisioned by hand under
 1.6, it runs a client's crawl every night, and nobody had a reason to give it
-a domain — until the feature whose whole point is *that machine's own
+a domain, until the feature whose whole point is *that machine's own
 connection* needed to reach it. Aaron's question was the right one: both
 sides have keys. Why is a certificate authority involved at all?
 
@@ -32,7 +32,7 @@ sides have keys. Why is a certificate authority involved at all?
 It is not. The address *is* the Ed25519 public key, so each side can already
 verify the other with nothing it does not have. The direct socket now opens
 with one extra exchange: each side sends a one-time X25519 key, signed by its
-long-term identity, and from then on every frame — CONNECT included — is a
+long-term identity, and from then on every frame, CONNECT included, is a
 NaCl box with a per-direction counter.
 
 ```text
@@ -48,18 +48,18 @@ it was for.
 
 The client rule is the mirror image of the old one. Every direct socket is
 offered a `SEAL`. A host that answers is used, plaintext or not. A host that
-does not — a 1.7 host — is used bare only if the link is already private, or
+does not (a 1.7 host) is used bare only if the link is already private, or
 if the client has no keys and therefore nothing signed to lose. Otherwise the
 socket is closed and the client goes to the relay, as before.
 
 ## What it costs a host
 
-One open port. No domain, no certificate, no Caddy, no port 80 for ACME. The
-firewall rule the rental host got this morning is the whole provisioning step.
+One open port. It needs neither a domain nor a certificate, so Caddy and port 80
+for ACME are not needed either. The firewall rule the rental host got this morning is the whole provisioning step.
 
 ## What it does not fix
 
 The port still has to be open. Two machines both behind NAT still have no
 direct path, and that is a rendezvous problem for the decentralised layer,
-not a cryptography one. The bad message — "not reachable directly" when the
-truth was "reachable, refused by my own rule" — is #1387.
+not a cryptography one. The bad message ("not reachable directly" when the
+truth was "reachable, refused by my own rule") is #1387.
