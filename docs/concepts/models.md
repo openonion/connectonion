@@ -57,7 +57,7 @@ exactly the models in `connectonion/core/usage.py`: free on every account,
 `co/o4-mini` and `co/claude-sonnet-4`. Those are marked `# Managed` below.
 
 The default is `co/gemini-3.6-flash` ($1.50 / $7.50), since 2026-12-25. The
-rollback is `co/gemini-3.8-flash` ($0.75 / $3.75 until 2027-01-01).
+rollback is `co/gemini-3.8-flash`, at the same price from 2027-01-01.
 
 Gemini 4 has three models and no Flash, and you reach them by naming them.
 `co/gemini-4-hydrogen`, the default until 2026-12-25, is the everyday one at
@@ -270,8 +270,8 @@ All prices are **per 1M tokens** and match official provider pricing:
 | gemini-4-carbon | $2.00 | $10.00 | Most capable Gemini 4. Doubles to $4.00 / $20.00 on 2026-12-01 |
 | gemini-4-argon | $2.00 | $10.00 | Gemini 4 reasoning. Doubles to $4.00 / $20.00 on 2026-12-01 |
 | gemini-4-hydrogen | $1.50 | $7.50 | Everyday Gemini 4, no announced change |
-| gemini-3.8-flash | $0.75 | $3.75 | Selectable rollback model - promotional pricing through 2026-12-31 |
-| gemini-3.7-flash | $0.75 | $3.75 | Older fast Gemini with the same promotional rates |
+| gemini-3.8-flash | $1.50 | $7.50 | Selectable rollback model. $0.75 / $3.75 through 2026-12-31 |
+| gemini-3.7-flash | $1.50 | $7.50 | Older fast Gemini. $0.75 / $3.75 through 2026-12-31 |
 | gemini-3.6-flash | $1.50 | $7.50 | **Default model** - fast, everyday Gemini |
 | gemini-3.5-flash | $1.50 | $9.00 | Previous fast Gemini |
 | gemini-3-pro-image-preview | $2.00 | $0.134 | Image generation |
@@ -299,7 +299,7 @@ All prices are **per 1M tokens** and match official provider pricing:
 ```python
 # Typical conversation (~1000 input, ~500 output tokens)
 # gpt-5:           $0.00125 + $0.005 = $0.00625 (~$6.25 per 1000 requests)
-# gemini-3.8-flash: $0.00075 + $0.001875 = $0.002625 (~$2.63 per 1000 requests)
+# gemini-3.8-flash: $0.0015 + $0.00375 = $0.00525 (~$5.25 per 1000 requests)
 # claude-sonnet-4-5: $0.003 + $0.0075 = $0.0105 (~$10.50 per 1000 requests)
 
 # With 100K free tokens, you can make approximately:

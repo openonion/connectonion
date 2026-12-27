@@ -35,9 +35,9 @@ class TestGemini38Registration:
 
     def test_price_and_context_are_published_values(self):
         assert MODEL_PRICING[MODEL] == {
-            "input": 0.75,
-            "output": 3.75,
-            "cached": 0.075,
+            "input": 1.50,
+            "output": 7.50,
+            "cached": 0.15,
         }
         assert MODEL_CONTEXT_LIMITS[MODEL] == 1_048_576
 
