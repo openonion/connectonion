@@ -724,14 +724,14 @@ class TestOutlookSendOperations:
     def test_core_rejects_oversize_before_the_graph_call(self, tmp_path):
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
 
         with patch.dict(os.environ, {"MICROSOFT_SCOPES": "Mail.Read Mail.Send"}):
             from connectonion.useful_tools.outlook import Outlook
             outlook = Outlook(allow_external_attachments=True)
         outlook._request = MagicMock()
 
-        with pytest.raises(ValueError, match="3MB"):
+        with pytest.raises(ValueError, match="25MB"):
             outlook.send("r@example.com", "S", "B", attachments=[str(huge)])
 
         outlook._request.assert_not_called()
@@ -800,7 +800,7 @@ class TestOutlookSendOperations:
 
         with patch.object(outlook_module, "OUTLOOK_ATTACHMENT_LIMIT", 4):
             with patch.object(outlook, "_open_attachments", side_effect=open_then_grow):
-                with pytest.raises(ValueError, match="3MB"):
+                with pytest.raises(ValueError, match="25MB"):
                     outlook.send("r@example.com", "S", "B", attachments=[str(local)])
 
         outlook._request.assert_not_called()
@@ -1149,14 +1149,14 @@ class TestOutlookReplyAttachments:
         outlook._request.assert_not_called()
 
     def test_oversize_attachment_reports_no_reply_sent(self, tmp_path):
-        """The 3MB send limit applies to replies, and stops the POST."""
+        """The 25MB send limit applies to replies, and stops the POST."""
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
         outlook = self._outlook()
         outlook._request = MagicMock()
 
-        with pytest.raises(ValueError, match="3MB"):
+        with pytest.raises(ValueError, match="25MB"):
             outlook.reply("msg-1", "Attached", attachments=[str(huge)])
 
         outlook._request.assert_not_called()

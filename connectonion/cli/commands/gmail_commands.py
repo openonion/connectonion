@@ -235,9 +235,8 @@ def _check_attachments(attachments: list):
 
     Mirrors the Outlook precheck deliberately, including doing it here rather
     than in the tool: a missing file should cost a message, not a traceback
-    after the encode. The limit differs because the services do -- Gmail takes
-    25MB where Graph stops at 3MB -- so borrowing Outlook's number would refuse
-    mail Gmail would have accepted.
+    after the encode. Each service has its own limit, so neither borrows the
+    other's number.
     """
     from ...useful_tools.gmail import GMAIL_ATTACHMENT_LIMIT
 
