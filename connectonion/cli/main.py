@@ -4180,39 +4180,88 @@ from .commands.onenote_source_commands import add_source_commands as _onenote_so
 _onenote_source_commands(onenote_app)  # changes / show --json: the REM source contract (DD-081)
 
 
-# OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
+# Your own OneDrive by path, and OneDrive / SharePoint folders shared by link (#3679), from the
+# `co auth microsoft` sign-in. A share link has "://" in it, which no OneDrive path can.
 onedrive_app = _typer_app(
-    help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "
-         "Works from a personal Microsoft account when the link grants access.",
-    epilog="Example:  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
+    help="Files in your own OneDrive, by path like Documents/report.pdf, or in a OneDrive or SharePoint folder someone "
+         "shared with you by link. ls and search read; put, mkdir, mv and rm change your OneDrive.",
+    epilog="Example:  co onedrive ls Documents  |  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
     no_args_is_help=True,
 )
 app.add_typer(onedrive_app, name="onedrive")
 
 
-@onedrive_app.command("ls", epilog="Example:  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
-def _onedrive_ls(link: str = typer.Argument(..., help="The share link, as the person sent it")):
-    """List what a shared folder holds (name, size, last change), or the one file a file link points at. Read-only."""
-    from .commands.onedrive_commands import handle_onedrive_ls
-    handle_onedrive_ls(link)
+@onedrive_app.command("ls", epilog="Example:  co onedrive ls  |  co onedrive ls \"Documents/2026\" --json  |  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
+def _onedrive_ls(where: str = typer.Argument("/", metavar="[PATH|LINK]", help="A folder in your OneDrive, like Documents/2026, or a share link as the person sent it; default is the top of your OneDrive"),
+                 as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """List a folder in your OneDrive or behind a share link (path or name, size, last change). Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_ls, handle_onedrive_own_ls
+    (handle_onedrive_ls if "://" in where else handle_onedrive_own_ls)(where, as_json=as_json)
 
 
-@onedrive_app.command("get", epilog="Example:  co onedrive get <share-link> report.pdf --to ~/Downloads")
-def _onedrive_get(link: str = typer.Argument(..., help="The share link, as the person sent it"),
-                  name: str = typer.Argument("", help="File name inside a shared folder, as co onedrive ls shows it; omit for a link to one file"),
+@onedrive_app.command("search", epilog="Example:  co onedrive search \"Q3 report\" -n 10  |  co onedrive search invoice --json")
+def _onedrive_search(words: str = typer.Argument(..., help="Words in the file's name or text"),
+                     last: int = typer.Option(20, "--last", "-n", min=1, help="At most this many results"),
+                     as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """Search your own OneDrive and print each match's path. Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_search
+    handle_onedrive_search(words, last=last, as_json=as_json)
+
+
+@onedrive_app.command("get", epilog="Example:  co onedrive get \"Documents/2026/report.pdf\" --to ~/Downloads  |  co onedrive get <share-link> report.pdf")
+def _onedrive_get(where: str = typer.Argument(..., metavar="PATH|LINK", help="A file in your OneDrive, like Documents/report.pdf, or a share link as the person sent it"),
+                  name: str = typer.Argument("", help="With a link to a folder: the file's name, as co onedrive ls shows it"),
                   to: str = typer.Option(".", "--to", help="Folder or file path to save to; an existing file is never overwritten")):
-    """Download a shared file to this machine. Writes one new local file; the share is only read."""
-    from .commands.onedrive_commands import handle_onedrive_get
-    handle_onedrive_get(link, name, to)
+    """Download a file to this machine. Writes one new local file; OneDrive is only read."""
+    from .commands.onedrive_commands import handle_onedrive_get, handle_onedrive_own_get
+    if "://" in where:
+        return handle_onedrive_get(where, name, to)
+    if name:
+        print("A path names the whole file; put quotes around one with spaces. Next: co onedrive get --help")
+        raise typer.Exit(2)
+    handle_onedrive_own_get(where, to)
 
 
-@onedrive_app.command("put", epilog="Example:  co onedrive put signed-letter.pdf --to <share-link>  |  co onedrive put v2.pdf --to <share-link> --replace")
+@onedrive_app.command("put", epilog="Example:  co onedrive put report.pdf --in Documents/2026  |  co onedrive put signed-letter.pdf --to <share-link>")
 def _onedrive_put(file: str = typer.Argument(..., help="Local file to upload"),
-                  to: str = typer.Option(..., "--to", help="Share link to the folder to upload into"),
+                  folder: Optional[str] = typer.Option(None, "--in", metavar="PATH", help="Folder in your own OneDrive to put it in; / is the top"),
+                  to: Optional[str] = typer.Option(None, "--to", metavar="LINK", help="Share link to the folder to upload into"),
                   replace: bool = typer.Option(False, "--replace", help="Replace a file of the same name; without it, an existing file is kept and nothing is uploaded")):
-    """Upload a file into a folder shared by link. Writes to the shared folder; the link must allow editing. Undo by deleting it in OneDrive."""
-    from .commands.onedrive_commands import handle_onedrive_put
-    handle_onedrive_put(file, to, replace=replace)
+    """Upload a file into a folder of your OneDrive (--in) or one shared by link (--to). Writes there at once; a shared link must allow editing."""
+    from .commands.onedrive_commands import handle_onedrive_own_put, handle_onedrive_put
+    if bool(folder) == bool(to) or (to and "://" not in to):
+        print("Say where it goes: --in PATH for your own OneDrive, or --to LINK for a shared folder. Next: co onedrive put --help")
+        raise typer.Exit(2)
+    if to:
+        handle_onedrive_put(file, to, replace=replace)
+    else:
+        handle_onedrive_own_put(file, folder, replace=replace)
+
+
+@onedrive_app.command("mkdir", epilog="Example:  co onedrive mkdir Documents/2026")
+def _onedrive_mkdir(path: str = typer.Argument(..., help="The new folder, like Documents/2026; the folder it goes in must be there")):
+    """Create a folder in your OneDrive. Creates it at once; refuses a name that is already there."""
+    from .commands.onedrive_commands import handle_onedrive_mkdir
+    handle_onedrive_mkdir(path)
+
+
+@onedrive_app.command("mv", epilog="Example:  co onedrive mv Documents/draft.pdf --to Archive/2026  |  co onedrive mv Documents/draft.pdf --name final.pdf")
+def _onedrive_mv(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/draft.pdf"),
+                 folder: Optional[str] = typer.Option(None, "--to", metavar="FOLDER", help="Folder to move it into; / is the top"),
+                 name: Optional[str] = typer.Option(None, "--name", help="New name")):
+    """Move a file or folder in your OneDrive, rename it, or both. Changes it at once; people who can open the new folder can then open the file."""
+    if not folder and not name:
+        print("Say where to move it (--to FOLDER), what to call it (--name), or both. Next: co onedrive mv --help")
+        raise typer.Exit(2)
+    from .commands.onedrive_commands import handle_onedrive_mv
+    handle_onedrive_mv(path, folder=folder, name=name)
+
+
+@onedrive_app.command("rm", epilog="Example:  co onedrive rm Documents/old.pdf")
+def _onedrive_rm(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/old.pdf")):
+    """Move a file, or a folder with all it holds, to your OneDrive's recycle bin (recoverable). Removes it at once."""
+    from .commands.onedrive_commands import handle_onedrive_rm
+    handle_onedrive_rm(path)
 
 
 # Microsoft Teams (#1907): chats, joined teams and channels on work/school sign-ins.
