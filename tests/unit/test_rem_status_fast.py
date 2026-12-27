@@ -114,3 +114,27 @@ def test_the_card_saves_nothing_where_there_is_no_notebook(tmp_path):
     root = tmp_path / "not initialized"
     service.status(root, cached=True, include_coverage=False)
     assert not root.exists()
+
+
+def test_one_status_checks_each_page_and_builds_the_to_do_list_once(tmp_path, monkeypatch):
+    """The stage line and the coverage row each checked every page's translation, and the card rebuilt the to-do
+    list the night summary had just built: on a notebook of 1,244 readable pages, most of a 44 second status."""
+    from connectonion.cli.commands.rem_status import card
+    from connectonion.rem import service, today, translate
+
+    _notebook(tmp_path)
+    monkeypatch.setattr(translate, "languages", lambda root: ["zh"])
+    checked, built = [], []
+    real_current, real_queue = translate.current, today._queue
+    monkeypatch.setattr(translate, "current", lambda root, record, language:
+                        checked.append((record, language)) or real_current(root, record, language))
+    monkeypatch.setattr(today, "_queue", lambda *args, **kwargs: built.append(1) or real_queue(*args, **kwargs))
+
+    value = service.status(tmp_path)
+    card(tmp_path, value, " ".join)
+
+    assert checked and len(checked) == len(set(checked)), "a page's translation was checked twice"
+    assert len(built) == 1
+    row = value["translation_coverage"]["zh"]
+    waiting = next(stage["waiting"] for stage in value["stages"] if stage["name"] == "Translate")
+    assert waiting == row["queued"] == row["total"] - row["translated"] == 1
