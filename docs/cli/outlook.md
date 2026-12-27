@@ -320,7 +320,8 @@ co outlook send bob@example.com "Report" "See attached." \
     --attach report.pdf --attach screenshot.png
 ```
 
-> Graph's `sendMail` limit is ~3MB total across attachments. A human invoking
+> The limit is 25MB in total. Over 3MB, co makes a draft, uploads the files to it
+> and then sends it; if an upload fails, the draft is deleted and nothing is sent. A human invoking
 > the CLI may explicitly name a file outside the project; agent-facing
 > `Outlook()` tools remain limited to project files.
 

@@ -83,7 +83,7 @@ The listener still only handles live traffic.
 
 ## Preview, apply and verify
 
-Every bot management change previews offline unless you add `--yes`.
+Bot changes preview offline unless you add `--yes`, except purge, which reads candidates.
 A preview checks local arguments only. Discord checks access when you apply.
 Check the target ID before confirming. **Inbox `send` and `reply` send immediately.**
 
@@ -127,8 +127,134 @@ and server lists return a single page. Check the command's help for the cursor.
 All management commands accept `--json`, with a single result on stdout and
 guidance on stderr. Exit 0 includes previews. Exit 1 means a request or save
 failed, 2 means invalid input, and 3 means the bot token is missing. For a
-timeout, check the server before repeating a write. For HTTP 429 wait for the
-reported delay. The CLI never retries a management write automatically.
+timeout, check the server before repeating a write. On HTTP 429, management reads retry up to
+three times using Discord's delay, stopping for waits over five minutes.
+The CLI never retries a management write automatically.
+
+## Scripted setup and diagnosis
+
+```bash
+co discord setup --from-env
+co discord setup --from-env --yes
+co discord setup --token-stdin --yes < /run/secrets/discord_bot_token
+co discord doctor
+co discord doctor 123 --json
+```
+
+Choose one source. `--from-env` uses an explicitly exported
+`DISCORD_BOT_TOKEN`. For stdin or the default hidden prompt, unset any shell
+override first. Never pass a token as a command argument. Preview does not
+consume stdin. With `--yes` setup verifies the bot before replacing the value
+in the selected env file.
+
+Doctor lists joined servers and checks identity. With a server ID it checks
+guild permissions, including Manage Server for AutoMod, and samples up to ten
+messages in each of five channels. Administrator covers all capabilities.
+Channel overrides and role order can still affect operations. An empty sample
+is inconclusive. Missing capabilities, unverified content access or missing
+membership yield exit 1. Check Message Content Intent on the bot page and
+grant only the permissions needed for your use case.
+
+Role lists and server details include decoded permission names. JSON keeps
+the decimal `permissions` and adds `permission_names` to roles. See Discord's
+[permissions](https://docs.discord.com/developers/topics/permissions),
+[audit events](https://docs.discord.com/developers/resources/audit-log) and
+[channel types](https://docs.discord.com/developers/resources/channel).
+Unknown codes keep their numbers. Full pages suggest a cursor on stderr.
+
+## Export server history
+
+```bash
+co discord export 123 --out history --format both --redact
+co discord export 123 --out sample --channel 234 --channel 456 --max-messages 200 --no-threads
+```
+
+This bot read writes local files immediately. Choose a new or empty directory.
+Each numeric channel or thread ID gets a JSON array (default), Markdown
+(`--format markdown`), or both. Messages run oldest first. The optional cap
+keeps the newest N per channel or thread. Attachment metadata and links are
+included without downloading files. Treat Markdown as untrusted content.
+
+The export covers text, announcements, voice and stage chat. Forum and media
+parents have empty histories with posts in separate thread files. Selecting a
+parent includes its active and archived threads unless you use `--no-threads`.
+Private archive discovery may require Manage Threads. If denied, the bot
+also checks private threads it joined. Inspect `manifest.json` for names, IDs,
+counts, files and skipped HTTP 403 scopes. Discord can also hide channels,
+return empty pages without Read Message History or omit content without
+Message Content Intent.
+
+Protect the directory. `--redact` masks likely tokens, API keys, passwords and
+private key blocks in string fields before writing. URL queries retain CDN
+signatures and pagination parameters. Signed links may still grant access.
+Review files before sharing.
+
+## Channel access and archival
+
+```bash
+co discord channel permissions 234
+co discord channel overwrite 234 456 --type role --allow VIEW_CHANNEL,READ_MESSAGE_HISTORY --deny SEND_MESSAGES
+co discord channel overwrite-delete 234 456
+co discord channel lock 234 --role 456
+co discord channel unlock 234 --role 456
+co discord channel private 234
+co discord channel archive 234 --category 567 --prefix archived-
+```
+
+Inspect current overwrites first. Setting an overwrite replaces both fields
+for one role or member (`--type member`). Use comma-separated names or decimal
+bits. Omitted fields become zero. Deleting the overwrite restores inheritance.
+Manage Roles is required to edit overwrites.
+
+Lock denies sending messages, sending in threads and adding new reactions.
+Unlock clears those denies without restoring earlier grants. Both default to
+`@everyone`. Private denies View Channel for `@everyone`. Other explicit
+grants and administrators may retain access. These commands preserve unrelated
+bits. Archive moves and locks the channel for `@everyone` without deleting
+history. It also requires Manage Channels. Supply an existing category ID or
+have exactly one category named Archive or Archived (case insensitive).
+No category is created. Use `--prefix ""` to keep the name. Avoid concurrent
+permission edits while applying changes.
+
+## Moderation and community health
+
+```bash
+co discord automod list 123
+co discord automod create 123 Mentions --preset mention-spam --mention-limit 5 --alert-channel 234
+co discord automod create 123 Spam --preset spam
+co discord automod create 123 Keywords --preset keywords --keywords "phrase one,phrase two"
+co discord automod delete 123 456
+co discord channel purge 234 --limit 50 --user 345 --contains "unwanted"
+co discord scan 123 --channel 234 --channel 456 --limit 100 --days 7 --json
+```
+
+AutoMod creates enabled blocking rules. Alerts are optional. The mention
+limit defaults to five. Changes support `--reason` and require `--yes`.
+
+Purge previews **read live history** to list candidate IDs and authors.
+It checks the latest 1–100 messages (default 25), excluding those at least
+14 days old. Filters combine and text matching is literal and case sensitive.
+Without filters every recent message in that page qualifies. Adding `--yes`
+fetches a fresh page and permanently deletes matches, so candidates can change.
+
+Scan only reads. It checks up to 100 recent messages per text-capable channel
+over seven days by default. It flags questions without later responses, possible
+credential leaks, repeated text, external or unresolved invites, mass mentions
+without known staff permissions and bursts of five messages in 30 seconds.
+For repeat and rate checks, scan ignores bots and webhooks and reports each
+burst once per author and channel. Repeats must be at least 12 characters
+after normalizing whitespace and case, with at most ten minutes between copies.
+
+Scan skips questions in posts over 400 characters and ignores Markdown
+headings in posts over 80 characters. It looks for a sentence ending in
+a question mark (? or ？). For human
+authors, it also recognizes question openings like “how” or “could” at the
+start of the message, optionally after a user mention. Bot and webhook posts
+require the question mark so announcement headings like “What changed”
+don't count as questions.
+It may look up invite destinations and author roles. Snippets use the export
+masking rules. Treat findings as leads for manual review. Missing access,
+unrelated replies and limited history can affect results.
 
 ## Inbox
 
@@ -170,7 +296,7 @@ open, and no OpenOnion credential is involved.
    DISCORD_BOT_TOKEN=...
    ```
 
-   `co env set DISCORD_BOT_TOKEN <token> --secret` keeps it encrypted instead.
+   Use `co discord setup --yes` for verified hidden input.
 
 The token is read only by the local process. It is never sent to OpenOnion,
 never written into the inbox, and never included in an error. `co status` and

@@ -428,7 +428,7 @@ class TestHandleOutlookReply:
     def test_oversize_attachments_exit_without_replying(self, tmp_path, monkeypatch, capsys):
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
         outlook = MagicMock()
 
         with pytest.raises(typer.Exit):
@@ -436,7 +436,7 @@ class TestHandleOutlookReply:
                         attachments=[str(huge)])
 
         outlook.reply.assert_not_called()
-        assert "3MB" in capsys.readouterr().out
+        assert "25MB" in capsys.readouterr().out
 
     def test_unknown_email_number_does_not_reply(self, tmp_path, monkeypatch, capsys):
         report = tmp_path / "report.pdf"

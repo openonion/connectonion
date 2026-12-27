@@ -857,7 +857,7 @@ def test_follow_feeds_the_senders_own_answer_back_into_the_opened_session_until_
     _invoke("handoff", "accept", code)
     turns = []
 
-    def turn(agent, session, cwd, prompt, full_access=False):
+    def turn(agent, session, cwd, prompt, handoff_id, full_access=False):
         turns.append(prompt)
         if len(turns) == 1:                                          # the work turn asks, the sender answers
             _invoke("handoff", "ask", code, "Suffix inside the limit?")
@@ -1176,12 +1176,12 @@ def test_an_opened_handoff_runs_in_the_recipients_agent_without_full_access_unle
     runs = []
     monkeypatch.setattr(opener.subprocess, "run", lambda argv, **kw: runs.append(argv) or type("D", (), {"returncode": 0})())
     for agent in ("codex", "claude"):
-        opener.turn(agent, "s1", tmp_path, "go")
+        opener.turn(agent, "s1", tmp_path, "go", "ho-1a2b3c4d")
     assert not any("bypassPermissions" in a or "danger-full-access" in a for a in runs), runs
     assert "workspace-write" in runs[0] and "acceptEdits" in runs[1]
     runs.clear()
     for agent in ("codex", "claude"):
-        opener.turn(agent, "s1", tmp_path, "go", full_access=True)
+        opener.turn(agent, "s1", tmp_path, "go", "ho-1a2b3c4d", full_access=True)
     assert "danger-full-access" in runs[0] and "bypassPermissions" in runs[1]
 
 
