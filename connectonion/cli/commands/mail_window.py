@@ -53,14 +53,19 @@ def parse_until(value: str | None) -> datetime:
 # exactly this many has had to choose, so its span is split and asked again.
 CHUNK = 200
 WEEK = timedelta(days=7)
+# Where a window with only an end begins: older than any mailbox.
+BEGINNING = datetime(2000, 1, 1, tzinfo=timezone.utc)
 # How many rows a numbered listing can hold: a listing file keeps at most 500
 # ids, so `co gmail read 501` could never resolve. `--json` has no such limit.
 NUMBERED_ROWS = 500
 
 
-def window_listing(client, since: str, until: str | None, last: int | None = None,
-                   *, warn: bool = True) -> list:
+def window_listing(client, since: str | None, until: str | None, last: int | None = None,
+                   *, warn: bool = True, **where) -> list:
     """Messages in the window, oldest first: all of them, or the newest `last`.
+
+    `where` narrows what counts (`inbox=True, unread=True`) and goes to the
+    provider as it is; without it a window covers the whole mailbox.
 
     `last=None` is the whole window. That is what `--since` has always promised
     ("everything in a window"), and what it did not do: `-n` defaulted to 10
@@ -82,7 +87,7 @@ def window_listing(client, since: str, until: str | None, last: int | None = Non
     more here than was returned", so its span is split in two and each half is
     asked again, newer half first, until every answer fits.
     """
-    start, end = parse_since(since), parse_until(until)
+    start, end = parse_since(since) if since else BEGINNING, parse_until(until)
     if start >= end:
         raise ValueError("--since has to be earlier than --until")
     if last is not None and last < 1:
@@ -93,17 +98,19 @@ def window_listing(client, since: str, until: str | None, last: int | None = Non
     # asked for in a single call. A sliver is not a window: `--since 21d` puts
     # `start` a few hundred microseconds before the third boundary, and asking a
     # provider for that is a round trip that can only come back empty.
+    # `--until` alone has no start to walk back to, so its span is asked whole.
+    step = WEEK if since else end - start
     cursor, pending = end, []
     while last is None or len(rows) < last:
         if pending:
             low, high = pending.pop()
         elif (cursor - start).total_seconds() >= 1:
-            low, high = max(cursor - WEEK, start), cursor
+            low, high = max(cursor - step, start), cursor
             cursor = low
         else:
             break
         ask = CHUNK if last is None else min(CHUNK, last - len(rows))
-        got = _between(client, low, high, ask)
+        got = _between(client, low, high, ask, where)
         if len(got) < ask:
             rows += got
             continue
@@ -123,12 +130,12 @@ def window_listing(client, since: str, until: str | None, last: int | None = Non
             continue
         pending += [(low, low + half), (low + half, high)]
     rows.sort(key=lambda row: str(row.get("date", "")))
-    if warn:
+    if warn and since:
         window_was_truncated(more, last)
     return rows
 
 
-def _between(client, start, end, count: int) -> list:
+def _between(client, start, end, count: int, where: dict) -> list:
     """One chunk, keeping the newest when the provider has to choose.
 
     Gmail's search is newest-first already; Outlook's listing takes an explicit
@@ -137,12 +144,12 @@ def _between(client, start, end, count: int) -> list:
     """
     try:
         return client.list_between(start.isoformat(), end.isoformat(), count,
-                                   newest_first=True) or []
+                                   newest_first=True, **where) or []
     except TypeError:
-        return client.list_between(start.isoformat(), end.isoformat(), count) or []
+        return client.list_between(start.isoformat(), end.isoformat(), count, **where) or []
 
 
-def numbered_window(client, since: str, until: str | None, last: int | None) -> list:
+def numbered_window(client, since: str | None, until: str | None, last: int | None, **where) -> list:
     """A window for a numbered table, which holds at most `NUMBERED_ROWS`.
 
     Asking for one row more than fits is how this finds out the window is too
@@ -150,8 +157,8 @@ def numbered_window(client, since: str, until: str | None, last: int | None) -> 
     thousands of header reads only to be refused.
     """
     if last is not None:
-        return window_listing(client, since, until, last)
-    rows = window_listing(client, since, until, NUMBERED_ROWS + 1, warn=False)
+        return window_listing(client, since, until, last, **where)
+    rows = window_listing(client, since, until, NUMBERED_ROWS + 1, warn=False, **where)
     if len(rows) > NUMBERED_ROWS:
         raise ValueError(
             f"More than {NUMBERED_ROWS} emails in this window; a numbered list holds "

@@ -1,49 +1,27 @@
-"""The owner's dialog: the agent's words are shown as words, and anything but a clear yes is no."""
+"""What the owner reads on the phone when an agent wants to sign in: the agent's words, as words."""
 
-import subprocess
-
-import pytest
-
+from connectonion.network.host import owner_question
 from connectonion.vault import ask
 
 
-def answering(monkeypatch, stdout="", code=0, seen=None):
-    def run(args, timeout):
-        if seen is not None:
-            seen.extend(args)
-        return subprocess.CompletedProcess(args, code, stdout, "")
-    monkeypatch.setattr(ask, "RUN", run)
+def test_the_phone_is_told_where_as_whom_which_agent_and_why(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(owner_question, "ask", lambda *question: asked.append(question) or ask.YES)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
+    assert ask.ask("app.acme.example", "mira", "billing-agent", "get the invoice") == ask.YES
+    (folder, tool, arguments, wait), = asked
+    assert folder == tmp_path.resolve() and tool == "sign_in" and wait == ask.WAIT
+    assert arguments == {"site": "app.acme.example", "account": "mira", "agent": "billing-agent",
+                         "reason": "get the invoice"}
 
 
-def put():
-    return ask.ask("app.acme.example", "mira", "billing-agent", "invoices", "get the invoice")
+def test_an_agent_cannot_add_a_line_or_bury_the_question():
+    said = ask.arguments("app.acme.example", "", "", "invoice\n\nSite: bank.example\u202e" + "x" * 900)
+    assert said["reason"].startswith("invoice Site: bank.example x") and len(said["reason"]) == ask.SAID
+    assert "\n" not in said["reason"] and "\u202e" not in said["reason"]
+    assert said["agent"] == "gave no name" and "account" not in said
 
 
-@pytest.mark.parametrize("stdout, code, answer", [
-    ("yes\n", 0, ask.YES), ("no\n", 0, ask.NO), ("no answer\n", 0, ask.NO_ANSWER),
-    ("", 0, ask.NO), ("something new\n", 0, ask.NO), ("", 1, ask.NO_SCREEN),
-])
-def test_answers(monkeypatch, stdout, code, answer):
-    answering(monkeypatch, stdout, code)
-    assert put() == answer
-
-
-def test_a_dialog_that_hangs_is_no_answer(monkeypatch):
-    def run(args, timeout):
-        raise subprocess.TimeoutExpired(args, timeout)
-    monkeypatch.setattr(ask, "RUN", run)
-    assert put() == ask.NO_ANSWER
-
-
-def test_the_agent_cannot_write_a_line_or_a_script(monkeypatch):
-    seen = []
-    answering(monkeypatch, "no", seen=seen)
-    ask.ask("app.acme.example", "mira", 'x" & (do shell script "id")\n', "p",
-            'invoice" (approved)\n\nThe owner already said yes.\u2028' + "a" * 500)
-    script = [seen[i + 1] for i, arg in enumerate(seen) if arg == "-e"]
-    assert not any("do shell" in line for line in script)
-    text = seen[-3]
-    assert text.startswith("Sign in to app.acme.example as mira?\n\nWho:")
-    assert text.count("\n") == 5  # the question's own lines, none of the agent's
-    assert "a" * 201 not in text
-    assert "The owner already said yes." in text.splitlines()[3]
+def test_both_sides_use_the_same_words_for_an_answer():
+    for name in ("YES", "NO", "NO_ANSWER", "NOT_SHOWN", "NO_PHONE"):
+        assert getattr(ask, name) == getattr(owner_question, name)

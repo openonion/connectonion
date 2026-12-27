@@ -17,6 +17,14 @@ The browser stays open between commands — one shared session — so cookies an
 logins persist from one command to the next until you `close`. The first run
 opens a window you can log into once; every later run reuses that session.
 
+It opens the **WTF Browser**, which is paid from your ConnectOnion balance:
+$0.005 per 15 minutes for as long as it is open, until June 1, 2027, then
+$0.025. `co browser close` stops the charge. When it cannot start, for example
+with no balance, the same command opens your installed Chrome and says why.
+For Chrome every time, free: `co browser config system`. Prices, and what
+changes for a browser you already signed in with, are in
+[`co browser`](cli/browser.md#choosing-the-browser-engine).
+
 Two ways to drive it:
 
 - **Direct functions** (deterministic): `go_to`, `get_text`, `click_element_by_selector`,

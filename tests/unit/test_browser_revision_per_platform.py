@@ -33,6 +33,10 @@ def test_empty_catalogue_fails_before_download_or_billing():
         choose(client)
     assert caught.value.reason == "artifact_unavailable"
 
+    # Nobody named the engine: Chrome opens, and the reason goes with it.
+    default = engine.resolve(engine.AUTO, token_loader=lambda: "test", client_factory=lambda *_: client)
+    assert (default.resolved, default.reason) == (engine.SYSTEM, "artifact_unavailable")
+
 
 def test_explicit_revision_does_not_query_latest():
     client = SimpleNamespace(

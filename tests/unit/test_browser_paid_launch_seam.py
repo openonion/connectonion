@@ -477,3 +477,31 @@ async def test_a_named_tab_never_takes_over_a_desktop_tab_after_attach(monkeypat
 
     assert named is not desktop and named is not theirs
     assert desktop.context.pages == [desktop, theirs, named]
+
+
+def test_the_default_opens_chrome_when_the_paid_launch_fails(monkeypatch, tmp_path):
+    """Nobody named the WTF Browser, so its refusal is not their command's answer."""
+    monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
+    context = FakeContext(FakePage())
+    playwright = FakePlaywright(context)
+
+    async def open_system_chrome(profile, **kwargs):
+        return context
+
+    playwright.chromium.launch_persistent_context = open_system_chrome
+    monkeypatch.setattr(async_mod, "ASYNC_BROWSER_AVAILABLE", True)
+    monkeypatch.setattr(async_mod, "async_playwright", lambda: FakeManager(playwright))
+
+    async def fail(*args, **kwargs):
+        raise RuntimeError("paid launch failed\nCall log: ...")
+
+    monkeypatch.setattr(async_mod.browser_engine, "launch_async", fail)
+    browser = mod.BrowserAutomation(engine_mode="auto", engine_resolver=lambda mode: onion_resolution())
+
+    assert "persistent profile" in browser.open_browser()
+    status = browser.engine_status()
+    browser.close()
+
+    assert status["resolved_engine"] == engine.SYSTEM
+    assert status["fallback"] is True
+    assert status["next_action"] == "paid launch failed"

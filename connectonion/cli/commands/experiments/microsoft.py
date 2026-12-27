@@ -9,8 +9,8 @@ from .api import emit, graph, group, mutation, segment
 SETUP = "co auth microsoft; full consent must grant file/site/task access (not --core)"
 sharepoint_app = group("sharepoint", "SharePoint: find sites and browse document libraries.", SETUP, 'sites "Project"')
 excel_app = group("excel", "Excel: read and update business-cloud workbook ranges.",
-                  "co auth microsoft, but Excel's API needs Files.ReadWrite even to read and that sign-in grants files "
-                  "read-only today, so this cannot work until it asks for more", "sheets <file-id>")
+                  "co auth microsoft, then co auth microsoft --excel once: Excel's API needs Files.ReadWrite even to "
+                  "read, and the normal sign-in grants files read-only", "sheets <file-id>")
 todo_app = group("todo", "Microsoft To Do: lists, tasks, create and complete.", SETUP, "lists")
 
 SITES = {"need": ("Sites.Read.All", "Sites.ReadWrite.All"),
@@ -24,8 +24,7 @@ FILES = {"need": ("Files.Read.All", "Files.ReadWrite.All", "Files.Read", "Files.
 # permissions table), and co auth microsoft grants files read-only today.
 FILES_WRITE = {"need": ("Files.ReadWrite", "Files.ReadWrite.All", "Sites.ReadWrite.All"),
                "missing": "Excel's workbook API needs file write access (Files.ReadWrite) even to read, and your "
-                          "Microsoft sign-in grants files read-only (Files.Read.All); co auth microsoft does not ask "
-                          "for write access to files yet."}
+                          "Microsoft sign-in grants files read-only (Files.Read.All). Next: co auth microsoft --excel"}
 TASKS = {"need": ("Tasks.ReadWrite", "Tasks.Read"),
          "missing": "Your Microsoft sign-in does not include To Do (Tasks.ReadWrite); the core sign-in leaves it out. "
                     "Next: co auth microsoft"}

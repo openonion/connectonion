@@ -1279,10 +1279,6 @@ function sourceSummary(r, src) {
   // An attachment's id is its mail's id plus the file name; the mail carries the subject and sender.
   const id = sourceId(src.text, src.plain), all = REM.source_context || {};
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
-  // A note next to a WeChat id may itself repeat the message or name the sender.
-  if (privacyLevel === "public" && (id.startsWith("wechat:") || context?.source === "wechat")) {
-    return { n: src.n, id, kind: "other", title: t("WeChat"), who: "", channel: "", day: "", publicWechat: true };
-  }
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note beside a message's id can repeat its sender or its words.
@@ -1340,15 +1336,14 @@ function sourceRow(r, s) {
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.unnamed ? "" : s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
   li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
-  if (s.publicWechat) {
+  if (s.unnamed) {
     privacyRemoved = true;
     li.removeAttribute("title");
-    li.search = s.title.toLowerCase();
     return li;
   }
   // Late originals must keep the same button, focus target and position in the list.
   li.showWechat = (id, message) => {
-    if (s.unnamed || id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
+    if (id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
     li.classList.add("wechat-preview");
     chip.classList.remove("missing");
     chip.title = t("Source: {label}", { label: t("WeChat") });
@@ -1951,7 +1946,7 @@ function runBand(run) {
   return LEVEL_BANDS[(REM.stage_levels || {})[runStageName(run)]] || "unknown";
 }
 // A stage in the owner's words, never its identifier (no UI word names the data structure, #3140).
-const STAGE_LABELS = { "tag": "Tagging", "tag-node": "Tag summaries", "translate": "Translating", "extract": "Extracting", "sessions-summary": "Session summaries", "topic": "Topic pages", "same-person": "Same person", "plan": "Planning", "maintain": "Upkeep", "init": "First pages", "projects": "Project pages", "reply-draft": "Reply drafts", "native": "Round", "abstract": "Abstracting", "muse": "Musing", "claim-audit": "Claim audit", "insight-critic": "Insight review", "synthesize": "Synthesis", "task": "Tasks", "enrich": "Enriching", "investigate": "Investigating", "render": "Page render" };
+const STAGE_LABELS = { "tag": "Tagging", "tag-node": "Tag summaries", "translate": "Translating", "extract": "Extracting", "sessions-summary": "Session summaries", "topic": "Topic pages", "same-person": "Same person", "plan": "Planning", "maintain": "Upkeep", "init": "First pages", "projects": "Project pages", "reply-draft": "Reply drafts", "native": "Round", "abstract": "Abstracting", "muse": "Musing", "claim-audit": "Claim audit", "insight-critic": "Insight review", "synthesize": "Synthesis", "task": "Tasks", "answers": "Learning your answers", "enrich": "Enriching", "investigate": "Investigating", "render": "Page render" };
 const BAND_DEPTH = { awake: 0, light: 1, unknown: 2, sound: 2, deep: 3 };
 // What one run did, in words, for its mark's hover and tap (#3504 point 2): its stage, how deep, how long, what came out.
 function runWords(run) {
