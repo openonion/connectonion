@@ -175,7 +175,8 @@ co gdrive verify clip.mp4 --in <folder-id>
 
 `share` gives one person access to a file or folder at once, as `reader`
 (the default), `commenter` or `writer`. Drive emails them unless
-`--no-notify`. `access` lists who can open it, and reads only.
+`--no-notify`. An address without a Google account needs that email. `access`
+lists who can open it, and reads only.
 
 ```bash
 co gdrive share <folder-id> intern@example.com --role writer

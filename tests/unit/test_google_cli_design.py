@@ -140,6 +140,8 @@ def _refused(status, body):
     ('403', {'status': 'PERMISSION_DENIED', 'details': [{'links': []}, {'reason': 'SERVICE_DISABLED'}]}, 'switched off'),
     ('403', {'errors': [{'reason': 'insufficientFilePermissions'}]}, 'Ask the owner'),
     ('403', {'status': 'PERMISSION_DENIED'}, 'Ask the owner'),    # all the Sheets API says
+    ('400', {'errors': [{'reason': 'invalidSharingRequest'}]}, 'leave out --no-notify'),
+    ('404', {'errors': [{'reason': 'notFound'}]}, 'no such item'),
 ])
 def test_a_refusal_that_signing_in_again_cannot_fix_says_what_it_is(status, body, says, tmp_path):
     """Every 403 said `Next: co auth google`, also for a full Drive or a rate limit."""
