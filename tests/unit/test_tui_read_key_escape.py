@@ -20,6 +20,15 @@ print(json.dumps([read_key() for _ in range(int(sys.argv[2]))]))
 """
 
 
+def _settings(fd):
+    import termios
+
+    settings = termios.tcgetattr(fd)
+    # macOS sets PENDIN itself when a terminal leaves raw mode.
+    settings[3] &= ~getattr(termios, "PENDIN", 0)
+    return settings
+
+
 @pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
 @pytest.mark.parametrize(("data", "expected"), [
     ("\x1b", ["esc"]),
@@ -33,7 +42,15 @@ print(json.dumps([read_key() for _ in range(int(sys.argv[2]))]))
     ("\x1b[200~\x1b[201~", ["paste:"]),
     ("\x1bx", ["esc", "x"]),
     ("\x1b[", ["esc", "["]),
-    ("\x1b[2x", ["esc", "[", "2", "x"]),
+    ("\x1b[2é", ["esc", "[", "2", "é"]),
+    ("\x1bOx", ["esc", "O", "x"]),
+    # Complete keys without a name must not leak text: pick() acts on digits.
+    ("\x1b[Hx", ["esc", "x"]),
+    ("\x1b[3~x", ["esc", "x"]),
+    ("\x1b[5~x", ["esc", "x"]),
+    ("\x1b[24~x", ["esc", "x"]),
+    ("\x1b[1;5Cx", ["esc", "x"]),
+    ("\x1bOPx", ["esc", "x"]),
     ("\x1b\x1b[A", ["esc", "up"]),
     ("\x1b\x1b[200~a\x1b[201~", ["esc", "paste:a"]),
     ("a中🙂", ["a", "中", "🙂"]),
@@ -47,7 +64,7 @@ def test_terminal_keys(data, expected):
 
     master, slave = os.openpty()
     try:
-        original = termios.tcgetattr(slave)
+        original = _settings(slave)
         command = [sys.executable, "-X", "utf8", "-c", READER, str(KEYS), str(len(expected))]
         with subprocess.Popen(command, stdin=slave, stdout=subprocess.PIPE) as reader:
             try:
@@ -69,7 +86,7 @@ def test_terminal_keys(data, expected):
                     reader.kill()
         assert reader.returncode == 0
         assert json.loads(output) == expected
-        assert termios.tcgetattr(slave) == original
+        assert _settings(slave) == original
     finally:
         os.close(master)
         os.close(slave)
@@ -77,18 +94,16 @@ def test_terminal_keys(data, expected):
 
 @pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
 def test_restore_terminal_on_error(monkeypatch):
-    import termios
-
     keys = runpy.run_path(str(KEYS))
     master, slave = os.openpty()
     try:
-        original = termios.tcgetattr(slave)
+        original = _settings(slave)
         with os.fdopen(slave, "r", closefd=False) as stdin:
             monkeypatch.setattr(sys, "stdin", stdin)
             monkeypatch.setattr(keys["select"], "select", Mock(side_effect=OSError("interrupted")))
             with pytest.raises(OSError, match="interrupted"):
                 keys["_read_terminal"](0.01)
-        assert termios.tcgetattr(slave) == original
+        assert _settings(slave) == original
         assert os.get_blocking(slave)
     finally:
         os.close(master)

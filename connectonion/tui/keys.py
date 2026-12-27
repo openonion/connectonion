@@ -22,6 +22,7 @@ Bracketed Paste Mode:
 import codecs
 from collections import deque
 import os
+import re
 import select
 import sys
 import time
@@ -29,6 +30,9 @@ import time
 ESC_SEQUENCE_TIMEOUT = 0.05
 _pending = deque()
 _ARROWS = {'A': 'up', 'B': 'down', 'C': 'right', 'D': 'left'}
+# Keys we have no name for: Home, Delete, PgUp, Ctrl+Right, F1...
+_UNNAMED_KEY = re.compile(r'\[[0-?]*[ -/]*[@-~]|O[FHPQRS]')
+_KEY_PREFIX = re.compile(r'O|\[[0-?]*[ -/]*')
 
 # Bracketed paste mode sequences
 PASTE_START = '\x1b[200~'  # Sent by terminal when paste begins
@@ -163,9 +167,12 @@ def read_key() -> str:
             return 'shift+tab'
         if len(sequence) == 2 and sequence[0] in '[O' and ch in _ARROWS:
             return _ARROWS[ch]
-        if sequence != 'O' and not PASTE_START[1:].startswith(sequence):
+        if _UNNAMED_KEY.fullmatch(sequence):
+            # Replaying Delete (ESC[3~) as text would choose option 3 in pick().
+            return 'esc'
+        if not _KEY_PREFIX.fullmatch(sequence):
             break
 
-    # An incomplete or unknown sequence belongs to subsequent key reads.
+    # Anything that is not a whole sequence belongs to subsequent key reads.
     _pending.extendleft(reversed(sequence))
     return 'esc'
