@@ -4467,17 +4467,30 @@ def outlook_inbox(
     handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
 
-@outlook_app.command("read", rich_help_panel="Mail", epilog="Example:  co outlook read 3 --listing <listing-id>")
+@outlook_app.command("read", rich_help_panel="Mail", epilog="Examples:  co outlook read 3 --listing <listing-id>  |  co outlook read <message-id> --thread")
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
+    thread: bool = typer.Option(False, "--thread", help="The whole conversation, oldest first, sent mail included; each email with its ID"),
+    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link; with --thread, an array of them."),
     mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
-    """Show one email's body without changing its unread state. Read-only unless --mark-read."""
+    """Show one email or, with --thread, its conversation: headers, attachment names and text. Read-only unless --mark-read."""
     from .commands.outlook_commands import handle_outlook_read
-    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output)
+    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output, thread=thread)
+
+
+@outlook_app.command("attachments", rich_help_panel="Mail", epilog="Example:  co outlook attachments 3 --listing <listing-id>")
+def outlook_attachments(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    json_output: bool = typer.Option(False, "--json", help="Names, types, sizes and IDs as one JSON array"),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """List an email's attachments with their sizes, pictures inside the text included. Read-only; co outlook download saves them."""
+    from .commands.outlook_commands import handle_outlook_attachments
+    handle_outlook_attachments(email_id, listing=listing, mailbox=mailbox, json_output=json_output)
 
 
 @outlook_app.command("download", rich_help_panel="Mail", epilog="Example:  co outlook download 3 --listing <listing-id> --to ./attachments")
@@ -4629,15 +4642,18 @@ def outlook_sent(last: int = typer.Option(10, "--last", "-n", help="How many ema
     handle_outlook_sent(last=last)
 
 
-@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"")
+@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"  |  co outlook search invoice --folder Inbox/Quotes --unread --json")
 def outlook_search(
     query: str = typer.Argument(..., help="Words to find in subject and body; add from:<address>, "
                                         "to:<address> or participants:<address> to narrow by person"),
-    last: int = typer.Option(10, "--last", "-n", help="How many results to show"),
+    last: int = typer.Option(10, "--last", "-n", min=1, help="How many results to show"),
+    folder: Optional[str] = typer.Option(None, "--folder", help="Only in this folder, not its subfolders; a path from co outlook folders, e.g. Inbox/Quotes"),
+    unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails, among the newest 1,000 matches"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON array with full IDs, like co outlook inbox --json"),
 ):
-    """Search your Outlook emails. Read-only."""
+    """Search your Outlook emails, newest first. Read-only."""
     from .commands.outlook_commands import handle_outlook_search
-    handle_outlook_search(query, last=last)
+    handle_outlook_search(query, last=last, folder=folder, unread=unread, json_output=json_output)
 
 
 # Subscription command group. `co sub` (no args) syncs every subscription.

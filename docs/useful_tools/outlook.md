@@ -65,13 +65,25 @@ Your agent can now read and manage Outlook emails and contacts.
 **`get_sent_emails(max_results=10)`**
 - Get emails you sent
 
-**`get_email_body(email_id)`**
-- Get full email content with headers
+**`get_email_body(email_id, *, attachments=False)`**
+- Get full email content with headers, Cc included
+- `attachments`: Also name the attached files, which takes one more request
+
+**`get_email_thread(email_id)`**
+- The whole conversation an email belongs to, oldest first, each email with its
+  ID, headers, attachment names and content
+- `list_thread(email_id)` returns the same emails as Microsoft Graph messages
+
+**`list_attachments(email_id)`**
+- Attachments as dicts (`id`, `filename`, `mime_type`, `size`, `inline`) without
+  downloading them; `inline` marks pictures inside the text
 
 ### Search
 
-**`search_emails(query, max_results=10)`**
-- Search using Microsoft Graph search
+**`search_emails(query, max_results=10, *, folder=None, unread=False)`**
+- Search using Microsoft Graph search, newest first
+- `folder`: Only in this folder, by its path, e.g. `"Inbox/Quotes"`
+- `unread`: Only unread emails, among the newest 1,000 matches
 - Examples: `"quarterly report"`, `"meeting notes"`, `"invoice"`
 
 ### Contacts
