@@ -227,7 +227,7 @@ co gmail sent
 co gmail sent -n 25
 ```
 
-Read-only listing with full message IDs and its own frozen listing token.
+Read-only listing of who each message went to, with full message IDs and its own frozen listing token.
 Read a sent message directly by ID, or use its row with that token. Older inbox
 and search listings retain their original rows.
 
@@ -411,8 +411,11 @@ gmail.get_draft(draft["id"])
 | 1, uncertain draft send | `co gmail sent --json` |
 | 2, missing read argument | `co gmail read --help` |
 
-Read the printed cause and next command even when piping output. Provider error
-bodies are omitted. A connection failure after sending can mean the response
+Read the printed cause and next command even when piping output: a failed
+Google request says both on stderr. Provider error bodies are omitted. A limit
+Google applied, full storage, a service that is switched off and an item this
+account may not open are each named, since signing in again fixes none of them.
+A connection failure after sending can mean the response
 was lost after delivery: inspect sent mail before repeating the send or reply.
 
 - **"Google account not connected"** → run `co auth google`.
