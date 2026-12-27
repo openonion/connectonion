@@ -3,6 +3,7 @@
 The mailbox speaks German, because a rule that compares folder names works in English only.
 """
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from connectonion.cli.commands import outlook_commands
@@ -125,7 +126,7 @@ def test_a_row_number_needs_its_own_listing(graph, tmp_path):
 @pytest.mark.parametrize("command", [("archive", "M"), ("trash", "M"), ("mark", "M", "--read"),
                                      ("move", "M", "--to", "Work"), ("folder", "create", "New")])
 def test_a_shared_mailbox_stays_read_only(graph, command):
-    assert "--mailbox" in run(*command, "--mailbox", "quotes@example.test", code=2)
+    assert "--mailbox" in unstyle(run(*command, "--mailbox", "quotes@example.test", code=2))
     assert graph.changes == []
 
 
