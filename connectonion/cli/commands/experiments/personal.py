@@ -1,5 +1,6 @@
 """Chat bots and personal tools: LINE (#4101), QQ (#4102), Anki (#4105) and TickTick / 滴答清单 (#4091)."""
 
+from datetime import datetime
 from enum import Enum
 from typing import Optional
 
@@ -29,7 +30,7 @@ anki_app = group(
 )
 ticktick_app = group(
     "ticktick",
-    "TickTick / 滴答清单: projects, tasks, create and complete.",
+    "TickTick / 滴答清单: projects, tasks, what is due today, create and complete.",
     "save TICKTICK_TOKEN (Settings > Account > API Token) with co env set --secret; for a 滴答清单 account also "
     "co env set TICKTICK_HOST dida365.com",
     "projects",
@@ -227,6 +228,13 @@ def ticktick_projects():
 def ticktick_tasks(project: str = typer.Argument(..., help="Project ID from projects")):
     """Read a project's open tasks and columns. Read-only."""
     emit(ticktick(f"project/{segment(project)}/data"))
+
+
+@ticktick_app.command("today", epilog="Example: co ticktick today")
+def ticktick_today():
+    """Read your open tasks for today and overdue ones, from every list; at most 200. Read-only."""
+    end = datetime.now().astimezone().replace(hour=23, minute=59, second=59, microsecond=0)
+    emit(ticktick("task/filter", method="POST", body={"status": [0], "endDate": f"{end:%Y-%m-%dT%H:%M:%S.000%z}"}))
 
 
 @ticktick_app.command("create", epilog='Example: co ticktick create "Pay rent" --project <project-id> --due 2027-01-05T09:00:00+0000 --yes')

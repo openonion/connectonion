@@ -172,7 +172,7 @@ co jianying cancel <taskId> --yes
 
 ### shopify
 
-Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/order read access. `products`, `orders`, with `--limit` and `--after` from `pageInfo.endCursor` when `hasNextPage` is true. Uses Admin GraphQL `2026-07`. Order history and protected customer data depend on the app's approved access; the query reads IDs and status, without customer fields. Token renewal is manual.
+Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/order read access. `products`, `orders [--since YYYY-MM-DD]`, `order '#1001'`. `orders` is newest first, with each order's date and total; `order` adds what was bought and at what price. Both lists take `--limit` and `--after` from `pageInfo.endCursor` when `hasNextPage` is true. Uses Admin GraphQL `2026-07`. Order history and protected customer data depend on the app's approved access; no command reads customer fields. Shopify shows an app only the last 60 days of orders unless it has `read_all_orders`. Token renewal is manual.
 
 [Shopify Admin GraphQL](https://shopify.dev/docs/api/admin-graphql/2026-07).
 
@@ -357,7 +357,7 @@ The Google Analytics Admin API and Data API must be enabled in the project that 
 
 ### clickup
 
-Set `CLICKUP_TOKEN` to a personal token (`pk_...`). `workspaces`, `spaces WORKSPACE_ID`, `lists SPACE_ID`, `tasks LIST_ID [--closed]`, `task ID`, `comments ID`, `create LIST_ID TITLE`, `update ID --status "in progress"`, `comment ID --input-file reply.txt`. The v2 API has no text search, so there is no `search` command.
+Set `CLICKUP_TOKEN` to a personal token (`pk_...`). `mine WORKSPACE_ID [--today]` prints the open tasks assigned to you from every list; `--today` keeps those due today or overdue. `workspaces`, `spaces WORKSPACE_ID`, `lists SPACE_ID`, `tasks LIST_ID [--closed]`, `task ID`, `comments ID`, `create LIST_ID TITLE [--due YYYY-MM-DD] [--assignee USER_ID]`, `update ID --status "in progress"`, `comment ID --input-file reply.txt`. The v2 API has no text search, so there is no `search` command.
 
 [ClickUp API](https://developer.clickup.com/).
 
@@ -369,7 +369,7 @@ Set `SERVICENOW_URL=https://<instance>.service-now.com`, `SERVICENOW_USER` and `
 
 ### salesforce
 
-Set `SALESFORCE_URL` to your My Domain address, and `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` of an app with the client credentials flow enabled and a run-as user. That user's permissions apply. A sandbox uses its own address. `query "SELECT Id, Name FROM Account" [-n 50]`, `objects`, `record TYPE ID`, `create TYPE --input-file fields.json`, `update TYPE ID --input-file fields.json`. Browser sign-in is not supported yet.
+Set `SALESFORCE_URL` to your My Domain address, and `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` of an app with the client credentials flow enabled and a run-as user. That user's permissions apply. A sandbox uses its own address. `query "SELECT Id, Name FROM Account" [-n 50]`, `objects`, `fields TYPE` (field names, types, allowed values, and which ones a new record needs), `record TYPE ID`, `create TYPE --input-file fields.json`, `update TYPE ID --input-file fields.json`. Browser sign-in is not supported yet.
 
 [Salesforce REST API](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/).
 
@@ -416,7 +416,7 @@ Bambu Lab printers do not go through OctoPrint and are not covered.
 
 ### ticktick
 
-Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
+Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `today` prints your open tasks for today and overdue ones, from every list. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 

@@ -1,6 +1,7 @@
 """Company systems: ClickUp (#4100), ServiceNow (#4098), Salesforce (#4097) and Google Analytics 4 (#4095)."""
 
-from typing import Optional
+from datetime import date, datetime, time, timedelta
+from typing import List, Optional
 
 import typer
 
@@ -9,7 +10,7 @@ from .api import (ExperimentError, cache_name, emit, group, hosted, json_file, k
 
 clickup_app = group(
     "clickup",
-    "ClickUp: workspaces, spaces, lists, tasks and comments.",
+    "ClickUp: your tasks, workspaces, spaces, lists and comments.",
     "save CLICKUP_TOKEN, a personal token starting pk_ (ClickUp Settings > Apps), with co env set --secret",
     "workspaces",
 )
@@ -22,7 +23,7 @@ servicenow_app = group(
 )
 salesforce_app = group(
     "salesforce",
-    "Salesforce: SOQL queries and records.",
+    "Salesforce: SOQL queries, records and the fields they have.",
     "set SALESFORCE_URL (your My Domain address) and save SALESFORCE_CLIENT_ID and SALESFORCE_CLIENT_SECRET of an "
     "app with the client credentials flow enabled",
     'query "SELECT Id, Name FROM Account"',
@@ -73,6 +74,23 @@ def clickup_tasks(
     emit(clickup(f"list/{segment(list_id)}/task", params={"include_closed": str(closed).lower(), "page": page}))
 
 
+def _milliseconds(moment: datetime) -> int:
+    return int(moment.timestamp() * 1000)
+
+
+@clickup_app.command("mine", epilog="Example: co clickup mine <workspace-id> --today")
+def clickup_mine(
+    workspace: str = typer.Argument(..., help="Workspace ID from workspaces"),
+    today: bool = typer.Option(False, "--today", help="Only tasks due today or overdue"),
+    page: int = typer.Option(0, min=0, help="Page number from 0; 100 tasks per page"),
+):
+    """Read one page of the open tasks assigned to you, from every list. Read-only."""
+    params = {"assignees[]": clickup("user")["user"]["id"], "subtasks": "true", "order_by": "due_date", "page": page}
+    if today:
+        params["due_date_lt"] = _milliseconds(datetime.combine(date.today() + timedelta(days=1), time()))
+    emit(clickup(f"team/{segment(workspace)}/task", params=params))
+
+
 @clickup_app.command("task", epilog="Example: co clickup task <task-id>")
 def clickup_task(task: str = typer.Argument(..., help="Task ID")):
     """Read one task. Read-only."""
@@ -85,17 +103,24 @@ def clickup_comments(task: str = typer.Argument(..., help="Task ID")):
     emit(clickup(f"task/{segment(task)}/comment"))
 
 
-@clickup_app.command("create", epilog='Example: co clickup create <list-id> "Follow up" --yes')
+@clickup_app.command("create", epilog='Example: co clickup create <list-id> "Follow up" --due 2027-01-05 --yes')
 def clickup_create(
     list_id: str = typer.Argument(..., help="List ID"),
     title: str = typer.Argument(..., help="Task name"),
     input_file: Optional[str] = typer.Option(None, "--input-file", help="Description as a UTF-8 file, or - for stdin"),
+    due: Optional[datetime] = typer.Option(None, formats=["%Y-%m-%d"], metavar="YYYY-MM-DD", help="Due date"),
+    assignee: Optional[List[int]] = typer.Option(None, help="User ID from the members in workspaces; repeat for more"),
     yes: bool = typer.Option(False, help="Create the task; otherwise preview"),
 ):
     """Creates a task in a list only with --yes."""
     body = {"name": title}
     if input_file:
         body["description"] = text_file(input_file)
+    if due:
+        # ClickUp keeps a moment. Noon is the same date for teammates in nearly every time zone; midnight is not.
+        body.update(due_date=_milliseconds(due.replace(hour=12)), due_date_time=False)
+    if assignee:
+        body["assignees"] = assignee
     if mutation(yes, "Create ClickUp task", body, {"list": list_id}):
         emit(clickup(f"list/{segment(list_id)}/task", method="POST", body=body))
 
@@ -245,6 +270,21 @@ def salesforce_query(
 def salesforce_objects():
     """Read the object types this login can use, such as Account, Contact, Opportunity and Case. Read-only."""
     emit(salesforce("sobjects"))
+
+
+@salesforce_app.command("fields", epilog="Example: co salesforce fields Opportunity")
+def salesforce_fields(kind: str = typer.Argument(..., help="Object type, such as Account, Contact, Opportunity or Case")):
+    """Read an object type's field names, types and allowed values, for query, create and update. Read-only."""
+    fields = []
+    for field in salesforce(f"sobjects/{segment(kind)}/describe")["fields"]:
+        row = {name: field[name] for name in ("name", "label", "type", "createable", "updateable")}
+        row["required"] = field["createable"] and not field["nillable"] and not field["defaultedOnCreate"]
+        if field["picklistValues"]:
+            row["values"] = [value["value"] for value in field["picklistValues"] if value["active"]]
+        if field["referenceTo"]:
+            row["refers_to"] = field["referenceTo"]
+        fields.append(row)
+    emit({"object": kind, "fields": fields})
 
 
 @salesforce_app.command("record", epilog="Example: co salesforce record Account <record-id>")
