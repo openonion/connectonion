@@ -68,8 +68,8 @@ def _read_saved_key() -> str:
         return setting(KEY) or ""
     except SecretStoreError:
         raise GranolaError(
-            "Saved Granola key cannot be unlocked. Inspect co env (values hidden) or replace it in a local terminal.",
-            "co env set GRANOLA_API_KEY --secret --prompt",
+            "Saved Granola key cannot be unlocked. Inspect co env (values hidden) or save the key again.",
+            SET_KEY,
             "unauthorized",
         ) from None
 
