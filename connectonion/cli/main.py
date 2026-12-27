@@ -3570,6 +3570,18 @@ def gdrive_share(
     handle_gdrive_share(file_id, email, role=role, notify=not no_notify, listing=listing)
 
 
+@gdrive_app.command("unshare", epilog=f"Example:  co gdrive unshare {_DRIVE_ID} intern@example.com  |  "
+                                      "co gdrive unshare 2 intern@example.com --listing <listing-id>")
+def gdrive_unshare(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    email: str = typer.Argument(..., help="The address it was shared with"),
+):
+    """Take back one person's access to a file or folder. Changes who can open it at once; Drive does not email them."""
+    from .commands.gdrive_commands import handle_gdrive_unshare
+    handle_gdrive_unshare(file_id, email, listing=listing)
+
+
 @gdrive_app.command("access", epilog=f"Example:  co gdrive access {_DRIVE_ID}  |  co gdrive access 2 --listing <listing-id> --json")
 def gdrive_access(
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
@@ -3600,6 +3612,28 @@ def gdrive_put(
     """Upload a local file to Drive. Uploads it immediately."""
     from .commands.gdrive_commands import handle_gdrive_put
     handle_gdrive_put(path, name=name)
+
+
+@gdrive_app.command("mkdir", epilog=f"Example:  co gdrive mkdir \"Client films\"  |  co gdrive mkdir Raw --in {_DRIVE_ID}")
+def gdrive_mkdir(
+    name: str = typer.Argument(..., help="Name of the new folder"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Create it inside this folder; default is the top of My Drive"),
+):
+    """Create a folder in Drive and print its id. Creates it at once; refuses if a folder of that name is already there."""
+    from .commands.gdrive_commands import handle_gdrive_mkdir
+    handle_gdrive_mkdir(name, folder=folder)
+
+
+@gdrive_app.command("mv", epilog=f"Example:  co gdrive mv {_DRIVE_ID} --to <folder-id>  |  co gdrive mv {_DRIVE_ID} --name \"Q3 final.pdf\"")
+def gdrive_mv(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    folder: Optional[str] = typer.Option(None, "--to", metavar="FOLDER_ID", help="Folder to move it into; root is the top of My Drive"),
+    name: Optional[str] = typer.Option(None, "--name", help="New name"),
+):
+    """Move a file or folder into another folder, rename it, or both. Changes it at once; people who can open the new folder can then open the file."""
+    from .commands.gdrive_commands import handle_gdrive_mv
+    handle_gdrive_mv(file_id, folder=folder, name=name, listing=listing)
 
 
 @gdrive_app.command("rm", epilog="Example:  co gdrive rm <file-id>  |  co gdrive rm 2 --listing <listing-id>")

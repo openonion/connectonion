@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [hashlib, io, mimetypes, os, time, pathlib, requests, google.auth.transport.requests, googleapiclient.discovery, googleapiclient.http, google.oauth2.credentials] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth google' | tested by [tests/unit/test_gdrive.py]
   Data flow: Agent calls GDrive methods → _get_service() validates the ambient OpenOnion account and refreshes the access token via oo-api once per instance → Drive v3 API → returns file dicts or confirmations | list_files()/search_files() page through files().list() with 'trashed = false' | download() streams a binary file's media with one Range GET into NAME.part (resumed on a rerun, size- and md5-checked, renamed when complete) and uses export_media() in memory for Google-native docs | upload() sends a MediaFileUpload
   State/Effects: reads GOOGLE_* env vars for OAuth tokens | makes HTTP calls to the Drive API | creates new local files on download (never overwrites: a taken name gets a -N suffix; agents stay inside the project unless allow_external_downloads) and remote files on upload | token refresh atomically saves the selected credential record
-  Integration: exposes GDrive class with list_files(), search_files(), download(), upload(), delete() | private metadata/byte helpers let the Gmail CLI stage a Drive file without writing it locally | used as agent tool via Agent(tools=[GDrive()])
+  Integration: exposes GDrive class with list_files(), search_files(), download(), upload(), make_folder(), move(), share(), unshare(), access(), verify(), delete() | private metadata/byte helpers let the Gmail CLI stage a Drive file without writing it locally | used as agent tool via Agent(tools=[GDrive()])
   Performance: network I/O per API call | listings page at 100/request | downloads stream in chunks
   Errors: raises DriveDownloadError when a download stays stalled or arrives wrong, ValueError if OAuth not configured, if the Drive scope is missing, on unknown file ids, and on Google-native types with no export format | HttpError from the Drive API propagates
 
@@ -21,6 +21,8 @@ Usage:
     # - search_files(query, last)
     # - download(file_id, dest)
     # - upload(path, name)
+    # - make_folder(name, folder)
+    # - move(file_id, folder, name)
     # - delete(file_id)
 
 Example:
@@ -564,6 +566,26 @@ class GDrive:
         return {"id": created.get("id", ""), "role": created.get("role", role),
                 "email": created.get("emailAddress", address)}
 
+    def unshare(self, file_id: str, email: str) -> dict:
+        """Take back the access one person or group was given to a file or folder.
+
+        Args:
+            file_id: Drive file or folder id
+            email: The address it was shared with
+
+        Returns:
+            {"id", "role", "email"} of the permission that was removed
+        """
+        address = email.strip()
+        entry = next((p for p in self.access(file_id) if p["who"].lower() == address.lower()), None)
+        if not entry:
+            raise ValueError(f"{address} is not on the access list of {file_id}")
+        if entry["role"] == "owner":
+            raise ValueError(f"{address} owns {file_id}; an owner's access cannot be taken back")
+        self._get_service().permissions().delete(
+            fileId=file_id, permissionId=entry["id"], supportsAllDrives=True).execute()
+        return {"id": entry["id"], "role": entry["role"], "email": entry["who"]}
+
     def access(self, file_id: str) -> list:
         """Who can open a file or folder: one dict per permission (#3735). Read-only."""
         result = self._get_service().permissions().list(
@@ -606,6 +628,51 @@ class GDrive:
             results.append({"path": str(local), "size": size, "md5": md5, "status": status,
                             **({"drive_id": match["id"]} if match else {})})
         return results
+
+    def make_folder(self, name: str, folder: str = "root") -> dict:
+        """Create a folder in Drive. Refuses a name that is already a folder in the same place.
+
+        Drive itself would accept a second folder of the same name, so a
+        command that is run twice would quietly leave two.
+
+        Args:
+            name: Name of the new folder
+            folder: Folder id to create it in (default: the top of My Drive)
+
+        Returns:
+            File dict for the created folder
+        """
+        if not name.strip():
+            raise ValueError("a folder needs a name")
+        mime = TYPE_SHORTHANDS["folder"]
+        same = [f for f in self._list(_query(kind="folder", folder=folder), None) if f["name"] == name]
+        if same:
+            raise ValueError(f"a folder called {name!r} is already there: {same[0]['id']}")
+        created = self._get_service().files().create(
+            body={"name": name, "mimeType": mime, "parents": [folder]},
+            fields=FILE_FIELDS, supportsAllDrives=True).execute()
+        return self._file_dict(created)
+
+    def move(self, file_id: str, folder: str = None, name: str = None) -> dict:
+        """Move a Drive file or folder into another folder, rename it, or both.
+
+        Args:
+            file_id: Drive file or folder id
+            folder: Folder id to move it into ("root" is the top of My Drive)
+            name: New name
+
+        Returns:
+            File dict after the change
+        """
+        if not folder and not name:
+            raise ValueError("give a folder to move it to, a new name, or both")
+        files = self._get_service().files()
+        change = {"body": {"name": name} if name else {}}
+        if folder:
+            now = files.get(fileId=file_id, fields="parents", supportsAllDrives=True).execute()
+            change.update(addParents=folder, removeParents=",".join(now.get("parents", [])))
+        return self._file_dict(files.update(
+            fileId=file_id, fields=FILE_FIELDS, supportsAllDrives=True, **change).execute())
 
     def delete(self, file_id: str) -> str:
         """Move a Drive file to the trash.

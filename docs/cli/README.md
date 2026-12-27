@@ -554,7 +554,9 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
-- `co gdrive share <id> <email>` / `co gdrive access <id>` - give one person access / list who has it
+- `co gdrive share <id> <email>` / `co gdrive unshare <id> <email>` / `co gdrive access <id>` - give one person access / take it back / list who has it
+- `co gdrive mkdir <name>` - create a folder (`--in <folder-id>`)
+- `co gdrive mv <id>` - move (`--to <folder-id>`), rename (`--name`), or both
 
 See [gdrive.md](gdrive.md) for details.
 

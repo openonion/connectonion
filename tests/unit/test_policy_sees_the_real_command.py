@@ -87,6 +87,8 @@ ACTS_ON_OTHERS = [
     ("co outlook calendar update EVENTID --title x", "ask"),
     ("co outlook cancel 1", "ask"),
     ("co gdrive rm FILEID", "ask"),
+    ("co gdrive mv FILEID --to FOLDERID", "ask"),
+    ("co gdrive unshare FILEID a@example.com", "ask"),
     ("co syno share create /photos", "ask"),
     ("co feishu delete om_1", "ask"),
     ("co feishu edit om_1 new text", "ask"),

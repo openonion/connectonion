@@ -182,6 +182,36 @@ co gdrive share <folder-id> intern@example.com --role writer
 co gdrive access <folder-id>
 ```
 
+### `co gdrive unshare <id> <email>` — Take access back
+
+```bash
+co gdrive unshare <folder-id> intern@example.com
+```
+
+Removes the access that address was given, at once and without an email. It
+refuses the owner, and an address that is not on the list `access` prints.
+
+### `co gdrive mkdir <name>` — Create a folder
+
+```bash
+co gdrive mkdir "Client films"
+co gdrive mkdir Raw --in <folder-id>
+```
+
+Prints the new folder's id. Drive allows two folders with one name; this
+command does not, and names the one that is already there.
+
+### `co gdrive mv <id>` — Move or rename
+
+```bash
+co gdrive mv <file-id> --to <folder-id>
+co gdrive mv <file-id> --name "Q3 final.pdf"
+co gdrive mv <file-id> --to root          # back to the top of My Drive
+```
+
+Works on files and folders. A file takes on the sharing of the folder it moves
+into, so check `co gdrive access <file-id>` when that folder is shared.
+
 ### `co gdrive put <path>` — Upload
 
 ```bash

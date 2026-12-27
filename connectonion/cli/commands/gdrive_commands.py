@@ -292,6 +292,48 @@ def handle_gdrive_share(file_id: str, email: str, *, role: str = "reader", notif
 
 
 @google_errors("co gdrive list")
+def handle_gdrive_unshare(file_id: str, email: str, *, listing: str | None = None) -> None:
+    """Take back one person's access to a file or folder."""
+    drive = _gdrive()
+    resolved = _resolved_or_exit(drive, file_id, listing)
+    try:
+        removed = drive.unshare(resolved, email)
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False)
+        print_tip(f"See who has access: co gdrive access {shlex.quote(resolved)}")
+        raise typer.Exit(2)
+    print(f"{removed['email']} no longer has {removed['role']} access to {resolved}")
+    print_tip(f"Check who still has access: co gdrive access {shlex.quote(resolved)}")
+
+
+@google_errors("co gdrive list")
+def handle_gdrive_mkdir(name: str, *, folder: str | None = None) -> None:
+    """Create a folder in Drive and print its id."""
+    drive = _gdrive()
+    try:
+        created = drive.make_folder(name, folder or "root")
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False)
+        raise typer.Exit(2)
+    print(f"created {created['name']}\t{created['id']}")
+    print_tip(f"See what is in it: co gdrive list --in {shlex.quote(created['id'])}")
+
+
+@google_errors("co gdrive list")
+def handle_gdrive_mv(file_id: str, *, folder: str | None = None, name: str | None = None,
+                     listing: str | None = None) -> None:
+    """Move a file or folder into another folder, rename it, or both."""
+    if not folder and not name:
+        console.print("\nError: say where to move it (--to FOLDER_ID), what to call it (--name), or both", markup=False)
+        raise typer.Exit(2)
+    drive = _gdrive()
+    resolved = _resolved_or_exit(drive, file_id, listing)
+    moved = drive.move(resolved, folder=folder, name=name)
+    print(f"{'moved' if folder else 'renamed'} {moved['name']}\t{moved['id']}")
+    print_tip(f"Check who can open it now: co gdrive access {shlex.quote(resolved)}")
+
+
+@google_errors("co gdrive list")
 def handle_gdrive_access(file_id: str, *, listing: str | None = None, as_json: bool = False) -> None:
     """Who can open a file or folder (#3735). Read-only."""
     drive = _gdrive()
