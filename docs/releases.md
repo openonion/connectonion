@@ -29,6 +29,14 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a12** is 1.9.9a11 with four more fixes: `co handoff open` fetches the files and starts Claude Code again,
+`co outlook` sends attachments up to 25 MB, a refused Drive share says why, and REM says when the night's work is paused.
+[Preview notes](releases/1.9.9a12.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a12'
+```
+
 Preview **1.9.9a11** makes `co browser` open the paid WTF Browser by default ($0.005 per 15 minutes until June 2027;
 `co browser config system` keeps the free Chrome). It also moves the default model to `co/gemini-3.6-flash`, sends files
 with a handoff, and keeps a filled password field out of what `co browser` reports. Other new connectors are planned for 1.9.10.
