@@ -18,6 +18,7 @@ folds the others into it:
 from __future__ import annotations
 
 import re
+from collections import Counter
 from pathlib import Path
 
 from .files import Notebook, RemError, archive_path, read_json, state_path, write_json
@@ -255,7 +256,10 @@ def prepare_merge(notebook: Notebook, kept: str, old: str, reason: str) -> dict:
         if updated != text:
             relinked[record] = updated
             if record != kept:
-                lines[record] = [[new, was] for new, was in zip(updated.split("\n"), text.split("\n")) if new != was]
+                after = updated.split("\n")
+                counts = Counter(after)
+                lines[record] = [[new, was, i, counts[new]] for i, (new, was) in
+                                 enumerate(zip(after, text.split("\n"))) if new != was]
     undo = {"kept": kept, "before": notebook.saved(kept), "repointed": repointed, "lines": lines}
     return {"kept": kept, "old": old, "page": page, "aliases": table,
             "relinked": relinked, "reason": reason, "lines_merged": added, "undo": undo}
@@ -277,7 +281,8 @@ def promote_merge(notebook: Notebook, plan: dict) -> dict:
     if kept.startswith("people/"):
         from .store import refresh
         if undo:
-            write_json(_undo_file(root, old), {**undo, "after": notebook.digest(kept)})
+            digests = {name: notebook.digest(name) for name in undo["lines"]}
+            write_json(_undo_file(root, old), {**undo, "after": notebook.digest(kept), "digests": digests})
         refresh(root)
     return {"from": old, "into": kept, "reason": plan["reason"],
             "lines_merged": plan["lines_merged"], "relinked": list(plan["relinked"])}
@@ -312,7 +317,12 @@ def undo_merge(notebook: Notebook, old: str) -> dict:
     if undo and undo["kept"] == kept and notebook.digest(kept) == undo["after"]:
         notebook.restore(kept, undo["before"])
     kept_restored = bool(undo) and notebook.saved(kept) == undo["before"]
-    relinked = [record for record, lines in undo.get("lines", {}).items() if _put_lines_back(notebook, record, lines)]
+    relinked, unknown = [], not undo
+    for record, lines in undo.get("lines", {}).items():
+        changed, uncertain = _put_lines_back(notebook, record, lines, undo.get("digests", {}).get(record))
+        if changed:
+            relinked.append(record)
+        unknown |= uncertain
     del table[old]
     for record in undo.get("repointed", []):
         if record in table and table[record]["into"] == kept:
@@ -323,18 +333,31 @@ def undo_merge(notebook: Notebook, old: str) -> dict:
     write_json(state_path(root, ALIASES), table)
     refresh(root)
     return {"restored": old, "kept": kept, "kept_restored": kept_restored, "relinked": relinked,
-            "links_unknown": not undo}
+            "links_unknown": unknown}
 
 
-def _put_lines_back(notebook: Notebook, record: str, lines: list) -> bool:
-    """Each line the merge relinked, as it was; a line rewritten since is left alone."""
-    if not notebook.exists(record):
-        return False
+def _put_lines_back(notebook: Notebook, record: str, lines: list, digest: str | None) -> tuple[bool, bool]:
+    """Trust saved positions only on the untouched page. Never guess between equal lines."""
+    if digest is None or not notebook.exists(record):
+        return False, True
     page = notebook.read(record).split("\n")
-    for new, was in lines:
-        if new in page:
+    unchanged = notebook.digest(record) == digest
+    counts = Counter(page)
+    uncertain = False
+    for new, was, *position in lines:
+        if len(position) != 2:
+            uncertain = True
+        elif unchanged:
+            index = position[0]
+            if index < len(page) and page[index] == new:
+                page[index] = was
+            else:
+                uncertain = True
+        elif counts[new] == 1 and position[1] == 1:
             page[page.index(new)] = was
-    return notebook.write(record, "\n".join(page))
+        elif counts[new]:
+            uncertain = True
+    return notebook.write(record, "\n".join(page)), uncertain
 
 
 def merge_into(notebook: Notebook, kept: str, old: str, reason: str) -> dict:
