@@ -2038,14 +2038,21 @@ def test_completed_delivery_is_conversation_instead_of_a_commitment(reader):
     assert page.locator('.r4-person .activity-filters').count() == 0
 
 
-def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(reader):
+@pytest.mark.parametrize("width", [390, 1440])
+def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(reader, width):
     page, uri = reader
+    page.set_viewport_size({"width": width, "height": 844})
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
     page.evaluate(r"""() => {
       const r = byPath('people/mara-ostrowski.md');
       r.text += '\n\n## Private context\nPublic setup. [Quinn](quinn-alder.md) shared confidential details in `case.txt` [sensitive] [1]. Public follow-up.\n';
       KNOWN.delete(r.path); render();
     }""", isolated_context=False)
+    memory_open(page)
+    covered = page.locator('.deep-note').inner_text()
+    assert 'Public setup.' in covered
+    assert all(value not in covered for value in ('Quinn', 'confidential details', 'case.txt'))
+    page.evaluate("setPrivacy('all')", isolated_context=False)
     memory_open(page)
     sentence = page.locator('.deep-note .private').filter(has_text='confidential details')
     assert sentence.locator('.privacy-tag.sensitive').is_visible()
@@ -2064,8 +2071,10 @@ def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(rea
     assert sentence.is_visible()
 
 
-def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader):
+@pytest.mark.parametrize("width", [390, 1440])
+def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader, width):
     page, uri = reader
+    page.set_viewport_size({"width": width, "height": 844})
     page.goto(uri + '#r=orgs%2Ffernhill-labs.md')
     page.evaluate(r"""() => {
       const r = byPath('orgs/fernhill-labs.md');
@@ -2077,6 +2086,12 @@ def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader):
       r.text = r.text.replace('## Who they are', paragraph + '## Who they are');
       KNOWN.delete(r.path); render();
     }""", isolated_context=False)
+    memory_open(page)
+    covered = page.locator('.deep-note').inner_text()
+    assert 'Public result.' in covered
+    assert 'confidential finding' not in covered
+    assert 'secret-value' in covered  # Cover sensitive shows personal passages until Hide labelled is chosen.
+    page.evaluate("setPrivacy('all')", isolated_context=False)
     memory_open(page)
     # The first line may carry a labelled sentence, but only inside its own labelled span.
     sub = page.locator('.ov-sub')
