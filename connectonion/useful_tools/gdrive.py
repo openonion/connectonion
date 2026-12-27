@@ -632,13 +632,19 @@ class GDrive:
 
     def access(self, file_id: str) -> list:
         """Who can open a file or folder: one dict per permission (#3735). Read-only."""
-        result = self._get_service().permissions().list(
-            fileId=file_id, supportsAllDrives=True,
-            fields="permissions(id, type, role, emailAddress, domain, displayName)").execute()
+        service, people, page_token = self._get_service(), [], None
+        while True:  # Drive answers 100 at a time for a file in a shared drive
+            result = service.permissions().list(
+                fileId=file_id, supportsAllDrives=True, pageToken=page_token,
+                fields="nextPageToken, permissions(id, type, role, emailAddress, domain, displayName)").execute()
+            people.extend(result.get("permissions", []))
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
         return [{"type": p.get("type", ""), "role": p.get("role", ""),
                  "who": p.get("emailAddress") or p.get("domain") or ("anyone with the link" if p.get("type") == "anyone" else ""),
                  "name": p.get("displayName", ""), "id": p.get("id", "")}
-                for p in result.get("permissions", [])]
+                for p in people]
 
     def verify(self, paths: list, folder: str | None = None) -> list:
         """Whether each local file already has a byte-identical copy on Drive (#3574). Read-only.
