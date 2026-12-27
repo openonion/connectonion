@@ -12,6 +12,7 @@ asked about, so this file is how the owner finds out what was done. It is the
 safety net, which is why nothing here can edit or remove a line.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -27,7 +28,10 @@ ARGS_CHARS = 300
 # here could only be scrubbed by hand. Tokens and assignments to secret-named
 # variables are cut before they are written.
 _SECRETS = re.compile(
-    r"(?i)\b(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abpr]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,})"
+    r"(?i)\b(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|xox[abpr]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,}|AIza[A-Za-z0-9_-]{30,}"
+    # A JWT: OPENONION_API_KEY is one.
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"
     r"|(\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]*\s*[=:]\s*)[^\s\"',]+"
 )
@@ -68,6 +72,11 @@ def append(co_dir: Path, entry: dict) -> None:
         os.write(fd, line.encode("utf-8"))
     finally:
         os.close(fd)
+
+
+def choice_id(options) -> str:
+    """Distinguish choices without recording their potentially private labels."""
+    return hashlib.sha256(json.dumps(options, ensure_ascii=False).encode()).hexdigest()
 
 
 def short(args) -> str | None:

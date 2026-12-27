@@ -58,6 +58,20 @@ def undo(root, record: str) -> dict:
     return {"record": record, "undone": saved["at"]}
 
 
+def settle_rewrite(root, record: str, before: str) -> dict:
+    """A rewrite run has written the page. It stays when it keeps every quote and source the page had (#4165): nobody
+    is asked, and `undo` puts the old page back. Otherwise the draft is held and the losses are named."""
+    from .page_review import dropped, shrinkage
+    drafted = Notebook(root).read(record)
+    lost = dropped(before, drafted) + list(filter(None, [shrinkage(before, drafted)]))
+    if drafted != before and not lost:
+        keep_previous(root, record, before, drafted)
+        _path(root, "rewrites", record).unlink(missing_ok=True)  # an older draft was made from the page as it was
+        return {"record": record, "changed": True, "saved": True, "chars": [len(before), len(drafted)]}
+    held = hold_rewrite(root, record, before)
+    return {**held, "saved": False, "lost": lost} if held["changed"] else held
+
+
 def hold_rewrite(root, record: str, before: str) -> dict:
     """A rewrite run has written the page: keep what it wrote as the draft and put the page back."""
     with maintenance_lock(Path(root), wait=WAIT_SECONDS):
