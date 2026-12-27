@@ -32,8 +32,8 @@ def handle_onedrive_ls(link: str) -> None:
         console.print("The shared folder is empty.", markup=False)
     for item in items:
         kind = "folder" if "folder" in item else _size(item.get("size"))
-        console.print(f"{item.get('name', '')}\t{kind}\t{(item.get('lastModifiedDateTime') or '')[:16]}",
-                      markup=False, highlight=False)
+        # Plain print, not console.print: Rich expands \t into spaces and wraps a long name.
+        print(f"{item.get('name', '')}\t{kind}\t{(item.get('lastModifiedDateTime') or '')[:16]}")
     print_tip("Download one: co onedrive get <share-link> <name>  ·  Add a file: co onedrive put <file> --to <share-link>")
 
 
@@ -41,7 +41,7 @@ def handle_onedrive_ls(link: str) -> None:
 def handle_onedrive_get(link: str, name: str = "", to: str = ".") -> None:
     from ...useful_tools.onedrive import OneDrive
     saved = OneDrive().download_shared(link, name, to)
-    console.print(f"✓ Saved {saved}", markup=False, highlight=False)
+    console.print(f"✓ Saved {saved}", markup=False, highlight=False, soft_wrap=True)
     print_tip("Send a file back: co onedrive put <file> --to <share-link>")
 
 
@@ -52,5 +52,5 @@ def handle_onedrive_put(path: str, link: str, replace: bool = False) -> None:
     console.print(f"✓ Uploaded {item.get('name', path)} ({_size(item.get('size'))}) into the shared folder",
                   markup=False, highlight=False)
     if item.get("webUrl"):
-        console.print(f"  {item['webUrl']}", markup=False, highlight=False)
+        console.print(f"  {item['webUrl']}", markup=False, highlight=False, soft_wrap=True)
     print_tip("Check the folder: co onedrive ls <share-link>")

@@ -200,7 +200,7 @@ scheduled send, so this computer holds the message and sends it: if the computer
 at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
 sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
 `--draft` is the hold. Attachments are checked before the send: a missing file or a set
-over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
+over the size limit (25MB for Gmail and Outlook) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —
 before 1.8.4b1 copying a third person meant a fresh `send` with "RE:" in the
@@ -325,14 +325,15 @@ co outlook calendar list --days 14 -n 50
 co outlook calendar today
 co outlook calendar read <event-id>               # ID from the listing
 co outlook calendar meetings --days 7             # events that have attendees
-co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 UTC, your calendar only
+co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 local time, your calendar only
 co outlook calendar create "Standup" 2026-09-10T09:00:00+10:00 2026-09-10T09:15:00+10:00 --attendees a@x.com
 co outlook calendar teams "Design review" 2026-09-10T10:00:00Z 2026-09-10T11:00:00Z --attendees a@x.com,b@x.com
 co outlook calendar update <event-id> --title "Moved" --start 2026-09-11T10:00:00Z
 co outlook calendar delete <event-id>
 ```
 
-Times: an ISO offset is converted to UTC; a naive time means UTC. `update`
+Times: an ISO offset is converted to UTC; a naive time means UTC, so give
+`create` the offset that `free` prints. `update`
 preserves omitted fields. `free` reads only this calendar, not attendees'.
 The preview shows arguments, not proof of account access: after an uncertain
 write, run `co outlook calendar list` before retrying.
@@ -346,6 +347,7 @@ co gdrive search report -n 50
 co gdrive info <full-file-id> --json # metadata, unknown sizes and export format; no download
 co gdrive get 3 --listing <listing-id> --to ~/Downloads   # download row 3
 co gdrive put report.pdf --name "Q3 report.pdf"
+co gdrive put film.mp4 --in <folder-id>   # refused if that name is already there
 co gdrive rm 3 --listing <listing-id>                     # move to trash (recoverable)
 ```
 
@@ -370,6 +372,7 @@ print the untruncated form with full IDs instead:
 co gmail inbox -n 50 | grep "ID:"   # full message ids, numbered 1., 2., ...
 co gdrive list -n 100 | cut -f4     # name<TAB>type<TAB>size<TAB>id<TAB>row-number
 co outlook contact list | cut -f2   # name<TAB>email<TAB>id
+co email inbox | cut -f1,2          # id<TAB>from<TAB>to<TAB>subject<TAB>time<TAB>read|unread
 ```
 
 Never parse a truncated table column; take IDs from the piped output. The piped

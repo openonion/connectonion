@@ -1,4 +1,4 @@
-"""`co rem list people --table`: the people as a CRM table, read from co rem's index (#2064, #2067).
+"""`co rem search --in people --table`: the people as a CRM table, read from co rem's index (#2064, #2067).
 
 The columns are the facts you scan for -- company, role, email, phone, last
 contact, mails, what is open -- read from `.state/rem.db` rather than parsed
@@ -85,7 +85,7 @@ def draw(rows: list[dict], order: str = "most recent contact first") -> str:
 
 
 def names(notebook, records: list[str]) -> str:
-    """`co rem list CATEGORY`: each page's title, its path muted beside it (the audit: bare paths read as files)."""
+    """`co rem search --in CATEGORY`: each page's title, its path muted beside it (the audit: bare paths read as files)."""
     titles = [next((line[2:].strip() for line in notebook.read(record).splitlines() if line.startswith("# ")),
                    record) for record in records]
     width = min(40, max((cell_len(title) for title in titles), default=0))
