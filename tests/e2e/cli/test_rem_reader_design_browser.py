@@ -215,6 +215,14 @@ def test_mobile_browse_privacy_control_remains_a_full_touch_target(reader):
     assert page.evaluate('privacyLevel', isolated_context=False) == 'public'
     assert privacy.evaluate('(node) => node === document.activeElement')
     assert privacy.get_attribute('aria-label').endswith('Public only')
+    page.set_viewport_size({'width': 568, 'height': 320})
+    privacy.press('Enter')
+    assert item.evaluate('(node) => node === document.activeElement')
+    assert item.evaluate('n => n.getBoundingClientRect().bottom <= innerHeight && n.getBoundingClientRect().top >= 0')
+    page.keyboard.press('End')
+    assert page.locator('.display-pop .dp-cmd').evaluate('n => n === document.activeElement && n.getBoundingClientRect().bottom <= innerHeight')
+    page.keyboard.press('Escape')
+    assert privacy.evaluate('node => node === document.activeElement')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -316,6 +324,10 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     page.evaluate('() => { location.hash = "#view=activity"; render(); }', isolated_context=False)
     band = page.locator('.night').first
     hypno = band.locator('.hypno')
+    assert band.locator('.night-head .when').evaluate('''n => {
+      const style = getComputedStyle(n);
+      return style.color === getComputedStyle(n.closest(".night").querySelector(".stages .stat .k")).color;
+    }''')
     assert hypno.locator('.dot.changed').count() == 2
     # Short failed runs stay at the top. Only a long stuck run gets an amber marker.
     assert hypno.locator('.dot.woke').count() == 0

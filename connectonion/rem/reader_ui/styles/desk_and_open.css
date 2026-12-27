@@ -99,6 +99,7 @@
   .lang-menu { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
   .display-menu-host { position: relative; display: none; }
   .display-menu { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
+  .display-pop { max-height: calc(100dvh - 76px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
   .display-pop .dp-h { margin: 8px 0 4px; color: var(--grey); }
   .display-pop .dp-h:first-child { margin-top: 0; }
   .display-pop .dp-row { display: flex; gap: 8px; }
