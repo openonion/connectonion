@@ -3,7 +3,10 @@
 import importlib
 import json
 
+from connectonion.cli.commands import remote_browser_commands
 from connectonion.cli.commands.remote_browser_commands import handle_remote_browser
+
+HOST, REMEMBERED, EXPLICIT = "0x" + "a" * 64, "0x" + "b" * 64, "0x" + "c" * 64
 
 
 class FakeRemote:
@@ -46,7 +49,7 @@ def _install(monkeypatch, result):
 def test_start_forwards_only_typed_start_options(monkeypatch, capsys):
     remote = _install(monkeypatch, _result())
 
-    assert handle_remote_browser(["--headless", "--timeout", "5", "0xhost", "start"]) == 0
+    assert handle_remote_browser(["--headless", "--timeout", "5", HOST, "start"]) == 0
 
     assert remote.calls == [
         (
@@ -66,13 +69,13 @@ def test_json_is_the_stable_envelope(monkeypatch, capsys):
     expected = _result()
     _install(monkeypatch, expected)
 
-    assert handle_remote_browser(["--json", "0xhost", "start"]) == 0
+    assert handle_remote_browser(["--json", HOST, "start"]) == 0
 
     assert json.loads(capsys.readouterr().out) == expected
 
 
 def test_json_validation_failure_emits_only_one_json_envelope(capsys):
-    assert handle_remote_browser(["--json", "0xhost", "status"]) == 2
+    assert handle_remote_browser(["--json", HOST, "status"]) == 2
 
     captured = capsys.readouterr()
     result = json.loads(captured.out)
@@ -82,7 +85,7 @@ def test_json_validation_failure_emits_only_one_json_envelope(capsys):
 
 
 def test_session_command_requires_exactly_one_session_id(capsys):
-    assert handle_remote_browser(["0xhost", "status"]) == 2
+    assert handle_remote_browser([HOST, "status"]) == 2
     assert "session-id" in capsys.readouterr().err
 
 
@@ -96,7 +99,7 @@ def test_failure_is_exit_one_and_preserves_code(monkeypatch, capsys):
         ),
     )
 
-    assert handle_remote_browser(["0xhost", "sessions"]) == 1
+    assert handle_remote_browser([HOST, "sessions"]) == 1
 
     assert "SECURE_CHANNEL_UNAVAILABLE" in capsys.readouterr().err
 
@@ -104,7 +107,7 @@ def test_failure_is_exit_one_and_preserves_code(monkeypatch, capsys):
 def test_proxy_option_is_not_accepted_by_non_start_command(monkeypatch):
     remote = _install(monkeypatch, _result())
 
-    handle_remote_browser(["--proxy", "direct", "0xhost", "sessions"])
+    handle_remote_browser(["--proxy", "direct", HOST, "sessions"])
 
     assert remote.calls == [("sessions", {"session_id": None, "timeout": 60.0})]
 
@@ -115,7 +118,7 @@ def test_shared_start_names_the_mode_and_sends_no_endpoint(tmp_path, monkeypatch
     answers REMOTE_SESSION_PROXY_NOT_ATTACHED when it does not."""
     remote = _install(monkeypatch, _result())
 
-    assert handle_remote_browser(["--proxy", "shared", "0xhost", "start"]) == 0
+    assert handle_remote_browser(["--proxy", "shared", HOST, "start"]) == 0
 
     command, kwargs = remote.calls[0]
     assert command == "start"
@@ -155,28 +158,28 @@ def _install_capturing_address(monkeypatch, result):
 def test_config_remembers_address_and_proxy_then_start_needs_neither(monkeypatch, capsys):
     remote, seen = _install_capturing_address(monkeypatch, _result())
 
-    assert handle_remote_browser(["config", "0xhost", "--proxy", "direct"]) == 0
+    assert handle_remote_browser(["config", HOST, "--proxy", "direct"]) == 0
     assert "Now: co remote-browser start" in capsys.readouterr().out
 
     assert handle_remote_browser(["start"]) == 0
 
-    assert seen == ["0xhost"]
+    assert seen == [HOST]
     assert remote.calls[0][1]["proxy"] == "direct"
 
 
 def test_config_shows_what_is_remembered(capsys):
-    handle_remote_browser(["config", "0xhost", "--proxy", "shared"])
+    handle_remote_browser(["config", HOST, "--proxy", "shared"])
     capsys.readouterr()
 
     assert handle_remote_browser(["config"]) == 0
-    assert capsys.readouterr().out.strip() == "0xhost  proxy: shared"
+    assert capsys.readouterr().out.strip() == f"{HOST}  proxy: shared"
 
     assert handle_remote_browser(["--json", "config"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"address": "0xhost", "proxy": "shared"}
+    assert json.loads(capsys.readouterr().out) == {"address": HOST, "proxy": "shared"}
 
 
 def test_config_rejects_unknown_proxy_mode(capsys):
-    assert handle_remote_browser(["config", "0xhost", "--proxy", "tor"]) == 2
+    assert handle_remote_browser(["config", HOST, "--proxy", "tor"]) == 2
     assert "--proxy must be one of direct, shared" in capsys.readouterr().err
 
 
@@ -192,19 +195,19 @@ def test_without_config_and_without_address_it_says_how_to_configure(monkeypatch
 
 def test_explicit_address_beats_the_remembered_one(monkeypatch):
     remote, seen = _install_capturing_address(monkeypatch, _result())
-    handle_remote_browser(["config", "0xremembered"])
+    handle_remote_browser(["config", REMEMBERED])
 
-    assert handle_remote_browser(["0xexplicit", "sessions"]) == 0
+    assert handle_remote_browser([EXPLICIT, "sessions"]) == 0
 
-    assert seen == ["0xexplicit"]
+    assert seen == [EXPLICIT]
 
 
 def test_explicit_proxy_flag_beats_the_remembered_mode(monkeypatch):
     remote, _ = _install_capturing_address(monkeypatch, _result())
-    handle_remote_browser(["config", "0xhost", "--proxy", "direct"])
+    handle_remote_browser(["config", HOST, "--proxy", "direct"])
 
     handle_remote_browser(["--proxy", "direct", "start"])
-    handle_remote_browser(["config", "0xhost", "--proxy", "shared"])
+    handle_remote_browser(["config", HOST, "--proxy", "shared"])
     handle_remote_browser(["--proxy", "direct", "start"])
 
     assert [call[1]["proxy"] for call in remote.calls] == ["direct", "direct"]
@@ -255,7 +258,7 @@ def test_co_proxy_share_refuses_a_cut_off_address(monkeypatch, capsys, tmp_path)
     assert "not all hex" in capsys.readouterr().err
 
     # The remembered address is checked too: it would fail the same way.
-    handle_remote_browser(["config", cut_off, "--proxy", "shared"])
+    remote_browser_commands._save_config({"address": cut_off, "proxy": "shared"})
     assert proxy_commands.handle_proxy(["share"]) == 2
     assert shared_with == []
 
@@ -265,7 +268,7 @@ def test_start_is_headed_by_default_like_co_browser(monkeypatch):
     host without a display already falls back to headless on its own."""
     remote = _install(monkeypatch, _result())
 
-    handle_remote_browser(["0xhost", "start"])
+    handle_remote_browser([HOST, "start"])
 
     assert remote.calls[0][1]["headless"] is False
 
@@ -288,3 +291,17 @@ def test_human_diagnose_prints_its_checks_and_warnings(capsys):
     assert "  display: none" in out
     assert "  headless: yes" in out
     assert "Warning: This host has no display (DISPLAY is unset)." in err
+
+
+def test_a_cut_off_address_is_refused_before_anything_is_dialled(monkeypatch, tmp_path, capsys):
+    """It answered "CONNECTION_FAILED: connect failed", which says nothing about the address (#1536)."""
+    monkeypatch.setattr(remote_browser_commands, "CONFIG_PATH", tmp_path / "remote-browser.json")
+    remote = _install(monkeypatch, _result())
+    cut_off = HOST[:42]
+
+    assert handle_remote_browser([cut_off, "sessions"]) == 2
+    assert "this has 40" in capsys.readouterr().err
+    assert handle_remote_browser(["--json", cut_off, "sessions"]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "INVALID_ARGUMENT"
+    assert handle_remote_browser(["config", cut_off]) == 2
+    assert remote_browser_commands.load_config() == {} and remote.calls == []
