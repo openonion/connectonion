@@ -709,7 +709,7 @@ def test_catchup_help_is_discoverable_and_plain():
     assert 'Calls the configured model' in shown.output
     assert 'Schedule times stay the same.' in shown.output
     assert 'Next:     co rem open' in shown.output
-    decisions = CliRunner().invoke(app, ['rem', 'abstract', '--help'])
+    decisions = CliRunner().invoke(app, ['rem', 'catchup', '--only', 'abstract', '--help'])
     assert 'Saves progress for the next run.' in decisions.output and 'decisions, knowledge, and principles' in decisions.output
     assert 'Shares progress with the night' not in decisions.output
 
@@ -1020,8 +1020,8 @@ def test_new_night_only_checkpoints_a_fully_served_batch(book, monkeypatch, stat
         if state == 'unrelated':
             interrupted.undo()
             write_json(progress, {'unrelated': True})
-            with pytest.raises(native_round.RemError, match='Source progress changed'):
-                native_round.prepare_batch(book.root, cursor, config, book.root / 'retry')
+            assert native_round.prepare_batch(book.root, cursor, config, book.root / 'retry') is None
+            assert cursor['batch']['done'] and cursor['batch']['abandoned']
             assert read_json(progress, {}) == {'unrelated': True}
             return
     with catchup.scope(book.root, 2):

@@ -2,7 +2,7 @@
 
 The owner, 2026-11-17: "Tags are the same as the knowledge graph." He wants to
 mark every open item of course 9900 done at once without ever typing a tag.
-So a stage of its own, `co rem tag`, reads pages and writes their tags from one
+So a stage of its own, `co rem catchup --only tag`, reads pages and writes their tags from one
 vocabulary; open items inherit their record's tags; the graph gets a node per
 tag; search resolves `tag:9900` through aliases.
 
@@ -14,7 +14,7 @@ follows.
 ## Tags link pages; a shared tag gets a tag page (#3140)
 
 - **Two commands, kind first.**
-  - `co rem tag` tags every page that has no tag; `co rem tag person "X"` tags
+  - `co rem catchup --only tag` tags every page that has no tag; `co rem catchup --only tag person "X"` tags
     one page. Each tag that names a person, organisation or project, by title,
     alias or file name (`tag_nodes.pages_for_tags`), is a link to that page.
   - `co rem investigate tag "AI Agent"` writes or appends that tag's page,
@@ -53,7 +53,7 @@ follows.
 | The vocabulary, aliases and `resolve` | `connectonion/rem/tags.py`, `.state/tags.json` | built |
 | The stage: batches, prompt, review, promotion | `connectonion/rem/tag_stage.py` | built |
 | The prompt | `connectonion/useful_skills/rem-tag/SKILL.md` | built |
-| `co rem tag [--pages N]` | `cli/commands/rem_commands.py`, `rem_help.md` | built |
+| `co rem catchup --only tag [--pages N]` | `cli/commands/rem_commands.py`, `rem_help.md` | built |
 | A share of every catchup round, `limits.tags_per_round` | `native_round.py` | built |
 | `Tag:` line in `co rem status` | `stages.py` | built |
 | Tags on open items (`today_queue[].tags`) | `today.py` | built |
@@ -132,7 +132,7 @@ the list, a label, a slug that is not a catch-all (`CATCH_ALL`: misc, general,
 other, workflow, platform, tools, automation, people, contact, work) and not a
 person's page name.
 
-## The stage: `co rem tag`
+## The stage: `co rem catchup --only tag`
 
 - **Reads pages, never sources** (like `rem-abstract`). Pages are people,
   organisations and projects with a `## Facts` section, and (rc31) decisions,
@@ -179,7 +179,7 @@ person's page name.
 
 ## Scheduling
 
-- Alone: `co rem tag [--pages N]` tags up to N waiting pages (default 200).
+- Alone: `co rem catchup --only tag [--pages N]` tags up to N waiting pages (default 200).
 - In every round (`co rem exec`, `co rem catchup`): one tag turn between two
   portions of investigation, after translation's share; after the queue, tag
   turns go on until no page waits, up to `limits.tags_per_round` pages (400). A

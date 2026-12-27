@@ -328,6 +328,15 @@ def _older(root: Path, project: dict, tasks: int, readings: int) -> dict:
     return {"older": found} if found else {}
 
 
+def _shared(root: Path, record: str) -> dict:
+    """Who may read it, when anyone may. Members are not on this list unless it was shared with them."""
+    if not (Path(root) / record).with_suffix(".policy.md").is_file():
+        return {}   # and the trust system isn't loaded to say so
+    from .project_share import readers
+    who = readers(root, record)
+    return {"shared_with": who} if who else {}
+
+
 def show(root: Path, record: str) -> dict:
     """Everything needed to start work on a project, in one read."""
     states, on = project_log.states(root), today()
@@ -341,7 +350,7 @@ def show(root: Path, record: str) -> dict:
              **{key: state[key] for key in ("due", "targets", "parent") if key in state}}
     recent = [{key: row[key] for key in ("at", "who", "text")} for row in reversed(log[-RECENT_UPDATES:])]
     return {"schema_version": project_log.SCHEMA_VERSION, "project": record, "name": state["name"],
-            "health": health(project, on), "attention": attention(project, on), **known, **dates,
+            "health": health(project, on), "attention": attention(project, on), **known, **_shared(root, record), **dates,
             "tasks": [task_view(task) for task in tasks], "readings": readings,
             **{kind: _links(root, state[kind]) for kind in project_log.LINKS}, "recent": recent,
             **_older(root, project, len(tasks), len(readings))}

@@ -404,8 +404,8 @@ co rem investigate          # What is left to investigate, by category; no model
 co rem investigate PAGE    # One page; a page refused before is retried on the same sources
 co rem investigate me --quick --days 5  # Bounded first pass; disclose uncovered sources
 co rem open                 # Open the local HTTP reader in your browser
-co rem collect --dry-run    # Inspect pending metadata, without running a model
-co rem collect              # One batch of new material only
+co rem catchup --only collect --dry-run    # Inspect pending metadata, without running a model
+co rem catchup --only collect              # One batch of new material only
 co rem sync                 # One update: new material, then at most one unfinished page
 co rem logs                 # Inspect results, partial coverage and failures
 ```
@@ -636,17 +636,17 @@ The five stages of a REM day are:
 
 | Stage | Verb | What it does | Background runs it (scheduled sync / exec / in-session next) | Budget it spends |
 |---|---|---|---|---|
-| Collect | `co rem collect` | Read one batch of new mail and coding sessions into the notebook; no later stages. | Yes / yes / yes | Source reads are model-free; extraction uses the daily call cap. |
+| Collect | `co rem catchup --only collect` | Read one batch of new mail and coding sessions into the notebook; no later stages. | Yes / yes / yes | Source reads are model-free; extraction uses the daily call cap. |
 | Investigate | `co rem investigate` | Fill pages from originals: people, organisations, projects, session summaries, same-person checks and reply drafts. | Yes / yes / yes | Investigation's weekly points and usage floor; background daily call cap. |
-| Deepen | `co rem deepen` (one page: `enrich`, `muse`) | Follow unfollowed leads, then think a page through. | Yes, after the round / yes, once a round: after its first portion of investigation, or after the round when it had none / no: single tasks use the session's own model and cannot run an hour-long slot; the `codex_exec` launcher runs the slot when a turn ends | Separate weekly deepen points, usage floors, page count, workers and slot time. |
-| Abstract | `co rem abstract` | Decisions, settled knowledge and experience, then principles, out of notebook pages. | No separate abstract round in legacy sync / yes / yes | Background daily call cap and `limits.abstract_rounds_per_night`; manual write ignores the nightly cap. |
-| Translate | `co rem translate` | Put changed pages into the owner's language; last in the intended day because earlier stages change pages. | Yes / yes / yes; a `daily-translation` round only translates | Separate daily translation cap; model-provider allowance. |
+| Deepen | `co rem investigate all --deepen` (one page: `--enrich`, `--insights`, or `--deepen` for a whole round) | Follow unfollowed leads, then think a page through. | Yes, after the round / yes, once a round: after its first portion of investigation, or after the round when it had none / no: single tasks use the session's own model and cannot run an hour-long slot; the `codex_exec` launcher runs the slot when a turn ends | Separate weekly deepen points, usage floors, page count, workers and slot time. |
+| Abstract | `co rem catchup --only abstract` | Decisions, settled knowledge and experience, then principles, out of notebook pages. | No separate abstract round in legacy sync / yes / yes | Background daily call cap and `limits.abstract_rounds_per_night`; manual write ignores the nightly cap. |
+| Translate | `co rem catchup --only translate` | Put changed pages into the owner's language; last in the intended day because earlier stages change pages. | Yes / yes / yes; a `daily-translation` round only translates | Separate daily translation cap; model-provider allowance. |
 
-`co rem collect` reads one batch, not until caught up. The default ceiling is
+`co rem catchup --only collect` reads one batch, not until caught up. The default ceiling is
 40 items (`limits.extract_items_per_batch`) from one source, with an additional
 input character bound. Sources rotate between batches. Mail takes whole
 correspondents by their oldest queued mail; a correspondent larger than a batch
-is sliced oldest first. Run `co rem collect` again for another batch.
+is sliced oldest first. Run `co rem catchup --only collect` again for another batch.
 The result reports known mail still waiting and a copyable next command.
 
 Every mail and chat message of a batch ends in a result, kept in `notebook.db`:
@@ -687,8 +687,12 @@ batch's run record carries `progress_not_saved` with the reason, and
 saved (<reason>); the same mail is read again next round` instead of "not read
 since".
 
+`co rem collect`, `co rem abstract`, `co rem translate` and `co rem tag` were
+commands of their own until #4165. The old names still work with the same
+options, and print the new spelling on standard error.
+
 Compatibility command `co rem sync`: Collect, then investigate what is unfinished;
-use co rem collect for new material only, co rem catchup for a whole day.
+use co rem catchup --only collect for new material only, co rem catchup for a whole day.
 Its existing options and behavior remain, including installed schedules calling
 `co rem sync --scheduled` and the batch-only `--source` / `--all` paths.
 
@@ -881,7 +885,7 @@ week resets Wed 18 Nov 22:00); 40 pages wait`. It is not a stop reason, for
 `co rem exec`, the schedule or `co rem catchup`.
 The investigation budget counts investigation pages and same-person checks,
 by hand or scheduled. Abstract rounds are not counted against it (they were,
-while they ran inside the round, and never when run by `co rem abstract`);
+while they ran inside the round, and never when run by `co rem catchup --only abstract`);
 batch extract and maintain, session summaries, reply drafts and Translate
 never were. Those are bounded by the daily call cap
 (`limits.runner_calls_per_day`), `limits.abstract_rounds_per_night`,
@@ -905,34 +909,34 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | Command | Behavior |
 |---|---|
 | `co rem init` | Discover sources and map pages, then use the configured model to investigate your page, all eligible people, queued projects, pending mapped organizations and installed skills, recent first. `--no-investigate` explicitly stops after the map. |
-| `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
-| `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
-| `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
+| `co rem map people --scan --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
+| `co rem map orgs --scan --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
+| `co rem map projects --scan --days 150` | Enumerate session working directories and local Git repository identities; no model. |
 | `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
-| `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
-| `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
-| `co rem stub project "Aurora" --path /path/to/repo` | Create a project skeleton. |
-| `co rem list people --aliases` | Existing identity roster: page, title, aliases, addresses, relationship summary. |
-| `co rem list people --review` | Pages held for review: titled by an address the owner never wrote to, or only ever wrote to. |
+| `co rem investigate person "Alice" --email alice@example.org --handle 艾丽丝` | Make the person's page if the map did not find them, then fill it. The old `co rem stub person …` makes the page only. |
+| `co rem investigate org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | The same for an organisation; `People here` holds links, not copies. |
+| `co rem investigate project "Aurora" --path /path/to/repo` | The same for a project. |
+| `co rem search --in people --aliases` | Existing identity roster: page, title, aliases, addresses, relationship summary. |
+| `co rem search --in people --review` | Pages held for review: titled by an address the owner never wrote to, or only ever wrote to. |
 | `co rem investigate person "Alice Ng"` | Name the kind, then the page (title or alias, case and spaces ignored; two matches are refused with both names). Read the existing page, gather sources, digest oversized material, fill that same page through the Skill. `org`, `project`, `skill`, `decision` work the same way. |
 | `co rem investigate tag "AI Agent"` | Write or append that tag's page (`knowledge/<tag>.md`) from every page carrying it; `topic` is the same word. `co rem investigate tags` does every due tag page ([details](rem-tags.md)). |
 | `co rem investigate` | What is left to investigate, by category, most useful first. No model. |
 | `co rem investigate people --limit 3` | Investigate the next three people, the last 14 days' correspondents first (`--recent-days`): a person investigated before reads only the mail since then ([details](rem-people-pages.md)). `--list` prints the order and the cost and runs nothing. `projects`, `orgs`, `skills` take unfinished pages, most mail or sessions first. |
 | `co rem investigate me` | Fill your own page from what you sent and your coding sessions of the last 30 days. |
-| `co rem enrich people/alice.md` | Follow the leads a page has not followed — links, attachments, older threads — and add what they establish. One model turn with the `rem-enrich` Skill, the page's cited originals and a reading ledger of every source the saved archive holds about the subject (no live mailbox query). Prints the lead list: followed, open, blocked. [Details](#deepen-one-page-enrich-and-muse). |
-| `co rem muse people/alice.md` | Think one page through: ask many questions, study the five best, write only on insight. One thread of seven resumed turns with the `rem-muse` Skill. [Details](#deepen-one-page-enrich-and-muse). |
-| `co rem deepen --pages 2` | Deepen the highest-value thin pages, one enrich then muse round each, within a separate weekly budget. [Details](#deepen-over-time-co-rem-deepen). |
-| `co rem decisions` | Count decision and principle pages, captured lines waiting, written lines, merges, refusals, missing answers and skips. No model; no writes. |
-| `co rem abstract [--rounds N]` | Write decisions, then knowledge learned across notebook pages, then principles for recurring reasons. Continues until nothing unattempted is left, two empty rounds occur in a row, or N rounds finish. |
+| `co rem investigate person "Alice Ng" --enrich` | Add what is new, then follow the leads a page has not followed — links, attachments, older threads — and add what they establish. One model turn with the `rem-enrich` Skill, the page's cited originals and a reading ledger of every source the saved archive holds about the subject (no live mailbox query). Prints the lead list: followed, open, blocked. [Details](#deepen-one-page-enrich-and-muse). |
+| `co rem investigate person "Alice Ng" --insights` | Add what is new, then think the page through: ask many questions, study the five best, write only on insight. One thread of seven resumed turns with the `rem-muse` Skill. [Details](#deepen-one-page-enrich-and-muse). |
+| `co rem investigate all --deepen --limit 2` | Deepen the highest-value thin pages, one enrich then muse round each, within a separate weekly budget. [Details](#deepen-over-time-co-rem-investigate-all---deepen). |
+| `co rem search --in decisions` | The decision pages (`--in principles`, `--in knowledge` and every other kind work the same way; without `--in`, every kind with its count). With words, the lines that hold them. `co rem status` counts the captured lines waiting. No model; no writes. |
+| `co rem catchup --only abstract [--rounds N]` | Write decisions, then knowledge learned across notebook pages, then principles for recurring reasons. Continues until nothing unattempted is left, two empty rounds occur in a row, or N rounds finish. |
 | `co rem catchup [--nights N]` | Run exec, including its single deepen slot, which runs after the night's first portion of investigation (2 turns) and that portion's Abstract round, so a night that is cut short has still abstracted, deepened and translated. `--nights` repeats the whole round back to back. Calls the configured model. A night with deepen can take an hour or more. Each night gets fresh limits; weekly budgets and the Codex usage floor still apply. Prints each night's counts, including pages deepened and why none, then totals and `co rem open`. Investigates up to `limits.investigations_per_night` pages (12) and `limits.skill_pages_per_night` skill pages (3) a night, with Abstract, Deepen and Translate taking their turns between portions of investigation; the night's line says how many pages wait for later nights. Session summaries (up to `limits.summaries_per_round`, 40) and translation (every waiting page, up to `limits.translations_per_round`, 400) are finished in the night, not rationed; the line counts both and says how many translations wait when the bound was reached. A spent weekly investigation budget holds only investigation: the night still reads the batch, summarises sessions, abstracts, translates and deepens, and its line says investigation is waiting and when the week resets. At the Codex usage floor before any night ran it still collects new mail and sessions and saves the calendar and day plan, with no model call, and says which stages wait. A page whose candidate review keeps refusing is retried with the refusal, then parked: the night goes on, and its line and the totals say how many pages were parked, each cause with its count (three at most) and where the candidates are kept. A task an earlier stopped run left pending is resumed the same way, and so is a task that cannot be settled (its worker submitted it itself, its inputs changed, its turn timed out): it is parked with the error in words and the night goes on. An error that stops the round (the runner cannot run, the lock is held elsewhere) ends that night and starts no further one, after the night's line and the totals with the reason. One run at a time holds a notebook: catchup, `co rem exec` and the scheduled background turn take the same lock (`.state/exec-turn.lock`) for their whole run, and the kernel releases it when the process ends, a deadline's exit 75 included. Started while another holds it, catchup prints `Another REM run holds this notebook (the scheduled background turn, co rem exec or co rem catchup), so this run started nothing. Run it again when that one has finished; co rem status shows the turn in progress. No night was counted.` and exits 1; `co rem exec` prints the same sentence and exits 0; a scheduled fire writes it to the scheduler log, exits 0 and tries again at the next fire. Exit 0 when it finished or a limit stopped it, including a night that parked pages; 1 on a busy or failed round, or when another run holds the notebook. Leaves schedule times unchanged. |
 | `co rem history [--archive]` | Inspect or archive older internal Codex investigation traces, keeping ordinary, pinned, active and recent chats. |
 | `co rem start` | Print the source/model/schedule summary (a diff after changes), then proceed in a terminal. First approval runs a bounded sync and installs upkeep; after `stop`, resume without a batch. Use `co rem sync` for an update now. Noninteractive runs ask nothing; new consent needs `--yes`. |
 | `co rem start --yes` | Explicit noninteractive consent for start. |
 | `co rem stop` | Remove that notebook's background job; preserve pages and progress. |
-| `co rem models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
+| `co rem config models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
-| `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
+| `co rem catchup --only collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
 | `co rem map devices [--dry-run]` | Preview or write private device pages and their matching policies for this machine and devices named by local SSH files. No SSH connection or model call. `co rem init` runs the same discovery during its map stage. Open **Devices**, choose a device, and review its **Policy**. [SSH discovery and device policy](../rem-policy.md#review-a-discovered-device) (#3506, #3542). |
 | `co rem investigate people --source NAME [--new\|--existing\|--all] [--limit N] [--list]` | Investigate the people pages one source reaches by handle, never-investigated pages first; an investigated page is appended to (#3105). |
@@ -941,8 +945,8 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem sources add codex --project /path/to/repo --since 30d` | Save a scoped source choice. |
 | `co rem sources add whatsapp --chat <id>` | Read one WhatsApp chat (group or person) from the files `co whatsapp listen` keeps; ids from `co whatsapp chats`. Repeat per chat; the next `co rem start` prints the diff and proceeds in a terminal. `co rem sources remove whatsapp --chat <id>` stops one chat. |
 | `co rem sources remove codex` | Disable that source. |
-| `co rem list people` / `show people/alice.md` / `show harbour` / `search Alice` | Inspect Markdown without model calls. |
-| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | Inspect configuration, progress, diagnostics and reported usage. Status also reports Collect, Investigate, Deepen, Abstract and Translate in order, with waiting counts and last-run dates (or never); JSON uses `stages`. When the last night used its share of investigations, the Investigate line says so and how many pages wait for later nights. While pages wait for translation, the Translate line says how many a round translates at most (`limits.translations_per_round`). |
+| `co rem search --in people` / `show people/alice.md` / `show harbour` / `search Alice` | Inspect Markdown without model calls. |
+| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | First, at most five things to look at, each with what to do and the command to start with (`attention` in `--json`; how much waits on you is only a number, #4165). Then: Inspect configuration, progress, diagnostics and reported usage. Status also reports Collect, Investigate, Deepen, Abstract and Translate in order, with waiting counts and last-run dates (or never); JSON uses `stages`. When the last night used its share of investigations, the Investigate line says so and how many pages wait for later nights. While pages wait for translation, the Translate line says how many a round translates at most (`limits.translations_per_round`). |
 | `co rem open` | Open the live reader served by `co ai` on this computer, from the page saved at the last render, so it opens at once. Prefers stable local port `18765` (stepping up if busy) and focuses an existing local REM browser tab on macOS before opening another. When no `co ai` answers, it waits for the local HTTP Host to start. A genuine startup failure explains why a saved snapshot is shown. Only a `co ai` of the installed version serves the reader; see [Which server serves the reader](#which-server-serves-the-reader). |
 | `co rem open --morning` | Safe daily morning open: runs only in an active local graphical session with an initialized notebook, deduplicates to at most once per local calendar day, and skips opening a second tab when a reader tab is already active. |
 | `co rem upgrade [status\|run\|enable\|disable\|morning]` | Manage staged overnight upgrades and the optional morning reader schedule. REM rebuilds an incompatible derived index before publishing the reader cache and switches its owned Host on the same port when idle. Use `status` to check the nightly job and preparation failures. Upgrades apply to eligible uv tool installations. |
@@ -983,7 +987,7 @@ active HTML and SVG files are never rendered on the Host origin.
 Run `co rem catchup` to do the night's work, including its one deepen slot. Use
 `co rem catchup --nights 5` to run both five times back to back. `--nights` is
 optional, defaults to 1 and must be at least 1. Each night uses `co rem exec`'s
-existing round, which owns the same automatic slot as `co rem deepen`: one enrich
+existing round, which owns the same automatic slot as `co rem investigate all --deepen`: one enrich
 and muse round per selected page, using the default page count and
 `limits.depth_workers`. It calls the configured model and reads sources up to
 now. As it goes it prints a line when each task starts and when it ends, with
@@ -1238,7 +1242,7 @@ exit code is 0, as for every stop at a limit (`co rem exec`, `co rem
 investigate`): nothing is wrong and nothing needs repair. Exit 1 means a
 refused or busy task, or a round that failed.
 
-Run `co rem decisions` to see how many decision and principle pages exist and how
+The old `co rem decisions` still shows how many decision and principle pages exist and how
 many supported captured lines are waiting. Waiting and left count only lines
 with a verbatim quote and a bound original source, excluding captures contradicted
 by stored owner input. Status and the final write summary separately count captures
@@ -1248,7 +1252,7 @@ Legacy session pages list unnumbered sources: a quote receives a numbered bindin
 only when its words and captured clock identify one retained owner turn on that
 page. Ambiguous or unmatched quotes stay out of the packet. No original transcripts
 are added to the model's material, and the session page remains unchanged.
-Run `co rem abstract` to write supported captures
+Run `co rem catchup --only abstract` to write supported captures
 now, oldest first, up to 20 decision lines and 20 reviewed pages per round. Each
 round calls the existing configured model runner once and uses the same material,
 input character bound, owner-quote and citation checks, and decisions/knowledge/principles
@@ -1276,9 +1280,9 @@ a later retry, and moves to the next slice. It continues until nothing unattempt
 is left or two empty rounds occur in a row; a written, merged or not-a-decision
 outcome resets that streak.
 `--rounds 2` stops after at most two rounds. Output gives per-round counts and
-totals, slices set aside for a later retry, captured lines left, then `co rem list decisions`.
+totals, slices set aside for a later retry, captured lines left, then `co rem search --in decisions`.
 The result and the Abstract line in `co rem status` report decision, knowledge
-and principle page counts separately. `co rem decisions` keeps its existing view.
+and principle page counts separately. The old `co rem decisions` keeps its existing view.
 
 The lifts run in order: **decisions, knowledge, principles**. Abstract knowledge
 records learning that holds beyond one choice: how something works, what went
@@ -1327,7 +1331,7 @@ rule, as does each distinct failed night. After three failures the queue release
 the line and records the reason. Old receipts without verdicts retain their failure
 history and get one more offer, including lines previously given up, so the model
 can give a verdict. Successes after a failed gap are saved separately
-so the gap can retry without repeating later successes. `co rem abstract` is the stage 4 command.
+so the gap can retry without repeating later successes. `co rem catchup --only abstract` is the stage 4 command.
 
 Quote equality with a captured line does not prove who said it. Before promotion,
 the manual and nightly abstract check local stored originals, without fetching a
@@ -1447,8 +1451,8 @@ The options are steps, each with its own prompt:
 ```bash
 co rem investigate person "Avery Lin"            # write or append, notebook material only
 co rem investigate person "Avery Lin" --enrich   # then follow its leads: links, attachments, the web
-co rem investigate person "Avery Lin" --rewrite  # a whole-page rewrite, kept as a draft
-co rem investigate person "Avery Lin" --accept-rewrite
+co rem investigate person "Avery Lin" --rewrite  # a whole-page rewrite, saved when it loses nothing cited
+co rem investigate person "Avery Lin" --accept-rewrite   # only for a rewrite that was held
 co rem investigate person "Avery Lin" --undo     # the page as it was before its last investigation
 ```
 
@@ -1459,7 +1463,9 @@ co rem investigate person "Avery Lin" --undo     # the page as it was before its
 - `--quick` with a page is the default (write or append only); with `me` it is
   still the bounded first pass.
 - `--rewrite` is the whole-page investigation an existing page had before
-  #3105. Its result is not saved over the page: the draft is kept in
+  #3105. It is saved when it keeps every quote and source the page had and did not
+  shrink too much (#4165), and `--undo` brings the old page back. Otherwise the
+  result names what it lost and the page stays: the draft is kept in
   `.state/rewrites/<page>.json` with the hash of the page it was made from, and
   `--accept-rewrite` replaces the page only while the page is unchanged since;
   `--discard-rewrite` deletes it.
@@ -1517,9 +1523,13 @@ an accepted changed page advances only through the inputs supplied to it.
 A model turn that times out is retried once in the same thread when available, and usage from the failed attempt is counted.
 
 ```bash
-co rem enrich projects/aurora.md   # discovery: follow what the page has not followed
-co rem muse projects/aurora.md     # thinking: ask, choose, study, write only on insight
+co rem investigate project aurora --enrich     # discovery: follow what the page has not followed
+co rem investigate project aurora --insights   # thinking: ask, choose, study, write only on insight
 ```
+
+Both first add what is new since the page was last investigated. Given together, enrich runs first.
+The old commands still work and print the new spelling: `co rem enrich PAGE` is the first line, and
+`co rem muse PAGE` runs the second step alone, without adding what is new.
 
 - **enrich** reads the page, its cited originals and a reading ledger: every
   source the saved mail archive and coding sessions hold about the subject,
@@ -1573,24 +1583,24 @@ run in `co rem logs` (with usage, counted in the separate deepening budget),
 and change no other page. They work on people, projects and orgs
 pages.
 
-### Deepen over time: co rem deepen
+### Deepen over time: co rem investigate all --deepen
 
 ```bash
-co rem deepen             # one slot: three pages by default
-co rem deepen --pages 1
-co rem deepen projects/lantern-skills.md avery-lin
+co rem investigate all --deepen             # one slot: three pages by default
+co rem investigate all --deepen --limit 1
+co rem investigate project "Lantern Skills" --deepen
 ```
 
-Optional `PAGE...` selectors resolve like enrich/muse and deepen only those
-pages once, starting in the given order and checking the budget before each page; `--pages`
-limits automatic selection only.
-`limits.depth_workers` (default 3) controls how many pages deepen at once, including explicit `PAGE...` selections.
+With one page, only that page is deepened, once, after the budget check. `--limit`
+limits automatic selection only. The old `co rem deepen [PAGE...] [--pages N]` still works, prints the new
+spelling, and takes several pages at once, starting in the given order.
+`limits.depth_workers` (default 3) controls how many pages deepen at once, including pages you name.
 
 One round on one page is **enrich, then muse**; large-page rounds measured on
 2026-10-20 took 35–97 minutes, mostly waiting on model turns. Round N reads
 round N-1's open leads and open questions through the latest completed run
 reports. Muse still runs when enrich fails or is refused, using what is there.
-Automatic selection skips a page for 24 hours when its latest enrich or muse outcome reports a timeout, a provider at capacity, a turn that did not complete or a runner that could not start; explicit `PAGE...` selections still run.
+Automatic selection skips a page for 24 hours when its latest enrich or muse outcome reports a timeout, a provider at capacity, a turn that did not complete or a runner that could not start; pages you name still run.
 
 Candidates include every notebook page under `people/`, `projects/` and `orgs/`, excluding
 the owner and mapped automated accounts; map rows supply activity, while unmapped
@@ -1621,7 +1631,7 @@ The shared `limits.quota_floor_percent` (90) also stops new pages. Both bounds
 are checked before each page. Usage counts enrich and muse run logs within
 the reported quota window, or the last seven days when the meter is unknown.
 `limits.depth_slot_minutes` (default 60) stops new pages once elapsed slot time
-reaches it, including explicit `PAGE...` selections; started rounds finish.
+reaches it, including pages you name; started rounds finish.
 Each picked page gets a line with its value, recent multiplier, quotes, sources
 and next round number. `--json` includes these selection metrics and priority
 under `picked` (`rounds` is the number of previous rounds); results under `rounds`
@@ -1670,9 +1680,9 @@ its own page; none is the generic list.
 - **Opportunities** and **Works** are one row each: the name, one sentence, and
   the day the page states, newest first.
 - **An empty place** says what it will hold and names the command that fills it:
-  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  `co rem catchup --only abstract` for Decisions and Principles, `co rem investigate` for
   People and Projects, `co rem sync` for Opportunities, Works and Devices,
-  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  `co rem map skills` for Skills. Knowledge keeps its own sentence (it is filed
   on the night run) and Organisations its own until its list calls the same
   component. You run the command in a terminal; the reader has no run button
   yet (#3086).
@@ -1705,14 +1715,14 @@ head). A level shows "last time about N points" only when that page has a
 measured run of it; there is no estimator, so nothing is guessed. Your own page
 has no button (it is `investigate me`). In a file snapshot the button is off,
 with the snapshot line pointing at the live reader. A name in a mail card with no
-page has no "create and investigate" yet: `co rem stub` can make the page.
+page has no "create and investigate" yet: `co rem investigate KIND NAME` with `--email`, `--domain` or `--path` can.
 
 **Models in Settings (#3496 PR 2).** Settings → Advanced carries the model
 mapping, which used to be reachable only through `co rem config set`: a runner
 row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
 ("Runs its own model catalogue; a local model cannot run here.") — then one row
 per level showing `provider · model at effort` and a picker built from
-`GET /rem/models` (the same document as `co rem models --json`, asked when
+`GET /rem/models` (the same document as `co rem config models --json`, asked when
 Advanced opens, never during a page build). A stage can be given its own model
 (`route.<stage>`) from the row it belongs to, and the row then says
 "translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
@@ -2589,15 +2599,29 @@ pinned to that edge: it comes into view with the draft.
   rain, 20° / 12°*), where the strip of dates shows the high only. There are
   eight conditions (clear, partly cloudy, cloudy, fog, rain, showers, snow,
   storm); a day with no forecast shows nothing. The small line under the header
-  says where it is for and from whom: *Weather for Sydney from Open-Meteo, read
+  says where it is for and from whom: *Weather for Sydney from MET Norway, read
   Today · 06:10.* **The reader never asks for it**: the night's calendar step
-  (`weather.py`) reads the next seven days from
-  [Open-Meteo](https://open-meteo.com), which needs no key and no account, and
-  saves `.state/weather.json` (per date a condition word, high, low and chance
-  of rain, with `saved_at`, `read_at`, the place and the source). **What leaves
-  your computer, once a night**: the city's name to Open-Meteo's geocoding the
-  first time (its answer is kept), then that city's coordinates rounded to two
-  decimals to its forecast; never an address, a calendar entry or anything from
+  (`weather.py`) reads the next seven days from the provider you choose and saves
+  `.state/weather.json` (per date a condition word, high, low and rain, with
+  `saved_at`, `read_at`, the place and the source). Neither provider needs a key
+  or an account. Whether its terms fit your use is your decision:
+  - `met-norway` (default): [MET Norway](https://api.met.no/doc/TermsOfService),
+    free for any use, commercial too, with credit
+    ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). It gives a
+    chance of rain only in the Nordic countries; elsewhere the day says how much
+    is expected (*Showers, 4.2 mm of rain or snow*). Its forecast starts at the
+    present hour, so today's high and low are for what is left of today.
+  - `open-meteo`: [Open-Meteo](https://open-meteo.com/en/terms), whose free
+    service is for non-commercial use, under 10,000 calls a day (data CC BY 4.0).
+    It gives a chance of rain everywhere.
+
+  Switch with `co rem config set weather.provider open-meteo`. **What leaves
+  your computer, once a night**: the city's coordinates rounded to two decimals,
+  and with `open-meteo` also the city's name the first time (its answer is
+  kept). With `met-norway` the name is looked up in a list on your computer
+  ([GeoNames](https://www.geonames.org), CC BY 4.0: 34,006 places with more than
+  15,000 people); for a smaller place give its coordinates, `co rem config set
+  weather.place 31.2,121.4`. Never an address, a calendar entry or anything from
   the notebook. The city is `weather.place` (`co rem config set weather.place
   Sydney`); left empty it is the city of the notebook's timezone
   (`Australia/Sydney` → Sydney; a zone with no city, such as `UTC`, asks
@@ -2606,11 +2630,11 @@ pinned to that edge: it comes into view with the draft.
   Fahrenheit (the United States and a few others); there is no units setting.
   A read that fails never stops the night: the earlier forecast is kept and the
   line says when it failed, why, and when the forecast shown is from; a city
-  Open-Meteo does not know is said as *not found*; anything that is not the
+  the provider does not know is said as *not found*; anything that is not the
   provider's failure is a fault in REM, named with its exception and logged with
   its traceback in `co rem logs`. Only the owner's own reader carries the
-  forecast. Open-Meteo's free API is for non-commercial use and its data is
-  CC BY 4.0, which is why the page names it. Today's *Your day* does not show
+  forecast. Both providers ask for credit, which is why the page names the one
+  it used. Today's *Your day* does not show
   the weather yet.
   Events come from
   `.state/calendar.json`, which each background round writes once (scheduled
@@ -3054,7 +3078,7 @@ co rem configuration.
 
 ### Which providers REM can reach
 
-`co rem models` asks every provider once — Ollama's `/api/tags`, `/models` for
+`co rem config models` asks every provider once — Ollama's `/api/tags`, `/models` for
 the OpenAI-compatible ones — and prints the endpoint each answers on, the models
 it holds, and, for one that does not answer, the single command that connects
 it:
@@ -3070,7 +3094,7 @@ Provider         endpoint
 
 Every row also says **whose money it spends**, because that is the question in
 front of a switch. `ollama` runs on this Mac — except a model named `:cloud`,
-which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem models
+which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem config models
 --json` carries the balance when it can be read; every other provider bills the
 key you gave it. OpenAI, Anthropic, Google, Groq, OpenRouter, xAI and Mistral
 publish no remaining balance for a project key, so the row names the key and does
@@ -3827,8 +3851,8 @@ the map had titled with a bare address. An organisation is the registrable
 domain (accounts.google.com and google.com are one), and a domain only notice
 senders write from gets no page. A page still titled by a bare address whose
 sender the owner never wrote to is held for review: kept, but left out of the
-investigation queue, `co rem list` and the reader's contents. `co rem list
-people --review` shows them; a later init that finds a name or a reply from the
+investigation queue, `co rem search` and the reader's contents. `co rem search
+--in people --review` shows them; a later init that finds a name or a reply from the
 owner, or investigating one by its path, brings it back. A nameless address the
 owner has written to, the agent's own included, stays an ordinary page, and an
 investigated page is never held -- except one the owner only ever writes to and
@@ -4238,7 +4262,7 @@ no model and keeps no run record. Its summary then has no `Full record` line,
 and `--json` carries `"record_kept": false`. The next step stays one that
 works: `co rem sync --source …` or `--with …` (a single batch) names
 `co rem status`, not `co rem logs RUN`, which would only say the run does not
-exist; `co rem collect` keeps its own (collect again); plain `co rem sync`, the
+exist; `co rem catchup --only collect` keeps its own (collect again); plain `co rem sync`, the
 daily round, keeps `co rem logs`, the list of runs.
 
 **A project's agenda comes with it.** A batch is given the pages its material
@@ -4561,13 +4585,13 @@ a second failure is reported and nothing is cached.
 To translate every page at once (the pages themselves remain the audited source):
 
 ```bash
-co rem translate --all
-co rem translate --all --category people
-co rem translate "Avery Lin"
-co rem translate people/avery-lin.md --to ja
+co rem catchup --only translate --all
+co rem catchup --only translate --all --category people
+co rem catchup --only translate "Avery Lin"
+co rem catchup --only translate people/avery-lin.md --to ja
 ```
 
-With no page named, `co rem translate` translates every readable page (not
+With no page named, `co rem catchup --only translate` translates every readable page (not
 logs, the skills catalog index, or pages held for review or
 duplicated; `co rem status` coverage counts the same pages) that is not yet read
 in your language, Today's pages first (the night's
@@ -4686,21 +4710,27 @@ record, the classes and who may write which field.
 
 | Command | What it does |
 | --- | --- |
-| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy` or `co rem policy show` | Every node with a policy file: level, open / ask / suggested / never counts, and what was refused. |
 | `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
-| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
-| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
-| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
-| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
-| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
-| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
-| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
-| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+| `co rem policy show [NODE] --flows [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an open topic cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | What an agent may put down: the body, and identities and relations seen, each recorded as unverified. |
+| `co rem policy write NODE --open TOPIC [--tag T] [--evidence ID] [--why W]` | Open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy write NODE --ask TOPIC [--tag T] [--by NODE]` | Mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy set NODE TOPIC --mode auto\|ask\|never\|lift [--tag T] [--by NODE]` | **The owner's choice.** One per topic and node: it flows by itself, it asks first (and whose call), or never. `lift` takes a never line away. |
+| `co rem policy set NODE --level LEVEL` | **The owner's choice.** The node's trust level. |
+
+Every write is in force at once, so there is nothing to compile, and `show` reads a file edited by hand as it is
+now. The old names (`list`, `flows`, `open`, `ask`, `topic`, `never`, `level`, `compile`) still work and say the new
+one (#4165).
 
 The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
 close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since
 their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
 per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
+
+After it, the `answers` stage takes one level-2 turn when the owner answered an agent's question since the
+last one, and writes the lasting answers as rules into `policy.md`
+([what your answers teach it](../rem-policy.md#what-your-answers-teach-it)).
 
 ## Native round: next and submit
 
@@ -4821,9 +4851,9 @@ chats and keeps friends with no readable messages waiting for evidence. A new
 chat can wake a known person, including when it synced to the Mac after the
 last round started. WeChat only includes groups explicitly chosen and approved.
 
-Run `co rem collect --source wechat --dry-run` to see collected message IDs and
+Run `co rem catchup --only collect --source wechat --dry-run` to see collected message IDs and
 chats with saved progress. The dry run reads only the checkpoint. The mail queue
-counts listed mail separately. Run `co rem collect --source wechat` to process
+counts listed mail separately. Run `co rem catchup --only collect --source wechat` to process
 one more batch. A saved checkpoint can include a page still awaiting review.
 Messages with a reused local number and a different time have distinct citations.
 Manual and scheduled batches keep the originals available during review.

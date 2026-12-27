@@ -1,7 +1,7 @@
-"""`co project`: show, find and update. An agent reads and writes REM's projects through these.
+"""`co project`: show, find, update and share. An agent reads and writes REM's projects through these.
 
 The user of these commands is an AI agent, so every answer is JSON and says what to do next. The work is in
-rem/project_state.py (show), rem/project_find.py and rem/project_log.py (update); the form an agent fills in, and the
+rem/project_state.py (show), rem/project_find.py, rem/project_log.py (update) and rem/project_share.py; the form an agent fills in, and the
 help page made from it, are in rem/project_form.py.
 """
 
@@ -78,8 +78,9 @@ def _sent():
 def make_project_app(factory):
     app = factory(
         help=("Experimental: REM's projects, for the agents that work on them. See where a project stands, search "
-              "projects, tasks and decisions, and record progress. Bare 'co project' shows this page. "
-              "show and find are Read-only; update Writes to REM's notebook.db."),
+              "projects, tasks and decisions, record progress, and let someone read a project. Bare 'co project' "
+              "shows this page. show and find are Read-only; update Writes to REM's notebook.db, and share to the "
+              "project's policy file."),
         epilog="Example:  co project show  |  co project find \"windows build\"  |  co project update < update.json  |  "
                "Workflow:  show  →  do the work  →  update  |  Back: co --help",
         no_args_is_help=True)
@@ -147,4 +148,37 @@ def make_project_app(factory):
             return
         _answer(lambda: project_state.reply(ctx.obj, project_log.put(ctx.obj, _sent())), "co project update --help")
 
+    @app.command("share", epilog="Example:  co project share harbour-search --with people/fern.md  |  "
+                                 "co project share harbour-search --with people/fern.md --stop  |  "
+                                 "Next: read `do` in the reply  |  Back: co project --help")
+    def share(ctx: typer.Context,
+              name: str = typer.Argument(..., metavar="NAME", help="The project's name or page, such as harbour-search"),
+              who: str = typer.Option(..., "--with", help="Who may read it: a page such as people/fern.md, orgs/NAME.md, "
+                                      "agents/NAME.md or devices/NAME.md"),
+              stop: bool = typer.Option(False, "--stop", help="Take the access away, or clear an earlier no. Asks nobody")):
+        """Let someone read a project, and print what they may read. Writes to the project's policy file.
+
+        You don't decide this. The Trust Agent does when one of the owner's written policies covers it, which can call a
+        model. Otherwise the owner is asked once, on their To Do. Run it again to see where it stands. It never sends
+        anything, and it leaves out what is sensitive, local paths and REM's other pages. Prints JSON.
+        """
+        from ...rem import project_share, project_state
+
+        def work():
+            project = project_state.resolve(ctx.obj, name)
+            if stop:
+                return project_share.stop(ctx.obj, project, who)
+            return project_share.share(ctx.obj, project, who, trust=lambda question: _trust_agent(ctx.obj, question))
+        _answer(work, "co project share --help")
+
     return app
+
+
+def _trust_agent(root: Path, question: str):
+    """The Trust Agent's verdict, from the policies of this notebook and the owner's own trust policy."""
+    from ...environment import global_config_dir
+    from ...network.host.config import load_host_config
+    from ...network.trust import TrustAgent
+    home = global_config_dir()
+    trust = TrustAgent(str(load_host_config(home).get("trust") or "careful"), co_dir=home, notebook=root)
+    return trust.answer(question, ["Yes", "No"])
