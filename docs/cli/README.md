@@ -55,14 +55,15 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant), `co light` (a [lamp](light.md) that shows what your agent is doing)
-- **Personal:** `co ticktick`, `co anki`
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
@@ -855,6 +856,9 @@ Agents on your servers: co server ls
 ```bash
 co reset
 ```
+
+It acts on the identity the other commands use: `~/.co`, or the folder
+`AGENT_CONFIG_PATH` names. The warning prints that folder before you confirm.
 
 **What it does:**
 - Deletes your account data
