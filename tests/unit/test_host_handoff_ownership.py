@@ -70,3 +70,27 @@ def test_host_passes_its_configuration_to_watcher_ownership(directories, monkeyp
                 port=18766, co_dir=project, relay_url=None, listen=[], trust='strict')
 
     lifespan.assert_called_once_with(project)
+
+
+def test_the_host_co_init_leaves_running_watches_the_handoffs_its_identity_sent(directories, monkeypatch):
+    # Its .co is ~/.co/runtime/host/.co and holds no key: it speaks with ~/.co's (#2470).
+    global_dir, _ = directories
+    profile = global_dir / 'runtime' / 'host' / '.co'
+    profile.mkdir(parents=True)
+    address.save(address.generate(), global_dir)
+    monkeypatch.chdir(profile.parent)
+    monkeypatch.setattr('connectonion.cli.commands.agent_index.refresh', lambda: [])
+    monkeypatch.setattr(server.uvicorn, 'run', lambda app, **options: None)
+    built, create = {}, server.asgi_create_app
+    monkeypatch.setattr(server, 'asgi_create_app', lambda **options: built.update(options) or create(**options))
+    stop = threading.Event()
+    start = Mock(return_value=stop)
+    monkeypatch.setattr(watch, 'start', start)
+
+    server.host(Agent('my-host', model='co/gemini-3.7-flash', api_key='fixture-key', log=False),
+                port=18767, co_dir=profile, relay_url=None, listen=[], trust='strict')
+    asyncio.run(built['on_startup']())
+    asyncio.run(built['on_shutdown']())
+
+    start.assert_called_once_with()
+    assert stop.is_set()

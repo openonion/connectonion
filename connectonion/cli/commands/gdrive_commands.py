@@ -8,6 +8,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from .google_errors import google_errors
 from .command_tips import print_tip
@@ -103,7 +104,7 @@ def _print_listing(drive, files: list, title: str):
             print_tip(f"Download one with: co gdrive get {files[0]['id']}")
         return
 
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
     table.add_column("Name", overflow="ellipsis", no_wrap=True)
     table.add_column("Kind", max_width=14, no_wrap=True)
@@ -111,7 +112,7 @@ def _print_listing(drive, files: list, title: str):
     table.add_column("Modified")
 
     for i, item in enumerate(files, 1):
-        table.add_row(str(i), item["name"], _kind(item["type"]), _size(item["size"]), _when(item["modified"]))
+        table.add_row(str(i), escape(item["name"]), _kind(item["type"]), _size(item["size"]), _when(item["modified"]))
 
     console.print()
     console.print(table)
@@ -155,7 +156,7 @@ def handle_gdrive_search(query: str, last: int = 20):
     files = drive.search_files(query, last=last)
     if not files:
         _print_listing(drive, [], "Drive")
-        console.print(f"\n[cyan]Drive search:[/cyan] no files matching [bold]{query}[/bold]")
+        console.print(f"\n[cyan]Drive search:[/cyan] no files matching [bold]{escape(query)}[/bold]")
         console.print("[dim]Drive matches word prefixes, not any substring.[/dim]\n")
         print_tip("Show recent files: co gdrive list")
         return
@@ -195,7 +196,7 @@ def handle_gdrive_get(file_id: str, dest: str = ".", *, listing: str | None = No
         console.print(f"\nError: {error}", markup=False, highlight=False, soft_wrap=True)
         print(f"Next: co gdrive get {shlex.quote(resolved)} --to {shlex.quote(dest)}")
         raise typer.Exit(1)
-    console.print(result.replace("Downloaded to", "\n[green]✓ Downloaded[/green]"))
+    console.print(escape(result).replace("Downloaded to", "\n[green]✓ Downloaded[/green]"))
     print_tip("Show more files: co gdrive list")
 
 
