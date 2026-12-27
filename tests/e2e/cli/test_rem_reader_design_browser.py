@@ -5443,6 +5443,32 @@ def test_refused_in_place_row_without_members_keeps_primary_key(today):
     expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
 
 
+def test_refused_in_place_return_preserves_the_project(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = [(403, {})]
+    page.evaluate("""() => {
+      REM.live = true;
+      const record = 'projects/harbour.md', text = 'Review the pilot schedule';
+      const key = record + String.fromCharCode(10) + text;
+      REM.today_queue.push({record, text, key, keys: [key], dir:'mine', bucket:'mine'});
+      threadEntries.cached = null;
+      render();
+    }""", isolated_context=False)
+    page.goto(BASE + '#r=projects%2Fharbour.md')
+    page.locator('.project-today-link').click()
+    page.locator('.waiting-subject').first.click()
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    page.locator('.mark-return').click(timeout=2000)
+    expect(page.locator('.bau-detail .mark-refused')).to_have_text('Not saved')
+    page.locator('a.bau-back').click()
+    expect(page.locator('.open-chips .chip.on')).to_contain_text('Harbour')
+    expect(page.locator('.waiting-row')).to_have_count(2)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 1
+
+
 def test_newer_mark_wins_after_a_refused_ignore(today):
     from patchright.sync_api import expect
     page, calls, answers = today

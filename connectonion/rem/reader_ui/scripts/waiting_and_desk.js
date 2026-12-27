@@ -93,6 +93,7 @@ function markFeedback(entry) {
 function bauCloseEntry(entry, done, state = "done", until = null) {
   if (!liveHere()) return;
   const key = doneKey(entry);
+  const returnTo = openHref({ dir: entry.t.dir, item: openItemId(entry) });
   const mark = markThread(entry, done, state, entry.members?.length ? entry.members : [entry], until);
   refusedMarks.delete(key);
   document.querySelector(".mark-return")?.remove();
@@ -108,7 +109,7 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
     const feedback = [...document.querySelectorAll(".mark-refused")].find(node => node.dataset.item === openItemId(entry));
     if (feedback?.getBoundingClientRect().top >= 0 && feedback.getBoundingClientRect().bottom <= innerHeight) return;
     const back = el("a", { class: "done-notice mark-return", role: "alert",
-      href: openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) }), text: t("Not saved") + " · " + t("Back to to-do") });
+      href: returnTo, text: t("Not saved") + " · " + t("Back to to-do") });
     back.onclick = () => back.remove();
     document.querySelector(".mark-return")?.remove();
     document.body.appendChild(back);
