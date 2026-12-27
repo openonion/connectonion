@@ -211,3 +211,91 @@ def test_co_rem_task_migrate_is_a_dry_run_until_write(tmp_path):
     assert wrote.exit_code == 0, wrote.output
     assert 'Created 5 tasks' in wrote.output
     assert len(list((root / 'tasks').glob('t-*.md'))) == 5
+
+
+def _policy_request(root):
+    return record.append(root, flow='tell', what=[{'title': 'Pilot dates'}], to=['people/mara.md'],
+                         via='mail', outcome='ask', decided_by='rule', rule='ask first')
+
+
+def test_migrated_policy_receipt_settles_only_its_question(tmp_path):
+    from connectonion.rem import task_db, task_questions
+
+    for sqlite in (False, True):
+        for allow in (False, True):
+            root = _book(tmp_path / f'{sqlite}-{allow}')
+            waiting = _policy_request(root)
+            unrelated = _policy_request(root)
+            tasks.migrate(root, write=True)
+            if sqlite:
+                task_db.migrate(root, write=True)
+            source = 'flow:' + waiting['id']
+            original, = tasks.listing(root, source_prefix=source)
+            assert tasks.display(original) == 'waiting on you'
+            flow.answer(root, unrelated['id'], not allow)
+            assert tasks.read(root, original['id']) == original
+            flow.answer(root, waiting['id'], allow)
+            ledger = record.rows(root)
+            for _ in range(2):
+                current = tasks.read(root, original['id'])
+                assert current['asking'] is None
+                assert tasks.display(current) == 'done'
+                assert current['history'] == original['history']
+                assert tasks.listing(root, source_prefix=source) == [current]
+                assert task_questions.bot_choices(root) == []
+            assert record.rows(root) == ledger
+            if sqlite:
+                assert task_db.verify(root)['tasks'] == 2
+
+
+def test_policy_receipt_preserves_other_work_and_questions(tmp_path):
+    root = _book(tmp_path)
+    task = tasks.create(root, 'Prepare the report', source=['mail:report'])
+    key = task['id']
+    earlier = tasks.ask(root, key, 'owner', 'Which version?', options=['A', 'B'], at='2026-01-01T01:00:00Z')
+    waiting = _policy_request(root)
+    tasks.ask(root, key, 'policy', 'Share this?', from_='flow:' + waiting['id'],
+              options=['allow', 'deny'], at=waiting['at'])
+    assert tasks.read(root, key)['asking']['from'].startswith('flow:')
+    flow.answer(root, waiting['id'], False)
+    current = tasks.read(root, key)
+    assert current['status'] == 'open'
+    assert current['asking']['id'] == earlier
+    later = tasks.ask(root, key, 'owner', 'Continue?', at='2099-01-01T00:00:00Z')
+    assert tasks.read(root, key)['asking']['id'] == later
+
+
+def test_policy_receipt_requires_one_matching_request_and_answer(tmp_path):
+    root = _book(tmp_path)
+    ask = _policy_request(root)
+    tasks.migrate(root, write=True)
+    original, = tasks.listing(root)
+    answer = flow.answer(root, ask['id'], True)
+    ledger = state_path(root, 'flows.jsonl')
+    for rows in ([], [None], [answer], [dict(ask, flow=None), answer],
+                 [dict(ask, what=None), dict(answer, what=None)], [ask, dict(answer, at=None)],
+                 [ask, dict(answer, at='1999-01-01T01:00:00Z')], [answer, ask], [ask, ask, answer], [ask, answer, answer],
+                 [ask, answer, dict(answer, outcome='deny')], [ask, dict(answer, outcome='unknown')],
+                 [ask, dict(answer, to=['people/else.md'])], [dict(ask, at='2000-01-01T00:00:00Z'), answer]):
+        ledger.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        assert tasks.read(root, original['id']) == original
+    ledger.write_text('{')
+    assert tasks.listing(root) == [original]
+
+
+def test_answer_restored_local_question_finishes_task(tmp_path):
+    from connectonion.rem import task_questions
+
+    root = _book(tmp_path)
+    key = tasks.create(root, 'Plan pilot')['id']
+    tasks.ask(root, key, 'owner', 'Which version?', from_=task_questions.LOCAL, options=['A', 'B'])
+    waiting = _policy_request(root)
+    tasks.ask(root, key, 'policy', 'Share?', from_='flow:' + waiting['id'], at=waiting['at'])
+    assert not task_questions.pending(root)
+    flow.answer(root, waiting['id'], False)
+    card, = task_questions.pending(root)
+    assert card['question'] == 'Which version?'
+    result = task_questions.answer(root, key, card['revision'], 'B')
+    assert result['status'] == 'done'
+    assert not task_questions.pending(root)
+    assert tasks.read(root, key)['history'][-1]['verb'] == 'done'
