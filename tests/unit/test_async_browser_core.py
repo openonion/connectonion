@@ -924,6 +924,23 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
 
 
 @pytest.mark.asyncio
+async def test_keyboard_type_does_not_repeat_what_went_into_a_password_field(monkeypatch):
+    browser = async_mod.AsyncBrowserCore()
+    browser.browser = FakeContext()
+    browser._pages[None] = FakePage()
+    browser._pages[None].focused = {"tag": "input", "is_editable": True, "sensitive": True}
+
+    async def type_text(page, text, lock, human):
+        return "inserted"
+
+    monkeypatch.setattr(async_mod.humanize, "type_text", type_text)
+    result = await browser.keyboard_type("made-up-secret")
+
+    assert result.startswith("Typed: (left out: a password field)")
+    assert "made-up-secret" not in result
+
+
+@pytest.mark.asyncio
 async def test_scroll_delegates_to_async_strategy_and_saves_context(monkeypatch):
     browser = async_mod.AsyncBrowserCore()
     browser.browser = FakeContext()
@@ -1114,6 +1131,7 @@ async def test_a_page_that_draws_nothing_says_so(tmp_path, monkeypatch):
 
     with pytest.raises(TimeoutError, match="drew no picture within 0.05s"):
         await browser.take_screenshot(str(tmp_path / "lark.png"))
+    assert browser._pages[None].cdp_calls[-1][0] == "detach"
 
 
 @pytest.mark.asyncio

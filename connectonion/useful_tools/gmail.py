@@ -245,15 +245,16 @@ class Gmail(GmailMailbox):
 
         return emails
 
-    def _format_dicts(self, emails):
-        """Format email dicts (from _email_dicts) into a readable list."""
+    def _format_dicts(self, emails, sent=False):
+        """Format email dicts (from _email_dicts) into a readable list; sent mail shows who it went to."""
         if not emails:
             return "No emails found."
 
         output = [f"Found {len(emails)} email(s):\n"]
         for i, email in enumerate(emails, 1):
             status = "[UNREAD]" if email['unread'] else ""
-            output.append(f"{i}. {status} From: {email['from']}")
+            person = f"To: {', '.join(email['to'])}" if sent else f"From: {email['from']}"
+            output.append(f"{i}. {status} {person}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
             output.append(f"   Preview: {email['snippet'][:80]}...")
@@ -302,8 +303,8 @@ class Gmail(GmailMailbox):
         self._last_message_page = results
         return self._email_dicts(results.get('messages', []), last)
 
-    def list_search(self, query: str, max_results: int = 10) -> list:
-        """Search emails and return them as dicts (same shape as list_inbox).
+    def list_search(self, query: str, max_results: int = 10, recipients: bool = False) -> list:
+        """Search emails and return them as dicts (same shape as list_inbox, `recipients` adds to and cc).
 
         Programmatic counterpart of search_emails() — used by the CLI.
         """
@@ -316,7 +317,7 @@ class Gmail(GmailMailbox):
         ).execute()
 
         self._last_message_page = results
-        return self._email_dicts(results.get('messages', []), max_results)
+        return self._email_dicts(results.get('messages', []), max_results, recipients)
 
     def read_inbox(self, last: int = 10, unread: bool = False) -> str:
         """Read emails from inbox.
@@ -418,6 +419,7 @@ class Gmail(GmailMailbox):
         if 'parts' in payload:
             plain_body = None
             html_body = None
+            attached_body = ''
             for part in payload['parts']:
                 mime = part.get('mimeType', '')
                 if mime == 'text/plain' and part['body'].get('data'):
@@ -426,12 +428,15 @@ class Gmail(GmailMailbox):
                     html_body = base64.urlsafe_b64decode(part['body']['data']).decode('utf-8', errors='replace')
                 elif 'parts' in part:
                     nested = self._extract_body(part)
-                    if nested:
+                    if mime.startswith('message/'):  # an attached mail is not what the sender wrote
+                        attached_body = attached_body or nested
+                    elif nested:
                         return nested
             if plain_body:
                 return plain_body
             if html_body:
                 return strip_html(html_body)
+            return attached_body
         return ''
 
     def get_email_body(self, email_id: str) -> str:
@@ -965,15 +970,25 @@ class Gmail(GmailMailbox):
             message.attach(MIMEText(html, "html"))
         else:
             message = MIMEText(body)
-        message['To'] = to
+        message['To'] = self._address_header(to)
         message['Subject'] = subject
 
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
 
         return base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+
+    @staticmethod
+    def _address_header(recipients: str) -> str:
+        """Encode the names only: MIMEText would encode a non-ASCII header whole, addresses included."""
+        from email.utils import formataddr, getaddresses
+
+        if recipients.isascii():
+            return recipients
+        people = [formataddr((name, address)) for name, address in getaddresses([recipients]) if address]
+        return ', '.join(people) or recipients
 
     def send_raw(self, raw_message: str) -> str:
         """Send a message built by compose_raw; return its Gmail message ID."""
@@ -1013,12 +1028,12 @@ class Gmail(GmailMailbox):
                 message = self._multipart_with(body, self._open_attachments(attachments, stack))
         else:
             message = MIMEText(body)
-        message['To'] = recipient
+        message['To'] = self._address_header(recipient)
         message['Subject'] = subject
         if cc:
-            message['Cc'] = cc
+            message['Cc'] = self._address_header(cc)
         if bcc:
-            message['Bcc'] = bcc
+            message['Bcc'] = self._address_header(bcc)
         for name, value in threading.items():
             message[name] = value
         if draft:

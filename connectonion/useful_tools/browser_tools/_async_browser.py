@@ -191,7 +191,10 @@ _FOCUSED_ELEMENT_SCRIPT = """
     const isEditable = !disabled && !readOnly && (
         textInput || tag === 'textarea' || element.isContentEditable
     );
-    const sensitive = tag === 'input' && type === 'password';
+    // extract_elements.js leaves the mark: "show password" makes the type "text".
+    const sensitive = tag === 'input' && (
+        type === 'password' || element.hasAttribute('data-browser-agent-password')
+    );
     let value = null;
     if (!sensitive && (tag === 'input' || tag === 'textarea')) {
         value = String(element.value || '');
@@ -542,15 +545,17 @@ async def _capture_as_is(
 ) -> bytes:
     """The capture page.screenshot() ends with, without the waits before it."""
     session = await page.context.new_cdp_session(page)
-    params = {"format": type}
-    if quality is not None:
-        params["quality"] = quality
-    if full_page:
-        size = (await session.send("Page.getLayoutMetrics"))["cssContentSize"]
-        params["clip"] = {**size, "scale": 1}
-        params["captureBeyondViewport"] = True
-    result = await session.send("Page.captureScreenshot", params)
-    await session.detach()
+    try:
+        params = {"format": type}
+        if quality is not None:
+            params["quality"] = quality
+        if full_page:
+            size = (await session.send("Page.getLayoutMetrics"))["cssContentSize"]
+            params["clip"] = {**size, "scale": 1}
+            params["captureBeyondViewport"] = True
+        result = await session.send("Page.captureScreenshot", params)
+    finally:
+        await session.detach()
     return base64.b64decode(result["data"])
 
 
@@ -2084,9 +2089,11 @@ class AsyncBrowserCore:
             refusal = await self._typing_refusal()
             if refusal:
                 return refusal
+            focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, 0)
+            shown = "(left out: a password field)" if focused.get("sensitive") else f"'{text}'"
             how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
             await self._remember_focus()
-            return f"""Typed: '{text}'
+            return f"""Typed: {shown}
 {_ENTERED[how]}
 
 SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into the correct input box. If the text is NOT visible in the expected location, you may need to click the element first to focus it, then type again."""
