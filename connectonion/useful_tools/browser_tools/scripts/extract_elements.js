@@ -20,6 +20,9 @@
  * - After main document extraction, scans all elements for shadowRoot
  * - Extracts interactive elements from each open shadow root
  * - Elements tracked with `shadow-{hostId}` frame context
+ *
+ * PASSWORD FIELDS:
+ * - What is typed in one never leaves the page: a filled field reads "(filled)"
  */
 (() => {
     const results = [];
@@ -70,6 +73,20 @@
     }
 
     /**
+     * Whether an input holds a password, also after "show password" turned it
+     * into type="text". The mark stays in the DOM for later lookups, and
+     * get_focused_element reads it too. The name covers a text field that was
+     * already shown before the first lookup.
+     */
+    function isPasswordField(el) {
+        const names = `${el.name} ${el.id} ${el.getAttribute('autocomplete')}`;
+        if (el.type === 'password' || (el.type === 'text' && /passw(or)?d/i.test(names))) {
+            el.setAttribute('data-browser-agent-password', '');
+        }
+        return el.hasAttribute('data-browser-agent-password');
+    }
+
+    /**
      * Get clean text content from an element.
      * Handles inputs, contenteditable divs, and regular elements.
      *
@@ -78,6 +95,9 @@
      * @returns {string} Clean text content
      */
     function getText(el, document) {
+        if (el.tagName === 'INPUT' && isPasswordField(el)) {
+            return el.value ? '(filled)' : (el.placeholder || '');
+        }
         // For inputs, get value or placeholder
         if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
             return el.value || el.placeholder || '';
