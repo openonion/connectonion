@@ -32,6 +32,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from ...network.trust.tools import (
     LOCAL,
@@ -192,7 +193,7 @@ def handle_trust_list(co_dir=None):
     if admins:
         for addr in admins:
             label = " [dim](self)[/dim]" if addr == self_addr else ""
-            console.print(f"  {numbering.next():>2}  {addr}{label}")
+            console.print(f"  {numbering.next():>2}  {escape(addr)}{label}")
     else:
         console.print("  [dim]No admins configured[/dim]")
     console.print()
@@ -201,7 +202,7 @@ def handle_trust_list(co_dir=None):
     console.print("[bold]Whitelist[/bold] [dim](full trust)[/dim]")
     if whitelist:
         for addr in whitelist:
-            console.print(f"  {numbering.next():>2}  {addr}")
+            console.print(f"  {numbering.next():>2}  {escape(addr)}")
     else:
         console.print("  [dim]Empty[/dim]")
     console.print()
@@ -212,14 +213,14 @@ def handle_trust_list(co_dir=None):
         console.print("[bold]Handoffs only[/bold] [dim](the other side of a handoff: they can send you handoff "
                       "messages, not run tools here; either side of a handoff lands here)[/dim]")
         for addr in handoffs:
-            console.print(f"  {numbering.next():>2}  {addr}")
+            console.print(f"  {numbering.next():>2}  {escape(addr)}")
         console.print()
 
     # Contacts
     console.print("[bold]Contacts[/bold] [dim](invite, payment, or added by you)[/dim]")
     if contacts:
         for addr in contacts:
-            console.print(f"  {numbering.next():>2}  {addr}")
+            console.print(f"  {numbering.next():>2}  {escape(addr)}")
     else:
         console.print("  [dim]Empty[/dim]")
     console.print()
@@ -228,7 +229,7 @@ def handle_trust_list(co_dir=None):
     console.print("[bold]Blocklist[/bold] [dim](denied access)[/dim]")
     if blocklist:
         for addr in blocklist:
-            console.print(f"  {numbering.next():>2}  [red]{addr}[/red]")
+            console.print(f"  {numbering.next():>2}  [red]{escape(addr)}[/red]")
     else:
         console.print("  [dim]Empty[/dim]")
     console.print()
@@ -339,9 +340,9 @@ def _report(said: str, done: bool, color: str) -> None:
     the address blocked (#3563), and a script had no way to tell.
     """
     if done:
-        console.print(f"\n[{color}]✓[/{color}] {said}\n")
+        console.print(f"\n[{color}]✓[/{color}] {escape(said)}\n")
         return
-    console.print(f"\n[red]✗[/red] {said}\n")
+    console.print(f"\n[red]✗[/red] {escape(said)}\n")
     raise typer.Exit(1)
 
 
@@ -361,7 +362,7 @@ def handle_trust_block(address: str, reason: str = "", co_dir=None):
     address = _resolve(address, co_dir)
     _require_address(address)
     resolved = _resolved(co_dir)
-    console.print(f"\n[red]✓[/red] {block(address, reason, resolved, by=LOCAL)}\n")
+    console.print(f"\n[red]✓[/red] {escape(block(address, reason, resolved, by=LOCAL))}\n")
     _print_updated(resolved, "blocklist")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
