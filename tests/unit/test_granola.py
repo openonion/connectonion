@@ -210,3 +210,11 @@ def test_get_note_strips_private_fields_and_enforces_personal_folder_scope(monke
     with pytest.raises(GranolaError) as shared_note:
         client.get_note("not_shared")
     assert shared_note.value.kind == "scope"
+
+
+def test_a_token_pasted_into_a_title_is_withheld():
+    from connectonion.useful_tools import granola
+
+    token = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJib2IifQ", "c2lnbmF0dXJl"])
+    assert granola.KEY_SHAPES.search(f"Setup call, key {token}")
+    assert not granola.KEY_SHAPES.search("Why eyJ starts every token")

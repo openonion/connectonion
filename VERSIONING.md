@@ -3476,6 +3476,9 @@ When releasing a new version:
 - [ ] Build package: `python -m build`
 - [ ] Validate both current-version artifacts: `python -m twine check dist/connectonion-X.Y.Z.tar.gz dist/connectonion-X.Y.Z-py3-none-any.whl`
 - [ ] Check what you built: `pytest tests/e2e/test_the_wheel_works_when_installed.py -m slow`
+- [ ] Try the release's end-to-end run on your branch without publishing: start
+      **Release end to end** from the Actions tab. `release.yml` runs the same file on the
+      wheel it is about to upload, and publishes nothing unless every job of it passes.
 - [ ] Review and merge the exact version commit, then create and push its immutable
       `vX.Y.Z` tag. Do not upload from a workstation in the normal release path.
 - [ ] Let `.github/workflows/release.yml` prove the commit, build once,
