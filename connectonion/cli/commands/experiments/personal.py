@@ -166,6 +166,9 @@ def anki_decks():
 @anki_app.command("stats", epilog='Example: co anki stats "Japanese"')
 def anki_stats(deck: str = typer.Argument(..., help="Deck name from decks")):
     """Read a deck's new, learning, due and total card counts. Read-only."""
+    # AnkiConnect creates a deck it is asked about and does not have. Anki ignores case in names.
+    if deck.casefold() not in {name.casefold() for name in anki("deckNames")}:
+        raise ExperimentError(f"Anki has no deck named {deck!r}. Next: co anki decks")
     emit(anki("getDeckStats", decks=[deck]))
 
 
