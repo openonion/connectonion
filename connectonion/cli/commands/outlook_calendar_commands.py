@@ -29,6 +29,8 @@ outlook_calendar_app = typer.Typer(
 
 TIME_HELP = "ISO time; an offset is converted to UTC, a naive time means UTC (2026-09-10T10:00:00Z)"
 
+END_HELP = TIME_HELP + ". Two dates make an all-day event that stops before the end date"
+
 
 def _client():
     """The Calendars scope check shares its words and next command with mail and contacts."""
@@ -79,7 +81,7 @@ def list_events(days: int = typer.Option(7, "--days", min=1, help="How many days
 
 @outlook_calendar_app.command("today", epilog="Example:  co outlook calendar today")
 def today():
-    """Read today's events. Read-only."""
+    """Read today's events, by this computer's clock. Read-only."""
     _run("get_today_events")
 
 
@@ -96,16 +98,16 @@ def meetings(days: int = typer.Option(7, "--days", min=1, help="How many days ah
 
 
 @outlook_calendar_app.command("free", epilog="Example:  co outlook calendar free 2026-10-01 --minutes 30")
-def free(date: str = typer.Argument(..., help="YYYY-MM-DD; business hours in UTC"),
+def free(date: str = typer.Argument(..., help="YYYY-MM-DD; business hours on this computer's clock"),
          minutes: int = typer.Option(60, "--minutes", min=1, max=480, help="Length of free time to find, in minutes")):
-    """Find free slots between 09:00 and 17:00 UTC on one day. Read-only."""
+    """Find free slots between 09:00 and 17:00 local time on one day. Read-only."""
     _run("find_free_slots", date, duration_minutes=minutes)
 
 
 @outlook_calendar_app.command("create", epilog="Example:  co outlook calendar create \"Design review\" 2026-10-01T10:00:00Z 2026-10-01T11:00:00Z --attendees sam@example.com --yes")
 def create(title: str = typer.Argument(..., help="Event title"),
            start: str = typer.Argument(..., help=TIME_HELP),
-           end: str = typer.Argument(..., help=TIME_HELP),
+           end: str = typer.Argument(..., help=END_HELP),
            description: Optional[str] = typer.Option(None, "--description", help="Event description, plain text"),
            attendees: Optional[str] = typer.Option(None, "--attendees", help="Comma-separated emails"),
            location: Optional[str] = typer.Option(None, "--location", help="Location text shown on the event"),
@@ -119,7 +121,7 @@ def create(title: str = typer.Argument(..., help="Event title"),
 @outlook_calendar_app.command("teams", epilog="Example:  co outlook calendar teams \"Weekly sync\" 2026-10-01T10:00:00Z 2026-10-01T11:00:00Z --attendees sam@example.com --yes")
 def teams(title: str = typer.Argument(..., help="Meeting title"),
           start: str = typer.Argument(..., help=TIME_HELP),
-          end: str = typer.Argument(..., help=TIME_HELP),
+          end: str = typer.Argument(..., help=END_HELP),
           attendees: str = typer.Option(..., "--attendees", help="Comma-separated emails"),
           description: Optional[str] = typer.Option(None, "--description", help="Event description, plain text"),
           yes: bool = typer.Option(False, "--yes", help="Create the event and its Teams link; default previews")):
@@ -135,8 +137,8 @@ def teams(title: str = typer.Argument(..., help="Meeting title"),
 @outlook_calendar_app.command("update", epilog="Example:  co outlook calendar update <event-id> --location \"Room 4\" --yes")
 def update(event_id: str = typer.Argument(..., help="Exact event ID from co outlook calendar list"),
            title: Optional[str] = typer.Option(None, "--title", help="New event title"),
-           start: Optional[str] = typer.Option(None, "--start", help=TIME_HELP),
-           end: Optional[str] = typer.Option(None, "--end", help=TIME_HELP),
+           start: Optional[str] = typer.Option(None, "--start", help="New start; without --end the event keeps its length. " + TIME_HELP),
+           end: Optional[str] = typer.Option(None, "--end", help="New end; " + END_HELP),
            description: Optional[str] = typer.Option(None, "--description", help="Event description, plain text"),
            attendees: Optional[str] = typer.Option(None, "--attendees", help="Comma-separated emails"),
            location: Optional[str] = typer.Option(None, "--location", help="Location text shown on the event"),

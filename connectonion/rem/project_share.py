@@ -37,7 +37,7 @@ def reader(root: Path, who: str) -> str:
     if not book.exists(page) and not nodes._path(root, node).is_file():
         similar = project_log._similar(page, book.list(page.split("/")[0]))
         raise RemError(f"REM has no page {page}." + (f" Did you mean {' or '.join(similar)}?" if similar else
-                       f" See the names with `co rem list {page.split('/')[0]}`."))
+                       f" See the names with `co rem search --in {page.split('/')[0]}`."))
     return node
 
 
