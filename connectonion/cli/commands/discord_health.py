@@ -68,7 +68,7 @@ def _sample(server, bot):
 
 def doctor(server: Optional[str] = typer.Argument(None, callback=_id, help="Optional server ID."),
            as_json: Json = False):
-    """Verify bot identity and memberships. With a server, check guild permissions and sample history."""
+    """Verify bot identity and memberships. Read-only. With a server, check guild permissions and sample history."""
     bot = _identity()
     guilds = _guilds()
     report = {"bot": bot, "servers": guilds, "healthy": bool(guilds)}
@@ -202,7 +202,7 @@ def scan(server: Server, channel: Channels = None,
          limit: int = typer.Option(100, min=1, help="Maximum recent messages per channel."),
          days: int = typer.Option(7, min=1, max=3650, help="Look back this many days."),
          as_json: Json = False):
-    """Read recent server messages for unanswered questions, possible spam and masked secret leaks."""
+    """Read recent server messages for unanswered questions, possible spam and masked secret leaks. Read-only."""
     selected = {_id(cid) for cid in channel or []}
     channels = request("GET", f"/guilds/{server}/channels")
     ids = [c["id"] for c in channels if c["type"] in TEXT and (not selected or c["id"] in selected)]

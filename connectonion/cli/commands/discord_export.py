@@ -179,7 +179,7 @@ def export(server: Server, out: Path = typer.Option(..., "--out", help="New or e
            redact: bool = typer.Option(False, "--redact", help="Mask likely credentials before writing."),
            max_messages: Optional[int] = typer.Option(None, min=1, help="Newest N messages per channel or thread."),
            as_json: Json = False):
-    """Read bot-visible history into local files and manifest.json. No Discord changes."""
+    """Writes bot-visible history to local files and manifest.json. No Discord changes."""
     selected = {_id(cid) for cid in channel or []}
     if format not in ("json", "markdown", "both"):
         raise typer.BadParameter("Use --format json, markdown or both.")

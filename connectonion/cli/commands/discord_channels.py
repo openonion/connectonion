@@ -18,7 +18,7 @@ def _tip(channel):
 
 
 def show(channel: Channel, as_json: Json = False):
-    """Read channel overwrites. Names are best effort. Requires channel access."""
+    """Read-only list of channel overwrites. Names are best effort. Requires channel access."""
     data = request("GET", f"/channels/{channel}")
     guild = data.get("guild_id")
     if not guild:
@@ -44,7 +44,7 @@ def overwrite(channel: Channel, target: Target, kind: str = typer.Option(..., "-
               allow: str = typer.Option("0", help="Comma-separated flags or decimal bits."),
               deny: str = typer.Option("0", help="Comma-separated flags or decimal bits."),
               reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Replace one complete overwrite with --yes. Omitted fields become zero."""
+    """Writes a complete replacement for one overwrite with --yes. Omitted fields become zero."""
     allowed, denied = permissions(allow), permissions(deny)
     if kind not in ("role", "member") or allowed & denied:
         raise typer.BadParameter("Choose role or member and disjoint allow and deny flags.")
@@ -53,7 +53,7 @@ def overwrite(channel: Channel, target: Target, kind: str = typer.Option(..., "-
 
 
 def remove(channel: Channel, target: Target, reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Remove one entire permission overwrite with --yes."""
+    """Removes one entire permission overwrite with --yes."""
     write("DELETE", f"/channels/{channel}/permissions/{target}", _tip(channel), yes, as_json, reason=reason)
 
 
@@ -80,24 +80,24 @@ def _restrict(channel, role, mask, clear, reason, yes, as_json):
 
 
 def lock(channel: Channel, role: RoleOption = None, reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Deny messages, thread messages and new reactions for a role with --yes."""
+    """Changes role permissions with --yes to deny messages, thread messages and new reactions."""
     _restrict(channel, role, LOCK, False, reason, yes, as_json)
 
 
 def unlock(channel: Channel, role: RoleOption = None, reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Clear the three lock denies with --yes. Does not restore previous grants."""
+    """Changes permissions with --yes to clear the three lock denies. Does not restore previous grants."""
     _restrict(channel, role, LOCK, True, reason, yes, as_json)
 
 
 def private(channel: Channel, reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Deny VIEW_CHANNEL for @everyone with --yes. Explicit grants may still allow access."""
+    """Changes permissions with --yes to deny VIEW_CHANNEL for @everyone. Explicit grants may still allow access."""
     _restrict(channel, None, FLAGS["VIEW_CHANNEL"], False, reason, yes, as_json)
 
 
 def archive(channel: Channel, category: Optional[str] = typer.Option(None, callback=_id, help="Existing category ID."),
             prefix: str = typer.Option("archived-", help="Name prefix. Use an empty string to keep the name."),
             reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Move to an existing archive category and lock @everyone with --yes. Keeps history."""
+    """Changes the category and locks @everyone with --yes. Requires an existing archive category. Keeps history."""
     if len(prefix) >= 100:
         raise typer.BadParameter("Use a shorter prefix.")
     if not yes:

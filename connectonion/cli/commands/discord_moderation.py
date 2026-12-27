@@ -23,7 +23,7 @@ def create(server: Server, name: Name, preset: str = typer.Option(..., help="men
            mention_limit: Optional[int] = typer.Option(None, min=1, max=50, help="Unique mentions allowed. Default 5."),
            alert_channel: Optional[str] = typer.Option(None, callback=_id, help="Also send alerts to this channel ID."),
            reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Enable a rule blocking matching messages with --yes."""
+    """Creates an enabled rule with --yes to block matching messages."""
     triggers = {"mention-spam": 5, "spam": 3, "keywords": 1}
     if preset not in triggers or (mention_limit and preset != "mention-spam"):
         raise typer.BadParameter("Choose mention-spam, spam or keywords. Only mention-spam takes --mention-limit.")
@@ -46,7 +46,7 @@ def create(server: Server, name: Name, preset: str = typer.Option(..., help="men
 @automod.command("delete", epilog="Example:  co discord automod delete 123 456")
 def delete(server: Server, rule: str = typer.Argument(..., callback=_id, help="Rule ID."),
            reason: Reason = None, yes: Yes = False, as_json: Json = False):
-    """Delete a rule with --yes."""
+    """Deletes a rule with --yes."""
     write("DELETE", f"/guilds/{server}/auto-moderation/rules/{rule}", f"co discord automod list {server}",
           yes, as_json, reason=reason)
 
@@ -62,7 +62,7 @@ def purge(channel: Channel, limit: Limit = 25,
           contains: Optional[str] = typer.Option(None, help="Literal case-sensitive content filter."),
           reason: Reason = None, yes: bool = typer.Option(False, "--yes", "-y", help="Delete the matching messages."),
           as_json: Json = False):
-    """Read recent candidates even in preview. Permanently delete matches under 14 days old only with --yes."""
+    """Read recent candidates even in preview. Deletes matches permanently only with --yes and only if under 14 days old."""
     if contains is not None and not contains.strip():
         raise typer.BadParameter("Use nonblank text for --contains.")
     path = f"/channels/{channel}/messages"
