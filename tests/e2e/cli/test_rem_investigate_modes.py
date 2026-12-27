@@ -84,12 +84,15 @@ def test_enrich_still_runs_when_there_is_nothing_new_to_append(tmp_path, monkeyp
     assert calls == [("investigate", ""), ("enrich", "")]
 
 
-def test_a_rewrite_waits_as_a_draft_until_accepted_and_can_be_undone(tmp_path, monkeypatch):
+def test_a_rewrite_that_lost_a_source_waits_until_accepted_and_can_be_undone(tmp_path, monkeypatch):
     calls = []
     root = _notebook(tmp_path, monkeypatch, calls)
     result = invoke(root, "investigate", PAGE, "--rewrite")
     assert result.exit_code == 0, result.output
     assert calls == [("investigate", "rewrite")]
+    said = json.loads(result.stdout)
+    assert said["data"]["rewrite"]["lost"] == ["Dropped source id the page had: gmail:aaaaaaaaaaaa"]
+    assert said["next"].endswith(f"investigate {PAGE} --accept-rewrite")
     assert Notebook(root).read(PAGE) == BEFORE
     assert page_versions.waiting_rewrite(root, PAGE)
     accepted = invoke(root, "investigate", PAGE, "--accept-rewrite")
@@ -182,7 +185,7 @@ def test_deepen_is_the_round_the_old_command_ran(tmp_path, monkeypatch):
     ([PAGE, "--deepen", "--limit", "1"], "--deepen does not take --limit"),
     (["people", "--insights"], "--insights needs one page"),
     (["skills/catalog/x.md", "--insights"], "--insights applies to people, orgs and projects pages"),
-    ([PAGE, "--rewrite", "--insights"], "run --insights after you accept it"),
+    ([PAGE, "--rewrite", "--insights"], "--rewrite works alone"),
 ])
 def test_a_step_that_does_not_fit_is_refused_before_any_work(tmp_path, monkeypatch, words, said):
     calls = []
@@ -191,3 +194,53 @@ def test_a_step_that_does_not_fit_is_refused_before_any_work(tmp_path, monkeypat
     result = invoke(root, "investigate", *words)
     assert result.exit_code == 1 and said in json.loads(result.stdout)["data"], result.output
     assert calls == [] and Notebook(root).read(PAGE) == BEFORE
+
+
+def test_a_person_the_map_did_not_find_gets_a_page_and_is_investigated(tmp_path, monkeypatch):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    unknown = invoke(root, "investigate", "person", "Mei Lin")
+    assert unknown.exit_code == 1 and "--email ADDRESS" in json.loads(unknown.stdout)["data"]
+    assert calls == [] and not Notebook(root).exists("people/mei-lin.md")
+    made = invoke(root, "investigate", "person", "Mei Lin", "--email", "mei@harbourlabs.example")
+    assert made.exit_code == 0, made.output
+    assert calls == [("investigate", "")] and Notebook(root).exists("people/mei-lin.md")
+
+
+def test_the_words_that_start_a_page_leave_an_existing_one_alone_and_stub_only_makes_it(tmp_path, monkeypatch):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    assert invoke(root, "investigate", "person", "Avery Lin", "--email", "new@example.org").exit_code == 0
+    assert Notebook(root).read(PAGE) == APPENDED and Notebook(root).list("people") == [PAGE]
+    calls.clear()
+    old = invoke(root, "stub", "org", "Harbour Labs", "--domain", "harbourlabs.example")
+    assert old.exit_code == 0 and calls == [], old.output
+    assert json.loads(old.stdout)["data"] == {"record": "orgs/harbour-labs.md", "created": True}
+    assert "investigate org 'Harbour Labs' --domain harbourlabs.example`" in old.stderr
+
+
+@pytest.mark.parametrize("words", [["person", "Avery Lin", "--domain", "x.example"], ["people", "--email", "a@x.example"],
+                                   ["project", "Tide", "--person", "people/avery.md"]])
+def test_a_word_that_starts_another_kind_of_page_is_refused(tmp_path, monkeypatch, words):
+    calls = []
+    root = _notebook(tmp_path, monkeypatch, calls)
+    result = invoke(root, "investigate", *words)
+    assert result.exit_code == 1 and "goes with one" in json.loads(result.stdout)["data"] and calls == []
+
+
+def test_a_rewrite_that_keeps_every_source_is_saved_and_undo_brings_the_old_page_back(tmp_path, monkeypatch):
+    """#4165: work that stays in the notebook asks nobody, and can be taken back."""
+    root = _notebook(tmp_path, monkeypatch, [])
+    shorter = BEFORE.replace("- Avery leads design. [1]", "- Leads design. [1]")
+
+    def rewrite(root, record, *args, mode="", **kwargs):
+        Notebook(root).write(record, shorter)
+        return {"changed": [record], "usage": None, "mode": "write"}
+    monkeypatch.setattr("connectonion.rem.investigate.investigate", rewrite)
+    result = invoke(root, "investigate", PAGE, "--rewrite")
+    assert result.exit_code == 0, result.output
+    said = json.loads(result.stdout)
+    assert said["data"]["rewrite"]["saved"] is True and said["next"].endswith(f"show {PAGE}")
+    assert Notebook(root).read(PAGE) == shorter and page_versions.waiting_rewrite(root, PAGE) is None
+    assert invoke(root, "investigate", PAGE, "--undo").exit_code == 0
+    assert Notebook(root).read(PAGE) == BEFORE
