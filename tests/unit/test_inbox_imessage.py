@@ -390,7 +390,7 @@ class TestCli:
         from connectonion.cli import main as cli_main
         page = ANSI.sub("", CliRunner().invoke(cli_main.app, ["imessage", "--help"], env={"COLUMNS": "200"}).output)
         assert "Experimental:" in page and "macOS only" in page
-        assert "Not yet tested against a real account" in page
+        assert "aaron@openonion.ai" in page
         assert "https://github.com/openonion/connectonion/issues" in page
         words = {line.replace("│", " ").split()[0] for line in page.splitlines() if line.replace("│", " ").split()}
         assert {"listen", "receive", "send", "reply", "done", "check", "ls", "chats", "log", "consume"} <= words

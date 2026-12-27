@@ -132,7 +132,7 @@ def turn(agent: str, session: str, cwd: Path, prompt: str, full_access: bool = F
     """One more turn in the opened session, with the same access as the first."""
     argv = (_exec(cwd, session, full_access) + ["-"] if agent == "codex" else
             ["claude", "-p", *_claude_access(full_access), "--resume", session, "-"])
-    return subprocess.run(argv, input=prompt, text=True, cwd=cwd)
+    return subprocess.run(argv, input=prompt, text=True, encoding="utf-8", cwd=cwd)
 
 
 ANSWERED = """{sender} answered your question on this handoff:
@@ -211,7 +211,7 @@ def _stamp(value: str | None) -> str:
 
 def _day(stamp: str, lang: str) -> str:
     moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    return f"{moment.month}月{moment.day}日" if lang == "zh" else moment.strftime("%-d %b")
+    return f"{moment.month}月{moment.day}日" if lang == "zh" else f"{moment.day} {moment:%b}"
 
 
 def _codex_version() -> str:
@@ -265,7 +265,7 @@ def register(thread: str) -> bool:
     if not shutil.which("codex"):
         return False
     server = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, text=True)
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     for asked in ({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "connectonion", "version": "1"}}},
                   {"method": "initialized"}, {"id": 1, "method": "thread/read", "params": {"threadId": thread}}):
         server.stdin.write(json.dumps({"jsonrpc": "2.0", **asked}) + "\n")
@@ -303,7 +303,8 @@ def _start_codex(bundle: dict, report: str, cwd: Path, full_access: bool = False
 def _codex(prompt: str, cwd: Path, thread: str | None = None, full_access: bool = False) -> subprocess.CompletedProcess:
     """One turn; options go before `resume`, which takes none of its own. The prompt goes in on
     stdin (`-`): a replayed session's seed is longer than one argument may be (Linux: 128 KB)."""
-    return subprocess.run(_exec(cwd, thread, full_access) + ["-"], input=prompt, capture_output=True, text=True, cwd=cwd)
+    return subprocess.run(_exec(cwd, thread, full_access) + ["-"], input=prompt, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", cwd=cwd)
 
 
 def _exec(cwd: Path, thread: str | None, full_access: bool = False) -> list[str]:
@@ -329,7 +330,8 @@ def _claude_access(full_access: bool) -> list[str]:
 
 def _start_claude(prompt: str, cwd: Path, full_access: bool = False) -> dict:
     out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(full_access), prompt],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=cwd)
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", cwd=cwd)
     _require_ok(out, "claude -p")
     result = json.loads(out.stdout)
     # Claude Code 2.1.290 prints the whole event list; older versions printed only the result object.

@@ -54,14 +54,21 @@ def _json_value(raw: bytes):
 def lock(key: bytes, value, label: str) -> str:
     """`value` as gzipped JSON, sealed with AES-256-GCM. `label` (the drop and which part of it) is bound in,
     so one part cannot be passed off as another. The browser opens the same format (oo-frontend /h)."""
+    return base64.b64encode(lock_bytes(key, value, label)).decode()
+
+
+def lock_bytes(key: bytes, value, label: str) -> bytes:
+    """The same seal before base64: a handoff's files go to the backend as bytes (transport.drop)."""
     nonce = os.urandom(NONCE_BYTES)
-    sealed = AESGCM(key).encrypt(nonce, gzip.compress(_json_bytes(value)), label.encode())
-    return base64.b64encode(nonce + sealed).decode()
+    return nonce + AESGCM(key).encrypt(nonce, gzip.compress(_json_bytes(value)), label.encode())
 
 
 def unlock(key: bytes, blob: str, label: str):
     """What `lock` sealed; cryptography's InvalidTag for a wrong key, a wrong label or a changed byte."""
-    raw = base64.b64decode(blob)
+    return unlock_bytes(key, base64.b64decode(blob), label)
+
+
+def unlock_bytes(key: bytes, raw: bytes, label: str):
     plain = gzip.decompress(AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], label.encode()))
     return _json_value(plain)
 

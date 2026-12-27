@@ -1,10 +1,8 @@
 # Slack CLI (`co slack`)
 
-> **Experimental.** `co slack` was tested against fakes, not yet a live
-> workspace. Edit, delete and react are not implemented and say so. It is in
-> 1.8.9 so people can try listen and reply on a workspace of their own; tell us
-> what breaks. The read verbs (`channels`, `history`, `thread`, `search`) and
-> `co auth slack` are newer still and equally untested on a live workspace.
+> **Experimental.** Edit, delete and react are not implemented and say so. If
+> something breaks on your workspace, write to aaron@openonion.ai or open a
+> [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 Turn a Slack app you own into a directory of files. Every message your bot can
 see becomes one line in a log and one file in a queue; anything that can read a
@@ -198,6 +196,9 @@ text indented beneath:
   looked up once per person per run with the bot token (`users.info`, which is
   why `users:read` is among the bot scopes). Search resolves names the same
   way, so it needs the bot token as well as the user token.
+- **Text as it was typed.** Slack sends `&lt;` for `<` and wraps links in angle
+  brackets. Here and in the inbox, `<https://x.com/a|the doc>` reads
+  `the doc (https://x.com/a)`, and `&lt;`, `&gt;` and `&amp;` are undone.
 - **Tokens saved as secrets count.** Every token is read the way `co env get`
   reads it: the process, the env file, then the store `co env set NAME value
   --secret` writes to.
