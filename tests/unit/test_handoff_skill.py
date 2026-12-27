@@ -43,3 +43,9 @@ def test_an_invite_code_is_never_mailed_and_approval_comes_first():
 def test_every_co_ai_session_can_find_the_handoff_skill():
     from connectonion.skills_catalog import default_skill_path
     assert default_skill_path("handoff") == SKILL
+
+
+def test_the_senders_agent_does_not_promise_to_notice():
+    # #2507: Codex starts no turn when a background command ends.
+    body = " ".join(SKILL.read_text(encoding="utf-8").split())
+    assert "Do not say you will notice" in body and "ask me and I'll check" in body

@@ -620,7 +620,20 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
         out.print(style.warn(escape(f"The mail did not go: {result.get('error')}")))
     out.print("It is this prompt. To use another channel (chat, WhatsApp), send them the same block:")
     print(prompt)   # plain print: Rich would wrap the code and the commands
-    _next(f"co handoff status {bundle['id']} --wait  (in the background: it returns when they accept or ask)")
+    out.print(escape(_who_tells_you(record.get("owner", ""))))
+    _next(f"co handoff status {bundle['id']}  (when you want to know where it stands)")
+
+
+def _who_tells_you(owner: str) -> str:
+    """How the sender will hear back. Not from their coding agent: Codex starts no turn when a background
+    `status --wait` returns (#2507). Only the Host that reads this agent's inbox mails them, as it polls."""
+    from ...network.host.server import running_host
+    host = running_host({"address": transport.my_address(), "source": global_config_dir()})
+    if host and owner:
+        return f"The Host on this machine mails {owner} when they ask something or finish."
+    missing = ("no Host is running for this agent (co host shows how to start it)" if owner else
+               "co does not know your email (co auth google, or git config --global user.email)")
+    return f"Nothing will tell you when they ask something or finish: {missing}. Ask for the status when you want to know."
 
 
 def _meta(bundle: dict) -> dict:
