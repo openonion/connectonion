@@ -40,8 +40,12 @@ ACTIVITY_SET = r"""() => {
     r.activity = {weeks: mine, kinds: {}, first: days[0] || '', last: days.at(-1) || '', recent: 0, rank,
       quiet: !days.length || days.at(-1) < '2026-08-31'};
   }
-  REM.today_queue = [...(REM.today_queue || []), {record: 'projects/atlas.md', key: 'a', keys: ['a'], section: 'waiting'},
-    {record: 'projects/atlas.md', key: 'b', keys: ['b'], section: 'waiting'}];
+  const record = 'projects/atlas.md';
+  for (const [dir, text] of [['mine', 'Review Atlas'], ['theirs', 'Waiting for Atlas feedback']]) {
+    const key = record + '\n' + text;
+    REM.today_queue.push({record, key, keys: [key], dir, text, bucket: dir, section: 'waiting', closed: false});
+  }
+  threadEntries.cached = null;
   render();
 }"""
 RAW = ["outcome unknown", "Owner unconfirmed", "Agent request", "You owe Mara the weekly chart report", "Mark done"]
@@ -212,7 +216,7 @@ def test_the_list_is_the_same_rows_as_a_table_at_body_size(reader, width):
     # Table text is body size, the same as the timeline's rows: the name, the sentence and every cell.
     sizes = page.evaluate("""() => [...document.querySelectorAll('.pl-row[data-path] .pa-title, .pl-row[data-path] .pa-say, .pl-row[data-path] [role=cell]')]
       .map(n => getComputedStyle(n).fontSize)""", isolated_context=False)
-    assert set(sizes) == {"15px"}
+    assert set(sizes) == {"16px"}  # design --oo-text-base and reader --s-body
     assert _smallest_text(page, ".pd") >= 13
     main = page.locator("#main").inner_text()
     assert not [words for words in RAW if words in main]
@@ -283,8 +287,11 @@ def test_a_project_record_is_knowledge_and_sends_open_work_to_today(reader, widt
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # Open items live under their correspondents, so the line opens Waiting filtered to this project (#3165).
     line.click()
-    expect(page.locator("#main .bau-dirbar")).to_be_visible()
-    assert "view=open" in page.url and "tag=project%3AAtlas" in page.url
+    expect(page.locator("#main .bau-dirs")).to_be_visible()
+    assert "view=open" in page.url and "tag=project%3Aprojects%2Fatlas.md" in page.url
+    expect(page.locator(".waiting-subject")).to_have_text("Review Atlas")
+    page.locator(".bau-dir").last.click()
+    expect(page.locator(".waiting-subject")).to_have_text("Waiting for Atlas feedback")
 
 
 def test_a_project_record_carries_no_translation_note_of_its_own(reader):

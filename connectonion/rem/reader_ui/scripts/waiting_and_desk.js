@@ -104,6 +104,11 @@ function waitingVisible(entry) {
 function inBacklog(entry) {
   return entry.row?.bucket === "backlog";
 }
+function projectQueueDirection(entry) {
+  if (inBacklog(entry)) return entry.t.dir;
+  if (waitingOnYou(entry)) return "mine";
+  return entry.row?.bucket === "theirs" ? "theirs" : "";
+}
 function waitingOrder(a, b) {
   return (a.t.due || "9999").localeCompare(b.t.due || "9999")
     || (b.t.since || "").localeCompare(a.t.since || "");
@@ -152,7 +157,7 @@ function closeWaiting(entry, done, state = "done", home = false) {
 }
 function waitingRow(entry, home = false) {
   const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
-  const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
+  const detail = openHref({ dir: entry.t.dir, item: openItemId(entry) });
   const draft = preparedReply(entry), until = entry.t.due ? dueLabel(entry.t) : age(entry.t.since);
   const title = waitingTitle(entry);
   const subject = waitingSubject(entry, title, detail);
@@ -340,17 +345,23 @@ function taskView(kind) {
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);
   main.append(...whyNotes());
-  const all = threadEntries().filter(waitingVisible);
-  const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
+  const scoped = tag.startsWith("project:");
+  const all = threadEntries().filter(entry => waitingVisible(entry) && (!scoped || openTagged(entry, tag)));
+  const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: waitingEntries(visible) },
     { id: "theirs", title: "Waiting on others", items: visible.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting) }
   ];
+  if (scoped) {
+    for (const group of dirDefs) {
+      group.items = group.items.concat(visible.filter(entry => inBacklog(entry) && projectQueueDirection(entry) === group.id));
+    }
+  }
   const counts = threadCounts();
   const dir = dirDefs[curRoute.dir === "theirs" ? 1 : 0];
-  const backlog = visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
-  const entries = tag ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
+  const backlog = scoped ? [] : visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
+  const entries = tag && !scoped ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
   if (activeItem) {
     const list = [entries, backlog].find(group => group.some(entry => matchesOpenItem(entry, activeItem)))
       || all.filter(entry => matchesOpenItem(entry, activeItem));
@@ -372,17 +383,25 @@ function taskView(kind) {
   }
   const setup = connectionTasks();
   const setupRows = dir.id === "mine" && !tag ? setup.map(connectionTaskRow) : [];
+  if (scoped) {
+    const project = all.find(entry => entry.r.category === "projects")?.r;
+    const label = t("Clear this filter");
+    const clear = el("a", { class: "chip control-choice on", href: openHref({ dir: dir.id, tag: "" }),
+      "aria-current": "true", "aria-label": project ? label + " · " + pageName(project) : label,
+      title: label, text: (project ? pageName(project) : label) + " ×" });
+    main.appendChild(el("nav", { class: "open-chips", "aria-label": t("Filter the open items") }, [clear]));
+  }
   const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
-      href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
-        text: waitingCount(d.id, counts[d.id]) })])));
+    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": scoped ? null : hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
+      href: openHref({ dir: d.id, tag: scoped ? tag : "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
+        text: scoped ? String(d.items.filter(entry => !isDone(entry)).length) : waitingCount(d.id, counts[d.id]) })])));
   // Pending Bot replies come before the correspondence queue.
   if (dir.id === "mine" && !tag && privacyLevel !== "public") {
     const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
     if (questions) main.appendChild(questions);
   }
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
-    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(!scoped && hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
@@ -396,7 +415,7 @@ function taskView(kind) {
 
   const done = markedDone(all);
   if (done) main.appendChild(done);
-  if (!REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
+  if (!scoped && !REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
   if (backlog.length) main.appendChild(waitingBacklog(backlog));
 }
 function waitingBacklog(entries, home = false) {
@@ -454,7 +473,15 @@ function openTags(entry) {
   const replied = queuedReply(entry)?.state === "replied";
   return [{ id: replied ? "state:replied" : "state:owe", label: t(replied ? "I replied, waiting on them" : "I still owe a reply or an action") }, ...place, ...pageTags];
 }
-function openTagged(entry, tag) { return openTags(entry).some(({ id }) => id === tag); }
+function openTagged(entry, tag) {
+  if (tag.startsWith("project:")) {
+    const key = tag.slice("project:".length);
+    // Current links use the stable record path. Keep title-based bookmarks working.
+    return entry.r.category === "projects" && (entry.r.path === key ||
+      (!key.startsWith("projects/") && (entry.r.title || "").toLowerCase() === key.toLowerCase()));
+  }
+  return openTags(entry).some(({ id }) => id === tag);
+}
 function openChips(entries, active) {
   const found = new Map();
   for (const entry of entries.filter(row => !row.t.quiet && !staleEntry(row)))

@@ -2625,7 +2625,7 @@ def test_project_focus_and_deep_note_do_not_repeat_purpose_or_threads(reader):
     assert page.locator('.deep-note .person-threads li').count() == 0
     assert page.evaluate("byPath('projects/harbour.md').text", isolated_context=False).count('You owe Mara obligation') == 5
     link = page.locator('.record-focus.projects .project-today a')
-    assert link.get_attribute('href', timeout=3000) == '#view=open&tag=project%3AHarbour'
+    assert link.get_attribute('href', timeout=3000) == '#view=open&tag=project%3Aprojects%2Fharbour.md'
     assert page.locator('.deep-note .thread-actions').count() == 0
     assert page.locator('.deep-note #what-it-is').count() == 1
     page.goto(uri + '#r=projects%2Fharbour.md&h=what-it-is')
@@ -4440,7 +4440,7 @@ def test_round_nine_ledger_and_record_threads_align_ages(reader, tmp_path, width
     page.evaluate(r'''({theme, language}) => {
       setTheme(theme); setInterfaceLanguage(language);
     }''', {'theme': theme, 'language': language}, isolated_context=False)
-    waiting_colour = page.locator('.qage').first.evaluate(r'''node => getComputedStyle(node).color''')
+    waiting_colour = page.locator('.waiting-age').first.evaluate(r'''node => getComputedStyle(node).color''')
     page.goto(path.as_uri() + '#r=people%2Fmara-ostrowski.md')
     # The person page is a record with no open rows to align (owner, 2026-11-08, D-30).
     assert page.locator('#open-threads .owe').count() == 0
@@ -4461,7 +4461,11 @@ def test_round_nine_ledger_and_record_threads_align_ages(reader, tmp_path, width
         assert re.search(r'\d', line.inner_text()), line.inner_text()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         line.click()
-        page.wait_for_function("() => !location.hash.includes('r=') && document.querySelector('.qage')")  # Today, where the work is done
+        row = page.locator('.waiting-row[data-path="projects/harbour.md"]')
+        row.wait_for(timeout=3000)
+        assert page.locator('.waiting-row').count() == 1
+        assert row.locator('.waiting-age').is_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 @pytest.mark.parametrize('width', [390, 1440])

@@ -1487,8 +1487,8 @@ function projectRecent(r) {
     sessions.length > 6 ? el("a", { class: "project-more", href: sessionHash({ project: r.path }), text: t("All {n} sessions", { n: sessions.length }) }) : null]);
 }
 function projectTodayLine(r) {
-  const n = projectTodayCount(r);
-  return n ? el("p", { class: "project-today" }, [projectTodayLink(r, pdT(n === 1 ? "1 open item is in Today" : "{n} open items are in Today", { n }))]) : null;
+  const queue = projectQueues().get(r.path), n = queue?.count;
+  return n ? el("p", { class: "project-today" }, [projectTodayLink(r, queue, pdT(n === 1 ? "1 open item is in Today" : "{n} open items are in Today", { n }))]) : null;
 }
 function projectLead(r) {
   const what = projectProse(r, "what it is", 1), stands = projectProse(r, "where it stands", 2);
