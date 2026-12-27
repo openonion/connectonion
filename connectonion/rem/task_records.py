@@ -115,6 +115,8 @@ def _summary(history: list[dict]) -> dict:
         if verb == 'create':
             task.update(title=one.get('title', ''), about=[v for k, v in keys if k == 'about'],
                         source=[v for k, v in keys if k == 'source'])
+        elif verb == 'context' and line['who'] == 'owner' and one.get('replace_refs') == '1':
+            task['about'] = [v for k, v in keys if k == 'about']
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':

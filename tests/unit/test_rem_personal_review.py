@@ -504,3 +504,41 @@ def test_owner_recovers_from_refused_specialist(case):
     row = work.rows(case.root)[0]
     assert row["stage"] == "review" and "consultation_status" not in row
     assert case.run()["conversation"][-1]["text"] == "Revised"
+
+
+def test_personal_detail_edit_survives_reload_and_create_retry(case):
+    from connectonion.rem.files import Notebook
+    Notebook(case.root).write("people/ada.md", "# Ada\n")
+    req = dict(action="create", title="Original", key="d"*32, notes="before")
+    row = work.command(case.root, req)
+    assert row["editable_details"] is True
+    original = task_records.read(case.root, row["id"])["history"][0]
+    edit = dict(action="edit_task", task=row["id"], revision=row["edit_revision"], title="Call Ada",
+                planned="2027-01-03T08:30", notes="Ask about the report\nReview totals", refs='["people/ada.md"]')
+    updated = work.command(case.root, edit)
+    assert updated["display_title"] == "Call Ada"
+    assert updated["notes"] == edit["notes"] and updated["planned"] == edit["planned"]
+    assert updated["refs"] == ["people/ada.md"]
+    assert task_records.read(case.root, row["id"])["about"] == updated["refs"]
+    assert work.command(case.root, req) == updated
+    with pytest.raises(RemError):
+        work.command(case.root, edit)
+    version = updated["edit_revision"]
+    for bad in ({"refs": '["people/missing.md"]'}, {"planned": "2027-02-30T15:00"}, {"bot": "bots/code"}):
+        with pytest.raises(RemError):
+            work.command(case.root, dict(edit, revision=version, title="Not saved", **bad))
+    assert work.command(case.root, dict(edit, revision=version)) == updated
+    cleared = work.command(case.root, dict(edit, revision=version, notes="", planned="", refs="[]"))
+    assert not any(cleared.get(key) for key in ("refs", "planned", "notes"))
+    assert cleared["edit_revision"] != version
+    assert work.command(case.root, req) == cleared
+    assert task_records.read(case.root, row["id"])["history"][0] == original
+
+
+def test_personal_detail_edit_never_rewrites_dispatched_work(case):
+    row = next(row for row in work.rows(case.root) if row["id"] == case.task)
+    assert not row.get("editable_details")
+    with pytest.raises(RemError):
+        work.command(case.root, dict(action="edit_task", task=case.task, revision=row["edit_revision"],
+                                     title="Other", notes="Do this instead"))
+    assert next(item for item in work.rows(case.root) if item["id"] == case.task) == row
