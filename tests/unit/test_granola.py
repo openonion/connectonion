@@ -24,6 +24,30 @@ def test_missing_api_key_names_env_setup_command(monkeypatch, tmp_path):
     assert "co env set GRANOLA_API_KEY" in exc.value.next_step
 
 
+def test_a_key_that_does_not_open_is_replaced_by_the_command_it_names(monkeypatch, tmp_path):
+    """The tip said --prompt, which `co env set` never had, and left out the value."""
+    import shlex
+
+    from typer.testing import CliRunner
+
+    from connectonion import address, secret_store
+    from connectonion.cli.main import app
+    from connectonion.useful_tools.granola import GranolaError, credential
+
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
+    monkeypatch.delenv("GRANOLA_API_KEY", raising=False)
+    address.save(address.generate(), tmp_path)
+    secret_store.put(tmp_path, "GRANOLA_API_KEY", "grn_old")
+    address.save(address.generate(), tmp_path)  # another identity: the stored key no longer opens
+    with pytest.raises(GranolaError) as locked:
+        credential()
+
+    result = CliRunner().invoke(app, shlex.split(locked.value.next_step.replace("grn_...", "grn_new"))[1:])
+
+    assert result.exit_code == 0, result.output
+    assert credential().token == "grn_new"
+
+
 def test_401_and_403_raise_typed_errors_without_echoing_secret(monkeypatch):
     from connectonion.useful_tools.granola import GranolaClient, GranolaError
 
@@ -210,3 +234,11 @@ def test_get_note_strips_private_fields_and_enforces_personal_folder_scope(monke
     with pytest.raises(GranolaError) as shared_note:
         client.get_note("not_shared")
     assert shared_note.value.kind == "scope"
+
+
+def test_a_token_pasted_into_a_title_is_withheld():
+    from connectonion.useful_tools import granola
+
+    token = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJib2IifQ", "c2lnbmF0dXJl"])
+    assert granola.KEY_SHAPES.search(f"Setup call, key {token}")
+    assert not granola.KEY_SHAPES.search("Why eyJ starts every token")
