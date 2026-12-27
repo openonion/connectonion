@@ -4,10 +4,10 @@ from typing import Optional
 
 import typer
 
-from .api import document_id, emit, google, group, json_file, mutation, segment, text_file
+from .api import ExperimentError, document_id, emit, google, group, json_file, mutation, segment, text_file
 
 SETUP = "co auth google, the same sign-in as co gdrive (the API must be enabled in the OAuth project)"
-gdocs_app = group("gdocs", "Google Docs: list, read, create and append text.", SETUP, "list")
+gdocs_app = group("gdocs", "Google Docs: list, read, create, append and replace text.", SETUP, "list")
 gslides_app = group("gslides", "Google Slides: read, create and replace template text.", SETUP, "list")
 gforms_app = group("gforms", "Google Forms: read forms/responses, create and update a form.", SETUP, "list")
 DOCS = "https://docs.googleapis.com/v1/documents"
@@ -50,6 +50,19 @@ def register_listing(app: typer.Typer, name: str, mime: str):
         )
 
 
+def replace_text(command: str, url: str, kind: str, document: str, old: str, new: str, yes: bool):
+    """Docs and Slides take the same request, and both answer 200 when nothing matched."""
+    body = {"requests": [{"replaceAllText": {"containsText": {"text": old, "matchCase": True}, "replaceText": new}}]}
+    if not mutation(yes, f"Replace Google {command[1:].title()} text", body, {kind: document}):
+        return
+    result = google(f"{url}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE)
+    replies = result.get("replies")
+    if replies and not replies[0]["replaceAllText"].get("occurrencesChanged"):
+        raise ExperimentError(f"Nothing was changed: {old!r} is not in the {kind}. Capitals and spaces count. "
+                              f"Next: co {command} read {document}")
+    emit(result)
+
+
 for _app, _name, _mime in (
     (gdocs_app, "gdocs", "document"),
     (gslides_app, "gslides", "presentation"),
@@ -87,6 +100,17 @@ def docs_append(
         emit(google(f"{DOCS}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE))
 
 
+@gdocs_app.command("replace", epilog='Example: co gdocs replace <document-id> "{{NAME}}" "Alice" --yes')
+def docs_replace(
+    document: str = typer.Argument(..., help="Google Docs ID or URL"),
+    old: str = typer.Argument(..., help="Exact text to find; capitals count"),
+    new: str = typer.Argument(..., help='Replacement text; "" deletes the match'),
+    yes: bool = typer.Option(False, help="Replace every match; otherwise preview"),
+):
+    """Changes every match in every tab, only with --yes. Prints occurrencesChanged; exits 1 if nothing matched."""
+    replace_text("gdocs", DOCS, "document", document, old, new, yes)
+
+
 def values_body(input_file: str) -> dict:
     values = json_file(input_file)
     if not isinstance(values, list) or any(not isinstance(row, list) for row in values):
@@ -118,10 +142,8 @@ def slides_replace(
     new: str = typer.Argument(..., help="Replacement text"),
     yes: bool = typer.Option(False, help="Replace matching text; otherwise preview"),
 ):
-    """Changes matching text in every slide, case-sensitively, only with --yes."""
-    body = {"requests": [{"replaceAllText": {"containsText": {"text": old, "matchCase": True}, "replaceText": new}}]}
-    if mutation(yes, "Replace Google Slides text", body, {"presentation": document}):
-        emit(google(f"{SLIDES}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE))
+    """Changes matching text in every slide, case-sensitively, only with --yes. Exits 1 if nothing matched."""
+    replace_text("gslides", SLIDES, "presentation", document, old, new, yes)
 
 
 @gforms_app.command("read", epilog="Example: co gforms read <form-id-or-url>")

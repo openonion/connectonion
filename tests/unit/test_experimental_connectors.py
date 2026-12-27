@@ -78,6 +78,7 @@ def test_read_endpoints_preserve_provider_json(args, method, url, calls):
 WRITES = [
     (["gdocs", "create", "Report"], "POST"),
     (["gdocs", "append", "doc", "--input-file", "-"], "POST"),
+    (["gdocs", "replace", "doc", "Old", "New"], "POST"),
     (["gslides", "create", "Report"], "POST"),
     (["gslides", "replace", "slides", "Old", "New"], "POST"),
     (["gforms", "create", "Survey"], "POST"),
@@ -263,3 +264,19 @@ def test_selected_env_supplies_connector_secret(tmp_path):
     selected.write_text("NOTION_TOKEN=selected-token\n")
     environment.select_env_file(selected)
     assert api.key("NOTION_TOKEN") == "selected-token"
+
+
+@pytest.mark.parametrize("command, kind", [("gdocs", "document"), ("gslides", "presentation")])
+@pytest.mark.parametrize("found, exit_code", [({"occurrencesChanged": 2}, 0), ({}, 1)])
+def test_a_replace_that_matched_nothing_is_not_a_success(command, kind, found, exit_code, calls, monkeypatch):
+    # Google answers 200 either way, and leaves the count out when it is zero.
+    answer = {"replies": [{"replaceAllText": found}]}
+    monkeypatch.setattr(httpx, "request", lambda *args, **kwargs: httpx.Response(200, json=answer))
+    result = runner.invoke(app, [command, "replace", "file-1", "{{NAME}}", "Alice", "--yes"])
+    assert result.exit_code == exit_code, result.output
+    if found:
+        assert json.loads(result.stdout) == answer
+    else:
+        said = str(result.exception)
+        assert f"not in the {kind}" in said and f"co {command} read file-1" in said
+        assert not result.stdout

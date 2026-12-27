@@ -20,14 +20,14 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gdocs
 
-`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`. Read includes all document tabs; append writes plain text to the first tab. It does not replace or style the entire document.
+`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`, `replace ID '{{NAME}}' Alice`. Read includes all document tabs; append writes plain text to the first tab. Replace changes every exact match in every tab and prints `occurrencesChanged`. If nothing matches it exits 1. It does not style text.
 
 [Docs get/create/batchUpdate](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents).
 
 
 ### gslides
 
-`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively. It does not generate slide layouts.
+`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively, and exits 1 if nothing matches. It does not generate slide layouts.
 
 [Slides API](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations).
 
