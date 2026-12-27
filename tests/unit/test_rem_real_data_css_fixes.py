@@ -27,7 +27,7 @@ from connectonion.rem.files import Notebook
 REAL_PW_BROWSERS = Path.home() / ".cache" / "ms-playwright"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures"))
-from rem_reader_notebook import build as build_fixture_notebook  # noqa: E402
+from rem_reader_notebook import build as build_fixture_notebook, open_live_todo  # noqa: E402
 
 
 def _build_css_fixture(root: Path) -> None:
@@ -394,9 +394,9 @@ def test_p1_bug12_15_28_specificity_dark_slab_contrast_and_micro_polish(browser_
     # Desktop browser checks
     ctx, page = _new_page(browser, html_path, 1280, 800)
     try:
+        open_live_todo(page, html_path)
         page.evaluate(JS_CONTRAST_HELPERS, isolated_context=False)
         # Checking a row keeps it in place and exposes Undo, even under the pointer.
-        page.goto(html_path.as_uri() + "#view=open")
         page.locator(".quiet-todo .waiting-row .waiting-check").first.click()
         done_row = page.locator(".waiting-row.checked")
         done_row.hover()

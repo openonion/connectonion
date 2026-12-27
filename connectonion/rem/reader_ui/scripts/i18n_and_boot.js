@@ -78,6 +78,8 @@ const UI = {
     "In their words": "对方说过的话",
     "Open topics": "还没结的话题",
     "Not done yet": "还没办完",
+    "Kept open on this device": "已在本机保留为待办",
+    "Kept open for this session only": "本次打开期间保留为待办，未能保存到本机",
     "Original · newest first": "原文 · 最新在前",
     "Review REM's draft": "看 REM 起草的回信",
     "Write to {name}": "给 {name} 回信",

@@ -676,11 +676,10 @@ function profileValue(item, r, label, copy) {
 // A person's page is their record; what you owe them is done from Today (owner, 2026-11-08, D-30).
 // One quiet link there, red only when it is overdue, and it raises their card.
 function personTodayLink(r, late = 0) {
-  const n = waitingOn(r).length;
+  const owed = waitingOn(r), n = owed.length;
   if (!n) return null;
-  const link = el("a", { class: "r4-today" + (late ? " late" : ""), href: "#", text: late ? t("In Today · {n} days overdue", { n: late })
+  const link = el("a", { class: "r4-today" + (late ? " late" : ""), href: openHref({dir: "mine", tag: "", item: openItemId(owed[0])}), text: late ? t("In Today · {n} days overdue", { n: late })
     : t(n === 1 ? "1 item in Today" : "{n} items in Today", { n }) });
-  link.onclick = () => { todayLead = r.path; };
   return link;
 }
 // ---------- 调查 (#3105): one button in the person, organisation and project heads ----------

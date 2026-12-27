@@ -12,7 +12,7 @@ from connectonion.rem.files import Notebook
 
 REAL_PW_BROWSERS = Path.home() / ".cache" / "ms-playwright"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures"))
-from rem_reader_notebook import build as build_fixture_notebook  # noqa: E402
+from rem_reader_notebook import build as build_fixture_notebook, open_live_todo  # noqa: E402
 
 
 def _build_js_fixture(root: Path) -> None:
@@ -97,6 +97,7 @@ def test_el_null_disabled_and_open_row_and_detail_buttons(js_browser):
     browser, html_path = js_browser
     ctx, page = _open(browser, html_path)
     try:
+        open_live_todo(page, html_path)
         res = page.evaluate(
             """() => {
               REM.live = true;

@@ -1626,3 +1626,16 @@
 .settings-advanced > summary { cursor: pointer; padding-block: 12px; color: var(--ink); }
 .connection-summary > strong { white-space: nowrap; }
 .connection-service code, .waiting-list .source-quiet-command { overflow-wrap: anywhere; }
+
+  .bau-reply-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--grey);
+    font: var(--s-ui)/var(--lh-ui) var(--font);
+  }
+  .bau-reply-state.corrected { min-height: calc(52px + 2 * var(--s-ui) * var(--lh-ui)); }
+  .bau-reply-state .bau-dact { min-height: 44px; justify-content: center; }
+  .bau-detail :is(.bau-cta, .bau-dact):disabled { cursor: default; opacity: .55; transform: none; }

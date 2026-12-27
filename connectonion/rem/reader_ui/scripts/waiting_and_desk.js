@@ -83,6 +83,7 @@ function openHref(overrides = {}) {
 }
 const openSessionStates = new Map();
 function bauCloseEntry(entry, done, state = "done", until = null) {
+  if (!liveHere()) return;
   const key = doneKey(entry);
   if (done) {
     openSessionDone.add(key);
@@ -91,10 +92,7 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
     openSessionDone.delete(key);
     openSessionStates.delete(key);
   }
-  if (liveHere()) {
-    const members = entry.members || [entry];
-    markThread(entry, done, state, members, until);
-  }
+  markThread(entry, done, state, entry.members || [entry], until);
   redrawKeepingScroll();
 }
 function waitingVisible(entry) {
@@ -131,10 +129,11 @@ function orderWaiting(entries) {
 function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
-  const snooze = el("button", { type: "button", text: t("Snooze") });
+  const readOnly = snapshotWhy("This is an offline snapshot; open REM to mark it.");
+  const snooze = el("button", { type: "button", text: t("Snooze"), ...readOnly });
   const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
-  const remove = el("button", { type: "button", text: t("Delete") });
+  const remove = el("button", { type: "button", text: t("Delete"), ...readOnly });
   remove.onclick = () => bauCloseEntry(entry, true, "ignored");
   more.appendChild(menu);
   menu.insertBefore(remove, menu.children[1] || null);
@@ -181,7 +180,7 @@ function waitingRow(entry, home = false) {
     home && !liveHere() ? null : waitingMore(entry, detail)]);
   return dressTodoRow(row, {
     done,
-    why: home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {},
+    why: snapshotWhy("This is an offline snapshot; open REM to mark it."),
     onComplete: () => closeWaiting(entry, true, "done", home),
     onUndo: () => closeWaiting(entry, false, "done", home),
     onDelete: () => closeWaiting(entry, true, "ignored", home)
@@ -254,7 +253,20 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 
   const side = el("aside", { class: "bau-dside" });
   const mailLink = mailboxLink(current);
-  const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
+  const readOnly = snapshotWhy("This is an offline snapshot; open REM to mark it.");
+  if (!done && !draft && queuedReply(current)?.state === "replied") {
+    const correction = notDoneAction({ entry: current, step: cardStep(current) });
+    if (correction) {
+      correction.className = "bau-dact";
+      paper.appendChild(el("div", { class: "bau-reply-state" }, [
+        el("span", { text: t("Your later mail looks like it settled this.") }), correction]));
+    } else if (notDoneKeys.has(key)) {
+      // Keep Done below the previous tap target even after a quick second tap.
+      paper.appendChild(el("div", { class: "bau-reply-state corrected", role: "status",
+        text: t(unsavedCorrections.has(key) ? "Kept open for this session only" : "Kept open on this device") }));
+    }
+  }
+  const cta = el("button", { type: "button", class: "bau-cta", ...(draft ? {} : readOnly), text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
   if (draft) cta.onclick = () => {
     const review = paper.querySelector(".mail-review");
     if (review) review.scrollIntoView({block:"start"});
@@ -265,11 +277,11 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   side.appendChild(cta);
 
   const statusBox = el("div", { class: "bau-dbox" }, [el("span", { class: "bau-dbox-k", text: t("Status actions") })]);
-  const doneBtn = el("button", { type: "button", class: "bau-dact" }, [el("span", { text: "✓ " + t(done ? "Undo" : "Mark done") }), el("span", { text: "E" })]);
+  const doneBtn = el("button", { type: "button", class: "bau-dact", ...readOnly }, [el("span", { text: "✓ " + t(done ? "Undo" : "Mark done") }), el("span", { text: "E" })]);
   doneBtn.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
-  const laterBtn = el("button", { type: "button", class: "bau-dact" }, [el("span", { text: t("Put off until tomorrow") || t("Not now") }), el("span", { text: "S" })]);
+  const laterBtn = el("button", { type: "button", class: "bau-dact", ...readOnly }, [el("span", { text: t("Put off until tomorrow") || t("Not now") }), el("span", { text: "S" })]);
   laterBtn.onclick = () => laterChooser(statusBox, until => () => { bauCloseEntry(current, true, "skipped", until); advanceAfter(); });
-  const ignoreBtn = el("button", { type: "button", class: "bau-dact soft" }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
+  const ignoreBtn = el("button", { type: "button", class: "bau-dact soft", ...readOnly }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
   ignoreBtn.onclick = () => { bauCloseEntry(current, true, "ignored"); advanceAfter(); };
   if (mailLink) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
   if (draft) statusBox.appendChild(doneBtn);
