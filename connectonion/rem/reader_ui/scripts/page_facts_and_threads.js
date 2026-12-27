@@ -273,9 +273,7 @@ async function reconcileThreads() {
   threadStates = { ...notebookThreads, ...pendingThreads };
   REM.threads = threadStates;
   for (const [key, value] of Object.entries(pendingThreads)) {
-    // A mark kept from before #2936 holds the whole table, too much to send: it is cut to the mail this page can
-    // place. A mark that fits goes as it is, placed or not: its versions are what its reader saw, and a Skip
-    // returns on anything newer. 32768 is half of what the Host reads for one mark.
+    // Trim oversized pre-#2936 version tables to cited mail. Reserve half the Host limit for other fields.
     const cited = (value.keys || [key]).map(keyEntry).filter(entry => entry.r);
     if (JSON.stringify(value.versions || {}).length > 32768) value.versions = citedVersions(cited, value.versions);
     await saveThreadState(key, value);
