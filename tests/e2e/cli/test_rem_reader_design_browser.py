@@ -871,10 +871,16 @@ def test_owner_next_step_keeps_its_source_and_private_label(reader):
     }""", isolated_context=False)
     step = page.locator('.focus-next')
     assert step.locator('.private').is_visible()
+    assert not step.locator('a.cite').count()
+    step.get_by_role('button', name='Sensitive · tap to show').click()
     assert step.locator('a.cite').count() == 1
     page.evaluate('togglePrivate()', isolated_context=False)
     assert not step.locator('.private').is_visible()
-    assert 'confidential draft' not in step.inner_text()
+    assert not step.count()
+    assert 'confidential draft' not in page.locator('#main').text_content()
+    page.evaluate('togglePrivate()', isolated_context=False)
+    assert 'confidential draft' in step.inner_text()
+    assert step.locator('a.cite').count() == 1
 
 
 def test_focus_connects_project_people_org_and_archived_conversation(reader):
@@ -1191,9 +1197,25 @@ def test_private_project_summary_is_clear_on_desktop_and_phone(reader):
         page.evaluate('togglePrivate()', isolated_context=False)
         # Privacy may redraw records when the notebook contains private topics.
         page.locator('details.deep-note').evaluate('node => node.open = true')
-        assert page.locator('.focus-statement').inner_text() == 'Hidden labelled passage'
+        assert not page.locator('.focus-statement').count()
+        assert not page.locator('.project-decided').count()
+        assert not page.locator('a[href$="&h=what-was-decided"]').count()
+        assert 'What was decided' not in page.locator('.jump summary').inner_text()
+        for phrase in ('A hidden decision', 'A hidden finding', 'A hidden description'):
+            assert phrase not in page.locator('#main').text_content()
         assert page.locator('.project-purpose-preview').inner_text() == 'Hidden labelled passage'
         assert page.locator('.deep-note .block-insight').get_by_text('Hidden labelled passage').is_visible()
+        page.emulate_media(reduced_motion='reduce')
+        if width < 800:
+            page.locator('.jump summary').click()
+        nav = '.jump' if width < 800 else '.toc'
+        page.locator(nav + ' a[href$="&h=full-memory-heading"]:visible').first.click()
+        page.wait_for_function("""() => {
+          const h = document.getElementById('full-memory-heading');
+          const r = h.getBoundingClientRect();
+          return location.hash.endsWith('&h=full-memory-heading')
+            && document.elementFromPoint(r.left + 5, r.top + r.height / 2) === h;
+        }""", timeout=2500)
         page.evaluate("() => { location.hash = '#c=projects'; render(); }", isolated_context=False)
         # The directory never quotes a page's purpose, so nothing private can leak into a row.
         assert page.locator('#main').get_by_role('link', name='Harbour', exact=True).first.is_visible()
@@ -1204,6 +1226,31 @@ def test_private_project_summary_is_clear_on_desktop_and_phone(reader):
         page.evaluate('togglePrivate()', isolated_context=False)
         page.locator('details.deep-note').evaluate('node => node.open = true')
         assert 'A hidden finding' in page.locator('.deep-note .block-insight').inner_text()
+        assert 'A hidden decision' in page.locator('.project-decided').inner_text()
+        assert page.locator('.jump a[href$="&h=what-was-decided"]').count() == 1
+
+    page.evaluate("""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('## Key decisions', '## Key decisions\\n- Keep the public plan.');
+      KNOWN.clear(); FACTS.clear(); setPrivacy('passages');
+    }""", isolated_context=False)
+    decisions = page.locator('.project-decided')
+    assert 'Keep the public plan' in decisions.inner_text()
+    assert 'A hidden decision' not in decisions.text_content()
+    assert page.locator('.jump a[href$="&h=what-was-decided"]').count() == 1
+
+
+def test_single_remaining_public_section_does_not_need_a_jump_menu(reader):
+    page, uri = reader
+    page.goto(uri + '#r=projects%2Fharbour.md')
+    assert page.evaluate("""() => {
+      const project = byPath('projects/harbour.md');
+      const jump = pageJumpBar(project, [{id:'kept-1', title:'Open'}, {id:'gone-1', title:'Hidden'}]);
+      const section = el("section", {class:"project-decided"}, [el("h2", {id:"gone-1", text:"Hidden"})]);
+      document.body.append(jump, section);
+      pruneEmptyPublicSections(section);
+      return !section.isConnected && !jump.isConnected;
+    }""", isolated_context=False)
 
 
 def test_project_without_current_insight_keeps_purpose_and_input_limit_folded(reader):
