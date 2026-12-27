@@ -65,7 +65,7 @@ from ..core.usage import DEFAULT_MODEL
 console = Console(highlight=False)
 
 
-from .typer_groups import NegativeIds, _OneSuggestion
+from .typer_groups import NegativeIds, PrivateValue, _OneSuggestion
 
 
 def _typer_app(**kwargs) -> typer.Typer:
@@ -1409,8 +1409,10 @@ def env_get(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_K
     handle_env_get(key)
 
 
-@env_app.command("set", epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
-                                "co env set GITHUB_TOKEN ghp_... --secret")
+@env_app.command("set", cls=PrivateValue,
+                 context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+                 epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
+                        "co env set GITHUB_TOKEN ghp_... --secret")
 def env_set(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_KEY"),
             value: str = typer.Argument(..., help="Value; quote it if it has spaces"),
             from_console: bool = typer.Option(
@@ -1437,7 +1439,7 @@ def env_rotate(key: str = typer.Argument(..., help="An encrypted setting, e.g. L
 
 @env_app.command("unset", epilog="Example:  co env unset OPENAI_API_KEY")
 def env_unset(key: str = typer.Argument(..., help="Setting name; a GOOGLE_*/MICROSOFT_* account field removes the whole record")):
-    """Remove one setting from the selected file. Removes it from that file only; your shell is untouched."""
+    """Remove one setting. Removes it from the selected file and, without --env-file, from the encrypted store; your shell is untouched."""
     from .commands.env_commands import handle_env_unset
     handle_env_unset(key)
 
@@ -4595,6 +4597,7 @@ def cli():
     from ..provider_credentials import ProviderCredentialError
     from .commands.experiments.api import ExperimentError
     import httpx
+    import requests
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
@@ -4608,6 +4611,13 @@ def cli():
         # message carries no URL, so no token in a query string reaches a log.
         Console(stderr=True, highlight=False).print(
             "API connection failed. Inspect provider state before retrying a write.", markup=False)
+        raise SystemExit(1) from None
+    except (requests.ConnectionError, requests.Timeout) as error:
+        # The host only, for the same reason: a query string can carry a token.
+        host = httpx.URL(error.request.url).host if error.request else "the server"
+        Console(stderr=True, highlight=False).print(
+            f"No answer from {host}. Check your connection. Before you repeat a command that "
+            "changes something, check whether it already went through.", markup=False, soft_wrap=True)
         raise SystemExit(1) from None
 
 

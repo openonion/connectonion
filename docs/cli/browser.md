@@ -56,9 +56,11 @@ back beside it.
 
 - Sites you signed in to with `co browser` before are in the installed Chrome's
   profile. The WTF Browser has its own, so it starts signed out. Use
-  `--engine system` to go on with the old one, or carry a site over:
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
 
   ```bash
+  co browser close
   co browser --engine system tab open old --who me --for "carry a login over"
   co browser -t old go_to https://example.com
   co browser -t old cookies save /tmp/example.json
@@ -84,7 +86,7 @@ version. An Apple Silicon release can arrive before an Intel or Windows release.
 An open session keeps its browser until you close it. When everyone has finished
 using the shared browser, run `co browser close` to end that session.
 
-The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.19 on macOS and 0.0.18 elsewhere).
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.20 on Windows, 0.0.19 on macOS and 0.0.18 on Linux).
 To install the driver separately without starting a paid session, run
 `co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 

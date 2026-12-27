@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from ...inbox.slack import API, APPS, WRONG_BOT_TOKEN
+from ...inbox.slack import API, APPS, WRONG_BOT_TOKEN, readable
 from ...environment import setting
 from ...inbox.store import iso_utc
 from .. import style
@@ -162,7 +162,7 @@ def record(message: dict, chat: str, name_of: Callable[[str], str], thread: Opti
         "at": iso_utc(float(ts)),
         "sender": author or message.get("bot_id") or "",
         "sender_name": name_of(author) if author else _bot_name(message),
-        "text": _MENTION.sub(lambda m: "@" + name_of(m.group(1)), text),
+        "text": readable(_MENTION.sub(lambda m: "@" + name_of(m.group(1)), text)),
         "replies": int(message.get("reply_count") or 0),
     }
 
