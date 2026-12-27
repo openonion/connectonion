@@ -15,7 +15,7 @@ from typing import Optional
 import requests
 
 from ..useful_tools.telegram import API, NO_TOKEN
-from . import ListenerStopped
+from . import ListenerStopped, Unreachable
 from .store import Inbox, Message, iso_utc
 
 # Long poll length. Telegram holds the request open this long when nothing is
@@ -73,6 +73,8 @@ class Telegram:
             return problems
         try:
             self.me()
+        except Unreachable as exc:
+            problems.append(f"Could not reach Telegram, so the token was not checked: {exc}. Check your connection.")
         except Exception as exc:  # Telegram's own words are the diagnosis
             problems.append(f"Telegram did not accept the token: {exc}. "
                             f"Next: copy the token again from @BotFather into ~/.co/keys.env")
@@ -282,7 +284,7 @@ class Telegram:
                 response = requests.post(url, json=body, timeout=timeout)
             except requests.RequestException as exc:
                 # The URL carries the token; the class name is the diagnosis.
-                raise RuntimeError(f"Telegram request failed ({type(exc).__name__})") from None
+                raise Unreachable(f"Telegram request failed ({type(exc).__name__})") from None
             try:
                 payload = response.json()
             except ValueError:

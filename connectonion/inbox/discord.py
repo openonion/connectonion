@@ -107,6 +107,9 @@ class Discord:
         try:
             self.me()
             self._result(requests.get(f"{API}/gateway/bot", headers=self._headers(), timeout=15))
+        except requests.RequestException as exc:
+            problems.append(f"Could not reach Discord, so the token was not checked: "
+                            f"Discord request failed ({type(exc).__name__}). Check your connection.")
         except Exception as exc:  # Discord's own words are the diagnosis
             problems.append(f"Discord did not accept the bot: {exc}. "
                             f"Next: copy the token again from the Developer Portal into ~/.co/keys.env")
