@@ -113,7 +113,7 @@ def test_a_handoff_reaches_codex_and_comes_back_in_the_same_words(monkeypatch, t
     # `-` ends the argv the way codex takes its prompt; the stand-in answers with the bytes it was given.
     monkeypatch.setattr(opener, "_exec", lambda *_: [sys.executable, "-c", ECHO])
     assert opener._codex(WORDS, tmp_path).stdout == WORDS
-    assert opener.turn("codex", "s", tmp_path, WORDS).returncode == 0
+    assert opener.turn("codex", "s", tmp_path, WORDS, "ho-1a2b3c4d").returncode == 0
 
 
 def test_a_handoff_is_dated_on_windows_too():
