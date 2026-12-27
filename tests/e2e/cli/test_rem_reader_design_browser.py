@@ -156,7 +156,7 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
     # Match the three places in design/tests/reader_navigation.py.
     assert every == ['#view=open', '#view=bots', '#view=memory'] and not page.locator('.nav.more').is_visible()
-    for height in (700, 540, 320, 200):
+    for height in (700, 540, 320, 196, 180, 200):
         page.set_viewport_size({'width': 960, 'height': height})
         cells = page.locator('#nav > a.nav').evaluate_all(boxes)
         assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost

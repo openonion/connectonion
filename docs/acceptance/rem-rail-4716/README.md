@@ -14,3 +14,5 @@ At 200 px height only one destination fits at once. Scrolling and Tab both reach
 ```sh
 CO_REM_BROWSER_TEST=1 python -m pytest tests/e2e/cli/test_rem_reader_design_browser.py -k 'short_desktop_rail or the_rail_counts or the_settings_sheet or reader_settings_disclose or mobile_record_keeps or mobile_browse_privacy'
 ```
+
+[At 180 pixels](pinned226-960-180-memory.png) the logo shrinks while Settings and the profile remain pinned. The static check for #3604 and both desktop routes cover this case.
