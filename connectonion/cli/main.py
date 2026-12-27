@@ -2521,6 +2521,10 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
     with_send = with_send and not read_only
     not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
+    picture, document = (("JPEG, PNG, GIF, WebP, up to 10 MB", "up to 30 MB") if name in ("feishu", "lark")
+                         else ("JPEG, PNG, WebP, up to 16 MB", "up to 100 MB"))
+    caption = ("the text goes first, as its own message." if name in ("feishu", "lark")
+               else "the text becomes its optional caption.")
     group = group if group is not None else _typer_app(
         help=help_text,
         epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
@@ -2588,9 +2592,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         reply_to: Optional[str] = typer.Option(None, "--reply-to", help="Message id to reply to"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         image: Optional[str] = typer.Option(None, "--image", metavar="PATH",
-                                            help="Send a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
+                                            help=f"Send a picture ({picture}); {caption}" + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
-                                           help="Send any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+                                           help=f"Send any file as a document ({document}); {caption}" + not_here),
         mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
                                                     help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
@@ -2617,9 +2621,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         again: bool = typer.Option(False, "--again", help="Reply even if this message was already answered"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         image: Optional[str] = typer.Option(None, "--image", metavar="PATH",
-                                            help="Answer with a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
+                                            help=f"Answer with a picture ({picture}); {caption}" + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
-                                           help="Answer with any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+                                           help=f"Answer with any file as a document ({document}); {caption}" + not_here),
         mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
                                                     help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
@@ -2787,8 +2791,8 @@ def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
     return group
 
 
-app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "feishu"), name="feishu")
-app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "lark"), name="lark")
+app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot.", media=True), "feishu"), name="feishu")
+app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot.", media=True), "lark"), name="lark")
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
 _discord_app = _inbox_group(

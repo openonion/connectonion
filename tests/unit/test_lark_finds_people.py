@@ -192,7 +192,6 @@ def test_feishu_has_the_same_verbs(monkeypatch):
     assert lark.calls[-1][0].startswith("https://open.feishu.cn/")
 
 
-def test_lark_send_help_says_pictures_are_refused():
+def test_lark_send_help_shows_who_it_takes():
     result = runner.invoke(app, ["lark", "send", "--help"], env={"COLUMNS": "200"})
-    assert "Not supported on Lark yet" in result.output
     assert "alex@example.com" in result.output

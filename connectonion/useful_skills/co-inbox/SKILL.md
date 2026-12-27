@@ -123,13 +123,15 @@ co lark send +61412345678 "Hello"          # a phone: looked up first (+country 
 co lark send "Ops Room" "Deploy done"      # a group the bot is in, by its exact name
 co lark send on_7c6d "Hello"               # a person's id: the `sender` of any message in the log
 co lark contacts add Alex alex@example.com # then: co lark send Alex "Hello"
+co lark send "Ops Room" "March" --file invoice.pdf  # up to 30 MB; --image for a picture, up to 10 MB
 ```
 
 `co lark groups` lists every group the bot is in with its name, from Lark
 itself; `chats` only knows where messages arrived. So "reply to the last
 message in the ops group" is `co lark groups` → `co lark log --chat <id> -n 1`
 → `co lark reply <that id> "…"`. `co lark lookup <email or phone>` prints the
-person's id. Two scopes may be missing on an older bot:
+person's id. Three scopes may be missing on an older bot:
+`im:resource` (sending pictures and files),
 `contact:user.id:readonly` (phone lookups) and `im:chat:readonly` (groups, and
 sending by group name). The refusal names the scope and prints the one link
 that grants it; approve it and run the same command again. A name or phone

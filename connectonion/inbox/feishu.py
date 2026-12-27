@@ -15,6 +15,7 @@ import os
 import re
 import time
 import uuid
+from pathlib import Path
 from typing import Optional
 
 import requests
@@ -61,6 +62,15 @@ _SCOPE_DENIED = {99991672, 99991676, 230027}
 NO_AVAILABILITY = 230013
 LOOKUP_SCOPE = "contact:user.id:readonly"
 GROUPS_SCOPE = "im:chat:readonly"
+MEDIA_SCOPE = "im:resource"
+
+# What Lark takes for a chat message, by its own upload pages.
+IMAGE_LIMIT_BYTES = 10 * 1024 * 1024
+FILE_LIMIT_BYTES = 30 * 1024 * 1024
+_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".ico", ".tiff"}
+# Lark's file_type, which picks the icon. Anything else is a "stream".
+_FILE_TYPES = {".pdf": "pdf", ".doc": "doc", ".docx": "doc", ".xls": "xls", ".xlsx": "xls",
+               ".ppt": "ppt", ".pptx": "ppt"}
 
 # What each id prefix is called in Lark's receive_id_type. A person's id in the
 # inbox (`sender`) is a union id, on_…; an open id, ou_…, is what other tools print.
@@ -365,8 +375,34 @@ class Feishu:
 
     # ---- outbound ----------------------------------------------------------
 
+    sends_media = True
+
+    def attachment(self, *, image: Optional[str] = None, file: Optional[str] = None) -> Optional[dict]:
+        """What `--image` or `--file` would send, checked; None for a text send.
+
+        Raises ValueError, naming the fix, for what Lark would refuse."""
+        if image and file:
+            raise ValueError("Send one of --image or --file, not both; send twice for two attachments")
+        given = image or file
+        if not given:
+            return None
+        path = Path(given).expanduser().resolve()
+        if not path.is_file():
+            raise ValueError(f"No file at {path}")
+        size = path.stat().st_size
+        if size == 0:
+            raise ValueError(f"{path.name} is empty; nothing to send")
+        if image and path.suffix.lower() not in _IMAGE_SUFFIXES:
+            raise ValueError(f"{path.name} is not a picture {self.brand} shows. Send it as a document: --file")
+        if image and size > IMAGE_LIMIT_BYTES:
+            raise ValueError(f"{path.name} is over {self.brand}'s 10 MB limit for a picture. "
+                             "Send it as a document: --file")
+        if size > FILE_LIMIT_BYTES:
+            raise ValueError(f"{path.name} is over {self.brand}'s 30 MB limit for a file. Send a link to it instead")
+        return {"kind": "image" if image else "document", "path": str(path), "size": size, "name": path.name}
+
     def send(self, chat: str, text: str, *, reply_to: Optional[str] = None, fresh: bool = False,
-             plain: bool = False) -> str:
+             plain: bool = False, image: Optional[str] = None, file: Optional[str] = None) -> str:
         """Send text to a chat, or as a reply to a message. Returns the new
         message id. `fresh` is `reply --again`: a deliberate second post,
         even of the same words.
@@ -374,8 +410,19 @@ class Feishu:
         The text is Markdown, because a model writes Markdown: it goes out
         as a `post` whose one `md` element Feishu renders (bold, lists,
         links, code). A `text` message would show the `**` raw (#1872).
-        `plain` sends a `text` message, the characters exactly as typed."""
-        if plain:
+        `plain` sends a `text` message, the characters exactly as typed.
+
+        `image` or `file` is a path. Lark has no captions, so any text goes
+        first, as a message of its own; the id returned is the attachment's.
+        The upload comes before both: one that is refused posts nothing."""
+        attached = self.attachment(image=image, file=file)
+        if attached:
+            media = self._upload(attached)
+            if text:
+                self.send(chat, text, reply_to=reply_to, fresh=fresh, plain=plain)
+            msg_type, content = ("image" if image else "file"), media
+            text = f"{msg_type}:{hashlib.sha256(Path(attached['path']).read_bytes()).hexdigest()}"
+        elif plain:
             msg_type, content = "text", {"text": text}
         else:
             msg_type, content = "post", {"zh_cn": {"content": [[{"tag": "md", "text": text}]]}}
@@ -405,6 +452,19 @@ class Feishu:
             }
             result = self._post(f"/open-apis/im/v1/messages?receive_id_type={receive_id_type(chat)}", body)
         return str(result.get("message_id", ""))
+
+    def _upload(self, attached: dict) -> dict:
+        """Give Lark the bytes; returns the content of the message that shows them."""
+        with open(attached["path"], "rb") as handle:
+            data = handle.read()
+        if attached["kind"] == "image":
+            result = self._post("/open-apis/im/v1/images", {"image_type": "message"}, scope=MEDIA_SCOPE,
+                                files={"image": (attached["name"], data)})
+            return {"image_key": result["image_key"]}
+        kind = _FILE_TYPES.get(Path(attached["name"]).suffix.lower(), "stream")
+        result = self._post("/open-apis/im/v1/files", {"file_type": kind, "file_name": attached["name"]},
+                            scope=MEDIA_SCOPE, files={"file": (attached["name"], data)})
+        return {"file_key": result["file_key"]}
 
     # ---- people and groups -------------------------------------------------
 
@@ -520,11 +580,13 @@ class Feishu:
         response = self._call(lambda: requests.get(url, headers=self._headers(), timeout=15))
         return _data(response, self.brand, scope)
 
-    def _post(self, path: str, body: dict, *, scope: Optional[str] = None) -> dict:
+    def _post(self, path: str, body: dict, *, scope: Optional[str] = None, files: Optional[dict] = None) -> dict:
+        """POST `body` as JSON, or as form fields beside `files` for an upload."""
         url = f"{self.base}{path}"
+        sent = {"data": body, "files": files, "timeout": 300} if files else {"json": body, "timeout": 15}
         delay = 1.0
         for attempt in range(3):
-            response = self._call(lambda: requests.post(url, headers=self._headers(), json=body, timeout=15))
+            response = self._call(lambda: requests.post(url, headers=self._headers(), **sent))
             code = _code(response)
             if code == QUOTA_EXHAUSTED:
                 raise RuntimeError(QUOTA_MESSAGE)

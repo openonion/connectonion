@@ -79,6 +79,7 @@ APP_ADDONS = {
             "im:message.p2p_msg:readonly",       # direct messages
             "im:message:send_as_bot",            # reply
             "im:message.group_msg",              # read group history, for recovery
+            "im:resource",                       # send pictures and files
         ],
         "user": [],
     },
