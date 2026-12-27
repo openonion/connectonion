@@ -345,7 +345,7 @@ function taskView(kind) {
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);
   main.append(...whyNotes());
-  const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
+  const curRoute = route(), tag = curRoute.tag || "", activeItem = curRoute.item;
   const scoped = tag.startsWith("project:");
   const all = threadEntries().filter(entry => waitingVisible(entry) && (!scoped || openTagged(entry, tag)));
   const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
