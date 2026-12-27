@@ -22,8 +22,10 @@ import json
 import re
 import time
 import urllib.parse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from weakref import WeakSet
 from typing import Any, Dict, List, Optional
 
 # Per tab. A page doing long-polling fills this in minutes, and the newest
@@ -53,6 +55,9 @@ HAR_CONTENT = ("text", "all", "none")
 # would grow without a limit. Past this the oldest entries are dropped and the
 # HAR says how many.
 HAR_MAX_ENTRIES = 5000
+
+# In place of what a request carried while `co vault fill` signed in.
+LEFT_OUT = "(left out: co vault fill was signing in)"
 
 _TEXTUAL = re.compile(
     r"application/(json|javascript|xml|x-www-form-urlencoded|graphql)"
@@ -124,6 +129,12 @@ class NetworkLog:
         # Entries are the same record dicts as the list, so a body read for one
         # is there for the other; the list's 500 cap does not cut a recording.
         self._har: Dict[Optional[str], Dict[str, Any]] = {}
+        # key -> [start, end] of each sign-in co filled in; end is None while it runs.
+        self._sign_ins: Dict[Optional[str], List[List[Optional[float]]]] = {}
+
+        # Playwright delivers the same Request at dispatch and completion.
+        # Keep the decision across slow responses without retaining requests.
+        self._private_requests = WeakSet()
 
     # ---- capture ----------------------------------------------------------
 
@@ -143,12 +154,17 @@ class NetworkLog:
             return
         self._attached.add(token)
 
+        def sent(request):
+            if self._signing_now(key) or getattr(request, "redirected_from", None) in self._private_requests:
+                self._private_requests.add(request)
+
         def finished(request):
             asyncio.ensure_future(self._on_finished(request, key))
 
         def failed(request):
             asyncio.ensure_future(self._on_failed(request, key))
 
+        page.on("request", sent)
         page.on("requestfinished", finished)
         page.on("requestfailed", failed)
 
@@ -157,6 +173,36 @@ class NetworkLog:
         self._by_tab.pop(key, None)
         self._counters.pop(key, None)
         self._har.pop(key, None)
+        self._sign_ins.pop(key, None)
+
+    @contextmanager
+    def leaving_out_bodies(self, key: Optional[str]):
+        """Requests this tab sends in here are listed without what they carried.
+
+        `co vault fill` keeps what it sends out of this log. Tag requests at
+        dispatch. Keep timing as a fallback for events delivered late.
+        """
+        window: List[Optional[float]] = [time.time() - 1, None]
+        self._sign_ins.setdefault(key, []).append(window)
+        try:
+            yield
+        finally:
+            window[1] = time.time() + 1
+
+    def _signing_now(self, key: Optional[str]) -> bool:
+        return any(end is None for _, end in self._sign_ins.get(key, ()))
+
+    def _in_sign_in(self, request, key: Optional[str]) -> bool:
+        # Browser timestamps can fall outside the Python clock window even
+        # while the form is being submitted.
+        if self._signing_now(key) or request in self._private_requests:
+            return True
+        now, began = time.time(), _began(request)
+        for start, end in self._sign_ins.get(key, ()):
+            # Without a known start, a request that ends within a minute may be the one.
+            if start <= began <= (end or now) if began else now <= (end or now) + 60:
+                return True
+        return False
 
     # ---- HAR recording ------------------------------------------------------
 
@@ -187,30 +233,37 @@ class NetworkLog:
                 record["error"] = "no response"
                 return
             record["status"] = response.status
-            record["status_text"] = getattr(response, "status_text", "") or ""
             record["ok"] = response.ok
-            record["resp_headers"] = dict(await response.all_headers())
+            if not record["left_out"]:
+                record["status_text"] = getattr(response, "status_text", "") or ""
+                record["resp_headers"] = dict(await response.all_headers())
             await self._capture_body(record, response, key)
         except Exception as exc:  # a lost body must not lose the record
-            record["error"] = f"{type(exc).__name__}: {exc}"
+            record["error"] = LEFT_OUT if record["left_out"] else f"{type(exc).__name__}: {exc}"
         finally:
             self._append(key, record)
 
     async def _on_failed(self, request, key: Optional[str]) -> None:
         record = self._start_record(request, key)
-        failure = getattr(request, "failure", None)
+        failure = None if record["left_out"] else getattr(request, "failure", None)
         record["error"] = str(failure) if failure else "request failed"
         self._append(key, record)
 
     def _start_record(self, request, key: Optional[str]) -> dict:
-        try:
-            headers = dict(request.headers)
-        except Exception:
-            headers = {}
-        try:
-            post = request.post_data
-        except Exception:
-            post = None
+        signing_in = self._in_sign_in(request, key)
+        if signing_in:
+            # Paths and headers can carry credentials too. Avoid reading them.
+            post, url, headers = LEFT_OUT, LEFT_OUT, {}
+        else:
+            try:
+                headers = dict(request.headers)
+            except Exception:
+                headers = {}
+            try:
+                post = request.post_data
+            except Exception:
+                post = None
+            url = getattr(request, "url", "")
         return {
             "n": None,
             "at": time.time(),
@@ -218,7 +271,8 @@ class NetworkLog:
             # is when it finished and was recorded.
             "started": _started(request),
             "method": getattr(request, "method", ""),
-            "url": getattr(request, "url", ""),
+            "url": url,
+            "left_out": signing_in,
             "kind": getattr(request, "resource_type", ""),
             "status": None,
             "status_text": "",
@@ -244,6 +298,8 @@ class NetworkLog:
         would carry), `all` to binary too, `none` changes nothing — the list
         still wants its xhr bodies.
         """
+        if record.get("left_out"):
+            return None
         har = self._har.get(key)
         if har is not None and har["content"] == "all":
             return "any"
@@ -403,12 +459,17 @@ def parse_status(spec) -> Optional[Any]:
 def _started(request) -> float:
     """Epoch seconds when the request went out. Playwright's startTime is epoch
     milliseconds; without timing, the moment we saw it is the honest fallback."""
+    return _began(request) or time.time()
+
+
+def _began(request) -> Optional[float]:
+    """Epoch seconds when the request went out, or None when the driver doesn't say."""
     try:
         timing = request.timing or {}
-    except Exception:  # Playwright raises once the request is gone; same fallback
-        return time.time()
+    except Exception:  # Playwright raises once the request is gone
+        return None
     start = timing.get("startTime")
-    return start / 1000.0 if start and start > 0 else time.time()
+    return start / 1000.0 if start and start > 0 else None
 
 
 def _duration_ms(request) -> Optional[int]:

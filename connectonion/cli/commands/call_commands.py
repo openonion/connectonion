@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [sys, shlex, base64, pathlib, connectonion.connect (RemoteAgent), connectonion.address (load local signing keys)] | imported by [cli/main.py via call()] | tested by [tests/unit/test_cli_call.py]
   Data flow: handle_call(args) → parse leading --out/--timeout/--relay options → first non-option token = address, everything after = the remote command VERBATIM → shlex.join → connect(address, keys).call("bash", command=...) → ExecResult → print text (or save an image result to --out / screenshot.png and print the path)
   State/Effects: signs with --co-dir/--global if given, else the project .co then ~/.co; names that address on stderr when it is not ~/.co and on every refusal | opens a WebSocket to the remote agent (direct or via relay) | may write an image file | writes to stdout/stderr
-  Integration: exposes handle_call(args: list[str]) -> int (exit code) | mirrors handle_browser's thin-handler + exit-code contract (0 ok · 1 failure · 2 usage) | the remote symmetry of `co browser`: `co browser take_screenshot` locally == `co call <addr> co browser take_screenshot` remotely
+  Integration: exposes handle_call(args: list[str]) -> int (exit code) | mirrors handle_browser's thin-handler + exit-code contract (0 ok · 1 failure · 2 usage) | the remote symmetry of `co browser`: `co browser -t <tab> take_screenshot` locally == `co call <addr> co browser -t <tab> take_screenshot` remotely
   Performance: one WebSocket round-trip per call | endpoint resolution cached inside RemoteAgent for the process
   Errors: usage errors → stderr + exit 2 | connection/tool errors → stderr + exit 1 | the remote gates the command against ITS .co/host.yaml whitelist, so a non-whitelisted command comes back as an error result
 """
@@ -19,8 +19,9 @@ USAGE = (
     "  co call [options] <address> <command...>\n"
     "\n"
     "  co call 0x3d40... co status\n"
-    "  co call 0x3d40... co browser go_to https://example.com\n"
-    "  co call --out shot.png 0x3d40... co browser take_screenshot\n"
+    "  co call 0x3d40... co browser tab open shot --who caller --for \"screenshot\"\n"
+    "  co call 0x3d40... co browser -t shot go_to https://example.com\n"
+    "  co call --out shot.png 0x3d40... co browser -t shot take_screenshot\n"
     "\n"
     "Options (before the address):\n"
     "  --out PATH        save an image result (screenshot) to PATH; else ./screenshot.png\n"
@@ -35,10 +36,10 @@ USAGE = (
     "\n"
     "Everything AFTER the address is the remote command, verbatim. It runs on the\n"
     "remote agent, gated by ITS .co/host.yaml permission whitelist — `co ...`\n"
-    "(including `co browser <verb>`) is whitelisted by default.\n"
+    "(including `co browser -t <tab> <verb>`) is whitelisted by default.\n"
     "\n"
-    "This is the remote twin of `co browser`: `co browser take_screenshot` here ==\n"
-    "`co call <address> co browser take_screenshot` there.\n"
+    "This is the remote twin of `co browser`: `co browser -t shot take_screenshot` here ==\n"
+    "`co call <address> co browser -t shot take_screenshot` there.\n"
     "\n"
     "stdout = result, stderr = errors; exit 0 ok · 1 failure · 2 usage."
 )
@@ -152,7 +153,7 @@ def handle_call(args) -> int:
     address = rest[0]
     command_tokens = rest[1:]
     if not command_tokens:
-        print("usage: co call <address> <command...>  e.g. co call 0x.. co browser take_screenshot",
+        print("usage: co call <address> <command...>  e.g. co call 0x.. co browser -t shot take_screenshot",
               file=sys.stderr)
         return 2
     command = shlex.join(command_tokens)

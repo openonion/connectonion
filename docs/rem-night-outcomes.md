@@ -22,6 +22,9 @@ starts owed tasks after drafting and records each in `.state/approvals.json`
 with `by: rem`, so Today says "REM started this" and offers Stop and Undo. Undo
 stops the task, removes its folder, worktree and branch, and records
 `cancelled`: the night never starts it again, while morning approval still can.
+A task REM started that failed or ran out of time gets one more try in the next
+round (#4165). It is told why the first one ended and where its files are, in
+`.state/tasks/history/`. After a second failure it waits for the owner.
 With `tasks.auto: false` only morning approval starts them (the Host runs
 `co rem task run ID`). A task runs with full access, as the owner's own Codex
 runs do: it can read the web and use his accounts to do the job, and its prompt
@@ -208,3 +211,40 @@ Notification settings are round controls, not task evidence. Native-task input
 checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
+
+## Translating pages at night
+
+Translation workers receive the selected Markdown and preservation rules without
+notebook memory or past reports. A turn takes up to eight pages and targets 6,000
+characters of source prose. An indivisible section can exceed this target. A long
+page is translated a few sections at a time, and appears translated only when all
+its sections are done.
+
+When some pages of a turn fail their checks, the others are kept and the failed
+ones get one more turn the same night, within the round's page limit. After a
+second failure they wait for the next round.
+
+The catchup summary counts the pages still waiting in the notebook, also when a
+night was interrupted. It names the limit only when the round's page limit is
+what stopped it.
+
+## Recovering an interrupted catchup
+
+A Codex workspace lookup can fail before the worker starts. REM keeps that task
+pending, waits five minutes and retries it once if the overnight schedule still
+allows the stage. A second outage leaves the same task pending. After connectivity
+returns, use `co rem exec` to resume the round. A new `co rem catchup` allocates
+another simulated night. A failed Gmail read gets one transport retry. Authorization
+denials still require attention.
+
+A WeChat batch can use the remaining space for the oldest messages from the next
+contact. Each contact retains a separate cursor. The WeChat count measures newly
+saved message IDs. Session summaries count coding sessions, while WeChat updates
+appear on the corresponding people pages.
+
+In catchup JSON, `wechat_summaries` lists distinct people pages with changed
+claims citing the current batch. A page with an unchanged draft adds nothing
+to that list. When an update to a cited direct contact reaches the repair
+limit, REM can spend one additional writer turn on History alone. It checks
+the new claims against that chat and leaves the prior page intact if review
+fails. Check `parked` for a held page and its `recovery` command when available.

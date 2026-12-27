@@ -72,7 +72,8 @@ change the core OIP 0.1 lifecycle unless both peers negotiate the extension.
 ### Access revocation
 
 The Host re-reads the requester's trust lists before dispatching each frame on
-an authenticated connection, including INPUT and approval responses. A block
+an authenticated connection, including INPUT and approval responses, and looks
+at the lists once a second while the client sends nothing. A block
 or a downgrade from admin, whitelist, or contact ends the connection's logical
 session and interrupts every running turn owned by that requester. Independently
 of any frame, the Host re-checks trust before every tool or model step of a

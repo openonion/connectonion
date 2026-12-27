@@ -100,6 +100,21 @@ Once obtained, `co wechat key set x'<hex>'` stores it (owner-only `0600`) in
 - https://github.com/huohuoer/wechat-cli — macOS arm64 CLI, closest in shape to `co`
 - https://github.com/ppwwyyxx/wechat-dump — long-standing reference implementation
 
+## What `read` and `search` cover
+
+Both read the whole history WeChat for Mac holds, from two places:
+
+1. **The message databases** (`message/message_0.db`, `message_1.db`, …) that a saved
+   key opens. One chat is often spread over several of them, so all are read.
+2. **WeChat's own full-text index** (`message/message_fts.db`), for the text of a
+   database that has no key, such as one written by a phone migration after the last
+   key capture. A message found in both places is shown once.
+
+`search` looks at text messages, quoted replies, and the names of links and files. When a
+database was not read directly, the last lines say which one, whether the index stood in for
+it, and the command that fixes it. Pictures and voice messages from the index show as
+`[图片]` or `[语音]`. Chats that are still only on the phone are not on the Mac to be read.
+
 ## Message types to cover (export)
 
 Text; quotes and replies; links; files; images (path or thumbnail); voice

@@ -42,7 +42,9 @@ def org_errors(record: str, candidate: str, original: str) -> list[str]:
     carried = set(_career(original))
     errors += [f"Career line names no organisation page: {line[:160]} -- link the organisation as "
                "[Name](../orgs/<slug>.md); the program creates the page when it does not exist"
-               for line in _career(candidate) if line not in carried and not ORG_LINK.search(line)]
+               for line in _career(candidate) if line not in carried and not ORG_LINK.search(line)
+               # A timestamp alone does not imply an employer. Still index explicit links.
+               and not re.match(r"^- \d{4}-\d{2}-\d{2}\b", line)]
     return errors
 
 

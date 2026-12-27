@@ -3,7 +3,7 @@ Purpose: Unified LLM provider abstraction with factory pattern for OpenAI, Anthr
 LLM-Note:
   Dependencies: imports from [abc, typing, dataclasses, json, os, base64, openai, anthropic, requests, pathlib, yaml, pydantic, .usage, .exceptions] | imported by [agent.py, llm_do.py, conftest.py] | tested by [tests/unit/test_llm.py, tests/test_llm_do.py, tests/test_real_*.py, tests/unit/test_exceptions.py, tests/unit/test_uniform_provider_errors.py]
   Data flow: Agent/llm_do calls create_llm(model, api_key) → factory routes to provider class → Provider.__init__() validates API key → Agent calls complete(messages, tools) OR structured_complete(messages, output_schema) → provider converts to native format → calls API → parses response → returns LLMResponse(content, tool_calls, raw_response) OR Pydantic model instance
-  State/Effects: reads environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, XAI_API_KEY, OPENONION_API_KEY) | reads OPENONION_API_KEY from env / .env / ~/.co/keys.env | makes HTTP requests to LLM APIs | no caching or persistence
+  State/Effects: reads environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, XAI_API_KEY, OPENONION_API_KEY), then a provider key saved with co env set --secret | reads OPENONION_API_KEY from env / .env / ~/.co/keys.env | makes HTTP requests to LLM APIs | no caching or persistence
   Integration: exposes create_llm(model, api_key), LLM abstract base class, OpenAILLM, AnthropicLLM, GeminiLLM, GroqLLM, GrokLLM, OpenRouterLLM, OpenOnionLLM, LLMResponse, ToolCall dataclasses | providers implement complete() and structured_complete() | OpenAI message format is lingua franca | tool calling uses OpenAI schema converted per-provider
   Performance: openai/anthropic are imported inside the functions that use them, so importing this module does not pay for either SDK | stateless (no caching) | synchronous (no streaming) | default max_tokens=8192 for Anthropic (required) | each call hits API
   Errors: raises ValueError for missing API keys, unknown models, invalid parameters | provider-specific errors bubble up (openai.APIError, anthropic.APIError, etc.) | OpenOnionLLM transforms 402 errors to InsufficientCreditsError with formatted message and typed attributes | Pydantic ValidationError for invalid structured output
@@ -194,12 +194,14 @@ class ToolCall:
 
 # Import TokenUsage from usage module
 from ..backend import backend_url
+from ..environment import setting
 from .exceptions import (
     InsufficientCreditsError,
     LLMAuthenticationError,
     LLMConnectionError,
     LLMProviderError,
     LLMRateLimitError,
+    ModelRetiredError,
     PaidModelRequiredError,
     ProviderServiceError,
     TruncatedResponseError,
@@ -212,6 +214,13 @@ def _is_paid_account_required(error) -> bool:
     body = getattr(error, 'body', {}) or {}
     detail = body.get('detail', {}) if isinstance(body, dict) else {}
     return isinstance(detail, dict) and detail.get('error') == 'paid_account_required'
+
+
+def _is_model_retired(error) -> bool:
+    """Whether a 410 is the backend saying this model is retired for everyone."""
+    body = getattr(error, 'body', {}) or {}
+    detail = body.get('detail', {}) if isinstance(body, dict) else {}
+    return isinstance(detail, dict) and detail.get('error') == 'model_retired'
 
 
 # Explicit network bounds for every provider client (#1116).
@@ -563,7 +572,7 @@ class OpenAILLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "o4-mini", **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
+        self.api_key = api_key or setting("OPENAI_API_KEY")
         if not self.api_key:
             raise ValueError("OpenAI API key required. Set OPENAI_API_KEY environment variable or pass api_key parameter.")
 
@@ -664,7 +673,7 @@ class AnthropicLLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "claude-sonnet-4-20250514", max_tokens: int = 8192, **kwargs):
         import anthropic
-        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
+        self.api_key = api_key or setting("ANTHROPIC_API_KEY")
         if not self.api_key:
             raise ValueError("Anthropic API key required. Set ANTHROPIC_API_KEY environment variable or pass api_key parameter.")
 
@@ -863,6 +872,10 @@ class AnthropicLLM(LLM):
                                 "tool_use_id": item["tool_call_id"],
                                 "content": item["content"]
                             })
+                        elif item.get("type") == "text":
+                            anthropic_msg["content"].append({"type": "text", "text": item["text"]})
+                        elif item.get("type") == "image_url":
+                            anthropic_msg["content"].append(self._image_block(_image_url_of(item)))
                     anthropic_messages.append(anthropic_msg)
                 else:
                     # Regular text message
@@ -885,6 +898,15 @@ class AnthropicLLM(LLM):
 
         system = "\n\n".join(system_parts)
         return anthropic_messages, system or None
+
+    @staticmethod
+    def _image_block(url: str) -> Dict[str, Any]:
+        """An image_url part in Anthropic's shape: the bytes of a data URL, or a link it fetches."""
+        if not url.startswith("data:"):
+            return {"type": "image", "source": {"type": "url", "url": url}}
+        head, data = url.split(",", 1)
+        media_type = head.removeprefix("data:").split(";")[0].replace("image/jpg", "image/jpeg")
+        return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
 
     def _convert_tools(self, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Convert OpenAI-style tools to Anthropic format."""
@@ -986,7 +1008,7 @@ class GeminiLLM(LLM):
     # GeminiLLM(api_key=...) answered 404 for every call.
     def __init__(self, api_key: Optional[str] = None, model: str = DEFAULT_DIRECT_GEMINI_MODEL, **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        self.api_key = api_key or setting("GEMINI_API_KEY") or setting("GOOGLE_API_KEY")
         if not self.api_key:
             raise ValueError("Gemini API key required. Set GEMINI_API_KEY environment variable or pass api_key parameter. (GOOGLE_API_KEY is also supported for backward compatibility)")
 
@@ -1100,7 +1122,7 @@ class GroqLLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "groq/llama-3.3-70b-versatile", **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("GROQ_API_KEY")
+        self.api_key = api_key or setting("GROQ_API_KEY")
         if not self.api_key:
             raise ValueError("Groq API key required. Set GROQ_API_KEY environment variable or pass api_key parameter.")
 
@@ -1182,7 +1204,7 @@ class GrokLLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "grok/grok-4", **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("XAI_API_KEY")
+        self.api_key = api_key or setting("XAI_API_KEY")
         if not self.api_key:
             raise ValueError("Grok API key required. Set XAI_API_KEY environment variable or pass api_key parameter.")
 
@@ -1259,7 +1281,7 @@ class OpenRouterLLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "openrouter/openai/o4-mini", **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("OPENROUTER_API_KEY")
+        self.api_key = api_key or setting("OPENROUTER_API_KEY")
         if not self.api_key:
             raise ValueError("OpenRouter API key required. Set OPENROUTER_API_KEY environment variable or pass api_key parameter.")
 
@@ -1363,7 +1385,7 @@ class MistralLLM(LLM):
 
     def __init__(self, api_key: Optional[str] = None, model: str = "mistral/mistral-large-latest", **kwargs):
         import openai
-        self.api_key = api_key or os.getenv("MISTRAL_API_KEY")
+        self.api_key = api_key or setting("MISTRAL_API_KEY")
         if not self.api_key:
             raise ValueError("Mistral API key required. Set MISTRAL_API_KEY environment variable or pass api_key parameter.")
 
@@ -1461,8 +1483,7 @@ MODEL_REGISTRY = {
     # Google Gemini models
     # Gemini 4, each verified answering on a real key with tool calls,
     # structured output and reasoning_effort (Argon 2026-10-15, Carbon and
-    # Hydrogen 2026-11-13). All cost more than 3.8 Flash, so DEFAULT_MODEL
-    # stays there.
+    # Hydrogen 2026-11-13). None is the default; see DEFAULT_MODEL.
     "gemini-4-carbon": "google",
     "gemini-4-argon": "google",
     "gemini-4-hydrogen": "google",
@@ -1618,6 +1639,8 @@ class OpenOnionLLM(LLM):
             api_kwargs["tools"] = [{"type": "function", "function": tool} for tool in tools]
             api_kwargs["tool_choice"] = "auto"
 
+        from uuid import uuid4
+
         response = self._call(lambda: self.client.chat.completions.create(**api_kwargs))
 
         message = response.choices[0].message
@@ -1639,7 +1662,9 @@ class OpenOnionLLM(LLM):
                 tool_calls.append(ToolCall(
                     name=tc.function.name,
                     arguments=json.loads(tc.function.arguments) if isinstance(tc.function.arguments, str) else tc.function.arguments,
-                    id=tc.id,
+                    # Same fallback as OpenAICompatibleLLM: a missing id made
+                    # every tool message share one id (#1322).
+                    id=tc.id or f"call_{uuid4().hex}",
                     extra_content=extra
                 ))
 
@@ -1676,6 +1701,8 @@ class OpenOnionLLM(LLM):
                 # 403 can mean other things, and guessing from the status alone
                 # would tell a suspended account to go buy credits.
                 raise PaidModelRequiredError(e) from e
+            elif e.status_code == 410 and _is_model_retired(e):
+                raise ModelRetiredError(e, model=f"co/{self.model}") from e
             elif e.status_code == 401:
                 # Either the caller's OpenOnion key or oo-api's own upstream
                 # credential was rejected; LLMAuthenticationError reads the body

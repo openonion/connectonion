@@ -698,3 +698,19 @@ def test_a_project_the_night_only_suggested_is_public_changes_nothing(notebook, 
     assert 'policy' not in read_json(notebook / 'reply-material.json', {})
     assert 'topic' not in draft and draft['send'] == 'owner' and held is None
     assert not (notebook / (FERN + nodes.SUFFIX)).exists()
+
+
+def test_ask_expiry_does_not_load_today_or_drafts(host, monkeypatch):
+    _, _, client, card = asked_reply(host.root, monkeypatch)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError('Expiry should only read policy and approval state')
+
+    monkeypatch.setattr(approvals.today, 'queue', unexpected)
+    monkeypatch.setattr(approvals.drafts, 'listing', unexpected)
+    now = datetime.now(timezone.utc)
+    assert approvals.expire_asks(host.root, now + timedelta(hours=1)) == []
+    item, = approvals.expire_asks(host.root, now + timedelta(hours=25))
+    assert (item['id'], item['status'], item['stopped']) == (card['id'], 'cancelled', 'ask-expired')
+    assert record.rows(host.root)[-1]['outcome'] == 'deny'
+    client.reply.assert_not_called()

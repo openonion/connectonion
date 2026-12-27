@@ -8,14 +8,15 @@ arguments form an ephemeral connection and never inherit a saved SID.
 ```python
 from connectonion import Synology
 
-nas = Synology(nas="home", timeout=60)
+nas = Synology(nas="home")
 page = nas.list_page("/home/docs", limit=20)
 record = nas.info("/home/docs/report.pdf")
 result = nas.download("/home/docs/report.pdf", "./Downloads/")
 ```
 
 Public operations receive one waiting budget per call, shared by their nested
-requests. Synchronous SNMP inspection in an async application must run in a
+requests: 60 seconds unless you pass `timeout`. Without a `timeout`, `upload` and
+`download` stop only after 60 seconds in which nothing moved. Synchronous SNMP inspection in an async application must run in a
 worker thread. The CLI uses one fixed budget per invocation.
 
 | Method | Result |

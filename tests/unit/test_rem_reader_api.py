@@ -65,6 +65,8 @@ def test_views_are_json(owner):
         assert response["ok"], response
         assert "html" not in response and "HiddenMarker" not in json.dumps(response)
         expected = set(json.loads(body))
+        if name == "settings":
+            expected.add("devices")
         if name == "shell":
             expected -= {"root", "root_display"}
             assert str(owner) not in json.dumps(response)
@@ -99,12 +101,12 @@ def test_validation_and_no_write_routes(owner):
 
 def test_remote_never_uses_local_generation(owner, monkeypatch):
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
     Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
     assert reader.refresh(owner, ("full",))
     result = ask(owner, "shell")
     assert result["code"] == "preparing" and "result" not in result
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
 
 
 def test_pagination_validation_and_relay_size(owner, monkeypatch):
@@ -143,7 +145,8 @@ def test_external_edit_schedules_walk(owner, monkeypatch):
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + reader.REBUILD_INTERVAL + 2)
     monkeypatch.setattr(reader, "_spawn_refresh", reader.refresh)
-    ask(owner, "memory")
+    assert ask(owner, "inbox", known=previous)["result"]["refresh_pending"]
+    assert "refresh_pending" not in ask(owner, "inbox")["result"]
     assert ask(owner, "page", record="people/ada.md", generation=previous)["code"] == "stale"
     assert "Changed by another tool" in ask(owner, "page", record="people/ada.md")["result"]["record"]["text"]
 
@@ -214,10 +217,10 @@ def test_inbox_excludes_closed_and_unrelated_records():
 def test_inbox_uses_recent_remote_publication_during_refresh(owner, monkeypatch):
     first = ask(owner, "inbox")["result"]
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kw: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kw: started.extend(args[1]))
     Notebook(owner).write("projects/pending.md", "# Pending\n\nNot published.")
     assert ask(owner, "inbox", known=first["generation"])["result"]["unchanged"]
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
     assert "pending.md" not in json.dumps(ask(owner, "directory", generation=first["generation"]))
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + 901)
@@ -230,3 +233,146 @@ def test_relay_supports_macos_socks_proxy():
 
     project = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert any(dep.startswith("python-socks[asyncio]") for dep in project["project"]["dependencies"])
+
+
+def test_inbox_owner_stub_without_directory():
+    from connectonion.rem.reader_api import _inbox
+
+    me = {"path": "people/me.md", "category": "people", "title": "A Finch", "text": "Never include"}
+    data = {"records": [me, {**me, "path": "people/other.md"}], "owner": me["path"]}
+    rows = _inbox(data)["records"]
+    assert len(rows) == 1 and rows[0]["title"] == me["title"] and rows[0]["text"] == ""
+    assert _inbox(dict(data, shared=True))["records"] == []
+
+
+def test_live_actions_are_advertised_on_both_owner_transports(owner):
+    status, _, data = get(owner, "todo")
+    assert status == 200
+    actions = json.loads(data)["actions"]
+    assert set(actions) == {"compose", "create", "finish", "followup", "reopen", "review", "transcribe"}
+    assert ask(owner, "todo")["result"]["actions"] == actions
+    assert get(owner, "todo", cookie="")[0] == 401
+    assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]
+
+
+def test_local_inbox_during_rebuild(owner, monkeypatch):
+    started = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
+    _, _, body = get(owner, "inbox")
+    generation = json.loads(body)["generation"]
+    Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
+    status, _, body = get(owner, "inbox")
+    assert status == 200 and json.loads(body)["generation"] == generation
+    assert started == ["full"]
+    assert get(owner, "inbox", f"known={generation}".encode())[0] == 200
+    assert get(owner, "directory", f"generation={generation}".encode())[0] == 200
+    assert get(owner, "directory", b"generation=old")[0] == 409
+    assert get(owner, "directory")[0] == 503
+    assert get(owner, "inbox", cookie="")[0] == 401
+    built = reader._manifest(owner)["rows"]["full"]["built_at"]
+    for age in (-1, 900):
+        monkeypatch.setattr(reader, "_now", lambda: built + age)
+        assert get(owner, "inbox")[0] == 503
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
+    def inbox(**params):
+        if remote:
+            return ask(owner, "inbox", **params)["result"]
+        query = ("known=" + params["known"]).encode() if params else b""
+        return json.loads(get(owner, "inbox", query)[2])
+
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: True)
+    first = inbox()
+    assert "refresh_pending" not in first
+    Notebook(owner).write("projects/new.md", "# Fresh\n\nNew task.\n")
+    assert inbox()["refresh_pending"] is True
+    same = inbox(known=first["generation"])
+    assert same["unchanged"] and same["refresh_pending"]
+    assert "records" not in same
+    assert reader.refresh(owner, ("remote" if remote else "full",))
+    fresh = inbox(known=first["generation"])
+    assert fresh["generation"] != first["generation"]
+    assert "refresh_pending" not in fresh
+    assert "refresh_pending" not in inbox(known=fresh["generation"])
+    schema = json.loads(get(owner, "openapi.json")[2])
+    response = schema["paths"]["/rem/api/v1/inbox"]["get"]["responses"]["200"]
+    variants = response["content"]["application/json"]["schema"]["oneOf"]
+    assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
+               for item in variants)
+
+
+def test_first_inbox_includes_only_complete_small_calendar():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "today_queue": [], "calendar": {"events": [{"title": "Review"}]}, "todos": None}
+    initial = api._section(full, "inbox", api.Inbox())
+    assert initial["initial_agenda"] == api._project(full, "agenda", api.View())
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox(known="previous"))
+    assert "initial_agenda" not in api._section(dict(full, shared=True), "inbox", api.Inbox())
+    full["calendar"]["events"][0]["title"] = "会" * 5000
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_first_agenda_matches_the_authorized_publication(owner, monkeypatch):
+    from connectonion.rem import reader_api as api
+
+    def snapshot(root, remote, expected, *, inbox=False):
+        event = {"title": "Remote" if remote else "Only on this Mac"}
+        data = {"records": [], "today_queue": [], "as_of": "today",
+                "calendar": {"events": [event]}, "todos": {"items": []}}
+        return data, "current", False
+
+    monkeypatch.setattr(api, "_snapshot", snapshot)
+    first = ask(owner, "inbox")["result"]
+    agenda = ask(owner, "agenda", generation=first["generation"])["result"]
+    assert first["initial_agenda"] == {key: agenda[key] for key in ("calendar", "todos")}
+    assert "Only on this Mac" not in json.dumps(first)
+    assert "initial_agenda" not in ask(owner, "inbox", known="previous")["result"]
+    assert "initial_agenda" not in ask(owner, "inbox", known="current")["result"]
+    assert not request(owner, address="visitor", op="reader", version=1, resource="inbox")["ok"]
+
+
+def test_first_agenda_budget_counts_both_fields_in_utf8_bytes():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "calendar": {"events": []}, "todos": {"note": "会"}}
+    agenda = api._project(full, "agenda", api.View())
+    used = len(json.dumps(agenda, ensure_ascii=False, separators=(",", ":")).encode())
+    full["todos"]["note"] += "x" * (12 * 1024 - used)
+    assert "initial_agenda" in api._section(full, "inbox", api.Inbox())
+    full["todos"]["note"] += "x"
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_settings_owner_device_summary_excludes_discovered_servers(owner, monkeypatch):
+    from connectonion.rem import policy_own, reader_api
+    from connectonion.network.trust import nodes
+
+    monkeypatch.setattr(policy_own, "_host", lambda: "Studio MacBook")
+    policy_own.ensure_this_device(owner, policy_own.this_device(), "Studio MacBook")
+    nodes.ensure(owner, "devices/mini", {"kind": "device", "name": "Home mini",
+                                       "reach": ["not for display"], "edges": [policy_own.OWNED]})
+    nodes.ensure(owner, "devices/unconfirmed", {"kind": "device", "name": "Unverified"})
+    assert reader.refresh(owner, ("full", "remote"))
+    assert ask(owner, "settings")["result"]["devices"] == {"primary": "Studio MacBook", "others": ["Home mini"]}
+    assert "devices" not in reader_api.read(owner, "settings", {}, remote=True)
+    assert not request(owner, address="visitor", op="reader", version=1, resource="settings")["ok"]
+    (owner / "devices" / ("invalid" + nodes.SUFFIX)).write_text("---\nname: [\n---\n")
+    assert policy_own.owner_devices(owner) is None
+    (owner / "devices" / ("invalid" + nodes.SUFFIX)).unlink()
+    (owner / "devices" / ("mini" + nodes.SUFFIX)).unlink()
+    assert policy_own.owner_devices(owner)["others"] == []
+
+
+def test_device_metadata_failure_does_not_break_settings(owner, monkeypatch):
+    from connectonion.rem import policy_own
+
+    def unavailable(root):
+        raise OSError("private location")
+
+    monkeypatch.setattr(policy_own, "owner_devices", unavailable)
+    response = ask(owner, "settings")
+    assert response["ok"] and response["result"]["devices"] is None
+    assert "private location" not in json.dumps(response)

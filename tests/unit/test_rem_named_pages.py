@@ -70,7 +70,7 @@ def test_the_cli_takes_kind_and_name_a_plural_and_the_old_path(book):
 def test_both_help_pages_open_with_the_same_glossary_the_naming_doc_holds():
     glossary = GLOSSARY.split("```\n", 2)[1].split("\n```")[0]
     assert glossary.startswith("Words:\n  page ")
-    for name in ("co rem tag", "co rem investigate"):
+    for name in ("co rem catchup --only tag", "co rem investigate"):
         # The glossary opens the page, under its one-line title where the page has one: every help page's first
         # line is `co rem NAME — what it does`, and a wrapper sees its own name there.
         page = help_page(name)

@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..network.trust import flow, nodes, record
-from . import flows
+from . import flows, page_store
 from .files import EMAIL, Notebook, read_json, state_path
 
 DELIVERED = ('drafts:', 'approvals:', 'sent:')
@@ -354,10 +354,13 @@ def _one_a_day(rows: list[dict]) -> list[dict]:
 def _name(root, target: str) -> str:
     """A node's name as its page says it; the node id when it has no page (an address, an agent with only a
     policy file). Read from the path, since not every kind of node is a notebook category yet."""
-    page = Path(root) / _page(target)
+    page_name = _page(target)
+    page = Path(root) / page_name
     if target.split('/')[0] not in nodes.KINDS or not page.is_file():
         return target
-    first = page.read_text(encoding='utf-8').splitlines()[:1]
+    book = Notebook(root)
+    text = book.read(page_name) if page_store.stored(book.root, page_name) else page.read_text(encoding='utf-8')
+    first = text.splitlines()[:1]
     return first[0].lstrip('# ').strip() if first and first[0].startswith('#') else target
 
 

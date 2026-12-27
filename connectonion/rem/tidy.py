@@ -44,11 +44,11 @@ def notebook_checks(root: Path) -> list[dict]:
     for person in book.people():
         path = person['path']
         if found[path]['service']:
-            checks.append({'check': 'non-person page', 'ok': False, 'detail': path,
+            checks.append({'check': 'non-person page', 'ok': False, 'page': True, 'detail': path,
                            'fix': f'Review {path}; move this entity out of people/ to orgs/ or notes/ and update its links.'})
         for org in organisation_links(path, book.read(path)):
             if org not in paths:
-                checks.append({'check': 'organisation link', 'ok': False, 'detail': f'{path} → {org}',
+                checks.append({'check': 'organisation link', 'ok': False, 'page': True, 'detail': f'{path} → {org}',
                                'fix': f'Correct Company in {path} to an existing orgs/ page, or create {org} from cited evidence.'})
     from . import facts
     from .org_hierarchy import structure
@@ -59,7 +59,7 @@ def notebook_checks(root: Path) -> list[dict]:
     structure(orgs)
     for org in orgs:
         for problem in org['hierarchy_issues']:
-            checks.append({'check': 'organisation hierarchy', 'ok': False,
+            checks.append({'check': 'organisation hierarchy', 'ok': False, 'page': True,
                            'detail': f"{org['path']}: {problem}",
                            'fix': f"Correct Parent in {org['path']} to one cited, existing org without a cycle; use a unit Kind."})
     units = {org['path'] for org in orgs if org['unit_kind']}
@@ -67,7 +67,7 @@ def notebook_checks(root: Path) -> list[dict]:
         for value in facts.parse(book.read(person['path']), person['path'])['Unit']:
             for unit in notebook_links(person['path'], value['value']):
                 if unit not in units:
-                    checks.append({'check': 'unit link', 'ok': False, 'detail': f"{person['path']} → {unit}",
+                    checks.append({'check': 'unit link', 'ok': False, 'page': True, 'detail': f"{person['path']} → {unit}",
                                    'fix': f"Correct Unit in {person['path']} to a cited unit orgs/ page, or create {unit} from evidence."})
     return checks
 
@@ -120,10 +120,9 @@ def _non_people(notebook: Notebook, state: dict) -> list[dict]:
         if record == owner or not (org or service):
             continue
         target = ("orgs/" if org else "notes/") + Path(record).name
-        if notebook.path(target).exists():
+        if notebook.exists(target):
             continue  # A collision needs a merge decision, never an overwrite.
-        notebook.path(target).parent.mkdir(parents=True, exist_ok=True)
-        notebook.path(record).replace(notebook.path(target))
+        notebook.move(record, target)
         _moved_links(notebook, record, target)
         actions.append({"action": "moved non-person page", "page": record, "into": target})
     return actions
@@ -155,9 +154,8 @@ def _storage(notebook: Notebook) -> list[dict]:
         scrub_finished_tasks(tasks)
     actions = [{"action": "removed task workspace", "page": path.relative_to(notebook.root).as_posix()}
                for path in sorted(before) if not path.exists()]
-    pages = [notebook.path(record) for record in notebook.list()]
-    pages += [path for path in state_path(notebook.root, "archived").rglob("*.md") if not path.is_symlink()]
-    text = "\n".join(path.read_text(encoding="utf-8") for path in pages)
+    archived = [path for path in state_path(notebook.root, "archived").rglob("*.md") if not path.is_symlink()]
+    text = "\n".join([*map(notebook.read, notebook.list()), *(path.read_text(encoding="utf-8") for path in archived)])
     return actions + _turn_scratch(notebook.root) + _attachments(notebook.root, text) + _evidence(notebook.root)
 
 
@@ -261,9 +259,7 @@ def _archive(notebook: Notebook, record: str, into: str = "") -> str:
     archived; the reader showed the name and the click went nowhere (#2054).
     A page folded into another is relinked there, as `merge` does; an archived
     one keeps its name as text."""
-    target = archive_path(notebook.root, record, new=True)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    notebook.path(record).replace(target)
+    target = notebook.archive(record)
     if into:
         from .merge import _relink
         _relink(notebook, record, into)
@@ -356,7 +352,7 @@ def _strangers(notebook: Notebook, state: dict) -> list[dict]:
     rows = [*state.get("people", []), *({**row, "sent": 0, "received": 0} for row in state.get("without_page", []))]
     for row in rows:
         record = row.get("record")
-        if (not record or record == owner or "sent" not in row or not notebook.path(record).is_file()
+        if (not record or record == owner or "sent" not in row or not notebook.exists(record)
                 or written(notebook.read(record))):
             continue
         if row.get("classification") == "automated candidate" or not worth_a_page(row.get("sent", 0),
@@ -374,9 +370,9 @@ def _empty_orgs(notebook: Notebook, state: dict) -> list[dict]:
     moved = []
     for row in state.get("orgs", []):
         record = row.get("record")
-        if (not record or record in companies or not row.get("people") or not notebook.path(record).is_file()
+        if (not record or record in companies or not row.get("people") or not notebook.exists(record)
                 or written(notebook.read(record))
-                or any(notebook.path(person).is_file() for person in row["people"])):
+                or any(notebook.exists(person) for person in row["people"])):
             continue
         moved.append({"action": "archived organisation", "page": record, "archived": _archive(notebook, record)})
     return moved
@@ -415,7 +411,7 @@ def _own_addresses(notebook: Notebook, state: dict) -> list[dict]:
     from .map import looks_own, owner_tokens
     owner = state.get("owner") or {}
     record = owner.get("record")
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return []
     title = notebook.read(record).split("\n", 1)[0].lstrip("# ").strip()
     confirmed = {address.casefold() for address in owner.get("addresses") or []}

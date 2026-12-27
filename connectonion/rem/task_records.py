@@ -24,9 +24,14 @@ import yaml
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
 from .service import now
 
-VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen')
+VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen', 'change')
+STATUS_VERBS = {'done': 'done', 'ignore': 'ignored', 'reopen': 'open'}
+# `idea` is not agreed yet and `doing` is being worked on; only these two are over.
+CLOSED = ('done', 'ignored')
 # `asking` is not among them: a question is stored once, as its `ask` line, and read from there (#3636).
 FIELDS = ('id', 'title', 'status', 'about', 'source', 'bot', 'draft')
+# What a project update sets (rem/project_log.py). A task without them is written as it always was.
+PROJECT_FIELDS = ('project', 'owner', 'due', 'blocked')
 SEP = ' · '
 _PAIR = re.compile(r'([A-Za-z_][\w-]*)=("(?:[^"\\]|\\.)*"|\S+)')
 _CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -105,6 +110,19 @@ def _parse_block(text: str) -> dict:
             'items': [dict(_parse_pairs(item[2:])) for item in items if item.startswith('- ')]}
 
 
+def _change(task: dict, keys: list[tuple]) -> None:
+    """What a project update sent about a task: the newest value wins, an empty one clears it, and lists grow."""
+    for key, value in keys:
+        if key in ('title', 'status') and value:
+            task[key] = value
+        elif key in ('about', 'source') and value not in task[key]:
+            task[key].append(value)
+        elif key in PROJECT_FIELDS and value:
+            task[key] = value
+        elif key in PROJECT_FIELDS:
+            task.pop(key, None)
+
+
 def _summary(history: list[dict]) -> dict:
     """What the frontmatter says, from the history alone."""
     task = {'title': '', 'status': 'open', 'about': [], 'source': [], 'bot': None, 'asking': None, 'draft': None}
@@ -115,6 +133,7 @@ def _summary(history: list[dict]) -> dict:
         if verb == 'create':
             task.update(title=one.get('title', ''), about=[v for k, v in keys if k == 'about'],
                         source=[v for k, v in keys if k == 'source'])
+            _change(task, [pair for pair in keys if pair[0] in ('status', *PROJECT_FIELDS)])
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':
@@ -123,9 +142,14 @@ def _summary(history: list[dict]) -> dict:
                                       'options': json.loads(one.get('options') or '[]')}
         elif verb == 'answer':
             asks.pop(one.get('q'), None)
-        elif verb in ('done', 'ignore', 'reopen'):
-            task['status'] = {'done': 'done', 'ignore': 'ignored', 'reopen': 'open'}[verb]
+        elif verb in STATUS_VERBS:
+            task['status'] = STATUS_VERBS[verb]
             task['draft'] = one.get('draft', task['draft'])
+            _change(task, keys)
+        elif verb == 'change':
+            _change(task, keys)
+        if task['status'] in CLOSED:
+            task.pop('blocked', None)   # nothing waits for a task that is over
     # The latest question with no answer yet; answering it uncovers the one asked before it.
     task['asking'] = list(asks.values())[-1] if asks else None
     return task
@@ -136,7 +160,8 @@ def _summary(history: list[dict]) -> dict:
 def render(task_id: str, history: list[dict], blocks: list[dict]) -> str:
     history = sorted(history, key=_order)
     summary = {'id': task_id, **_summary(history)}
-    front = yaml.safe_dump({key: summary[key] for key in FIELDS}, allow_unicode=True, sort_keys=False,
+    fields = [*FIELDS, *(key for key in PROJECT_FIELDS if key in summary)]
+    front = yaml.safe_dump({key: summary[key] for key in fields}, allow_unicode=True, sort_keys=False,
                            default_flow_style=None, width=10_000)
     parts = [f'---\n{front}---\n']
     if blocks:
@@ -172,19 +197,25 @@ def read(root: Path, task_id: str) -> dict:
     return parse(path.read_text(encoding='utf-8'))
 
 
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
+    """Optionally restrict candidates by the literal prefix of their first source."""
     from . import task_db
     if task_db.active(root):
-        return task_db.listing(root)
+        return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
-    return [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))] if folder.is_dir() else []
+    records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
+    if not source_prefix:
+        return records
+    return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
 
 
 def display(task: dict) -> str:
     """The one state the reader shows; never stored."""
+    if task['asking'] and task['status'] not in CLOSED:
+        return 'waiting on you'
     if task['status'] != 'open':
         return task['status']
-    return 'waiting on you' if task['asking'] else 'with a Bot' if task['bot'] else 'to do'
+    return 'with a Bot' if task['bot'] else 'to do'
 
 
 def _save(root: Path, task: dict) -> None:
@@ -467,7 +498,7 @@ def sync_thread(root, keys, state):
               for key in keys}
     for task_id in linked - {None}:
         task = read(root, task_id)
-        if task["status"] == state:
+        if task["status"] == state or state == "open" and task["status"] not in CLOSED:
             continue
         history = task["history"]
         # Answers can have a logical timestamp ahead of wall time.

@@ -249,7 +249,8 @@ def test_slot_respects_pages_and_announces_round(root):
     choice = depth.candidates(root)[0]
     result = depth.slot(root, pages=1, stage=lambda *a: {}, say=said.append)
     assert len(result["rounds"]) == 1 and result["left"] == 1 and result["stopped"] == ""
-    assert said == [f"{result['rounds'][0]['record']}: Deepening (round 1)…"]
+    record = result["rounds"][0]["record"]
+    assert said == [f"{record}: Deepening (round 1)…", f"Updated {record} (Deepening)"]
     assert result["picked"] == [{key: choice[key] for key in
                                  ("record", "priority", "value", "recent", "quotes", "sources", "rounds")}]
 
@@ -314,7 +315,8 @@ def test_slot_explicit_records_bypass_candidates_and_page_limit_in_order(root, m
     assert [row["record"] for row in result["picked"]] == records
     assert [row["rounds"] for row in result["picked"]] == [0, 2, 0]
     assert result["picked"][1]["quotes"] == 1 and result["picked"][1]["sources"] == 1
-    assert said == [f"{record}: Deepening (round {number})…" for record, number in zip(records, [1, 3, 1])]
+    assert said == [line for record, number in zip(records, [1, 3, 1])
+                    for line in (f"{record}: Deepening (round {number})…", f"Updated {record} (Deepening)")]
     assert result["left"] == 0 and result["stopped"] == ""
 
 

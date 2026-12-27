@@ -106,5 +106,9 @@ def add_task_db_commands(app, handle):
     def backup(ctx: typer.Context, file: Path):
         from ...rem import task_db
 
-        handle(ctx, lambda root: (task_db.backup(root, file), VERIFY), VERIFY,
-               draw=lambda report: escape(f"Wrote a checked SQLite snapshot to {report['backup']}."))
+        def draw(report):
+            if report["checked"]:
+                return escape(f"Wrote a checked SQLite snapshot to {report['backup']}.")
+            return escape(f"Saved a SQLite snapshot to {report['backup']}, but it did not pass the check. "
+                          f"{report['problem']} The snapshot has the same problem as the original.")
+        handle(ctx, lambda root: (task_db.backup(root, file), VERIFY), VERIFY, draw=draw)

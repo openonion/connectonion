@@ -70,3 +70,16 @@ def test_a_malformed_command_is_refused(night):
     card = _card(night, 'approval')
     frame = {**_approve_frame(card), 'idempotency_key': ''}
     assert _command(night, frame)['error'] == 'Invalid command'
+
+
+def test_edit_is_not_approval(night):
+    import json
+    card = _card(night, 'approval')
+    edit = dict(to=card['draft']['to'], cc='', bcc='', subject='Meeting', body='Tuesday', files=[])
+    frame = {**_approve_frame(card), 'type':'REM_DRAFT_EDIT', 'edit':json.dumps(edit)}
+    assert not _command(night, frame, address='peer')['ok']
+    assert _command(night, frame)['ok']
+    assert _card(night, 'approval')['draft']['body'] == 'Tuesday'
+    assert not _command(night, frame)['ok']
+    assert not _command(night, _approve_frame(card))['ok']
+    assert not read_json(state_path(night, 'approvals.json'), {})

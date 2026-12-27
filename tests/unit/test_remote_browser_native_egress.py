@@ -252,3 +252,94 @@ async def test_the_preflight_passes_when_every_probe_reaches_the_gateway():
         gateway=gateway,
     )
     assert gateway.handled_requests >= 6
+
+
+# --- #1373: the Host's own log names the real cause; the reply does not ----
+
+from connectonion.useful_tools.browser_tools.engine import BrowserEngineError
+from connectonion.useful_tools.browser_tools.native_egress import (
+    describe_egress_cause,
+    log_egress_failure,
+    native_egress_failure,
+)
+
+PUBLIC = "EGRESS_PREFLIGHT_FAILED: native browser egress boundary could not be proven"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page_kwargs", "sentinel_kwargs", "expected"),
+    (
+        ({"witness_status": 407}, {}, "reserved-name probe: answered with status 407"),
+        ({"witness": False}, {}, "without the gateway's x-connectonion-error header"),
+        ({"status": 403}, {"connections": 2, "byte_count": 9},
+         "reached the loopback sentinel directly (2 connection(s), 9 byte(s))"),
+        ({"error": RuntimeError("net::ERR_PROXY_CONNECTION_FAILED")}, {},
+         "preflight probe failed: RuntimeError: net::ERR_PROXY_CONNECTION_FAILED"),
+    ),
+)
+async def test_each_failed_check_keeps_its_own_reason_behind_one_public_message(
+    page_kwargs, sentinel_kwargs, expected
+):
+    page = FakePage(**page_kwargs)
+
+    with pytest.raises(NativeEgressPreflightError) as raised:
+        await run_native_egress_preflight(
+            "remote-egress-v1",
+            FakeContext(page),
+            sentinel_factory=sentinel_factory(**sentinel_kwargs),
+        )
+
+    assert str(raised.value) == PUBLIC
+    assert expected in raised.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_probe_the_gateway_never_saw_says_so():
+    gateway = FakeGateway()
+    page = FakePage(gateway=gateway, evaluate_hits=0)
+
+    with pytest.raises(NativeEgressPreflightError) as raised:
+        await run_native_egress_preflight(
+            "remote-egress-v1",
+            FakeContext(page),
+            sentinel_factory=sentinel_factory(),
+            gateway=gateway,
+        )
+
+    assert "never reached the gateway" in raised.value.detail
+
+
+def test_engine_errors_are_described_by_their_own_reason_and_next_step():
+    error = BrowserEngineError("payment_unauthorized", "upgrade onionwright to 0.0.16")
+
+    assert describe_egress_cause(error) == (
+        "BrowserEngineError: payment_unauthorized: upgrade onionwright to 0.0.16"
+    )
+
+
+def test_the_log_line_is_one_line_without_url_userinfo():
+    error = RuntimeError("connect failed\nhttp://user:s3cret@127.0.0.1:9/ refused")
+
+    cause = describe_egress_cause(error)
+
+    assert "\n" not in cause
+    assert "s3cret" not in cause
+    assert "http://***@127.0.0.1:9/" in cause
+
+
+def test_log_egress_failure_writes_the_stage_and_cause(capsys):
+    log_egress_failure(
+        "engine preparation",
+        BrowserEngineError("not_installed", "co browser install-onion"),
+    )
+
+    err = capsys.readouterr().err
+    assert "EGRESS_PREFLIGHT_FAILED during engine preparation:" in err
+    assert "not_installed: co browser install-onion" in err
+
+
+def test_a_failure_with_no_detail_still_logs_a_line(capsys):
+    log_egress_failure("WTF Browser launch", native_egress_failure())
+
+    assert "the preflight gave no further reason" in capsys.readouterr().err

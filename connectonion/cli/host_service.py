@@ -69,17 +69,29 @@ class HostService:
             return
         if 'CODEX_HOME' in self.provider_paths:
             self.provider_paths['CODEX_HOME'] = str(Path(self.provider_paths['CODEX_HOME']).expanduser().resolve())
-        from ..codex_cli import resolve_codex
+        from ..codex_cli import release_pinned, resolve_codex
         command = self.provider_paths.get('CODEX_CMD') or resolve_codex()
         if command:
             expanded = Path(command).expanduser()
             if expanded.is_file():
-                command = str(expanded.resolve())
+                # CLI upgrades retarget the launcher and remove old releases.
+                # launchd needs the absolute launcher, not its current target.
+                command = str(expanded.absolute())
             elif len(command.split()) != 1 or command.startswith('-'):
                 raise HostServiceError('Background CODEX_CMD must name one executable, not arguments or credentials. Next: co host --help')
             else:
-                command = shutil.which(command) or command
+                command = shutil.which(command) or (release_pinned(command) and resolve_codex()) or command
             self.provider_paths['CODEX_CMD'] = command
+
+    @staticmethod
+    def _saved_provider_paths(options: dict) -> dict:
+        """What the last start saved, minus a Codex path an upgrade removes or already removed (#3975)."""
+        from ..codex_cli import release_pinned, resolve_codex
+        saved = dict(options.get('provider_paths', {}))
+        command = saved.get('CODEX_CMD')
+        if command and (release_pinned(command) or not Path(command).is_file()) and resolve_codex():
+            del saved['CODEX_CMD']
+        return saved
 
     def _mac(self):
         if sys.platform != 'darwin':
@@ -199,7 +211,7 @@ class HostService:
                 self.env_file = Path(options['env_file'])
             if not self.explicit_config_root:
                 self.config_root = Path(options['config_root'])
-            self.provider_paths = {**options.get('provider_paths', {}), **self.provider_paths}
+            self.provider_paths = {**self._saved_provider_paths(options), **self.provider_paths}
             self.execution_path = os.pathsep.join(dict.fromkeys([*self.execution_path.split(os.pathsep),
                                                                 *options.get('execution_path', '').split(os.pathsep)]))
             if self.builtin is None:
@@ -245,6 +257,11 @@ class HostService:
             if time.monotonic() >= retirement_deadline:
                 raise HostServiceError('macOS could not load the service; its files were preserved. Next: co host --status')
             time.sleep(.25)
+        # RunAtLoad is a request, not a promise: launchd can hold it back
+        # ("pended nondemand spawn = speculative", runs = 0), and then nothing ever
+        # starts. kickstart asks for it by name; without -k it leaves a Host that
+        # is already up alone. If it is refused, the wait below still decides.
+        self._ctl('kickstart', self.target, allowed=range(256))
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             state = self.status()

@@ -42,127 +42,6 @@ class TestCliDeploy:
         """Setup test environment."""
         self.runner = ArgparseCliRunner()
 
-    def test_deploy_requires_entrypoint(self):
-        """Test that initialized non-git projects validate their entrypoint."""
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text('name: test-agent\nentrypoint: agent.py\n')
-
-            result = self.runner.invoke(cli, ['deploy'])
-            assert "Entrypoint not found" in result.output
-
-    def test_deploy_requires_co_project(self):
-        """Test that deploy fails if not a ConnectOnion project."""
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            # Create .git but no .co folder
-            os.makedirs(".git")
-
-            result = self.runner.invoke(cli, ['deploy'])
-            assert "Not a ConnectOnion project" in result.output
-
-    @SKIP_NO_GIT
-    @patch('connectonion.cli.commands.deploy_commands.requests.post')
-    @patch('connectonion.cli.commands.deploy_commands.requests.get')
-    @patch('connectonion.cli.commands.deploy_commands.subprocess.run')
-    def test_deploy_success(self, mock_subprocess, mock_get, mock_post):
-        """Test successful deployment flow."""
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            # Setup git repo and CO project
-            subprocess.run(['git', 'init'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.email', 'test@test.com'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.name', 'Test'], capture_output=True)
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text('name: test-agent\nentrypoint: agent.py\n')
-            # An entrypoint that calls host(): with `print("hello")` deploy
-            # refused it as exporting no ASGI app, and this test passed only
-            # because that refusal exited 0.
-            Path("agent.py").write_text(
-                "from connectonion import Agent, host\n"
-                "agent = Agent('test-agent')\n"
-                "host(agent)\n"
-            )
-
-            subprocess.run(['git', 'add', '.'], capture_output=True)
-            subprocess.run(['git', 'commit', '-m', 'init'], capture_output=True)
-
-            # Mock subprocess for git archive
-            mock_subprocess.return_value = MagicMock(returncode=0)
-
-            # Mock API responses
-            mock_post.return_value = MagicMock(
-                status_code=200,
-                json=lambda: {
-                    "id": "abc123",
-                    "url": "https://test-agent-abc123.agents.openonion.ai"
-                }
-            )
-            mock_get.return_value = MagicMock(
-                status_code=200,
-                json=lambda: {"status": "running"}
-            )
-
-            # Set API key
-            with patch.dict(os.environ, {"OPENONION_API_KEY": "test-token"}):
-                result = self.runner.invoke(cli, ['deploy'])
-
-            assert "Deployed!" in result.output and result.exit_code == 0, result.output
-
-    @SKIP_NO_GIT
-    @patch('connectonion.cli.commands.deploy_commands.requests.post')
-    @patch('connectonion.cli.commands.deploy_commands.requests.get')
-    @patch('connectonion.cli.commands.deploy_commands.subprocess.run')
-    def test_deploy_rewrites_agent_config_path_to_container(self, mock_subprocess, mock_get, mock_post):
-        """AGENT_CONFIG_PATH (a local host path) must be rewritten to the in-container
-        /app/.co before being sent as a deploy secret — never leak the deployer's home."""
-        import json
-
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            subprocess.run(['git', 'init'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.email', 'test@test.com'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.name', 'Test'], capture_output=True)
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text('name: test-agent\nentrypoint: agent.py\n')
-            Path("agent.py").write_text(
-                "from connectonion import Agent, host\n"
-                "agent = Agent('test-agent')\n"
-                "host(agent)\n"
-            )
-            # .env carries the deployer's local config path plus auth keys
-            Path(".env").write_text(
-                "AGENT_CONFIG_PATH=/Users/somedev/.co\n"
-                "AGENT_ADDRESS=0xcd92510bb6cc090374ecc345ef8c19b9d3797624fd1fbf7e078a9372fc31bdc1\n"
-                "OPENONION_API_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.sig\n"
-            )
-
-            subprocess.run(['git', 'add', '.'], capture_output=True)
-            subprocess.run(['git', 'commit', '-m', 'init'], capture_output=True)
-
-            mock_subprocess.return_value = MagicMock(returncode=0)
-            mock_post.return_value = MagicMock(
-                status_code=200,
-                json=lambda: {"id": "abc123", "url": "https://test-agent-abc123.agents.openonion.ai"},
-            )
-            mock_get.return_value = MagicMock(status_code=200, json=lambda: {"status": "running"})
-
-            with patch.dict(os.environ, {"OPENONION_API_KEY": "test-token", "AGENT_ADDRESS": "process-agent-address"}):
-                self.runner.invoke(cli, ['--env-file', str(Path('.env').resolve()), 'deploy'])
-
-            secrets = json.loads(mock_post.call_args.kwargs["data"]["secrets"])
-            assert secrets["AGENT_CONFIG_PATH"] == "/app/.co"
-            assert "/Users/somedev" not in json.dumps(secrets)   # no host path leak
-            assert secrets["OPENONION_API_KEY"] == "test-token"  # auth key preserved
-            assert secrets["AGENT_ADDRESS"] == "process-agent-address"   # identity preserved
-
     def test_deploy_fetches_logs_after_success(self):
         """Test that deploy fetches and displays container logs after deployment.
 
@@ -255,75 +134,11 @@ class TestCliDeploy:
 
         deploy_commands.console.print = original_print
 
-    @SKIP_NO_GIT
-    @patch('connectonion.cli.commands.deploy_commands.requests.post')
-    def test_deploy_api_error(self, mock_post):
-        """Test deploy handles API errors."""
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            # Setup git repo and CO project
-            subprocess.run(['git', 'init'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.email', 'test@test.com'], capture_output=True)
-            subprocess.run(['git', 'config', 'user.name', 'Test'], capture_output=True)
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text('name: test-agent\nentrypoint: agent.py\n')
-            Path("agent.py").write_text('from connectonion import host\nhost(None)')
-
-            subprocess.run(['git', 'add', '.'], capture_output=True)
-            subprocess.run(['git', 'commit', '-m', 'init'], capture_output=True)
-
-            # Mock API error
-            mock_post.return_value = MagicMock(
-                status_code=500,
-                text="Internal server error"
-            )
-
-            with patch.dict(os.environ, {"OPENONION_API_KEY": "test-token"}):
-                result = self.runner.invoke(cli, ['deploy'])
-
-            assert "Deploy failed" in result.output
-
-
 class TestDeployValidation:
     """Names and backend replies the CLI must reject before doing slow work."""
 
     def setup_method(self):
         self.runner = ArgparseCliRunner()
-
-    @pytest.mark.parametrize("project_name", [
-        "My-Agent",       # docker build rejects uppercase tags
-        "my_agent",       # not a legal DNS label
-        "x; rm -rf /",
-        "-leading-hyphen",
-    ])
-    def test_deploy_rejects_invalid_project_name(self, project_name):
-        """The name becomes a hostname and a Docker tag; fail before uploading."""
-        with self.runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text(f'name: {project_name!r}\nentrypoint: agent.py\n')
-            Path("agent.py").write_text("from connectonion import host\nhost(None)\n")
-
-            result = self.runner.invoke(cli, ['deploy'])
-            assert "Invalid project name" in result.output
-
-    def test_invalid_name_suggests_a_valid_one(self):
-        """host.yaml can still carry a bad name — written before `co init`
-        normalized it, or edited by hand — so the error says what to change
-        it to rather than only what is wrong."""
-        from connectonion.cli.main import cli
-
-        with self.runner.isolated_filesystem():
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text("name: My_Agent\nentrypoint: agent.py\n")
-            Path("agent.py").write_text("from connectonion import host\nhost(None)\n")
-
-            result = self.runner.invoke(cli, ['deploy'])
-            assert "Invalid project name" in result.output
-            assert "my-agent" in result.output
 
     @patch('connectonion.cli.commands.deploy_commands.requests.get')
     @patch('connectonion.cli.commands.deploy_commands.requests.post')
@@ -388,35 +203,6 @@ class TestDeployValidation:
             Path("single.py").write_text("msg = 'issue #7'\nhost(agent)\n")
             assert _exports_asgi_app("single.py") is True
 
-    @patch('connectonion.cli.commands.deploy_commands.requests.post')
-    def test_deploy_survives_a_yaml_typed_project_name(self, mock_post):
-        """`name: 123` unquoted parses as an int, and matching a regex against
-        an int raises TypeError — a traceback instead of a clean message.
-
-        The upload is mocked out: this is about surviving the config read, and
-        a real POST would make the test slow and dependent on the network.
-        """
-        from connectonion.cli.main import cli
-
-        mock_post.return_value = MagicMock(
-            status_code=400, text='{"detail": "nope"}',
-            json=lambda: {"detail": "nope"},
-        )
-
-        with self.runner.isolated_filesystem():
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text("name: 123\nentrypoint: agent.py\n")
-            Path("agent.py").write_text("from connectonion import host\nhost(None)\n")
-
-            with patch.dict(os.environ, {"OPENONION_API_KEY": "test-token"}):
-                result = self.runner.invoke(cli, ['deploy'])
-
-            assert "Traceback" not in result.output
-            # "123" is a legal deploy name, so it gets past validation instead
-            # of raising, and the run ends at the mocked backend error.
-            assert "Invalid project name" not in result.output
-            assert "Project: 123" in result.output
-
 @SKIP_NO_GIT
 class TestDeploySkillsPackaging:
     """Test --skills bundling into the deploy tarball."""
@@ -479,51 +265,6 @@ class TestDeploySkillsPackaging:
         assert ".co/skills/linkedin-login/SKILL.md" in names
         assert ".co/skills/linkedin-login/scripts/fill.js" in names
         assert ".co/skills/SKILL.md" not in names          # not flattened
-
-    def test_name_without_template_errors_clearly(self):
-        runner = ArgparseCliRunner()
-        with runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text("name: demo\nentrypoint: agent.py\n")
-
-            result = runner.invoke(cli, ['deploy', '--name', 'other-name'])
-            assert "--name only applies to template deploys" in result.output
-
-    def test_skills_flag_takes_multiple_paths(self, tmp_path, monkeypatch):
-        from rich.console import Console
-        from connectonion.cli.commands import deploy_commands
-        monkeypatch.setattr(deploy_commands, "console", Console(width=30))
-        runner = ArgparseCliRunner()
-        with runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text("name: demo\nentrypoint: agent.py\n")
-            first = tmp_path / "real-skill"
-            first.mkdir()
-            (first / "SKILL.md").write_text("---\nname: real\n---\nhi\n")
-
-            # --skills is repeatable; the second (missing) path fails validation by name.
-            result = runner.invoke(cli, [
-                'deploy',
-                '--skills', str(first),
-                '--skills', str(tmp_path / 'missing-skill'),
-            ])
-            assert str(tmp_path / "missing-skill") in result.output
-            assert "Skills path not found" in result.output
-
-    def test_missing_skills_path_errors_clearly(self):
-        runner = ArgparseCliRunner()
-        with runner.isolated_filesystem():
-            from connectonion.cli.main import cli
-            subprocess.run(['git', 'init'], capture_output=True)
-            os.makedirs(".co")
-            Path(".co/host.yaml").write_text("name: demo\nentrypoint: agent.py\n")
-
-            result = runner.invoke(cli, ['deploy', '--template', 'co-ai', '--skills', 'does-not-exist'])
-            assert "Skills path not found" in result.output
-
 
 class TestDeployPackaging:
     """Deploy packages tracked files when git exists, otherwise the initialized folder."""

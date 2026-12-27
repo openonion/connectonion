@@ -1,0 +1,29 @@
+{
+  "project": "projects/lantern.md",
+  "at": "2026-12-22T10:15:00Z",
+  "who": "codex",
+  "text": "Dark mode is merged. The Windows build still fails.",
+  "source": ["codex:session-c"],
+  "based_on": ["principles/no-config-files-for-new-writers.md"],
+  "set": {
+    "name": "Lantern",
+    "goal": "Writers can publish an essay site without touching a config file.",
+    "why": "\"I spend more time on settings than on writing.\"",
+    "summary": "Version 1.2 is ready apart from the Windows build.",
+    "status": "active",
+    "members": [
+      {"who": "people/mara.md", "role": "owner"},
+      {"who": "bots/coding.md", "role": "Builds and tests"}
+    ],
+    "resources": [{"name": "Lantern", "url": "https://github.com/fernhill/lantern", "kind": "repo"}],
+    "due": "unknown",
+    "targets": "unknown"
+  },
+  "tasks": [
+    {"title": "Fix the Windows build", "owner": "bots/coding.md", "due": "2026-12-29", "blocked": "The Windows test machine is offline", "source": ["github:fernhill/lantern#31"]}
+  ],
+  "decisions": [
+    {"title": "Themes: plain CSS files or a plugin system", "text": "Plain CSS files.", "why": "A plugin system would need its own support."}
+  ],
+  "principles": [{"page": "principles/no-config-files-for-new-writers.md"}]
+}

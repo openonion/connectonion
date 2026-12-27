@@ -86,7 +86,7 @@ def add(root, service: str, account: str, secret: str, *, purpose: str = "", lin
     record = f"keys/{key}.md"
     vault.put(key, account, secret)
     book = Notebook(Path(root))
-    if not book.path(record).exists():
+    if not book.exists(record):
         safe_notes = _safe_notes(notes, secret=secret)
         book.write(record, page(service, account, purpose=purpose, link=_link(link), notes=safe_notes, key=key))
     return record
@@ -99,7 +99,7 @@ def _link(value: str) -> str:
 
 def reveal(root, record: str) -> str:
     """The secret behind one keys page, through the vault's own prompt."""
-    if not re.fullmatch(r"keys/[a-z0-9][a-z0-9-]*\.md", record or "") or not Notebook(Path(root)).path(record).exists():
+    if not re.fullmatch(r"keys/[a-z0-9][a-z0-9-]*\.md", record or "") or not Notebook(Path(root)).exists(record):
         raise RemError("No such key page")
     return vault.get(record[len("keys/"):-len(".md")])
 

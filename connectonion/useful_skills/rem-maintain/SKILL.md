@@ -30,6 +30,10 @@ pages. No special rem_* tools are installed.
   revive it from an older repetition alone. An assistant proposal or quoted request
   is not the user's decision or commitment. If evidence does not settle a conflict,
   keep the uncertainty.
+- A `model-summary` source is the coding tool's model summarising a session at
+  compaction, not the user's words. Cite it as a model-written summary with lower
+  confidence. Never rest a fact on it alone when the user's own messages or other
+  raw material cover it; cite those instead.
 
 ## When you are given one page
 

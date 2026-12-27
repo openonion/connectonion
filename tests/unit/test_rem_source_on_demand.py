@@ -43,3 +43,23 @@ def test_a_project_source_left_out_of_the_snapshot_still_has_its_file_name(tmp_p
     labels = source_labels(root, [{'text': f'## Sources\n- [1] {source} — 2026-10-26\n'}], {})
     assert labels == {source: {'origin': 'git:/repo/docs/README.md:0ec88afcc529cf76d'}}
     assert source_labels(root, [{'text': f'- [1] {source}\n'}], {source: {'excerpt': 'x'}}) == {}  # already in the snapshot
+
+
+def test_wechat_window_needs_owner_and_never_follows_foreign_cursor(host):  # noqa: F811
+    from connectonion.rem import chat, store
+
+    items = [dict(source=f"wechat:{n:012x}", text=f"quote {n}", timestamp=f"2026-10-21T12:0{n}:00Z",
+                  role="other", speaker="Mia", correspondent=room)
+             for n, room in enumerate(("team", "team", "elsewhere"))]
+    ids = [item["source"] for item in items]
+    chat.retain_wechat_originals(host.root, items, set(ids))
+    store.refresh(host.root)
+    params = dict(id=ids[0], view="wechat")
+    query = urlencode(params).encode()
+    cookie = f"co_rem={host.token}"
+    assert call(host.routes, "GET", "/rem/source", query=query)[0] == 401
+    status, _, body = call(host.routes, "GET", "/rem/source", cookie=cookie, query=query)
+    assert status == 200
+    assert [msg["id"] for msg in json.loads(body)["messages"]] == ids[:2]
+    foreign = urlencode(dict(params, cursor=ids[2], side="after")).encode()
+    assert call(host.routes, "GET", "/rem/source", cookie=cookie, query=foreign)[0] == 404

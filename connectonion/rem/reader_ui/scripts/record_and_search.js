@@ -63,11 +63,12 @@ function sectionBody(r, s) {
     if (list.length) {
       return el("div", { class: "block-sources" }, [el("ol", {}, list.map(src => {
         const id = sourceId(src.text, src.plain);
-        const rest = id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
+        const unnamed = sourceUnnamed(id, REM.source_context?.[id]);
+        const rest = unnamed ? "" : id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
         const chip = el("span", { html: citeChip(src.n, r.path) }).firstChild;
         chip.classList.add("n", "source-open");
         return el("li", { id: "src-" + src.n.toLowerCase() }, [chip,
-          el("span", {}, [id ? el("span", { class: "id", text: sourceLabel(id), title: id }) : null, id ? " " : "", rest])]);
+          unnamed ? el("span", { text: chipLabel(r, src.n) }) : el("span", {}, [id ? el("span", { class: "id", text: sourceLabel(id), title: id }) : null, id ? " " : "", rest])]);
       }))]);
     }
   }
@@ -494,8 +495,8 @@ function dedupeRelationSnippets(links) {
   });
 }
 
-function connectedContext(r) {
-  const related = (r.relations || []).filter(link => byPath(link.path) && !byPath(link.path).service
+function connectedContext(r, shown = () => true) {
+  const related = (r.relations || []).filter(link => shown(link) && byPath(link.path) && !byPath(link.path).service
     && !privateTopicHidden(byPath(link.path)) && !privateTopicHidden(byPath(link.via) || {})
     && !(r.category === "projects" && byPath(link.path).category === "sessions")).map(link => localizedRelation(link, r.path));
   if (!related.length) return null;
@@ -1332,7 +1333,8 @@ function search(q, relatedPath = "") {
   if (/\b(what\s+changed|memory\s+changes|learned\s+(?:last\s+night|overnight))\b/i.test(q)) { taskView("changes"); return; }
   const connected = /\b(?:connected|related)\s+to\s+(.+)/i.exec(q) || (relatedPath ? [q, q.replace(/^(?:相关|关联)\s*/, "")] : null);
   if (connected) {
-    const candidates = nameMatches(listedRecords(), connected[1]);
+    const shown = r => typeof publicClosedRecord !== "function" || !publicClosedRecord(r);
+    const candidates = nameMatches(listedRecords().filter(shown), connected[1]);
     const target = relatedPath ? candidates.find(r => r.path === relatedPath) : candidates.length === 1 ? candidates[0] : null;
     if (!target && (candidates.length > 1 || relatedPath)) {
       main.appendChild(el("h1", { text: t("Connected to {name}", { name: connected[1].trim() }) }));
@@ -1343,7 +1345,7 @@ function search(q, relatedPath = "") {
     if (target) {
       main.appendChild(el("div", { class: "eyebrow", text: t("Search / related pages") }));
       main.appendChild(el("h1", { text: t("Connected to {name}", { name: target.title }) }));
-      const card = connectedContext(target);
+      const card = connectedContext(target, link => shown(byPath(link.path)) && shown(byPath(link.via)));
       main.appendChild(card || emptyState("No supported links in this snapshot."));
       return;
     }
@@ -1395,7 +1397,7 @@ function search(q, relatedPath = "") {
   hits.sort((a, b) => (((!b.r.private || privacyLevel === "all") && b.r.title.toLowerCase().includes(needle)) ? 1 : 0)
     - (((!a.r.private || privacyLevel === "all") && a.r.title.toLowerCase().includes(needle)) ? 1 : 0));
   main.appendChild(el("div", { class: "eyebrow" }, [el("span", { text: t("Search") })]));
-  const heading = el("h1", { text: "“" + q + "”" });
+  const heading = el("h1", { class: "query-heading", text: "“" + q + "”" });
   main.appendChild(heading);
   const asTag = tagResolve(q);
   if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip reader-tag", href: tagHref(asTag) },
@@ -1446,7 +1448,7 @@ function search(q, relatedPath = "") {
       const { r } = hit;
       let lines = hit.lines;
       if (hit.sessionLazy) lines = [sessionExcerpt(r, [needle]).text.slice(0, 240)];
-      else if (!lines && hit.sources) {
+      else if (!lines?.length && hit.sources && !r.title.toLowerCase().includes(needle)) {
         lines = [];
         for (const sr of hit.sources) {
           for (const rawLine of (sr._searchLines || [])) {

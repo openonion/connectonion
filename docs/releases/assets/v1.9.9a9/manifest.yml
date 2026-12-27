@@ -1,0 +1,10 @@
+version: v1.9.9a9
+images:
+- file: single-app.png
+  alt: The executable and the running app both point into /Applications/WTF Browser.app
+  caption: A script opens the same verified application as Finder.
+  scenario: Read the installed path during an active session
+  viewport: 1080x194, dark terminal
+  commit: a15c914a955eba2aece888c3a6badbbb79384a78
+  source_run: Apple Silicon Mac CLI trial with the 1.9.9a9 candidate and Onionwright
+    0.0.19. Filtered status lines rendered in a terminal layout.

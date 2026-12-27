@@ -359,7 +359,7 @@ const ORG_COLUMNS = [
     cell: d => orgHidden(d.r) ? textCell("") : el("span", {class: "mono", text: String(d.people.length)})},
   {key: "activity", label: "Activity", desc: true, sort: d => d.rel?.messages_90d || null, cell: d => d.rel?.messages_90d ? el("span", {class: "org-activity"},
     [el("span", {class: "mono", text: orgTableT("{n} messages · 90 days", {n: d.rel.messages_90d})})]) : textCell("")},
-  {key: "last", label: "Last contact", desc: true, sort: d => blank(d.last), cell: d => d.last ? el("span", {class: "mono", text: calendarDate(d.last)}) : textCell("")},
+  {key: "last", label: "Last contact", desc: true, sort: d => blank(d.last), cell: d => d.last ? el("span", {class: "mono", text: calendarDate(d.last)}) : el("span", {class: "unk", text: t("Unknown")})},
   {key: "first", label: "First contact", extra: true, sort: d => blank(d.first), cell: d => d.first ? el("span", {class: "mono", text: calendarDate(d.first)}) : textCell("")},
   {key: "units", label: "Subordinate units", extra: true, num: true, desc: true, sort: d => orgHidden(d.r) ? null : d.unitCount,
     cell: d => orgHidden(d.r) ? textCell("") : el("span", {class: "mono", text: String(d.unitCount)})},
@@ -1763,7 +1763,7 @@ if (typeof taskView === "function") {
           : "No fact diffs in last night's runs; {n} pages below have recent metadata updates.", { n: stampChanged.length })
         : t(stampChanged.length === 1 ? "No fact diffs in the {date} pass; 1 page below has a recent metadata update."
           : "No fact diffs in the {date} pass; {n} pages below have recent metadata updates.", { date: passDate, n: stampChanged.length }) }));
-    } else {
+    } else if (first || !pass?.closed) {
       main.appendChild(emptyState(first ? "No changes yet — this is the first build."
         : isLastNight ? "No page content changed last night"
         : t("No page content changed in the {date} pass", { date: passDate })));
@@ -1778,6 +1778,7 @@ if (typeof taskView === "function") {
         sectionHead("Recent metadata updates", "Date stamp updates"),
         el("ul", { class: "hits reader-sheet" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
+    if (!first && pass?.closed) main.appendChild(el("p", { class: "quiet-line changes-closed", text: closedPagesLine(pass.closed) }));
     // Which policies the night changed (#3542), after the pages it rewrote.
     if (typeof policyChanges === "function") main.append(policyChanges() || "");
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));

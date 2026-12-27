@@ -141,7 +141,9 @@ def _flow(root, item, body, release_at):
     a reply into the 10-minute hold, a task into the queue. From there it is an ordinary outbox item."""
     from ..network.trust import flow
     from . import policy
+    from . import project_share
     flow.answer(root, item['flow_id'], True, decided_by=_answerer(item))
+    project_share.answered(root, item['flow_id'])
     held = next((other for other in outcomes(root) if other['kind'] != 'flow' and policy.holds(item, other)), None)
     if held is None:
         return {**item, 'status': 'done', 'answer': 'allow'}
@@ -173,7 +175,9 @@ def expire_asks(root, at=None):
     """Host tick: an ask nobody answered in 24 hours is a deny, and its card goes with the reason."""
     from ..network.trust import flow
     with maintenance_lock(root):
-        waiting = {item['flow_id']: item for item in outcomes(root) if item['kind'] == 'flow'}
+        # Policy asks are independent of Today and drafts. Keep the same queue visibility filter.
+        cards = outcomes(root, rows=(), prepared=())
+        waiting = {item['flow_id']: item for item in cards if item['kind'] == 'flow'}
         queue = read_json(state_path(root, 'approvals.json'), {})
         return [_save(root, queue, {**waiting[row['ref']], 'status': 'cancelled', 'stopped': 'ask-expired',
                                     'cancelled_at': service.now().isoformat()})

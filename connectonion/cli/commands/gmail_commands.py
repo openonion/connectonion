@@ -15,10 +15,11 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
-from .google_errors import google_errors
-from .mail_window import window_listing
+from .google_errors import google_errors, google_refusal
+from .mail_window import numbered_window
 from .command_tips import print_tip
 from .gmail_listings import save_listing, resolve_reference, ListingError
 
@@ -32,7 +33,7 @@ INBOX_CACHE = global_config_dir() / "gmail_last_inbox.json"
 DRAFT_CACHE = global_config_dir() / "gmail_last_drafts.json"
 
 
-def _gmail(require_draft_write: bool = False):
+def _gmail(require_draft_write: bool = False, *, send: bool = False):
     """Load the selected global or explicit GOOGLE_* record and return a Gmail instance. Exits 1 with a hint if not connected."""
     from ...environment import load_environment
     load_environment()
@@ -46,11 +47,9 @@ def _gmail(require_draft_write: bool = False):
         print(f"Next: {auth_tip}")
         raise typer.Exit(1)
 
-    # Gmail() itself requires both scopes — check them here so a partially
-    # authorized token gets the hint instead of a raw ValueError traceback.
-    from ...useful_tools.google_scopes import granted_scopes
-    scopes = granted_scopes()
-    if scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+    scopes = record.scopes
+    required = "gmail.send" if send else "gmail.readonly"
+    if scopes and not scopes.intersection({required, "gmail.modify", "https://mail.google.com/"}):
         console.print("\n❌ [bold red]Gmail permission missing[/bold red]")
         console.print("\n[cyan]Reconnect Google to grant it:[/cyan]")
         print(f"Next: {auth_tip}")
@@ -67,7 +66,7 @@ def _gmail(require_draft_write: bool = False):
     from ...useful_tools.gmail import Gmail
     # A person invoking the CLI explicitly names every path. Agent tool
     # instances keep Gmail's project-only default instead.
-    return Gmail(allow_external_attachments=True)
+    return Gmail(allow_external_attachments=True, send_only=send)
 
 
 def _when(date: str) -> str:
@@ -93,7 +92,7 @@ def _print_page_status(gmail, attribute: str, count: int) -> None:
         print(f'Page: {count} items; more available: {more}. Use --json for continuation context.')
 
 
-def _print_listing(gmail, emails: list, title: str):
+def _print_listing(gmail, emails: list, title: str, *, sent: bool = False):
     """Render emails as a numbered table (or plain ID-bearing text when piped) and freeze an account-bound listing for read/reply."""
     token = save_listing(INBOX_CACHE.parent / "gmail-listings", gmail.get_account_email(),
                          "messages", [email["id"] for email in emails])
@@ -107,19 +106,20 @@ def _print_listing(gmail, emails: list, title: str):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(gmail._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
+        console.print(gmail._format_dicts(emails, sent=sent), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co gmail read {next_id}")
         return
 
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
-    table.add_column("From", max_width=28, no_wrap=True)
+    table.add_column("To" if sent else "From", max_width=28, no_wrap=True)
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Received")
 
     for i, email in enumerate(emails, 1):
         unread_mark = "[bold green]●[/bold green] " if email["unread"] else ""
-        table.add_row(str(i), email["from"], f"{unread_mark}{email['subject']}", _when(email["date"]))
+        person = ", ".join(email["to"]) if sent else email["from"]
+        table.add_row(str(i), escape(person), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
 
     console.print()
     console.print(table)
@@ -127,18 +127,24 @@ def _print_listing(gmail, emails: list, title: str):
 
 
 @google_errors("co gmail inbox")
-def handle_gmail_inbox(last: int = 10, unread: bool = False,
+def handle_gmail_inbox(last: int | None = None, unread: bool = False,
                       since: str = None, until: str = None, json_output: bool = False):
-    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'."""
+    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'.
+
+    `last=None` is 10 without a window and the whole window with one (#4048).
+    """
     gmail = _gmail()
-    if since:
+    if since or until:
         try:
-            emails = window_listing(gmail, since, until, last)
+            emails = numbered_window(gmail, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
-            console.print(f"[red]{error}[/red]")
+            console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None
+        # The page status line describes one provider call; a window is many,
+        # and says itself on stderr when it came back incomplete.
+        gmail._last_message_page = None
     else:
-        emails = gmail.list_inbox(last=last, unread=unread)
+        emails = gmail.list_inbox(last=10 if last is None else last, unread=unread)
     if not emails:
         _print_listing(gmail, [], "Gmail")
         scope = "unread " if unread else ""
@@ -169,13 +175,13 @@ def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | 
     body = gmail.get_email_body(resolved)
     header, _, content = body.partition("\n--- Email Body ---\n")
     console.print()
-    console.print(Panel.fit(header.replace("From:", "[cyan]From:[/cyan]")
+    console.print(Panel.fit(escape(header).replace("From:", "[cyan]From:[/cyan]")
                             .replace("To:", "[cyan]To:[/cyan]", 1)
                             .replace("Subject:", "[cyan]Subject:[/cyan]")
                             .replace("Date:", "[cyan]Date:[/cyan]"),
                             title=f"✉️  Email {email_id}", border_style="cyan"))
     console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
     marked = "Unread state unchanged. "
     if mark_read:
@@ -227,16 +233,15 @@ def _check_attachments(attachments: list):
 
     Mirrors the Outlook precheck deliberately, including doing it here rather
     than in the tool: a missing file should cost a message, not a traceback
-    after the encode. The limit differs because the services do -- Gmail takes
-    25MB where Graph stops at 3MB -- so borrowing Outlook's number would refuse
-    mail Gmail would have accepted.
+    after the encode. Each service has its own limit, so neither borrows the
+    other's number.
     """
     from ...useful_tools.gmail import GMAIL_ATTACHMENT_LIMIT
 
     paths = [Path(p).expanduser() for p in attachments]
     for given, path in zip(attachments, paths):
         if not path.is_file():
-            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {given}\n")
+            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {escape(given)}\n")
             print_tip("Check attachment syntax: co gmail send --help")
             raise typer.Exit(1)
     if sum(p.stat().st_size for p in paths) > GMAIL_ATTACHMENT_LIMIT:
@@ -247,7 +252,7 @@ def _check_attachments(attachments: list):
 
 @google_errors("co gmail sent")
 def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
-                      bcc: str = None, attachments: list = None):
+                      bcc: str = None, attachments: list = None, at: str = None):
     """Send an email from the connected Gmail account. A message of '-' reads the body from stdin."""
     if message == "-":
         message = sys.stdin.read()
@@ -255,20 +260,128 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
     if attachments:
         _check_attachments(attachments)
 
-    gmail = _gmail()
+    gmail = _gmail(send=True)
+    if at:
+        return _schedule_send(gmail, to, subject, message, at, cc=cc, bcc=bcc, attachments=attachments)
     gmail.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments)
 
-    console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
+    console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
     console.print(f"  From: {resolve_provider_credentials('google').get('EMAIL') or ''}")
-    print_tip("Check sent mail: co gmail sent")
+    scopes = resolve_provider_credentials("google").scopes
+    if "gmail.send" in scopes and not scopes.intersection({"gmail.readonly", "gmail.modify", "https://mail.google.com/"}):
+        print_tip("Next: co gmail send --help")
+    else:
+        print_tip("Check sent mail: co gmail sent")
+
+
+def _schedule_send(gmail, to, subject, message, at, *, cc, bcc, attachments):
+    """Hold the message on this computer and send it at `at` (#934).
+
+    Gmail's API has no scheduled send, so co keeps the message and a
+    background sender on this computer sends it. Say so: Gmail itself is not
+    holding it, and a computer that is asleep sends late.
+    """
+    from datetime import datetime, timezone
+    from .outlook_commands import _parse_send_at
+    from ...useful_tools import gmail_scheduled
+
+    due = _parse_send_at(at, "co gmail send")
+    if datetime.fromisoformat(due.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+        console.print(f"\n❌ [bold red]--at {at} is in the past.[/bold red] Send now without --at.\n")
+        raise typer.Exit(1)
+    job = gmail_scheduled.schedule(gmail, to, subject, message, due, cc=cc, bcc=bcc,
+                                   attachments=attachments)
+    _start_sender()
+    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{escape(to)}[/cyan] for [bold]{due}[/bold] (id {job['id']})")
+    console.print("  This computer sends it, not Gmail: if it is asleep or off at that time, "
+                  "the email goes out when co runs again, late.")
+    print_tip("Next: co gmail scheduled")
+
+
+def _start_sender() -> None:
+    """Start the background sender unless one is running (it exits when nothing is left)."""
+    import subprocess
+    from ...environment import explicit_env_file
+    from ...useful_tools import gmail_scheduled
+
+    if gmail_scheduled.sender_running():
+        return
+    # Not a co command: a command only co itself should run would be a hidden
+    # one, and co hides nothing (test_nothing_is_hidden). The module runs it.
+    argv = [sys.executable, "-m", "connectonion.useful_tools.gmail_scheduled"]
+    env_file = explicit_env_file()
+    if env_file is not None:
+        argv += ["--env-file", str(env_file)]
+    folder = gmail_scheduled.directory()
+    kwargs = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT, "cwd": str(folder),
+              "env": dict(os.environ, PYTHONIOENCODING="utf-8")}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    else:  # pragma: no cover - Windows only
+        kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0)
+    with (folder / "sender.log").open("ab") as log:
+        subprocess.Popen(argv, stdout=log, **kwargs)
+
+
+def handle_gmail_scheduled():
+    """List scheduled Gmail sends, and start the sender again if it stopped."""
+    from ...useful_tools import gmail_scheduled
+
+    jobs = [job for job in gmail_scheduled.jobs() if job["state"] in ("pending", "sending", "stuck", "failed")]
+    if not jobs:
+        console.print("\n[cyan]No scheduled Gmail sends.[/cyan]\n")
+        print_tip("Schedule one: co gmail send you@example.com \"Subject\" \"Body\" --at +2h")
+        return
+    if any(job["state"] == "pending" for job in jobs) and not gmail_scheduled.sender_running():
+        _start_sender()
+        console.print("[yellow]The sender had stopped (the computer may have restarted); started it again. "
+                      "Anything overdue goes out now.[/yellow]")
+    table = Table(title="Gmail scheduled sends", show_header=True, header_style="bold cyan")
+    for column in ("id", "To", "Subject", "Due (UTC)", "State"):
+        table.add_column(column)
+    words = {"pending": "waiting", "sending": "sending now", "failed": "not sent",
+             "stuck": "may have been sent: check co gmail sent"}
+    for job in jobs:
+        state = words[job["state"]] + (f" ({job['error']})" if job.get("error") else "")
+        table.add_row(job["id"], escape(job["to"]), escape(job["subject"]), job["due"], escape(state))
+    console.print(table)
+    print_tip(f"Take one back before it goes: co gmail cancel {jobs[0]['id']}")
+
+
+def handle_gmail_cancel(job_id: str):
+    """Cancel a scheduled Gmail send before it goes out."""
+    from ...useful_tools import gmail_scheduled
+
+    try:
+        record = gmail_scheduled.cancel(job_id)
+    except LookupError:
+        console.print(f"\n❌ [bold red]No scheduled email {escape(job_id)}.[/bold red]\n")
+        print_tip("Next: co gmail scheduled")
+        raise typer.Exit(1)
+    except RuntimeError as error:
+        console.print(f"\n❌ [bold red]Too late to cancel {job_id}: {escape(str(error))}.[/bold red]\n")
+        print_tip("Next: co gmail sent")
+        raise typer.Exit(1)
+    console.print(f"\n[green]✓ Cancelled[/green] the email to [cyan]{escape(record['to'])}[/cyan] due {record['due']}; "
+                  "it will not be sent.")
+    print_tip("Next: co gmail scheduled")
+
+
+def run_scheduled_sender(env_file=None):
+    """The background sender process: send what is due, then exit when nothing is left."""
+    from ...environment import select_env_file
+    from ...useful_tools import gmail_scheduled
+
+    select_env_file(Path(env_file) if env_file else None)
+    gmail_scheduled.run_sender(_gmail)
 
 
 @google_errors("co gmail sent")
 def handle_gmail_sent(last: int = 10):
     """List recently sent Gmail emails."""
     gmail = _gmail()
-    emails = gmail.list_search("in:sent", max_results=last)
-    _print_listing(gmail, emails, "Gmail sent")
+    emails = gmail.list_search("in:sent", max_results=last, recipients=True)
+    _print_listing(gmail, emails, "Gmail sent", sent=True)
     if not emails:
         print_tip("No sent mail returned. Next: co gmail inbox")
 
@@ -280,7 +393,7 @@ def handle_gmail_search(query: str, last: int = 10):
     emails = gmail.list_search(query, max_results=last)
     if not emails:
         _print_listing(gmail, [], "Gmail")
-        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{query}[/bold]\n")
+        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{escape(query)}[/bold]\n")
         print_tip("Show recent mail: co gmail inbox")
         return
     _print_listing(gmail, emails, f"🔎 Gmail — {query}")
@@ -303,6 +416,8 @@ def _draft_call(action, retry_command: str):
     try:
         return action()
     except HttpError as exc:
+        if google_refusal(exc):
+            raise    # google_errors says why
         status = getattr(exc.resp, "status", None)
         if status in (401, 403):
             cause = "Google rejected the Gmail/Drive permission."
@@ -351,7 +466,7 @@ def _print_draft_list(gmail, drafts: list) -> None:
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Files", justify="right")
     for i, draft in enumerate(drafts, 1):
-        table.add_row(str(i), draft["to"] or "-", draft["subject"] or "(no subject)",
+        table.add_row(str(i), escape(draft["to"] or "-"), escape(draft["subject"] or "(no subject)"),
                       str(draft["attachments"]))
     console.print()
     console.print(table)

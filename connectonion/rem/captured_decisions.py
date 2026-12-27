@@ -124,7 +124,7 @@ def _offered(notebook):
 
 def _pending(notebook, attempted=()):
     offered = _offered(notebook)
-    sections = sorted(_sections(notebook), key=lambda row: (notebook.path(row[0]).stat().st_mtime, row[0]))
+    sections = sorted(_sections(notebook), key=lambda row: (notebook.stamp(row[0])[0], row[0]))
     for record, heading, body, sources in sections:
         captured = _captured(heading, body, sources)
         digest = hashlib.sha256(captured.encode()).hexdigest()

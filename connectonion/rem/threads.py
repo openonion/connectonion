@@ -43,7 +43,7 @@ def observed_versions(root, records):
         return {}
     with closing(sqlite3.connect(file.absolute().as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
-        rows = [dict(row) for row in db.execute('select id, time, thread, source, body_path from messages')]
+        rows = [dict(row) for row in db.execute('select id, time, thread, source from messages')]
     by_id = {row['id']: row for row in rows}
     aliases, latest = {}, {}
     for row in rows:
@@ -52,9 +52,7 @@ def observed_versions(root, records):
             latest[thread] = row
         if row['source'] in ('gmail', 'outlook'):
             digest = hashlib.sha256(row['id'].removeprefix(row['source'] + ':').encode()).hexdigest()[:12]
-            body = row['body_path']
-            if body is None or body.endswith('.json') and any(body.startswith(f'mail/{folder}/{row["source"]}/{digest}') for folder in ('messages', 'observed')):
-                aliases.setdefault(row['source'] + ':' + digest, []).append(row)
+            aliases.setdefault(row['source'] + ':' + digest, []).append(row)
     sources = {source for record in records for source in _thread_sources(record['text']).values()}
     resolved = [by_id.get(source) or (aliases[source][0] if len(aliases.get(source, [])) == 1 else None)
                 for source in sources]

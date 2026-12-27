@@ -34,3 +34,28 @@ def test_codex_missing_binary_names_both_search_locations(tmp_path, monkeypatch)
     assert 'PATH' in error
     assert str(tmp_path / '.local' / 'bin' / 'codex') in error
     assert 'CODEX_CMD' in error
+
+
+def _installed(path):
+    path.parent.mkdir(parents=True)
+    path.write_text('#!/bin/sh\n')
+    path.chmod(0o755)
+    return path
+
+
+def test_a_host_pinned_to_a_removed_codex_release_finds_codex_again(tmp_path, monkeypatch):
+    """#3975: the running Host keeps the path it was started with, and a Codex upgrade deletes it."""
+    launcher = _installed(tmp_path/'bin'/'codex')
+    release = tmp_path/'.codex/packages/standalone/releases/1.0/codex'
+    monkeypatch.setenv('PATH', str(launcher.parent))
+    monkeypatch.setenv('CODEX_CMD', str(release))
+    assert _base_command() == [str(launcher), 'app-server']
+    _installed(release)
+    assert _base_command() == [str(release), 'app-server']
+
+
+def test_any_other_missing_override_is_not_replaced(tmp_path, monkeypatch):
+    launcher = _installed(tmp_path/'bin'/'codex')
+    monkeypatch.setenv('PATH', str(launcher.parent))
+    monkeypatch.setenv('CODEX_CMD', '/opt/mine/codex --profile work')
+    assert _base_command() == ['/opt/mine/codex', '--profile', 'work', 'app-server']

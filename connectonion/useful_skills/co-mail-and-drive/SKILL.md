@@ -1,6 +1,6 @@
 ---
 name: co-mail-and-drive
-description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
+description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
 ---
 
 ## Environment selection in the 1.8.4 implementation
@@ -41,6 +41,7 @@ rather than guessing. Sending from the wrong identity is not undoable.
 ```bash
 co gmail                     # bare command = inbox, 10 most recent
 co gmail inbox -n 25 -u      # last 25, unread only
+co gmail inbox --since 7d    # the whole window; add -n to keep only the newest N
 co gmail read 3 --listing <listing-id>              # token from the displayed listing
 co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
@@ -85,8 +86,8 @@ co outlook check
 `CO_OUTLOOK_FROM=a@x.com,b@y.com` keeps only those senders and then also reads Junk Email.
 
 Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
-Use the same mailbox on each call. A folder or mailbox window reads every page unless
-you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
+Use the same mailbox on each call. Any `--since` window, in Gmail or Outlook, is the
+whole window unless you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
 
 Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
@@ -193,9 +194,13 @@ co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoic
 
 `--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
 and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
-`--draft` saves the reply unsent in its thread for `draft review` / `send`. Gmail has
-no `--at`: the draft is the hold. Attachments are checked before the send: a missing file or a set
-over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
+`--draft` saves the reply unsent in its thread for `draft review` / `send`.
+`co gmail send --at +2h` (or a UTC ISO time) schedules a new email. Gmail itself has no
+scheduled send, so this computer holds the message and sends it: if the computer is asleep
+at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
+sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
+`--draft` is the hold. Attachments are checked before the send: a missing file or a set
+over the size limit (25MB for Gmail and Outlook) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —
 before 1.8.4b1 copying a third person meant a fresh `send` with "RE:" in the
@@ -291,13 +296,22 @@ do not send mail or change Drive sharing.
 attachment manifest first.** Prefer `co gmail draft`; print its preview and wait
 for a yes. Sending is not undoable — scheduling is, until it goes out.
 
-## Contacts (Outlook only)
+## Contacts
+
+Gmail and Outlook take the same three verbs:
 
 ```bash
 co outlook contact add "Full Name" name@example.com
 co outlook contact list -n 50
 co outlook contact search nadia
+co gmail contact add "Full Name" name@example.com   # an address already saved is left as it is
+co gmail contact list -n 50 --json
+co gmail contact search nadia --json                 # saved contacts, then people the user wrote to
 ```
+
+`co gmail contact search` also finds Gmail's "other contacts" (people the user
+wrote to), marked `"source": "other"`; most people keep few saved contacts, so
+look there before asking the user for an address.
 
 ## Outlook calendar
 
@@ -311,14 +325,15 @@ co outlook calendar list --days 14 -n 50
 co outlook calendar today
 co outlook calendar read <event-id>               # ID from the listing
 co outlook calendar meetings --days 7             # events that have attendees
-co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 UTC, your calendar only
+co outlook calendar free 2026-09-10 --minutes 30  # 09:00–17:00 local time, your calendar only
 co outlook calendar create "Standup" 2026-09-10T09:00:00+10:00 2026-09-10T09:15:00+10:00 --attendees a@x.com
 co outlook calendar teams "Design review" 2026-09-10T10:00:00Z 2026-09-10T11:00:00Z --attendees a@x.com,b@x.com
 co outlook calendar update <event-id> --title "Moved" --start 2026-09-11T10:00:00Z
 co outlook calendar delete <event-id>
 ```
 
-Times: an ISO offset is converted to UTC; a naive time means UTC. `update`
+Times: an ISO offset is converted to UTC; a naive time means UTC, so give
+`create` the offset that `free` prints. `update`
 preserves omitted fields. `free` reads only this calendar, not attendees'.
 The preview shows arguments, not proof of account access: after an uncertain
 write, run `co outlook calendar list` before retrying.
@@ -332,6 +347,7 @@ co gdrive search report -n 50
 co gdrive info <full-file-id> --json # metadata, unknown sizes and export format; no download
 co gdrive get 3 --listing <listing-id> --to ~/Downloads   # download row 3
 co gdrive put report.pdf --name "Q3 report.pdf"
+co gdrive put film.mp4 --in <folder-id>   # refused if that name is already there
 co gdrive rm 3 --listing <listing-id>                     # move to trash (recoverable)
 ```
 
@@ -356,6 +372,7 @@ print the untruncated form with full IDs instead:
 co gmail inbox -n 50 | grep "ID:"   # full message ids, numbered 1., 2., ...
 co gdrive list -n 100 | cut -f4     # name<TAB>type<TAB>size<TAB>id<TAB>row-number
 co outlook contact list | cut -f2   # name<TAB>email<TAB>id
+co email inbox | cut -f1,2          # id<TAB>from<TAB>to<TAB>subject<TAB>time<TAB>read|unread
 ```
 
 Never parse a truncated table column; take IDs from the piped output. The piped

@@ -42,6 +42,9 @@ PLATFORMS = frozenset({'github.com', 'github.io', 'gitlab.com', 'bitbucket.org',
                        'gitbook.io', 'notion.site', 'substack.com', 'medium.com', 'apple.com', 'google.com'})
 
 
+UNKNOWN_DOMAIN = '## Domains\n- Unknown\n'
+
+
 def _names(lines: list[str]) -> set:
     names = set()
     for line in lines:
@@ -81,6 +84,44 @@ def own_company(domain: str, owner_page: str, project_pages: list[str], owner_ad
                for page in project_pages)
 
 
+def _pages_by_domain(notebook) -> dict:
+    """Which page each domain is on. A written page cites its domains (`- example.com [1]`), and those count:
+    of 23 pages with a domain on the owner's notebook, the plain form alone found one (#3229)."""
+    from .investigate import org_domains
+    existing = {}
+    for record in notebook.list('orgs'):
+        for domain in org_domains(notebook.read(record)):
+            existing.setdefault(domain, record)
+    return existing
+
+
+def _name_domains(notebook, people: list[dict]) -> None:
+    """Give an organisation page its mail domain when the name says which it is: `# Example`, example.com (#3229).
+
+    A page made from someone's career line has a name and no domain, so the company's own mail never reached
+    it, and one person writing from the domain would have made a second page. Only a name that fits one page
+    and one domain counts; two of either is a question, not an answer."""
+    from .map import RELAY
+    known = {organisation(domain) for domain in _pages_by_domain(notebook)}
+    pages, domains = {}, {}
+    for record in notebook.list('orgs'):
+        text = notebook.read(record)
+        title = re.search(r'^# (.+)$', text, re.M)
+        names = _names([title[1]]) if title and UNKNOWN_DOMAIN in text else set()
+        if len(names) == 1:
+            pages.setdefault(*names, set()).add(record)
+    for person in people:
+        domain = organisation(_domain(str(person.get('address', ''))))
+        if domain and domain not in known and not RELAY.search('x@' + domain):
+            domains.setdefault(re.sub(r'[^a-z0-9]', '', domain.split('.')[0]), set()).add(domain)
+    for name in sorted(pages.keys() & domains.keys()):
+        if len(name) >= 4 and len(pages[name]) == len(domains[name]) == 1:
+            (record,), (domain,) = pages[name], domains[name]
+            page = notebook.read(record).replace(UNKNOWN_DOMAIN, f'## Domains\n- {domain}\n', 1)
+            notebook.write(record, page.replace('## Uncertainties\n', '## Uncertainties\n'
+                           f'- {domain} is taken from mail whose domain carries this name; not verified.\n', 1))
+
+
 def map_orgs(notebook, people: list[dict], started: str, days: int, record_for,
              owner: dict | None = None) -> tuple[list[dict], list[str]]:
     """One candidate per organisation someone with a page writes from; no model.
@@ -92,11 +133,8 @@ def map_orgs(notebook, people: list[dict], started: str, days: int, record_for,
     does one whose every correspondent is automated or one-way: lu.ma got a
     page from sign-in codes and registrations alone (2026-10-20).
     """
-    existing = {}
-    for record in notebook.list('orgs'):
-        section = notebook.read(record).partition('## Domains\n')[2].split('\n## ', 1)[0]
-        for domain in re.findall(r'^- ([A-Za-z0-9.-]+)\s*$', section, re.M):
-            existing.setdefault(domain.casefold().rstrip('.'), record)
+    _name_domains(notebook, people)
+    existing = _pages_by_domain(notebook)
     groups = {}
     for person in people:
         domain = _domain(str(person.get('address', '')))
@@ -106,7 +144,7 @@ def map_orgs(notebook, people: list[dict], started: str, days: int, record_for,
             if person.get('record'):   # a notice sender has no page to link to
                 group['contacts'].add(person['record'])
                 group['talks'] |= not (person.get('automated_hint') or person.get('one_way'))
-    owner_page = notebook.read(owner['record']) if owner and notebook.path(owner['record']).is_file() else ''
+    owner_page = notebook.read(owner['record']) if owner and notebook.exists(owner['record']) else ''
     project_pages = [notebook.read(p) for p in notebook.list('projects')]
     for domain in map(_domain, (owner or {}).get('addresses', [])):
         if domain:

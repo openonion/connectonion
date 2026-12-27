@@ -33,6 +33,8 @@ def test_an_invite_code_is_never_mailed_and_approval_comes_first():
     assert "contact" in EXEC_REQUIRES
     body = SKILL.read_text(encoding="utf-8")
     assert "Never put an invite code in a handoff email" in body
+    assert "--report" in body and "Write the report yourself" in body
+    assert "does not call a model to summarise" in body
     # The code the mail carries is handoff-scoped, and the skill says it is not an invite.
     assert "It is not an invite and grants nothing on your agent." in body
     assert body.index("## 3. Audit") < body.index("## 4. Get the user's approval") < body.index("## 5a. Send by email")

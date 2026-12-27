@@ -178,7 +178,8 @@ class TestCloseIgnoresDisplayFlags:
         assert sent == [args]
 
     def test_a_page_command_is_still_refused(self, sent):
-        result = CliRunner().invoke(cli_main.app, ["browser", "--no-headless", "go_to", "x.com"])
+        # Named, so the refusal here is the display's, not the missing tab's (#2297).
+        result = CliRunner().invoke(cli_main.app, ["browser", "--no-headless", "-t", "work", "go_to", "x.com"])
 
         assert result.exit_code == 2
         assert sent == []

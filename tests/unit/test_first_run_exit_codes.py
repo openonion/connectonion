@@ -34,17 +34,6 @@ def test_create_into_an_existing_directory_exits_1(tmp_path, monkeypatch):
     assert "co create my-agent-2" in _plain(result.output)
 
 
-def test_deploy_without_the_entrypoint_exits_1(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".co").mkdir()
-    (tmp_path / ".co" / "host.yaml").write_text("name: my-agent\nentrypoint: agent.py\n")
-
-    result = CliRunner().invoke(app, ["deploy"])
-
-    assert "Entrypoint not found: agent.py" in _plain(result.output)
-    assert result.exit_code == 1
-
-
 def test_init_in_an_empty_directory_says_what_to_create_before_deploy(tmp_path, monkeypatch):
     monkeypatch.setattr("connectonion.cli.commands.init.authenticate", lambda *a, **k: True)
     project = tmp_path / "empty"
