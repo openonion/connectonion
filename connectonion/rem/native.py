@@ -799,6 +799,7 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
     if prepared["phase"] in ("daily-investigation", "daily-update") and "investigation_left" in cursor:
         cursor["investigation_left"] -= 1
     run, _ = _reserve(root, prepared["phase"], 1, meter, moment=service.now())
+    run["stage_seconds"] = _timings()  # preparing came before started_at, so nothing else would show it (#2016)
     task = {**prepared, "id": task_id, "created_at": service.now().isoformat(), "status": "pending",
             "directory": str(directory), "run": run, "usage": None, "round_started_at": cursor["started_at"],
             "driven": driven}
@@ -1087,7 +1088,17 @@ def _wechat_review(task, *, retention=False):
     }}
 
 
+def _spent(run, stage):
+    """Give `stage` the seconds since the run began that neither the model nor the checks have yet."""
+    seconds = run.setdefault("stage_seconds", {})
+    elapsed = (service.now() - datetime.fromisoformat(run["started_at"])).total_seconds()
+    left = elapsed - seconds.get("model", 0) - seconds.get("checking", 0)
+    seconds[stage] = seconds.get(stage, 0) + max(0, round(left))
+
+
 def _log(root, task, outcome, **fields):
+    if "model" in task["run"].get("stage_seconds", {}):
+        _spent(task["run"], "checking")
     # A rejection already switched back to the writer stage for repairs.
     reason = fields.get("reason") or ""
     retention = ("Dropped claim line the page had:" in reason
@@ -1141,6 +1152,7 @@ def _submit(root, task_id, *, usage):
         if cursor.get("pending") != task_id:
             raise TaskFault("Task is not the round's pending task")
         _usage(task, usage)
+        _spent(task["run"], "model")
         committed = native_round.recover_commit(root, task)
         if committed is not None:
             return _accept(root, cursor, task, committed)

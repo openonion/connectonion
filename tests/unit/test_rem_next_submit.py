@@ -115,6 +115,29 @@ def test_next_prepares_real_maintenance_without_model_or_notebook_copy(trial):
     assert native.next_task(trial)["outcome"] == "claimed"
 
 
+def test_a_run_record_says_what_its_time_was_spent_on(trial, monkeypatch):
+    """Native records had a start and an end only, so a slow night could not be explained (#2016)."""
+    from datetime import timedelta
+    _feedback(trial)
+    clock = [service.now()]
+    monkeypatch.setattr(service, "now", lambda: clock[0])
+    task = native.next_task(trial)
+    check = native._check_submission
+
+    def slow_check(root, saved):
+        clock[0] += timedelta(seconds=20)
+        return check(root, saved)
+    monkeypatch.setattr(native, "_check_submission", slow_check)
+    clock[0] += timedelta(seconds=90)
+    native.submit(trial, task["id"])
+    run_id = read_json(Path(task["material"]).parent / "task.json", {}).get("run", {}).get("id")
+    rows = [read_json(path, {}) for path in state_path(trial, "runs").glob("*.json")]
+    run = next(row for row in rows if row.get("stage_seconds", {}).get("model"))
+    assert run_id in (None, run["id"])
+    assert run["stage_seconds"]["model"] == 90 and run["stage_seconds"]["checking"] == 20
+    assert "preparing the next task" in run["stage_seconds"]
+
+
 @pytest.mark.parametrize("memory", ["", "Older discovery\n" + "x" * 4500 + "\nRecent tool discovery"],
                          ids=["empty", "recent-tail"])
 def test_native_memory_is_bounded_evidence_after_the_task(trial, memory):
@@ -520,7 +543,7 @@ def refused_investigation(trial):
     prepared = runner.prepare(Notebook(trial), items, config, stage='investigate', directory=directory, native=True)
     task = {**native_round._task('runner', prepared, cursor, stage='investigate', record=record),
             'id': task_id, 'created_at': service.now().isoformat(), 'status': 'pending', 'directory': str(directory),
-            'run': {'id': task_id, 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
+            'run': {'id': task_id, 'started_at': service.now().isoformat(), 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
     native._save(trial, cursor, task)
     _candidate(trial, task, record, source)
     audit = native.submit(trial, task_id)
@@ -2449,7 +2472,7 @@ def test_every_native_handler_has_readable_task_files(trial, monkeypatch, handle
         prepared = runner.prepare(book, items, config, stage=stage, directory=directory, native=True)
     task = {**native_round._task(kind, prepared, cursor, stage=stage, record=record),
             'id': task_id, 'created_at': service.now().isoformat(), 'status': 'pending', 'directory': str(directory),
-            'run': {'id': task_id, 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
+            'run': {'id': task_id, 'started_at': service.now().isoformat(), 'quota': {}}, 'usage': None, 'round_started_at': cursor['started_at']}
     native._save(trial, cursor, task)
     if handler == 'claim-audit':
         candidate = page.replace('## Sources\n', '## Sources\n- [1] gmail:fictional-cedar\n')
