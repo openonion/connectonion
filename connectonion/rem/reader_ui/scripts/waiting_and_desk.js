@@ -296,13 +296,17 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 function policyChanges() {
   const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
   const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
-  if (!rows.length && !projects.length) return null;
+  // A rule is a sentence that may name anyone, so none is drawn at Public only.
+  const rules = publicClosing() ? [] : REM.policy_changes?.rules || [];
+  if (!rows.length && !projects.length && !rules.length) return null;
   const join = uiLanguage === "zh" ? "、" : ", ";
   const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
   return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
-    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+    el("ul", { class: "pol-changes" }, (rules.length ? [el("li", { class: "pol-rules" }, [
+      el("p", { class: "pol-change", text: t("Learned from your answers. Your agents go by it now; tell yours to take a rule out if it is wrong.") }),
+      ...rules.map(rule => el("p", { class: "pol-rule", text: rule }))])] : []).concat(rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))
       // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
       .concat(projects.length ? [el("li", { class: "pol-projects" }, [
         el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."

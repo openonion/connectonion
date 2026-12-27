@@ -105,7 +105,8 @@ Being a member gives nobody access; it only says who is involved. `--with` takes
 `devices` that REM has. The agent that runs `share` doesn't decide. In this order:
 
 1. **Code refuses** someone who is blocked, or whose [policy](../rem-policy.md) has a `never` line that names the project.
-2. **The Trust Agent** answers when one of the owner's written policies covers the case. It has to quote the rule.
+2. **The Trust Agent** answers when one of the owner's written policies covers the case. It has to quote the rule. This needs
+   [`trust_model:`](../network/host-config.md#trust-agent) in `host.yaml`; without it the owner is asked.
 3. **The owner is asked once**, as a card on their To Do. The reply says so, and the agent goes on with other work. The yes
    takes effect at once. Without an answer in 24 hours it is a no, and `share` can ask again.
 

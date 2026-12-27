@@ -29,7 +29,7 @@ def reddit(monkeypatch, tmp_path):
         state.calls.append((method, url, kwargs))
         return httpx.Response(state.status, json=state.answer)
 
-    monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(environment, "load_environment", lambda: None)
     monkeypatch.setattr(environment, "setting", lambda name: "fake-secret")
     monkeypatch.setattr(httpx, "request", respond)

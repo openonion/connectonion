@@ -294,7 +294,7 @@ class TestGetPutRm:
                 handle_gdrive_get("9")
 
         drive.download.assert_not_called()
-        assert "--listing" in capsys.readouterr().out
+        assert "--listing" in capsys.readouterr().err
 
     def test_put_uploads_and_shows_the_link(self, tmp_path, capsys):
         local = tmp_path / "report.pdf"
@@ -426,3 +426,19 @@ def test_info_json_usage_and_provider_failures_are_single_safe_documents(monkeyp
     assert result.exit_code == 1
     assert 'PRIVATE_BODY' not in result.output
     assert json.loads(result.stdout)['next_command'] == 'co auth google'
+
+
+@pytest.mark.parametrize("name", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_a_file_name_stay(monkeypatch, capsys, name):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    monkeypatch.setattr(gdrive_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    drive = MagicMock()
+    drive.get_account_email.return_value = "owner@example.test"
+    drive.list_files.return_value = [{**sample_files(1)[0], "name": name}]
+    drive.search_files.return_value = []
+    drive.download.return_value = f"Downloaded to {name}"
+
+    with patch.object(gdrive_commands, "_gdrive", return_value=drive):
+        for run in (handle_gdrive_list, lambda: handle_gdrive_search(name), lambda: handle_gdrive_get("file-1")):
+            run()
+            assert name in capsys.readouterr().out

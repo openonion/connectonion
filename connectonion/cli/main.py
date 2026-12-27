@@ -65,7 +65,7 @@ from ..core.usage import DEFAULT_MODEL
 console = Console(highlight=False)
 
 
-from .typer_groups import NegativeIds, _OneSuggestion
+from .typer_groups import NegativeIds, PrivateValue, _OneSuggestion
 
 
 def _typer_app(**kwargs) -> typer.Typer:
@@ -517,7 +517,7 @@ def deploy(
 
 @app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
 def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
-         scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: comma-separated limited scopes. Default: Gmail, Calendar, Drive and YouTube."),
+         scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: choose permissions in the browser. Optionally limit the request, e.g. --scopes gmail.readonly,calendar.readonly."),
          app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
                                               help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
          tenant: Optional[str] = typer.Option(None, "--tenant", help="Microsoft directory ID for --read-only --app-id."),
@@ -847,13 +847,13 @@ def browser(
     engine: str = typer.Option(
         None,
         "--engine",
-        help="wtf (WTF Browser, billed per session), system (your installed Chrome, free), "
-             "or auto (free Chrome; keeps using a WTF Browser that is already running). "
+        help="system (your installed Chrome, free), wtf (WTF Browser, billed while it is open), "
+             "or auto (the default: WTF Browser, or your Chrome when it cannot start). "
              "Wins over the default set with `co browser config`.",
     ),
     args: List[str] = typer.Argument(None, help="Browser function + args, or: \"<instruction>\""),
 ):
-    """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: your installed Chrome (free) unless you choose the WTF Browser, whose sessions are billed.
+    """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: the WTF Browser, billed while it is open, or your installed Chrome (free) with --engine system.
 
     Open your tab once (co browser tab open mytask --who me --for "..."), then run a
     function directly (co browser -t mytask go_to x.com), give a quoted task to the AI
@@ -894,8 +894,8 @@ def browser(
         print("Or accept headless:     co browser <command>")
         raise typer.Exit(2)
     if args and args[0] == "import":
-        # Resolved by the import itself: with no --engine it means the paid
-        # engine, where `effective_mode` would mean free Chrome.
+        # Resolved by the import itself: with no --engine it means the WTF
+        # Browser and no fallback, where `effective_mode` may mean Chrome.
         from .commands.browser_import import handle_browser_import
         raise typer.Exit(handle_browser_import(args[1:], engine=engine, headless=bool(headless)))
     try:
@@ -1421,8 +1421,10 @@ def env_get(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_K
     handle_env_get(key)
 
 
-@env_app.command("set", epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
-                                "co env set GITHUB_TOKEN ghp_... --secret")
+@env_app.command("set", cls=PrivateValue,
+                 context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+                 epilog="Example:  co env set OPENAI_API_KEY sk-...  |  "
+                        "co env set GITHUB_TOKEN ghp_... --secret")
 def env_set(key: str = typer.Argument(..., help="Setting name, e.g. OPENAI_API_KEY"),
             value: str = typer.Argument(..., help="Value; quote it if it has spaces"),
             from_console: bool = typer.Option(
@@ -1449,7 +1451,7 @@ def env_rotate(key: str = typer.Argument(..., help="An encrypted setting, e.g. L
 
 @env_app.command("unset", epilog="Example:  co env unset OPENAI_API_KEY")
 def env_unset(key: str = typer.Argument(..., help="Setting name; a GOOGLE_*/MICROSOFT_* account field removes the whole record")):
-    """Remove one setting from the selected file. Removes it from that file only; your shell is untouched."""
+    """Remove one setting. Removes it from the selected file and, without --env-file, from the encrypted store; your shell is untouched."""
     from .commands.env_commands import handle_env_unset
     handle_env_unset(key)
 
@@ -1795,7 +1797,7 @@ def trust_ask(
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
-    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
+    """Test how the Trust Agent answers a question: yes, no or ask, and the rule it goes by. Your rules are read only with trust_model: in host.yaml. Read-only: it asks no person and does nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for ask."""
     from .commands.trust_commands import handle_trust_ask, trust_target
     handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
@@ -2001,6 +2003,21 @@ from .commands.handoff_commands import make_handoff_app
 
 app.add_typer(make_handoff_app(_typer_app), name="handoff",
               short_help="Experimental: hand the context of your Codex/Claude Code session to another person's agent.")
+
+
+@app.command("report", epilog='Example:  co report coh2.k1C7... "Merged 3 PRs, 1 left: https://…" --file summary.md',
+             short_help="Experimental: report the result of a task someone's agent sent you.")
+def report(
+    code: str = typer.Argument(..., help="The coh2.… code at the end of the task"),
+    text: str = typer.Argument(..., help="What you did, the result, and any links; or why you could not"),
+    file: Optional[Path] = typer.Option(None, "--file", exists=True, dir_okay=False, help="A file to send with it"),
+):
+    """Experimental: Sends the result of a task you were given to the agent that gave it.
+
+    The task names the exact line to run. The report goes to that agent's inbox and nowhere else. Run it again
+    to add a later result. Problems: aaron@openonion.ai."""
+    from .commands.handoff_commands import handle_report
+    handle_report(code, text, file)
 
 
 @email_app.callback(invoke_without_command=True)

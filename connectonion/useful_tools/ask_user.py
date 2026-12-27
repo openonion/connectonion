@@ -38,7 +38,7 @@ def ask_user(
         verdict = trust.answer(question, options)
         if verdict.outcome != 'ask':
             _keep(agent, trust, question, verdict.answer or 'no', f'Trust Agent, {verdict.basis}',
-                  done=verdict.outcome == 'answered')
+                  by='trust-agent', done=verdict.outcome == 'answered')
             return _settled(verdict)
 
     if not agent.io:
@@ -72,7 +72,7 @@ def ask_user(
     answer = response.get("answer", "")
     if trust and not fields:  # a form can hold a password, so what was typed into one is never written down
         why = f' (asked: {verdict.basis})' if verdict else ''
-        _keep(agent, trust, question, answer, f'the owner{why}')
+        _keep(agent, trust, question, answer, f'the owner{why}', choices=options if not multi_select else None)
     return answer
 
 
@@ -96,7 +96,8 @@ def _settled(verdict) -> str:
     return f"{verdict.answer}\n\nAnswered by the Trust Agent, not by the owner. It goes by {verdict.basis}"
 
 
-def _keep(agent, trust, question: str, answer: str, reason: str, *, done: bool = True) -> None:
+def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'owner',
+          done: bool = True, choices=None) -> None:
     """One line in the record: the question, the answer, and who or what gave it."""
     from .. import approvals
     from ..network.trust.judge import asks_for_a_secret
@@ -109,7 +110,9 @@ def _keep(agent, trust, question: str, answer: str, reason: str, *, done: bool =
         "session": session.get("session_id"),
         "tool": "ask_user",
         "args": approvals.short(question),
+        "choices": approvals.choice_id(choices),
         "decision": "done" if done else "declined",
         "answer": approvals.short(str(answer)),
+        "by": by,
         "reason": approvals.short(f"{answer}: {reason}"),
     })

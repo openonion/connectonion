@@ -66,11 +66,11 @@ def test_help_and_skill_parity(path):
 def capture(args, root, failure=None):
     gmail, drive = MagicMock(), MagicMock()
     gmail.get_account_email.return_value = 'sender@example.invalid'
-    email = dict(id='msg-a', **{'from': 'a@example.invalid'}, subject='Test',
+    email = dict(id='msg-a', **{'from': 'a@example.invalid'}, to=['b@example.invalid'], subject='Test',
                  date='Sat, 05 Sep 2026 10:00:00 +0000', unread=False, snippet='Hello')
     gmail.list_inbox.return_value = gmail.list_search.return_value = [email]
     from connectonion.useful_tools.gmail import Gmail
-    gmail._format_dicts.side_effect = lambda emails: Gmail._format_dicts(gmail, emails)
+    gmail._format_dicts.side_effect = lambda emails, **options: Gmail._format_dicts(gmail, emails, **options)
     gmail.get_email_body.return_value = 'From: a@example.invalid\n--- Email Body ---\nHello'
     gmail.get_sent_emails.return_value = '1. ID: sent-a, Subject: Test'
     draft = dict(id='draft-a', to='a@example.invalid', subject='Test', body='Hello',
@@ -112,7 +112,7 @@ def capture(args, root, failure=None):
 def test_every_command_emits_a_piped_tip(args, goal, expected, tmp_path):
     result = capture(args, tmp_path)
     assert result.exit_code == (1 if args[:3] == ['gmail', 'draft', 'send'] else 0), result.output
-    assert 'co ' in result.output.strip().splitlines()[-1]
+    assert 'co ' in (result.stderr or result.output).strip().splitlines()[-1]
 
 
 @pytest.mark.parametrize('surface', ['gmail', 'gdrive'])
@@ -124,6 +124,58 @@ def test_provider_error_is_safe_and_actionable(surface, tmp_path):
     assert result.exit_code == 1
     assert 'PRIVATE_PROVIDER_BODY' not in result.output
     assert 'HTTP 403' in result.output and 'co auth google' in result.output
+
+
+def _refused(status, body):
+    from googleapiclient.errors import HttpError
+    from httplib2 import Response
+    return HttpError(Response({'status': status}), json.dumps({'error': {'code': int(status), 'message': 'PRIVATE', **body}}).encode())
+
+
+@pytest.mark.parametrize('status,body,says', [
+    ('403', {'errors': [{'reason': 'userRateLimitExceeded', 'message': 'PRIVATE'}]}, 'reached a limit'),
+    ('429', {'errors': [{'reason': 'rateLimitExceeded'}], 'status': 'RESOURCE_EXHAUSTED'}, 'reached a limit'),
+    ('403', {'errors': [{'reason': 'storageQuotaExceeded'}]}, 'storage of this account is full'),
+    ('403', {'errors': [{'reason': 'accessNotConfigured'}]}, 'switched off'),
+    ('403', {'status': 'PERMISSION_DENIED', 'details': [{'links': []}, {'reason': 'SERVICE_DISABLED'}]}, 'switched off'),
+    ('403', {'errors': [{'reason': 'insufficientFilePermissions'}]}, 'Ask the owner'),
+    ('403', {'status': 'PERMISSION_DENIED'}, 'Ask the owner'),    # all the Sheets API says
+])
+def test_a_refusal_that_signing_in_again_cannot_fix_says_what_it_is(status, body, says, tmp_path):
+    """Every 403 said `Next: co auth google`, also for a full Drive or a rate limit."""
+    result = capture(['gdrive'], tmp_path, _refused(status, body))
+    assert result.exit_code == 1 and says in result.output
+    assert 'co auth google' not in result.output and 'PRIVATE' not in result.output
+
+
+@pytest.mark.parametrize('body', [
+    {'errors': [{'reason': 'insufficientPermissions'}], 'status': 'PERMISSION_DENIED'},
+    {'status': 'PERMISSION_DENIED', 'details': [{'reason': 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'}]},
+])
+def test_a_missing_permission_still_leads_to_signing_in(body, tmp_path):
+    result = capture(['gdrive'], tmp_path, _refused('403', body))
+    assert 'Next: co auth google' in result.output and 'PRIVATE' not in result.output
+
+
+def test_our_own_words_about_bad_input_are_shown_and_a_librarys_are_not(monkeypatch, capsys):
+    import http.client
+    import typer
+    from connectonion.cli.commands.google_errors import google_errors
+    from connectonion.useful_tools.google_calendar import GoogleCalendar
+
+    def says(call):
+        with pytest.raises(typer.Exit):
+            google_errors('co gcalendar list')(call)()
+        captured = capsys.readouterr()
+        assert captured.out == ''    # `co gsheet read x > rows.jsonl` must not collect the failure
+        return captured.err
+
+    assert 'Use YYYY-MM-DD HH:MM' in says(lambda: GoogleCalendar._parse_time(None, 'tomorrow'))
+    # A token with a stray line break: http.client quotes the whole header in its ValueError.
+    request = http.client.HTTPConnection('example.invalid')
+    request._HTTPConnection__state = http.client._CS_REQ_STARTED
+    error = says(lambda: request.putheader('Authorization', 'Bearer SECRET\nx'))
+    assert 'Invalid input' in error and 'SECRET' not in error
 
 
 @pytest.mark.parametrize('surface', ['gmail', 'gdrive'])

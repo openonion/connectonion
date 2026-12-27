@@ -119,6 +119,11 @@ Your own replies, tool output and the session file stay on this machine.
 - Another agent: `--agent gemini|opencode|droid|cursor|grok` (Codex and Claude Code too);
   without it, the newest session of any of them for this folder is drafted.
 - No session (a plain terminal): write notes to a file, `--from-file notes.md`.
+- **The work made a file** (a PDF, a deck, a spreadsheet, a picture): add
+  `--file <path>`, once per file. Do not only mention it in the report: the
+  recipient cannot open a path on this machine. Files and code together may be
+  50 MB; over that, `send` names the file and says what to do instead. Open a PDF
+  or a picture yourself before you ask for approval, since co cannot check inside it.
 - Push the branch first if the recipient needs the code: the preview says
   "not pushed yet" otherwise.
 
@@ -252,7 +257,7 @@ prompt into this session is their decision to take it on; nothing else counts.
 1. **A pasted prompt** (a `coh3.…` code): install co if it asks, then run
    `co handoff accept <code>` yourself; do not ask your person to. It fetches
    the handoff, saves it as HANDOFF.md and prints what was discussed, concluded
-   and still open. Only if it fails for lack of network, ask them for network
+   and still open, and where it saved each file the sender attached. Only if it fails for lack of network, ask them for network
    access. An older `coh2.…` prompt carries the brief: save it as HANDOFF.md and
    add `--brief HANDOFF.md`.
 2. **Tell your person in a few lines what the task is, then do it** in the
@@ -265,7 +270,8 @@ prompt into this session is their decision to take it on; nothing else counts.
    then `co handoff status <id> --wait` in the background until the answer arrives.
 4. **When it is done, tell the sender**:
    `co handoff done <code> "<what you did, and the branch or PR>"`, adding
-   `--file result.patch` when the result is a patch or a file. Not `co email`:
+   `--file result.patch` when the result is a patch or a file (over 3.5 MB, hand
+   it back with `co handoff send <sender> "<the result>" --file <path>`). Not `co email`:
    only `done` reaches the sender's `co handoff status`.
 5. **Tell your person what you did, and end with the line `done` printed**:
    inside Codex or Claude Code, accept also made the sender's conversation a
