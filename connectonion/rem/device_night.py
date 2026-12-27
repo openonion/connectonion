@@ -57,7 +57,7 @@ def _check(args):
     # A broken provider or an offline peer must not take down other checks.
     cmd = [*DeviceNight()._co_cmd(), "rem", "--json", "devices", *args]
     with subprocess.Popen(cmd, cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True) as process:
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace") as process:
         deadline = Timer(120, process.kill)
         deadline.daemon = True
         deadline.start()

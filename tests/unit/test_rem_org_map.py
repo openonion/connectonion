@@ -120,3 +120,46 @@ def test_an_owned_project_counts_only_when_the_owner_writes_from_its_domain():
     project = ['- Organisation: Mara Labs\n- Website: https://maralabs.example\n']
     assert own_company('maralabs.example', '- Company: Unknown\n', project, ['avery@maralabs.example'])
     assert not own_company('maralabs.example', '- Company: Unknown\n', project, ['avery@gmail.com'])
+
+
+def _named_page(notebook, record, name):
+    notebook.stub_org(record, name)
+    return record
+
+
+def test_a_cited_domain_on_a_written_page_is_that_organisations(tmp_path):
+    # #3229: a written page cites its domains, and the map read only the plain form.
+    notebook = Notebook(tmp_path)
+    notebook.stub_org("orgs/harbour.md", "Harbour Group", ["harbour.example"])
+    notebook.write("orgs/harbour.md", notebook.read("orgs/harbour.md").replace("- harbour.example\n", "- harbour.example[2]\n"))
+    people = [{"address": "mia.chen@harbour.example", "record": "people/mia-chen.md"}]
+    rows, created = map_orgs(notebook, people, "2026-12-27", 180, _record_for)
+    assert (rows[0]["record"], created) == ("orgs/harbour.md", [])
+
+
+def test_a_page_with_a_name_and_no_domain_gets_the_domain_its_mail_comes_from(tmp_path):
+    notebook = Notebook(tmp_path)
+    record = _named_page(notebook, "orgs/eventsdesk.md", "EventsDesk Pty Ltd")
+    notices = [{"address": "receipts@mail.eventsdesk.example", "record": None}]
+    rows, created = map_orgs(notebook, notices, "2026-12-27", 180, _record_for)
+    assert (rows, created) == ([], [])   # a notice sender still makes no page of its own
+    page = notebook.read(record)
+    assert "## Domains\n- eventsdesk.example\n" in page and "not verified" in page
+    map_orgs(notebook, notices, "2026-12-28", 180, _record_for)
+    assert notebook.read(record) == page
+    people = [{"address": "theo.park@eventsdesk.example", "record": "people/theo-park.md"}]
+    rows, created = map_orgs(notebook, people, "2026-12-28", 180, _record_for)
+    assert (rows[0]["record"], created) == (record, [])
+
+
+@pytest.mark.parametrize("pages, senders", [
+    (["EventsDesk"], ["a@eventsdesk.example", "a@eventsdesk.test"]),   # which of the two domains?
+    (["EventsDesk", "Eventsdesk Ltd"], ["a@eventsdesk.example"]),       # which of the two pages?
+    (["Abc"], ["a@abc.example"]),                                       # too short to mean one company
+])
+def test_a_name_that_could_be_two_things_is_left_alone(tmp_path, pages, senders):
+    notebook = Notebook(tmp_path)
+    records = [_named_page(notebook, f"orgs/page-{i}.md", name) for i, name in enumerate(pages)]
+    before = [notebook.read(record) for record in records]
+    map_orgs(notebook, [{"address": a, "record": None} for a in senders], "2026-12-27", 180, _record_for)
+    assert [notebook.read(record) for record in records] == before
