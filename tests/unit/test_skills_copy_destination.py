@@ -58,3 +58,27 @@ class TestCopyingIntoTheProject:
         sc.handle_skills_copy([], all_=True, to_project=True)
 
         assert (Path.cwd() / ".co" / "skills" / "greeter" / "SKILL.md").exists()
+
+
+class TestASkillThatIsNotThere:
+    """The index is a snapshot; a skill deleted since it was made crashed the copy."""
+
+    @pytest.fixture
+    def one_deleted(self, discovered):
+        index = sc._load_index()
+        gone = {"source": "claude", "path": str(discovered / "library" / "gone" / "SKILL.md")}
+        index["skills"][:0] = [{**gone, "name": "gone"}, {**gone, "name": "greeter", "source": "kiro"}]
+
+    def test_all_copies_what_is_still_there(self, one_deleted):
+        sc.handle_skills_copy([], all_=True)
+
+        assert [d.name for d in sc.user_skills_dir().iterdir()] == ["greeter"]
+
+    @pytest.mark.parametrize("missing", ["gone", "nosuch"])
+    def test_by_name_it_fails_after_copying_the_rest(self, one_deleted, capsys, missing):
+        with pytest.raises(SystemExit) as stopped:
+            sc.handle_skills_copy([missing, "greeter"])
+
+        assert stopped.value.code == 1
+        assert f"Not found: {missing}" in capsys.readouterr().out
+        assert (sc.user_skills_dir() / "greeter" / "SKILL.md").exists()
