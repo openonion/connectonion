@@ -400,7 +400,15 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a11
+## Current Version: 1.9.9a12
+
+Preview 1.9.9a12 is 1.9.9a11 with four fixes that missed it: `co handoff open` #4729, Outlook attachments up to 25 MB #4733, the reason for a refused Drive share #4725 and the paused night in REM's Today #4754. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a12.md).
+
+- 1.9.9a12 (handoff #4729; Outlook attachments #4733; Drive errors #4725; REM #4754).
+
+---
+
+## Previous preview: 1.9.9a11
 
 Preview 1.9.9a11 holds the finished work and fixes for 1.9.9, picked onto `release/1.9.9` from 1.9.9a10, with the paid WTF Browser as the default for `co browser`. This preview includes experimental `co sandbox` (#4730). Other new connections wait for 1.9.10. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a11.md).
 
