@@ -227,7 +227,7 @@ co gmail sent
 co gmail sent -n 25
 ```
 
-Read-only listing with full message IDs and its own frozen listing token.
+Read-only listing of who each message went to, with full message IDs and its own frozen listing token.
 Read a sent message directly by ID, or use its row with that token. Older inbox
 and search listings retain their original rows.
 
