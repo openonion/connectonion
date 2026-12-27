@@ -3563,11 +3563,20 @@ def test_cjk_citation_tethers_do_not_bind_a_whole_sentence(reader):
 @pytest.mark.parametrize('notebook_languages, owner, browser_language', [(['zh', 'en'], 'zh', 'en-AU'), (['en', 'zh'], 'zh', 'en-AU'), ([], None, 'zh-CN')])
 def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monkeypatch, width, notebook_languages, owner, browser_language):
     from connectonion.rem import reader as rem_reader
+    from connectonion.rem.config import set_config
+    from connectonion.rem.languages import owner_language
+    from patchright.sync_api import expect
+
     page, _ = reader
-    data = rem_reader.snapshot(tmp_path / 'rem', local=True)
-    data['your_languages'], data['owner_language'] = notebook_languages, owner
+    root = tmp_path / 'rem'
+    if notebook_languages:
+        set_config(root, ['languages', ','.join(notebook_languages)])
+    else:
+        # No detected writing yet. Let the real reader pick the browser language.
+        monkeypatch.setattr('connectonion.rem.languages.owner_languages',
+                            lambda root: {'languages': [], 'from': 'not detected yet', 'english_terms': []})
+    assert owner_language(root) == owner
     page.add_init_script("Object.defineProperty(navigator, 'language', {value: " + repr(browser_language) + "});")
-    monkeypatch.setattr(rem_reader, 'snapshot', lambda root, local=False, today=False: data)
     path = tmp_path / 'chinese-reader.html'
     path.write_text(rem_reader.render(tmp_path / 'rem', local=True), encoding='utf-8')
     page.evaluate(r'''() => localStorage.removeItem('co-rem-ui-language')''')
@@ -3586,7 +3595,11 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
     assert page.locator('.r4-said h2').inner_text().startswith('对方说过的话')  # never assumes the person's gender
     page.locator('.settings-open').click()
     page.locator('.language-switch').get_by_role('button', name='EN', exact=True).click()
-    page.keyboard.press('Escape')
+    if width < 600:
+        page.locator('#settings .settings-close').click(timeout=3000)
+    else:
+        page.keyboard.press('Escape')
+    expect(page.locator('#settings')).not_to_be_visible()
     assert page.locator('#nav a[href="#view=memory"]').get_attribute('aria-label') == 'Memory'
     page.locator('details.deep-note').evaluate('d => d.open = true')
     assert page.locator('.deep-note .note > p').first.inner_text() != ''
@@ -3598,12 +3611,25 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
         page.locator('.nav-toggle').click()
     page.locator('.settings-open').click()
     page.locator('.language-switch').get_by_role('button', name='中文', exact=True).click()
-    page.keyboard.press('Escape')
-    assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     if width < 600:
-        page.locator('.nav-toggle').click()
-    page.locator('#nav a[href="#view=memory"]').click()
-    page.locator('#main .hub a[href="#c=people"]').click()
+        page.locator('#settings .settings-close').click(timeout=3000)
+    else:
+        page.keyboard.press('Escape')
+    expect(page.locator('#settings')).not_to_be_visible()
+    assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
+    # Closing Settings returns to the already open rail. Toggling again would hide the destination.
+    if width < 600:
+        expect(page.locator('.nav-toggle')).to_have_attribute('aria-expanded', 'true')
+    memory = page.locator('#nav a[href="#view=memory"]')
+    expect(memory).to_have_accessible_name('记忆')
+    memory.click(timeout=3000)
+    people = page.locator('#main .hub a[href="#c=people"]')
+    expect(people).to_be_visible()
+    if (folder := os.getenv('CO_REM_SHOTS')) and notebook_languages == ['en', 'zh']:
+        page.screenshot(path=Path(folder) / f'language-{width}.png')
+    people.click()
+    expect(page).to_have_url(re.compile(r'#c=people$'))
+    expect(page.locator('#main a[href*="mara-ostrowski"]').first).to_be_visible()
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     # Avoid sharing this deliberate preference with another file:// fixture test.
     page.evaluate(r'''() => localStorage.removeItem('co-rem-ui-language')''')
