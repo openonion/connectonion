@@ -1471,11 +1471,15 @@ def test_newer_source_checkpoint_is_preserved_between_feedback_tasks(trial):
     progress = read_json(state_path(trial, "progress.json"), {})
     progress["manual-source-checkpoint"] = {"cursor": "newer"}
     write_json(state_path(trial, "progress.json"), progress)
-    with pytest.raises(RemError, match="Source progress changed"):
-        native.next_task(trial)
+    # It used to end here, in the same error at every turn until someone ran --discard.
+    answer = native.next_task(trial)
     assert read_json(state_path(trial, "progress.json"), {}) == progress
-    native.next_task(trial, discard=True)
+    cursor = read_json(state_path(trial, "round.json"), {})
+    assert cursor["batch"]["done"] and "read again next time" in cursor["run"]["batch"]["progress_not_saved"]
+    assert any("read again next time" in notice for notice in answer["notices"])
+    native.next_task(trial, discard=True)   # a new round reads the feedback that was left
     assert read_json(state_path(trial, "progress.json"), {})["manual-source-checkpoint"] == {"cursor": "newer"}
+    assert native.pending(trial)[0]["record"] == other
 
 
 def test_cli_json_and_logs_expose_the_native_work(trial):

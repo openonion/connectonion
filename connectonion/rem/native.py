@@ -487,6 +487,18 @@ def _skip_stalled(root):
     return [f"Skipped {stall['label']}: the last co rem next passed its deadline there"]
 
 
+def stalled_until_later(root):
+    """Whether next can only answer "held" now. Read-only, so the launcher asks before it starts an agent."""
+    from .native_round import ONBOARDING_STEPS
+    cursor = read_json(state_path(root, "round.json"), {})
+    return (cursor.get("unnamed_stalls", 0) >= STALL_HOLD_AFTER and cursor.get("unnamed_stall_step") not in ONBOARDING_STEPS
+            and not _hold_expired(cursor) and not state_path(root, STALLED).exists())
+
+
+def _hold_expired(cursor):
+    return service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS)
+
+
 def _stall_hold(root):
     """Why next holds instead of trying a step that keeps passing the deadline unnamed; '' to go on.
 
@@ -496,7 +508,7 @@ def _stall_hold(root):
     if count < STALL_HOLD_AFTER:
         return ""
     from .native_round import ONBOARDING_STEPS, UPKEEP, defer_onboarding
-    expired = service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS)
+    expired = _hold_expired(cursor)
     onboarding = cursor.get("unnamed_stall_step") in ONBOARDING_STEPS
     if onboarding and not expired and "onboarding" not in read_json(state_path(root, UPKEEP), {}):
         defer_onboarding(root, at=cursor["unnamed_stall_at"])
