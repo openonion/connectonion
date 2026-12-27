@@ -140,7 +140,7 @@ def _entry(entry: dict, said: str) -> str:
     return f"- {entry.get('topic', '')}: {said}"
 
 
-def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[tuple[str, str]]:
+def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, question=None, choices=None) -> list[tuple[str, str]]:
     """(name, text) of every policy of the owner's that bears on this question.
 
     The three levels that ship say who may connect and nothing about a question, so only a policy he wrote counts.
@@ -153,6 +153,8 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
     general = notebook / 'policy.md'
     if general.is_file():
         config, body = parse_policy(general.read_text(encoding='utf-8'), source=str(general))
+        from ...rem.answers import for_question
+        body = for_question(notebook, body, question, choices)
         if body.strip():
             found.append(('policy.md', body.strip()))
     compiled = nodes.index(notebook)
@@ -171,11 +173,15 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str) -> list[
 
 
 def provider(co_dir: Path) -> str | None:
-    """host.yaml's `trust_model:`, else its `model:`. None when the owner named neither, and then he is asked."""
+    """host.yaml's `trust_model:`. None when the owner did not write it: no model runs, and he is asked.
+
+    `model:` does not count. A judge is one more model turn before each question, and he chose that one for the
+    agent that answers him, not for this.
+    """
     path = Path(co_dir) / 'host.yaml'
     config = yaml.safe_load(path.read_text(encoding='utf-8')) if path.is_file() else None
     config = config if isinstance(config, dict) else {}
-    chosen = config.get('trust_model') or config.get('model')
+    chosen = config.get('trust_model')
     return chosen.strip() if isinstance(chosen, str) and chosen.strip() else None
 
 
@@ -254,7 +260,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
     if len(options) < 2:   # free text, or "I scanned it": something the owner says or does, not a choice
         return Verdict(ASK, basis='there is nothing to choose between, so only the owner can answer')
     try:
-        found = policies(trust, prompt, notebook, text)
+        found = policies(trust, prompt, notebook, text, question=question, choices=options)
         room = POLICY_CHARS - sum(len(body) for _, body in found)
         if room < 0:
             return Verdict(ASK, basis='too many policies bear on it to judge them in one go')
@@ -263,7 +269,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
             return Verdict(ASK, basis='no policy, principle or decision of the owner\'s bears on it')
         chosen = provider(co_dir)
         if chosen is None:
-            return Verdict(ASK, basis='no provider is set for the Trust Agent (trust_model: in host.yaml)')
+            return Verdict(ASK, basis='no model judges it: host.yaml has no trust_model:')
         about = memory.background(notebook, _named(compiled, text)[0], BACKGROUND_CHARS) if notebook else []
         written = '\n\n'.join(f'<{tag} name="{name}">\n{body}\n</{tag}>' for tag, held in
                               (('policy', found), ('decided', decided), ('background', about)) for name, body in held)
