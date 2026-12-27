@@ -12,6 +12,7 @@ import json
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .command_tips import print_tip
@@ -54,7 +55,7 @@ def _print_contacts(contacts: list, title: str, json_output: bool) -> None:
             print(f"{contact['name']}\t{contact['email']}\t{contact['id']}\t{contact['source']}")
         print_tip('Next: co gmail send <email from this listing> "<subject>" "<message>"')
         return
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
     table.add_column("Name", max_width=36, no_wrap=True)
     table.add_column("Email", max_width=48, no_wrap=True)
@@ -62,10 +63,10 @@ def _print_contacts(contacts: list, title: str, json_output: bool) -> None:
         table.add_column("From")
         for index, contact in enumerate(contacts, 1):
             source = "saved" if contact["source"] == "saved" else "wrote to"
-            table.add_row(str(index), contact["name"] or "-", contact["email"] or "-", source)
+            table.add_row(str(index), escape(contact["name"] or "-"), escape(contact["email"] or "-"), source)
     else:
         for index, contact in enumerate(contacts, 1):
-            table.add_row(str(index), contact["name"] or "-", contact["email"] or "-")
+            table.add_row(str(index), escape(contact["name"] or "-"), escape(contact["email"] or "-"))
     console.print()
     console.print(table)
     print_tip('Next: co gmail send <email from this listing> "<subject>" "<message>"')
@@ -79,11 +80,11 @@ def handle_gmail_contact_add(name: str, email: str, json_output: bool = False):
         print(json.dumps(contact, ensure_ascii=False, indent=2))
         return
     if contact["created"]:
-        console.print(f"\n[green]✓ Saved contact[/green] [bold]{contact['name'] or name}[/bold] "
-                      f"<[cyan]{contact['email'] or email}[/cyan]>\n")
+        console.print(f"\n[green]✓ Saved contact[/green] [bold]{escape(contact['name'] or name)}[/bold] "
+                      f"<[cyan]{escape(contact['email'] or email)}[/cyan]>\n")
     else:
-        console.print(f"\n[cyan]Already saved:[/cyan] [bold]{contact['name'] or '-'}[/bold] "
-                      f"<[cyan]{contact['email']}[/cyan]>. Nothing changed.\n")
+        console.print(f"\n[cyan]Already saved:[/cyan] [bold]{escape(contact['name'] or '-')}[/bold] "
+                      f"<[cyan]{escape(contact['email'])}[/cyan]>. Nothing changed.\n")
     print_tip(f"Next: co gmail contact search {email}")
 
 
@@ -103,7 +104,7 @@ def handle_gmail_contact_search(query: str, last: int = 25, json_output: bool = 
     """Search saved contacts, then people you wrote to, by name or email. Read-only."""
     contacts = _contacts(_READ).search_contacts(query, max_results=last)
     if not contacts and not json_output:
-        console.print(f"\n[cyan]Contact search:[/cyan] no contacts matching [bold]{query}[/bold]")
+        console.print(f"\n[cyan]Contact search:[/cyan] no contacts matching [bold]{escape(query)}[/bold]")
         print_tip(f'Next: co gmail search "{query}"')
         return
     _print_contacts(contacts, f"🔎 Google contacts — {query}", json_output)
