@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import ssl
 import time
 from urllib.parse import quote
@@ -25,9 +26,10 @@ MAX_ATTACHMENTS = 100
 class MailboxError(ValueError):
     """An operational failure safe to include in machine output."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, next_command: str | None = None):
         super().__init__(message)
         self.code = code
+        self.next_command = next_command
 
 
 def _headers(message: dict) -> dict:
@@ -308,7 +310,121 @@ class GmailMailbox:
 
     def remove_label(self, email_id: str, label: str) -> str:
         """Remove the exact named label or full label ID."""
-        labels = self._get_service().users().labels().list(userId='me').execute().get('labels', [])
-        label_id = next((row['id'] for row in labels if row['name'].casefold() == label.casefold()), label)
-        self._get_service().users().messages().modify(userId='me', id=email_id, body={'removeLabelIds':[label_id]}).execute()
+        row = self._find_label(self._labels(), label)
+        self._get_service().users().messages().modify(
+            userId='me', id=email_id, body={'removeLabelIds': [row['id'] if row else label]}).execute()
         return f'Removed label from email: {email_id}'
+
+    def _labels(self) -> list[dict]:
+        return self._get_service().users().labels().list(userId='me').execute().get('labels', [])
+
+    @staticmethod
+    def _find_label(labels: list[dict], label: str) -> dict | None:
+        """The label with this name (Gmail ignores case) or this full ID."""
+        return next((row for row in labels if row['name'].casefold() == label.casefold() or row['id'] == label), None)
+
+    def _own_label(self, labels: list[dict], label: str) -> dict:
+        """A label the user made: the only kind Gmail lets anyone rename or delete."""
+        row = self._find_label(labels, label)
+        if not row:
+            raise MailboxError('label_not_found', f"There is no Gmail label '{label}'.", 'co gmail label list')
+        if row.get('type') == 'system':
+            raise MailboxError('system_label', f"'{row['name']}' is Gmail's own label and cannot be renamed or deleted.",
+                               'co gmail label list')
+        return row
+
+    def _check_new_names(self, labels: list[dict], names: list[str]) -> None:
+        if not names[0]:
+            raise MailboxError('invalid_label', 'A label needs a name.', 'co gmail label list')
+        for name in names:
+            taken = self._find_label(labels, name)
+            if taken:
+                raise MailboxError('label_exists', f"There is already a Gmail label '{taken['name']}'.", 'co gmail label list')
+
+    def create_label(self, name: str) -> dict:
+        """Create a label. A slash nests it: "Work/2026" is 2026 under Work.
+
+        Args:
+            name: Name for the new label
+
+        Returns:
+            The new label's full ID and name
+        """
+        name = name.strip()
+        self._check_new_names(self._labels(), [name])
+        created = self._get_service().users().labels().create(userId='me', body={
+            'name': name, 'labelListVisibility': 'labelShow', 'messageListVisibility': 'show'}).execute()
+        return {'id': created['id'], 'name': created['name']}
+
+    def rename_label(self, label: str, name: str) -> dict:
+        """Rename a label. Its mail keeps it, and labels nested under it move with it.
+
+        Args:
+            label: Current label name or full ID
+            name: New name
+
+        Returns:
+            The label's full ID, its new name, and the new names of the labels nested under it
+        """
+        name = name.strip()
+        labels = self._labels()
+        row = self._own_label(labels, label)
+        # A nested label is only a name that starts with its parent's, so
+        # renaming Work alone would leave Work/2026 behind.
+        nested = [other for other in labels if other['name'].casefold().startswith(f"{row['name']}/".casefold())]
+        renames = [(row, name), *((other, name + other['name'][len(row['name']):]) for other in nested)]
+        moving = [renamed['id'] for renamed, _ in renames]
+        self._check_new_names([other for other in labels if other['id'] not in moving], [new for _, new in renames])
+        for renamed, new in renames:
+            self._get_service().users().labels().patch(userId='me', id=renamed['id'], body={'name': new}).execute()
+        return {'id': row['id'], 'name': name, 'nested': [new for _, new in renames[1:]]}
+
+    def delete_label(self, label: str) -> dict:
+        """Delete a label. The mail that had it is kept, without the label; this cannot be undone.
+
+        Args:
+            label: Label name or full ID
+
+        Returns:
+            The deleted label's full ID and name
+        """
+        row = self._own_label(self._labels(), label)
+        self._get_service().users().labels().delete(userId='me', id=row['id']).execute()
+        return {'id': row['id'], 'name': row['name']}
+
+    def move_email(self, email_id: str, to: str) -> str:
+        """Move an email out of the inbox into a label, or back to the inbox from archive, spam or trash.
+
+        Args:
+            email_id: Gmail message ID
+            to: Label name or full ID, or "inbox"
+
+        Returns:
+            Confirmation message
+        """
+        row = self._find_label(self._labels(), to)
+        if not row:
+            raise MailboxError('label_not_found', f"There is no Gmail label '{to}'. Create it first.",
+                               f'co gmail label create {shlex.quote(to)}')
+        if row.get('type') == 'system' and row['id'] != 'INBOX':
+            raise MailboxError('system_label', f"'{row['name']}' is Gmail's own label; move takes inbox or a label you made.",
+                               f'co gmail trash {shlex.quote(email_id)}' if row['id'] == 'TRASH' else 'co gmail label list')
+        messages = self._get_service().users().messages()
+        held = messages.get(userId='me', id=email_id, format='minimal').execute().get('labelIds', [])
+        if 'TRASH' in held:
+            messages.untrash(userId='me', id=email_id).execute()
+        leaves = [label for label in ('INBOX', 'SPAM') if label != row['id']]
+        messages.modify(userId='me', id=email_id, body={'addLabelIds': [row['id']], 'removeLabelIds': leaves}).execute()
+        return f"Moved to {row['name']}: {email_id}"
+
+    def trash_email(self, email_id: str) -> str:
+        """Move an email to the trash; move_email(email_id, "inbox") brings it back. Gmail empties it after 30 days.
+
+        Args:
+            email_id: Gmail message ID
+
+        Returns:
+            Confirmation message
+        """
+        self._get_service().users().messages().trash(userId='me', id=email_id).execute()
+        return f'Moved to trash: {email_id}'

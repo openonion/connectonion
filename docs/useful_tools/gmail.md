@@ -134,6 +134,13 @@ method.
 **`star_email(email_id)`**
 - Add star to email
 
+**`move_email(email_id, to)`**
+- Take an email out of the inbox and put it under a label (name or ID)
+- `to="inbox"` brings it back from a label, archive, spam or trash
+
+**`trash_email(email_id)`**
+- Move an email to the trash; Gmail empties it after 30 days
+
 ### Labels
 
 **`get_labels()`**
@@ -141,6 +148,15 @@ method.
 
 **`add_label(email_id, label)`**
 - Add label to email
+
+**`create_label(name)`**
+- Create a label and return its `id` and `name`; `"Work/2026"` nests 2026 under Work
+
+**`rename_label(label, name)`**
+- Rename a label and the labels nested under it
+
+**`delete_label(label)`**
+- Delete a label; the emails that had it are kept
 
 **`get_emails_with_label(label, max_results=10)`**
 - Get emails with specific label

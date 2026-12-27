@@ -46,6 +46,12 @@ def _window_clause(since, until) -> str:
     return ' ' + ' '.join(terms)
 
 
+def _require_modify(client) -> None:
+    scopes = client._credentials.scopes
+    if scopes and not scopes.intersection({'gmail.modify','https://mail.google.com/'}):
+        raise MailboxError('permission_denied', 'Gmail modify permission is required for this action.')
+
+
 def _perform(client, operation: str, args: dict) -> tuple[dict, str]:
     from . import gmail_commands as gm
     if operation in {'inbox', 'sent', 'search', 'unanswered'}:
@@ -63,6 +69,11 @@ def _perform(client, operation: str, args: dict) -> tuple[dict, str]:
     if operation == 'label.list':
         return {'items': client._get_service().users().labels().list(userId='me').execute().get('labels', []),
                 'complete': True}, 'co gmail label add --help'
+    if operation in {'label.create', 'label.rename', 'label.delete'}:
+        _require_modify(client)
+        label = getattr(client, f"{operation.removeprefix('label.')}_label")(**args)
+        tip = 'co gmail move --help' if operation == 'label.create' else 'co gmail label list'
+        return {**label, 'action':operation, 'complete':True}, tip
     if operation == 'draft.list':
         data = client.draft_page(**args)
         data['listing_id'] = save_listing(gm.DRAFT_CACHE.parent / 'gmail-listings', client.get_account_email(),
@@ -85,12 +96,10 @@ def _perform(client, operation: str, args: dict) -> tuple[dict, str]:
         return {**send_reviewed(client, id, token), 'complete':True}, 'co gmail sent --json'
     id = gm._resolve_email_id(client, reference, args.pop('listing', None))
     tip = f'co gmail read {shlex.quote(id)} --json'
-    mutation = operation in {'mark.read','mark.unread','archive','star','unstar','label.add','label.remove'}
+    mutation = operation in {'mark.read','mark.unread','archive','star','unstar','label.add','label.remove','move','trash'}
     mark_read = args.pop('mark_read', False)
     if mutation or mark_read:
-        scopes = client._credentials.scopes
-        if scopes and not scopes.intersection({'gmail.modify','https://mail.google.com/'}):
-            raise MailboxError('permission_denied', 'Gmail modify permission is required for this action.')
+        _require_modify(client)
     if operation == 'read':
         data = client.read_message(id)
         if mark_read:
@@ -101,7 +110,10 @@ def _perform(client, operation: str, args: dict) -> tuple[dict, str]:
     if operation == 'download':
         return {'id':id, **client.download_attachments(id, **args)}, f'co gmail attachments {shlex.quote(id)} --json'
     method = {'mark.read':'mark_read', 'mark.unread':'mark_unread', 'archive':'archive_email',
-              'star':'star_email', 'unstar':'unstar_email', 'label.add':'add_label', 'label.remove':'remove_label'}[operation]
+              'star':'star_email', 'unstar':'unstar_email', 'label.add':'add_label', 'label.remove':'remove_label',
+              'move':'move_email', 'trash':'trash_email'}[operation]
+    if operation == 'trash':
+        tip = f'co gmail move {shlex.quote(id)} --to inbox'
     result = getattr(client, method)(id, **args)
     return {'id':id, 'action':operation, 'result':result, 'complete':True}, tip
 
@@ -136,6 +148,7 @@ def handle_mailbox(operation: str, *, json_output: bool = False, **args) -> None
         result['error'] = {'code':error.code, 'message':str(error)}
         if error.code in {'permission_denied', 'auth_required'}:
             next_command = 'co auth google'
+        next_command = error.next_command or next_command
     except ListingError as error:
         result['error'] = {'code':'invalid_listing', 'message':str(error)}
     except DraftReviewError as error:

@@ -540,6 +540,9 @@ co gdrive put report.pdf               # upload
 - `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail label create|rename|delete` - make, rename or delete a label; deleting one keeps its mail
+- `co gmail move <#> --to <label>` - file a message under a label; `--to inbox` brings it back, also from the trash
+- `co gmail trash <#>` - move a message to the trash (recoverable for 30 days)
 - `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
 - `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
 - `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
