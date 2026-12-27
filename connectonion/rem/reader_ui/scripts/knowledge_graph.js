@@ -1575,13 +1575,19 @@ function permissionsPanel(r) {
   }
   return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);
 }
+function refreshJumpSummary(jump) {
+  const links = [...jump.querySelectorAll("li a")];
+  if (links.length < 2) { jump.remove(); return; }
+  const preview = links.slice(0, 3).map(link => link.textContent).join(" · ");
+  jump.querySelector("summary").textContent = (uiLanguage === "zh" ? "本页 · " : "On this page · ") + preview;
+}
 function pageJumpBar(r, toc) {
   if (toc.length < 2) return null;
-  const preview = toc.slice(0, 3).map(item => item.title).join(" · ");
   const jump = el("details", { class: "jump" }, [
-    el("summary", { text: (uiLanguage === "zh" ? "本页 · " : "On this page · ") + preview }),
+    el("summary"),
     el("ul", {}, toc.map(item => el("li", {}, [el("a", { href: href(r) + "&h=" + encodeURIComponent(item.id), text: item.title })])))
   ]);
+  refreshJumpSummary(jump);
   jump.addEventListener("click", ev => { if (ev.target.closest("a")) jump.open = false; });
   return jump;
 }
