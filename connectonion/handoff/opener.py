@@ -33,6 +33,7 @@ from pathlib import Path
 
 from ..environment import global_config_dir
 from .bundle import brief_markdown, language, person_name, report
+from .replies import parse_code
 
 CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 
@@ -53,7 +54,8 @@ Without asking me:
 Do not change any file in this turn.{drafted}"""
 
 WORK = """Now do the work, here in {cwd}. The code: when accepting printed "The code is in …", work
-there; when it printed how to rebuild it on a clone, do that. Otherwise take it from the Code section of
+there; when it printed how to rebuild it on a clone, do that. A file the sender sent is where accepting
+printed "The sender's file is saved". Otherwise take it from the Code section of
 the brief, and rebuild what you need from the sender's session ({session}, when it is there: search it
 before asking anything). Ask the sender only for what is not in it.
 
@@ -92,9 +94,9 @@ def thread_name(bundle: dict) -> str:
 
 
 def report_prompt(bundle: dict, brief: Path, cwd: Path, code: str | None) -> str:
-    # A coh3 code fetches the handoff, the code and the session copy itself; --brief would skip all three.
-    with_brief = "" if code and code.startswith("coh3.") else f" --brief {brief}"
-    accept = (f"Accept the handoff: co handoff accept {code}{with_brief}" if code
+    # A code that names a drop fetches the handoff, its code, its files and the session copy; --brief would skip them all.
+    brief_or_not = f" --brief {brief}" if code and "drop" not in parse_code(code) else ""
+    accept = (f"Accept the handoff: co handoff accept {code} --no-thread{brief_or_not}" if code
               else "Skip accepting: no handoff code came with this copy.")
     drafted = (f"\n\nThe sender's side drafted this overview when it sent the handoff; start from it, check it "
                f"against the turns above, and keep its diagram if it is right:\n\n{report(bundle)}"
@@ -117,7 +119,7 @@ def start(agent: str, bundle: dict, brief: Path, cwd: Path, code: str | None, fu
     if agent == "codex":
         started = _start_codex(bundle, report, cwd, full_access)
     else:
-        started = _start_claude(f"{report}\n\n{brief_markdown(bundle)}", cwd, full_access)
+        started = _start_claude(f"{report}\n\n{brief_markdown(bundle)}", cwd, bundle["id"], full_access)
     log = brief.parent / f"work-{agent}.log"
     follow = [sys.executable, "-c", "from connectonion.cli.main import app; app()", "handoff", "follow",
               bundle["id"], "--agent", agent, "--session", started["session"], "--cd", str(cwd),
@@ -128,10 +130,10 @@ def start(agent: str, bundle: dict, brief: Path, cwd: Path, code: str | None, fu
     return {**started, "log": str(log)}
 
 
-def turn(agent: str, session: str, cwd: Path, prompt: str, full_access: bool = False) -> subprocess.CompletedProcess:
+def turn(agent: str, session: str, cwd: Path, prompt: str, handoff_id: str, full_access: bool = False) -> subprocess.CompletedProcess:
     """One more turn in the opened session, with the same access as the first."""
     argv = (_exec(cwd, session, full_access) + ["-"] if agent == "codex" else
-            ["claude", "-p", *_claude_access(full_access), "--resume", session, "-"])
+            ["claude", "-p", *_claude_access(handoff_id, full_access), "--resume", session, "-"])
     return subprocess.run(argv, input=prompt, text=True, encoding="utf-8", cwd=cwd)
 
 
@@ -322,15 +324,18 @@ def _codex_access(full_access: bool) -> list[str]:
             "--add-dir", str(global_config_dir())]
 
 
-def _claude_access(full_access: bool) -> list[str]:
+def _claude_access(handoff_id: str, full_access: bool) -> list[str]:
+    """Accept saves the sender's files and session outside the work folder: Claude Code may read this handoff's, no other's."""
     if full_access:
         return ["--permission-mode", "bypassPermissions"]
-    return ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(co handoff:*)"]
+    saved = global_config_dir() / "handoff" / "accepted" / handoff_id
+    return ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(co handoff:*)", f"Read(/{saved.as_posix()}/**)"]
 
 
-def _start_claude(prompt: str, cwd: Path, full_access: bool = False) -> dict:
-    out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(full_access), prompt],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+def _start_claude(prompt: str, cwd: Path, handoff_id: str, full_access: bool = False) -> dict:
+    # On stdin: after --allowedTools, Claude Code 2.1.358 reads an argument as one more tool and stops.
+    out = subprocess.run(["claude", "-p", "--output-format", "json", *_claude_access(handoff_id, full_access)],
+                         input=prompt, capture_output=True, text=True, encoding="utf-8",
                          errors="replace", cwd=cwd)
     _require_ok(out, "claude -p")
     result = json.loads(out.stdout)
