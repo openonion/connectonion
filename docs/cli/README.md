@@ -676,6 +676,8 @@ co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
 co notion replace <page-link> --old "Due Friday" --new "Due Monday"
+co notion update <row-link> --add "Owner=Ann Lee"
+co notion comment <page-link> "Done"
 ```
 
 See [notion.md](notion.md).

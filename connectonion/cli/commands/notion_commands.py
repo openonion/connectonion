@@ -1,9 +1,9 @@
 """
-Purpose: `co notion` — list, search and read Notion pages and databases; create, append, replace, add and update after a preview
+Purpose: `co notion` — list, search and read Notion pages and databases; create, append, replace, add, update and comment after a preview
 LLM-Note:
   Dependencies: imports from [typer, cli/style.py, cli/typer_groups.py, command_tips.py, notion_api.py] | imported by [cli/main.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: argv → typer leaf → notion_api reads → numbered rows (or --json) → one Next line | a write reads its target first, prints a preview, and changes Notion only with --yes (the preview's Next line is that command, by id) | pages, search and db save the shown ids as one short-lived listing; page, db and columns take a row number from the last list (or --listing), a link or an id | changes and show --json are what REM reads (#3249, DD-081): pages edited since a time, and one page as it is now
-  State/Effects: reads change nothing in Notion; create, append, replace, add and update change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
+  State/Effects: reads change nothing in Notion; create, append, replace, add, update and comment change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
   Integration: notion_app is added to the root app in main.py; each "co notion <verb>" is HANDLER in command_tips.NEXT because every handler names its own next command | databases are read through their data source (Notion 2025-09-03) | row numbers use gmail_listings, the same store the Asana and OneNote commands use
   Errors: NotionError → `✗ <cause>` and `Next: <command>` on stderr, exit 1; a wrong argument or a stale row number → exit 2 naming the command to run
 """
@@ -35,7 +35,7 @@ notion_app = typer.Typer(
     cls=_OneSuggestion,
     invoke_without_command=True,
     help="Notion pages and databases from the terminal: list what is shared, search titles, read a page, query a "
-         "database; create a page, append to one, replace a passage, add or update a database row. Reads change nothing; a write "
+         "database; create a page, append to one, replace a passage, add or update a database row, comment. Reads change nothing; a write "
          "only previews until --yes. It works with what NOTION_API_KEY can reach: an internal "
          "connection only the pages given to it, a personal access token everything your account can. Lists are "
          "numbered: page, db and columns take a row number from the last list, a link or an id.",
@@ -800,7 +800,8 @@ def add(target: str = typer.Argument(..., help=DB_HELP),
         title: str = typer.Argument(..., help="The new row's title, its title column"),
         source: str = typer.Option("", "--source", help=SOURCE_HELP),
         assignments: List[str] = typer.Option([], "--set", help="Column=value, from co notion columns; repeat for more; "
-                                                                "multi_select takes a,b; checkbox yes or no; "
+                                                                "multi_select takes a,b; people names or emails; relation "
+                                                                "page links or ids; checkbox yes or no; "
                                                                 "date 2026-10-31 or 2026-10-31..2026-11-02"),
         text: str = typer.Option("", "--text", help=TEXT_HELP + "; becomes the row's page body"),
         listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
@@ -835,14 +836,16 @@ def add(target: str = typer.Argument(..., help=DB_HELP),
 def update(target: str = typer.Argument(..., help="Row number, link or id of the database row (or page) to change"),
            assignments: List[str] = typer.Option([], "--set", help="Column=value: replace this column's value"),
            clear: List[str] = typer.Option([], "--clear", help="Column: empty this column"),
-           add_options: List[str] = typer.Option([], "--add", help="Column=a,b: add options to a multi_select, keep the rest"),
-           remove_options: List[str] = typer.Option([], "--remove", help="Column=a,b: remove options from a multi_select"),
+           add_options: List[str] = typer.Option([], "--add", help="Column=a,b: add options, people or related pages, keep the rest"),
+           remove_options: List[str] = typer.Option([], "--remove", help="Column=a,b: remove options, people or related pages"),
            listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
            yes: bool = typer.Option(False, "--yes", help=YES_HELP)):
     """Change a row's columns; only the columns you name change. Changes it only with --yes; otherwise previews.
 
     The preview shows each named column as it is now and as it would be. A
     page outside a database has only its title to change, with --set title=...
+    People are given by exact name, email or user id; related pages by link or
+    id, up to 100.
     Values are absolute, so after a timeout, read the row before deciding to
     rerun.
     """
@@ -857,7 +860,7 @@ def update(target: str = typer.Argument(..., help="Row number, link or id of the
         ds = {"id": found["id"], "properties": {name: {"id": p.get("id", ""), "type": "title", "title": {}}
                                                 for name, p in (found.get("properties") or {}).items()
                                                 if p.get("type") == "title"}}
-    properties, shown = api.property_changes(ds, found.get("properties") or {}, set_=assignments, clear=clear,
+    properties, shown = api.property_changes(ds, found.get("properties") or {}, page_id_=found["id"], set_=assignments, clear=clear,
                                              add=add_options, remove=remove_options)
     if not yes:
         words = [found["id"], *[w for a in assignments for w in ("--set", a)], *[w for c in clear for w in ("--clear", c)],
@@ -867,6 +870,82 @@ def update(target: str = typer.Argument(..., help="Row number, link or id of the
     style.console().print(f"{style.ok('✓')} Updated {escape(api.one_line(api.title_of(found)))} {found['id']}: "
                           + escape("; ".join(f"{k} {v}" for k, v in shown.items())))
     _tip(f"co notion page {found['id']}")
+
+
+def _thread_target(value: str) -> tuple[dict, str]:
+    """(the page, the block a #block link names or "")."""
+    return api.page(value), api.parse_target(value).block
+
+
+@notion_app.command("comments", epilog="Example:  co notion comments 1  |  co notion comments <page-link>#<block> --json")
+@_reported
+def comments(target: str = typer.Argument(..., help=PAGE_HELP + "; a link with #block reads that block's comments"),
+             listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
+             as_json: bool = typer.Option(False, "--json", help=JSON_HELP)):
+    """List the open comments on a page, or on one block of it. Read-only.
+
+    Notion gives no resolved comments, and a page's list leaves out comments
+    made on single blocks: copy a block's link in Notion to read those. Each
+    thread id works with co notion comment --reply. The key needs permission
+    to read comments, which is off by default for an internal connection.
+    """
+    found, block = _thread_target(_ref(target, listing))
+    items = api.comments(block or found["id"])
+    if as_json:
+        _dump({"page": found["id"], "block": block or None, "items": items})
+        return _tip(f"co notion page {found['id']}", True)
+    out = style.console()
+    where = "one block of " if block else ""
+    out.print(f"{style.count(len(items))} open comment{'s' if len(items) != 1 else ''} on {where}"
+              f"{escape(api.one_line(api.title_of(found)))}")
+    shown = None
+    for item in sorted(items, key=lambda c: (min(i["time"] for i in items if i["thread"] == c["thread"]),
+                                             c["thread"], c["time"])):
+        if item["thread"] != shown:
+            shown = item["thread"]
+            out.print(style.muted(f"Thread {shown}"))
+        out.print(escape(f"  {_when(item['time'])}  {item['author'] or item['author_id'] or '-'}: {api.one_line(item['text'])}"))
+    if not block:
+        out.print(style.muted("Comments on single blocks are not in this list."))
+    _tip(f"co notion page {found['id']}")
+
+
+@notion_app.command("comment", epilog='Example:  co notion comment 1 "Looks good"  |  '
+                                      'co notion comment 1 "Done" --reply <thread-id>')
+@_reported
+def comment(target: str = typer.Argument(..., help=PAGE_HELP + "; a link with #block comments on that block"),
+            text: str = typer.Argument(..., help="The comment, as plain text; - reads standard input"),
+            reply: str = typer.Option("", "--reply", help="Answer in this thread, by its id from co notion comments"),
+            listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
+            yes: bool = typer.Option(False, "--yes", help=YES_HELP)):
+    """Comment on a page, on one block, or in a thread. Sends it only with --yes; otherwise previews.
+
+    People following the page can be notified. A reply is checked against the
+    open threads of the page or block first. The key needs permission to insert
+    comments, which is off by default for an internal connection.
+    """
+    given = _write_ref(target, listing, yes, "comment")
+    body = _text(text)
+    if not body.strip():
+        _usage("The comment is empty", "co notion comment --help")
+    found, block = _thread_target(given)
+    name = api.one_line(api.title_of(found))
+    place = (f"https://www.notion.so/{found['id'].replace('-', '')}#{block.replace('-', '')}" if block
+             else found["id"])
+    if reply and reply not in {c["thread"] for c in api.comments(block or found["id"])}:
+        _usage(f"{reply} is not an open thread here. For a thread on a block, give the block's link",
+               f"co notion comments {shlex.quote(place)}")
+    if not yes:
+        shown = {"page": f"{name} ({found['id']})", **({"block": block} if block else {}),
+                 **({"reply to": reply} if reply else {})}
+        again, note = _replay(text, body)
+        options = [f"--reply={reply}"] if reply else []
+        rerun = (_rerun("comment", place, *options, after=again) if again.startswith("-") and again != "-"
+                 else _rerun("comment", place, again, *options))
+        return _preview(f"would comment on {name}", shown, rerun, body, note)
+    api.add_comment(body, page=found["id"], block=block, thread=reply)
+    style.console().print(f"{style.ok('✓')} Commented on {escape(name)}  {style.path(found.get('url', ''))}")
+    _tip(f"co notion comments {shlex.quote(place)}")
 
 
 # -- what REM reads: changes since a time, and one page now (#3249) ----------------
@@ -971,16 +1050,6 @@ def changes(since: str = typer.Option(..., "--since", help="Pages edited since t
     _tip(f"co notion show {items[0]['id']}" if items else "co notion pages", False)
 
 
-def _author(user_id: str) -> str | None:
-    """A person's name, when Notion lets this key read users; None otherwise, never a guess."""
-    if not user_id:
-        return None
-    try:
-        return api.call("GET", f"users/{user_id}").get("name")
-    except api.NotionError:
-        return None
-
-
 def _show_item(detail: dict) -> dict:
     """One page now, in the shape REM reads from every source: id, title, text, author, time, link."""
     coverage = detail["coverage"]
@@ -988,7 +1057,7 @@ def _show_item(detail: dict) -> dict:
     if not coverage["complete"]:
         text += "\n\n[INCOMPLETE: " + "; ".join(coverage["stopped"]) + ". The rest of the page was not read.]"
     author_id = detail.get("created_by") or ""
-    return {"id": detail["id"], "title": detail["title"], "text": text, "author": _author(author_id),
+    return {"id": detail["id"], "title": detail["title"], "text": text, "author": api.user_name(author_id),
             "author_id": author_id or None, "time": detail["edited"] or None, "created": detail.get("created") or None,
             "link": detail["url"] or None,
             "properties": {name: _value_text(prop) for name, prop in detail["properties"].items()
