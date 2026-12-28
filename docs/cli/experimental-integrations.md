@@ -60,7 +60,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### sharepoint
 
-`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
+`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`, `get DRIVE_ID FILE_ID [--to PATH]`. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
 
 [Site API](https://learn.microsoft.com/en-us/graph/api/resources/site?view=graph-rest-1.0).
 
