@@ -1480,3 +1480,8 @@ def add_comment(text: str, *, page: str = "", block: str = "", thread: str = "")
     """One comment on a page or a block, or a reply in a thread."""
     where = ({"discussion_id": thread} if thread else {"parent": {"block_id": block} if block else {"page_id": page}})
     return call("POST", "comments", {**where, "rich_text": rich(text)})
+
+
+def set_trashed(page_id_: str, trashed_: bool) -> dict:
+    """Move a page to Notion's Trash or back. Notion's API has no way to delete one for good."""
+    return call("PATCH", f"pages/{page_id_}", {"in_trash": trashed_})

@@ -678,6 +678,7 @@ co notion append <page-link> "Notes from today" --yes
 co notion replace <page-link> --old "Due Friday" --new "Due Monday"
 co notion update <row-link> --add "Owner=Ann Lee"
 co notion comment <page-link> "Done"
+co notion trash <page-link>        # to Notion's Trash; co notion restore brings it back
 ```
 
 See [notion.md](notion.md).

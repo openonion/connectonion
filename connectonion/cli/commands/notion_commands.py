@@ -1,9 +1,9 @@
 """
-Purpose: `co notion` — list, search and read Notion pages and databases; create, append, replace, add, update and comment after a preview
+Purpose: `co notion` — list, search and read Notion pages and databases; create, append, replace, add, update, comment, trash and restore after a preview
 LLM-Note:
   Dependencies: imports from [typer, cli/style.py, cli/typer_groups.py, command_tips.py, notion_api.py] | imported by [cli/main.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: argv → typer leaf → notion_api reads → numbered rows (or --json) → one Next line | a write reads its target first, prints a preview, and changes Notion only with --yes (the preview's Next line is that command, by id) | pages, search and db save the shown ids as one short-lived listing; page, db and columns take a row number from the last list (or --listing), a link or an id | changes and show --json are what REM reads (#3249, DD-081): pages edited since a time, and one page as it is now
-  State/Effects: reads change nothing in Notion; create, append, replace, add, update and comment change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
+  State/Effects: reads change nothing in Notion; create, append, replace, add, update, comment, trash and restore change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
   Integration: notion_app is added to the root app in main.py; each "co notion <verb>" is HANDLER in command_tips.NEXT because every handler names its own next command | databases are read through their data source (Notion 2025-09-03) | row numbers use gmail_listings, the same store the Asana and OneNote commands use
   Errors: NotionError → `✗ <cause>` and `Next: <command>` on stderr, exit 1; a wrong argument or a stale row number → exit 2 naming the command to run
 """
@@ -35,7 +35,7 @@ notion_app = typer.Typer(
     cls=_OneSuggestion,
     invoke_without_command=True,
     help="Notion pages and databases from the terminal: list what is shared, search titles, read a page, query a "
-         "database; create a page, append to one, replace a passage, add or update a database row, comment. Reads change nothing; a write "
+         "database; create a page, append to one, replace a passage, add or update a database row, comment, move a page to the Trash. Reads change nothing; a write "
          "only previews until --yes. It works with what NOTION_API_KEY can reach: an internal "
          "connection only the pages given to it, a personal access token everything your account can. Lists are "
          "numbered: page, db and columns take a row number from the last list, a link or an id.",
@@ -946,6 +946,66 @@ def comment(target: str = typer.Argument(..., help=PAGE_HELP + "; a link with #b
     api.add_comment(body, page=found["id"], block=block, thread=reply)
     style.console().print(f"{style.ok('✓')} Commented on {escape(name)}  {style.path(found.get('url', ''))}")
     _tip(f"co notion comments {shlex.quote(place)}")
+
+
+@notion_app.command("trash", epilog="Example:  co notion trash 3  |  "
+                                     "co notion trash 1f2e3d4c5b6a47988776655443322110 --yes")
+@_reported
+def trash(target: str = typer.Argument(..., help="Row number, link or id of one page or database row"),
+          listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
+          yes: bool = typer.Option(False, "--yes", help=YES_HELP)):
+    """Move one page or database row to Notion's Trash. Changes it only with --yes; otherwise previews.
+
+    What is inside the page goes out of sight with it; the preview counts the
+    pages and databases directly in it. co notion restore brings it back,
+    except a page at the top of the workspace: that one only the Notion app
+    restores. Never deletes for good, and never takes a whole database.
+    """
+    _move("trash", target, listing, yes)
+
+
+@notion_app.command("restore", epilog="Example:  co notion restore 1f2e3d4c5b6a47988776655443322110")
+@_reported
+def restore(target: str = typer.Argument(..., help="Link or id of the page or row, as co notion trash printed it"),
+            listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
+            yes: bool = typer.Option(False, "--yes", help=YES_HELP)):
+    """Bring a page or database row back from Notion's Trash. Changes it only with --yes; otherwise previews.
+
+    A page at the top of the workspace can only be restored in the Notion app.
+    """
+    _move("restore", target, listing, yes)
+
+
+def _move(verb: str, target: str, listing: Optional[str], yes: bool) -> None:
+    """trash and restore: the same page, the same preview, one field."""
+    ref = _write_ref(target, listing, yes, verb)
+    if api.parse_target(ref).block:
+        # Everywhere else such a link means its page; here that would trash the page around one paragraph.
+        _usage(f"That link points at one block, and co notion {verb} takes a whole page. Give the page's link "
+               "without the # part; to take text out of a page, use co notion replace", "co notion replace --help")
+    found = api.page(ref)
+    name, going = api.one_line(api.title_of(found)), verb == "trash"
+    if api.trashed(found) == going:
+        style.console().print(f"{escape(name)} is {'already' if going else 'not'} in Notion's Trash. Nothing changed.")
+        return _tip(f"co notion restore {found['id']}" if going else f"co notion page {found['id']}")
+    parent = api.parent_of(found)["type"]
+    if not yes:
+        shown = {"page": f"{name} ({found['id']})", "kind": "a database row" if parent == "data_source" else "a page",
+                 "edited": found.get("last_edited_time", "")}
+        if going:
+            blocks, complete = api.children(found["id"])
+            inside = sum(block["type"] in ("child_page", "child_database") for block in blocks)
+            shown["inside"] = f"{inside}{'' if complete else ' or more'} pages or databases"
+            shown["undo"] = ("only in the Notion app: this page is at the top of the workspace"
+                             if parent == "workspace" else f"co notion restore {found['id']}")
+        what = f"would move {name} to Notion's Trash" if going else f"would bring {name} back from Notion's Trash"
+        return _preview(what, shown, _rerun(verb, found["id"]))
+    api.set_trashed(found["id"], going)
+    done = "Moved {} to Notion's Trash" if going else "Restored {}"
+    style.console().print(f"{style.ok('✓')} {done.format(escape(name))}  {style.path(found.get('url', ''))}")
+    # A page at the top cannot come back through the API, so do not offer a command that fails.
+    _tip("co notion pages" if going and parent == "workspace"
+         else f"co notion {'restore' if going else 'page'} {found['id']}")
 
 
 # -- what REM reads: changes since a time, and one page now (#3249) ----------------
