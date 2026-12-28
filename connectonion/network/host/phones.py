@@ -186,6 +186,12 @@ def _body(event: dict, session_id: str, agent: str) -> dict:
     return body
 
 
+def _kept(event: dict, answer: str) -> str | None:
+    """A picked answer, as the record keeps it: not when it may be a password or a key."""
+    from ..trust.judge import asks_for_a_secret
+    return "(not kept)" if asks_for_a_secret(event.get("question") or "") else approvals.short(answer)
+
+
 class Phones:
     """What the Host's owner can see and answer from a paired phone."""
 
@@ -277,7 +283,8 @@ class Phones:
         approvals.append(self.co_dir, {
             "path": "phone", "who": approvals.identity(phone), "session": active.session_id,
             "tool": event.get("tool") or "ask_user", "args": approvals.short(event.get("arguments") or event.get("question")),
-            "decision": "declined" if refusing else "approved", "outcome": answer if kind == "choice" else None,
+            "decision": "declined" if refusing else "done",
+            "reason": f"answered: {_kept(event, answer)}" if kind == "choice" else None,
             "via": entry["name"],
         })
 

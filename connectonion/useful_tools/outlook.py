@@ -63,7 +63,14 @@ from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
 # Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
 _INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
-OUTLOOK_ATTACHMENT_LIMIT = 3_000_000
+OUTLOOK_ATTACHMENT_LIMIT = 25_000_000   # Exchange takes a mail of 35 MB, and base64 adds a third
+ONE_REQUEST = 3_000_000                 # what Graph takes with the message itself; more goes to a draft in parts
+UPLOAD_PART = 10 * 320 * 1024           # Graph wants multiples of 320 KiB, under 4 MB
+
+# httpx waits 5 s unless told otherwise, and Graph takes longer over a mail with
+# attachments: the send was reported as failed while the mail was on its way.
+# Connecting stays short, so a listener soon notices that the network is gone.
+TIMEOUT = httpx.Timeout(60, connect=10)
 
 
 class Outlook:
@@ -181,6 +188,7 @@ class Outlook:
 
     def _request(self, method: str, endpoint: str, **kwargs) -> dict | bytes:
         """Make authenticated request to Microsoft Graph API."""
+        kwargs.setdefault("timeout", TIMEOUT)
         if method not in ("GET", "HEAD"):
             scopes = self._credentials.scopes
             if self._credentials.get("MAIL_READER") or (
@@ -693,7 +701,7 @@ class Outlook:
 
             total += descriptor.st_size
             if total > OUTLOOK_ATTACHMENT_LIMIT:
-                raise ValueError("Attachments exceed Outlook's 3MB send limit.")
+                raise ValueError("Attachments exceed Outlook's 25MB send limit.")
             opened.append((path.name, handle))
         return opened
 
@@ -727,10 +735,53 @@ class Outlook:
             for filename, handle in opened:
                 payload = handle.read(remaining + 1)
                 if len(payload) > remaining:
-                    raise ValueError("Attachments exceed Outlook's 3MB send limit.")
+                    raise ValueError("Attachments exceed Outlook's 25MB send limit.")
                 remaining -= len(payload)
                 encoded.append(self._file_attachment(filename, payload))
         return encoded
+
+    @staticmethod
+    def _too_big_for_one_request(encoded: list) -> bool:
+        return sum(len(attachment["contentBytes"]) for attachment in encoded) * 3 // 4 > ONE_REQUEST
+
+    def _attach(self, draft_id: str, encoded: list) -> None:
+        """Put the files on a draft. If one fails the draft goes too: nobody should find half a mail and send it."""
+        try:
+            for attachment in encoded:
+                if self._too_big_for_one_request([attachment]):
+                    self._upload(draft_id, attachment)
+                else:   # PATCH does not take attachments; the attachments collection does
+                    self._request("POST", f"/me/messages/{draft_id}/attachments", json=attachment)
+        except BaseException:   # Ctrl-C too
+            self._request("DELETE", f"/me/messages/{draft_id}")
+            raise
+
+    def _upload(self, draft_id: str, attachment: dict) -> None:
+        """One file over 3 MB, in parts. The upload address carries its own permission, so no token goes with it."""
+        import base64
+
+        content = base64.b64decode(attachment["contentBytes"])
+        item = {"attachmentType": "file", "name": attachment["name"], "size": len(content),
+                "contentType": attachment["contentType"]}
+        address = self._request("POST", f"/me/messages/{draft_id}/attachments/createUploadSession",
+                                json={"AttachmentItem": item})["uploadUrl"]
+        for start in range(0, len(content), UPLOAD_PART):
+            part = content[start:start + UPLOAD_PART]
+            response = httpx.request("PUT", address, content=part, timeout=TIMEOUT, headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Range": f"bytes {start}-{start + len(part) - 1}/{len(content)}"})
+            if response.status_code not in (200, 201, 202):
+                raise ValueError(f"Outlook did not take {attachment['name']} (HTTP {response.status_code}). "
+                                 "Nothing was sent.")
+
+    def _draft_with(self, message: dict, encoded: list) -> dict:
+        """A new draft that holds `message` and the files that do not fit in one request with it."""
+        self._require_scope("Mail.ReadWrite")
+        draft = self._request("POST", "/me/messages", json=message)
+        if not draft.get("id"):
+            raise ValueError("Microsoft Graph draft response did not include an id")
+        self._attach(draft["id"], encoded)
+        return draft
 
     @staticmethod
     def _attachment_suffix(attachments: list) -> str:
@@ -753,7 +804,7 @@ class Outlook:
             cc: Optional CC recipients (comma-separated)
             bcc: Optional BCC recipients (comma-separated)
             attachments: Optional list of local file paths to attach (images,
-                screenshots, PDFs, etc. — Graph sendMail limit is ~3MB total)
+                screenshots, PDFs, etc., 25MB in total; over 3MB needs Mail.ReadWrite)
             send_at: Optional UTC ISO time (e.g. "2026-07-06T15:30:00Z") to
                 schedule delivery — Exchange holds the email until then
             html: Optional HTML body, sent instead of the plain one (Graph takes one body)
@@ -789,8 +840,10 @@ class Outlook:
                 for addr in bcc.split(',')
             ]
 
-        if attachments:
-            message["attachments"] = self._encoded_attachments(attachments)
+        encoded = self._encoded_attachments(attachments) if attachments else []
+        in_parts = encoded if self._too_big_for_one_request(encoded) else []
+        if encoded and not in_parts:
+            message["attachments"] = encoded
 
         suffix = self._attachment_suffix(attachments)
 
@@ -799,7 +852,7 @@ class Outlook:
             # Graph leaves From empty on a created message until it is sent, and
             # Outlook lists such a draft as "(No sender)".
             message["from"] = {"emailAddress": {"address": self.get_my_email().split(":", 1)[-1].strip()}}
-            saved = self._request("POST", "/me/messages", json=message)
+            saved = self._draft_with(message, in_parts)
             return f"Draft saved for {to}{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
 
         if send_at:
@@ -808,18 +861,16 @@ class Outlook:
             # Draft creation requires Mail.ReadWrite; see the scope check above.
             message["singleValueExtendedProperties"] = self._deferred(send_at)
 
-        if send_at:
+        if send_at or in_parts:
             # A deferred-send property belongs on a draft.  Calling sendMail
             # creates and sends the message in one operation, so Exchange can
             # deliver it immediately while also retaining the deferred copy.
             # Creating the draft leaves Exchange responsible for delivering it
             # at the requested time and keeps it visible to get_scheduled().
-            draft = self._request("POST", "/me/messages", json=message)
-            draft_id = draft.get("id")
-            if not draft_id:
-                raise ValueError("Microsoft Graph draft response did not include an id")
+            draft_id = self._draft_with(message, in_parts)["id"]
             self._request("POST", f"/me/messages/{draft_id}/send")
-            return f"Email scheduled for {send_at} to {to}{suffix}"
+            return (f"Email scheduled for {send_at} to {to}{suffix}" if send_at
+                    else f"Email sent successfully to {to}{suffix}")
 
         self._request("POST", "/me/sendMail", json={"message": message})
         return f"Email sent successfully to {to}{suffix}"
@@ -851,7 +902,7 @@ class Outlook:
                 schedule delivery — the reply becomes a deferred draft that
                 Exchange holds until then (needs the Mail.ReadWrite scope)
             attachments: Optional list of local file paths to attach — same
-                files and ~3MB total Graph limit as send()
+                files and 25MB total limit as send()
             cc: Optional CC recipients (comma-separated). Without this, copying
                 a third person meant a fresh `send` with "RE:" in the subject —
                 a new thread on the receiving end (#1247).
@@ -908,6 +959,12 @@ class Outlook:
         # comment, so attachments and recipients ride along without giving up
         # the threading Graph does for us (In-Reply-To, References, same
         # conversation).
+        if self._too_big_for_one_request(encoded):
+            self._require_scope("Mail.ReadWrite")
+            draft_id = self._reply_draft(email_id, body, encoded, extra, action=action)["id"]
+            self._request("POST", f"/me/messages/{draft_id}/send")
+            return f"Reply sent successfully{suffix}"
+
         data = {"comment": body}
         if encoded:
             extra["attachments"] = encoded
@@ -960,9 +1017,7 @@ class Outlook:
         draft_id = draft.get("id")
         if not draft_id:
             raise ValueError("Microsoft Graph createReply response did not include an id")
-        for attachment in encoded:
-            # PATCH does not take attachments; the attachments collection does.
-            self._request("POST", f"/me/messages/{draft_id}/attachments", json=attachment)
+        self._attach(draft_id, encoded)
         if changes:
             self._request("PATCH", f"/me/messages/{draft_id}", json=changes)
         return draft
@@ -1204,8 +1259,9 @@ class Outlook:
         return sorted(rows, key=lambda row: (str(row.get('date', '')), row['id']))
 
     def list_between(self, start: str, end: str, max_results: int = 200,
-                     newest_first: bool = False) -> list:
+                     newest_first: bool = False, *, inbox: bool = False, unread: bool = False) -> list:
         """Messages received in [start, end), oldest first; the shape list_inbox returns.
+        The whole mailbox, sent and deleted mail too, unless `inbox` or `unread` narrows it.
 
         co rem importer walks a mailbox forward from a cursor, so it needs an
         ascending, date-bounded listing rather than a newest-first search — that
@@ -1219,12 +1275,14 @@ class Outlook:
         that end and still hands back ascending rows.
         """
         params = {
-            "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}",
+            "$filter": f"receivedDateTime ge {start} and receivedDateTime lt {end}" + (
+                " and isRead eq false" if unread else ""),
             "$orderby": f"receivedDateTime {'desc' if newest_first else 'asc'}",
             "$top": max_results,
             "$select": "id,conversationId,from,replyTo,toRecipients,ccRecipients,subject,receivedDateTime,bodyPreview,isRead," + METADATA,
         }
-        result = self._request("GET", "/me/messages", params=params, headers={"Prefer": 'IdType="ImmutableId"'})
+        endpoint = "/me/mailFolders/inbox/messages" if inbox else "/me/messages"
+        result = self._request("GET", endpoint, params=params, headers={"Prefer": 'IdType="ImmutableId"'})
         rows = self._email_dicts(result.get('value', []))
         # Graph's conversation id is the thread co rem's chat view groups by (#2067).
         for row, msg in zip(rows, result.get('value', [])):

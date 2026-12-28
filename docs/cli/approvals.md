@@ -23,6 +23,7 @@ none, and prints which file it read.
 | `turn` | every tool call in an agent turn, done or declined, including calls made inside Codex or Claude Code |
 | `auto` | every automatic run by a non-admin requester in hosted Auto or Full access; includes `task_summary`, `mode` and that run's outcome |
 | `ask` | every `ask_user` question in the owner's session on a Host, with `answer`, `by` (`owner` or `trust-agent`) and, in `reason`, the rule it went by |
+| `phone` | every answer given on a paired phone. A yes is `done` and a no is `declined`; a picked choice is `done`, with the answer in `reason` |
 | `exec` | every network EXEC, allowed or refused |
 | `browser` | every Remote Browser request |
 | `trust` | every change to contacts, the whitelist, the blocklist or admins, with the block reason. `subject` is whom it is about; `--who` matches it too |

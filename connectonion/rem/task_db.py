@@ -170,7 +170,7 @@ def find(root: Path, task_id: str) -> dict | None:
     with _open(path(root)) as db:
         db.execute("BEGIN")
         row = db.execute("SELECT projection FROM tasks WHERE id=?", (task_id,)).fetchone()
-        return _task(db, task_id, row[0]) if row else None
+        return task_records._project_questions(root, [_task(db, task_id, row[0])])[0] if row else None
 
 
 def read(root: Path, task_id: str) -> dict:
@@ -212,7 +212,7 @@ def listing(root: Path, *, source_prefix: str = "", project: str | None = None) 
             tasks[key]["history"].append(task_records._parse_line(line))
         for task in tasks.values():
             task["history"].sort(key=task_records._order)
-        return list(tasks.values())
+        return task_records._project_questions(root, list(tasks.values()))
 
 
 def _ensure_task(db, task_id):
