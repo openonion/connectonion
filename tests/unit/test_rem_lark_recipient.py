@@ -10,9 +10,22 @@ from connectonion.rem import drafts
 from connectonion.rem.drafts import RemError
 
 
-def test_one_hit_is_the_person_searched_for():
-    found = {'items': [{'name': 'Mia', 'open_id': 'ou_mia'}]}
+@pytest.mark.parametrize('email', [{}, {'email': '', 'enterprise_email': None}])
+def test_one_hit_is_the_person_searched_for(email):
+    found = {'items': [{'name': 'Mia', 'open_id': 'ou_mia', **email}]}
     assert drafts._lark_open_id(found, 'mia@example.com') == 'ou_mia'
+
+
+def test_one_hit_with_another_email_is_somebody_else():
+    found = {'items': [{'name': 'Mia Chen', 'open_id': 'ou_other', 'email': 'mia.c@example.com'}]}
+    with pytest.raises(RemError, match='another email'):
+        drafts._lark_open_id(found, 'mia@example.com')
+
+
+@pytest.mark.parametrize('to', ['Mia', 'Mia@Example.com '])
+def test_one_hit_is_sent_to_when_it_has_the_drafts_email_or_the_draft_names_none(to):
+    found = {'items': [{'name': 'Mia', 'open_id': 'ou_mia', 'email': 'mia.c@example.com', 'enterprise_email': 'mia@example.com'}]}
+    assert drafts._lark_open_id(found, to) == 'ou_mia'
 
 
 def test_several_hits_pick_the_one_with_the_drafts_email():

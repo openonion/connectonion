@@ -99,7 +99,8 @@ How it judges, in this order:
    them is never a rule. This step is off until you write
    `trust_model:` in [host.yaml](../network/host-config.md#trust-agent).
 3. **You.** Also when nothing you decided bears on it, `trust_model:` isn't set, or the
-   model fails or takes longer than 60 seconds.
+   model fails or takes longer than 60 seconds. `co trust ask` says what went
+   wrong, such as a provider that is not signed in.
 
 What you answer yourself is not lost: at night REM reads your answers and writes
 the lasting ones as rules into `policy.md`

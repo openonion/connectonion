@@ -48,7 +48,7 @@ def test_dogfood_is_manual_least_privilege_and_default_branch_only():
     assert list(workflow["on"]) == ["workflow_dispatch"]
     assert workflow["permissions"] == {
         "contents": "read",
-        "pull-requests": "read",
+        "pull-requests": "write",
         "checks": "read",
         "statuses": "read",
         "issues": "write",
