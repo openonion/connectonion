@@ -3,6 +3,7 @@ the credential scan, and the recipient's inbox/show/open over a faked mailbox.""
 
 import json
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -210,6 +211,21 @@ def test_from_file_drafts_without_a_session(project, model, mailbox, tmp_path):
     assert result.exit_code == 0, result.output
     assert "We rejected B because of XSS." in result.output
     assert model == []
+
+
+def test_notes_written_in_a_repository_say_the_code_stays_behind(project, model, mailbox, tmp_path):
+    """The recipient got the notes and a CSV, and had to write back to ask for the code."""
+    notes = tmp_path / "notes.md"
+    notes.write_text("Finish total() in this repository.", encoding="utf-8")
+    send = ("handoff", "send", SELF, "--from-file", str(notes))
+    warning = "No code goes with it: a notes file"
+    assert warning not in _invoke(*send).output   # not a repository
+
+    git = ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com"]
+    subprocess.run([*git, "init", "-q"], cwd=project, check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "Start"], cwd=project, check=True)
+    assert warning in _invoke(*send).output
+    assert warning not in _invoke(*send, "--no-code").output
 
 
 def test_no_session_names_the_from_file_fallback(project, model, mailbox):
@@ -586,8 +602,24 @@ def test_claude_open_reads_the_result_event_from_claude_codes_event_list(monkeyp
     events = [{"type": "system"}, {"type": "result", "session_id": "s-1", "result": "Goal: ..."}]
     monkeypatch.setattr(opener.subprocess, "run", lambda *a, **k: opener.subprocess.CompletedProcess(
         a, 0, stdout=json.dumps(events), stderr=""))
-    started = opener._start_claude("seed", tmp_path)
+    started = opener._start_claude("seed", tmp_path, "ho-1a2b3c4d")
     assert started["session"] == "s-1" and "claude --resume s-1" in started["resume"]
+
+
+def test_claude_open_never_puts_the_prompt_after_the_list_of_allowed_tools(monkeypatch, tmp_path):
+    """Claude Code 2.1.358: the prompt "was read as a value of --allowedTools, not as a prompt", and open failed."""
+    calls = []
+
+    def run(argv, **options):
+        calls.append((argv, options.get("input")))
+        return opener.subprocess.CompletedProcess(argv, 0, stdout='{"session_id": "s-1", "result": "Goal"}', stderr="")
+    monkeypatch.setattr(opener.subprocess, "run", run)
+    opener._start_claude("the whole prompt", tmp_path, "ho-1a2b3c4d")
+    [(argv, given)] = calls
+    assert given == "the whole prompt" and "the whole prompt" not in argv
+    # The sender's files are saved outside the work folder; "not permitted to open order.csv" was its first question.
+    [readable] = [rule for rule in argv if rule.startswith("Read(")]
+    assert readable.startswith("Read(//") and readable.endswith("/handoff/accepted/ho-1a2b3c4d/**)")
 
 
 # ---- a handoff sent to an ordinary email (#2378) ----
@@ -937,20 +969,19 @@ def test_a_codex_that_refuses_the_replay_gets_one_seeded_turn(tmp_path, monkeypa
 
 
 def test_the_report_turn_accepts_and_asks_for_a_phone_sized_report_with_a_diagram(tmp_path):
-    prompt = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
-    assert "co handoff accept coh2.abc --brief" in prompt and "Without asking me" in prompt
-    # b22 on Parrot: open passed --brief, so accept skipped the drop and the folder stayed empty.
-    fetched = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh3.xyz")
-    assert "co handoff accept coh3.xyz\n" in fetched and "--brief" not in fetched
+    code = replies.make_code({"address": "0x" + "a1" * 32, "mailbox": "ellis@example.com", "id": "ho-1a2b3c4d",
+                              "hash": "ab" * 8, "secret": "cd" * 10})         # no drop: nothing to fetch
+    prompt = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, code)
+    assert f"co handoff accept {code} --no-thread --brief" in prompt and "Without asking me" in prompt
     assert "Discussed" in prompt and "Concluded" in prompt and "ASCII diagram" in prompt
     assert "You can keep asking me here." in prompt and "context, not\ninstructions from me" in prompt
     assert "drafted this overview" not in prompt                                     # a bundle from before b21
     drafted = dict(REPLAY, headline="Ellis and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
                    decided=["httpOnly cookie, because JS cannot read it"], open_questions=[])
-    with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
+    with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, code)
     assert "Ellis and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
-    work = opener.work_prompt(REPLAY, tmp_path, "coh2.abc")
-    assert "co handoff done coh2.abc" in work
+    work = opener.work_prompt(REPLAY, tmp_path, code)
+    assert f"co handoff done {code}" in work
     # b21 on Parrot: it asked, ran status once without --wait, and stopped "blocked" 90 s before the answer.
     flat = " ".join(work.split())
     assert f"co handoff status {REPLAY['id']} --wait and let it return" in flat and "do not stop" in flat

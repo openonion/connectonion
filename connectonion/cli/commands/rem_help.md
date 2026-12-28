@@ -1438,8 +1438,14 @@ Fold OLD into KEPT. Written lines are added to the matching sections; OLD is arc
 and its name becomes an alias of KEPT. Links to OLD are updated. No model.
 
 Usage:    co rem merge KEPT OLD [--reason TEXT]
+          co rem merge --undo OLD
 Example:  co rem merge people/alice.md people/alice-copy.md --reason "same person"
+          co rem merge --undo people/alice-copy.md
           --reason  why these pages were merged (default: manual merge; short form -r)
+          --undo    take a people merge back: OLD returns exactly as it was, with its links,
+                    and REM never merges the two again. KEPT returns to its earlier text only
+                    if nothing changed it since; otherwise it keeps OLD's lines and
+                    kept_restored is false
 Effects:  Writes KEPT, moves OLD to .state/archived/, and updates aliases and links.
 JSON:     co rem --json merge KEPT OLD
           Prints one {"ok", "data", "next"} result.
