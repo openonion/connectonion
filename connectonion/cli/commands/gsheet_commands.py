@@ -43,12 +43,17 @@ def handle_gsheet_list(last: int = 50) -> None:
 @google_errors("co gsheet list")
 def handle_gsheet_read(sheet: str, *, tab: str | None = None, cells: str | None = None,
                        where: list | None = None) -> None:
+    from ...useful_tools.gsheet import refuse_unknown_columns
+    if cells and where:
+        _fail(ValueError("--where does not work with --range, which reads cells without column names"))
+    wanted = _pairs(where)
     gs = _gsheet()
     try:
         rows = gs.read(sheet, tab=tab, cells=cells)
+        if rows:
+            refuse_unknown_columns(wanted, rows[0])
     except ValueError as error:
         _fail(error)
-    wanted = _pairs(where)
     for row in rows:
         if all(str(row.get(name, "")) == value for name, value in wanted.items()):
             print(json.dumps(row, ensure_ascii=False))

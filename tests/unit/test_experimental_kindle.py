@@ -266,7 +266,11 @@ def test_a_file_that_cannot_arrive_is_refused_before_mailing(mail, desk):
     assert "does not take .md" in failure("send", desk("a.md", "text"), "--yes")
     assert "not an EPUB" in failure("send", desk("bad.epub", "text"), "--yes")
     big = desk("big.pdf", b"x" * 3_000_001)
-    assert "Outlook takes 3 MB" in failure("send", big, "--mail", "outlook", "--yes")
+    limit = desk("limit.pdf", b"x" * 25_000_000)
+    preview = runner.invoke(app, ["kindle", "send", limit, "--mail", "outlook"])
+    assert json.loads(preview.stdout)["body"]["size_mb"] == 25.0
+    over = desk("over.pdf", b"x" * 25_000_001)
+    assert "Outlook takes 25 MB" in failure("send", over, "--mail", "outlook", "--yes")
     assert json.loads(runner.invoke(app, ["kindle", "send", big]).stdout)["body"]["size_mb"] == 3.0
     assert "gmail or outlook" in failure("send", big, "--mail", "yahoo") and mail == []
 

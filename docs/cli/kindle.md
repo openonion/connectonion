@@ -49,7 +49,7 @@ Scripts, menus, buttons, video, sound and tracking pixels are dropped.
 
 | Limit | Size |
 |---|---|
-| Outlook | 3 MB |
+| Outlook | 25 MB |
 | Gmail | 25 MB |
 | Amazon, by mail | 50 MB |
 
