@@ -591,7 +591,7 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
 
 
 def test_home_scrolls_from_first_five_through_all_open_work():
-    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'orderWaiting', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults', 'weeklyPagesFold') + r"""
+    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'orderWaiting', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'quotaPause', 'homeNightResults', 'weeklyPagesFold') + r"""
       const REM = {as_of: '2026-12-11T08:02Z'}, weekChanges = () => [];
       const entries = Array.from({length: 8}, (_, i) => ({id: i, row:{bucket:'mine'}, t: {dir: 'mine', due: '', since: String(i)}}));
       entries.push({id: 99, row: {bucket: 'backlog'}, t: {dir: 'mine', due: '01', since: '22'}});
@@ -640,7 +640,7 @@ def test_open_draft_requires_a_prepared_reply(status, body, ready):
 
 
 def test_home_night_results_link_current_drafts_and_closed_items_only():
-    script = reader_functions('homeNightResults', 'waitingTitle') + r"""
+    script = reader_functions('homeNightResults', 'quotaPause', 'waitingTitle') + r"""
       const REM = {as_of:'2026-12-12T18:00Z'}, agToday = () => '2026-12-12', agDay = () => '2026-12-11';
       const calendarDay = at => at.slice(0,10), localHour = at => +at.slice(11,13);
       const el = (tag,attrs,children=[]) => ({tag,...attrs,children});

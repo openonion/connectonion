@@ -710,7 +710,7 @@ def test_db_keeps_the_cursor_when_notion_marks_the_first_page_incomplete(notion)
 # -- reads stay reads ---------------------------------------------------------
 
 def test_co_notion_has_these_commands():
-    assert set(get_command(app).commands["notion"].commands) == {"check", "pages", "search", "page", "db", "columns",
+    assert set(get_command(app).commands["notion"].commands) == {"check", "replace", "pages", "search", "page", "db", "columns",
                                                                  "changes", "show", "create", "append", "add", "update"}
 
 
@@ -856,6 +856,72 @@ def test_append_to_an_anchored_link_appends_to_the_page(notion):
     link = "https://www.notion.so/Roadmap-" + ROADMAP.replace("-", "") + "#" + CHILD.replace("-", "")
     assert run("append", link, "x", "--yes").exit_code == 0
     assert writes(notion)[-1][1] == f"blocks/{ROADMAP}/children"
+
+
+def styled_page(notion):
+    """One paragraph in four pieces: plain, bold, a link, a mention; then a to-do and a nested line."""
+    bold = {**rich("Friday")[0], "annotations": {"bold": True, "color": "red"}}
+    link = {"type": "text", "plain_text": "the plan", "text": {"content": "the plan", "link": {"url": "https://a.test"}}}
+    mention = {"type": "mention", "plain_text": "@Ann", "annotations": {"bold": False}, "mention": {
+        "type": "user", "user": {"id": "user-ann", "name": "Ann", "person": {"email": "ann@example.com"}}}}
+    page = uid(70)
+    notion.add_page(page, "Launch", blocks=[
+        {"type": "paragraph", "paragraph": {"rich_text": [*rich("Due "), bold, *rich(", see "), link, *rich(" by "), mention]}},
+        {"type": "to_do", "to_do": {"rich_text": rich("Call the printer"), "checked": True}, "children": [para("ask about paper")]},
+        para("same same"), para("aaa")])
+    return page
+
+
+def test_replace_previews_the_block_then_changes_only_that_passage(notion):
+    page = styled_page(notion)
+    preview = run("replace", page, "--old", "Friday", "--new", "Monday")
+    assert preview.exit_code == 0 and not writes(notion)
+    shown = " ".join(preview.stdout.split())      # the preview wraps at the terminal's width
+    assert "Due Friday, see the plan by @Ann" in shown and "Due Monday, see the plan by @Ann" in shown
+    done = CliRunner().invoke(app, shlex.split(last_line(preview.output).split("co ", 1)[1]))
+    assert done.exit_code == 0, done.output
+    (method, path, body), = writes(notion)
+    assert (method, path) == ("PATCH", f"blocks/{notion.blocks[page][0]['id']}")
+    items = body["paragraph"]["rich_text"]
+    assert [i.get("text", {}).get("content") for i in items] == ["Due ", "Monday", ", see ", "the plan", " by ", None]
+    assert items[1]["annotations"] == {"bold": True, "color": "red"}
+    assert items[3]["text"]["link"] == {"url": "https://a.test"}
+    assert items[5]["mention"] == {"type": "user", "user": {"id": "user-ann"}}
+    assert "Due Monday, see" in run("page", page).stdout.replace("*", "")
+
+
+def test_replace_across_styles_takes_the_first_ones_and_can_take_text_out(notion):
+    page = styled_page(notion)
+    assert run("replace", page, "--old", "Friday, see the", "--new", "Monday: the", "--yes").exit_code == 0
+    items = writes(notion)[-1][2]["paragraph"]["rich_text"]
+    assert [i["text"]["content"] for i in items[:3]] == ["Due ", "Monday: the", " plan"]
+    assert items[1]["annotations"]["bold"] and items[2]["text"]["link"]
+    assert run("replace", page, "--old", " the printer", "--new", "", "--yes").exit_code == 0
+    assert writes(notion)[-1][2] == {"to_do": {"rich_text": [{"type": "text", "text": {"content": "Call"}}]}}
+    assert notion.blocks[page][1]["to_do"]["checked"] is True
+    assert run("replace", page, "--old", "about paper", "--new", "about ink", "--yes").exit_code == 0   # nested
+
+
+@pytest.mark.parametrize("old, says", [
+    ("Saturday", "is not on this page"), ("same", "on this page 2 times"), ("aa", "on this page 2 times"),
+    ("by @Ann", "mention or an equation"), ("paper same", "is not on this page")])
+def test_replace_changes_nothing_when_the_text_is_not_one_plain_passage(notion, old, says):
+    result = run("replace", styled_page(notion), "--old", old, "--new", "x", "--yes")
+    assert result.exit_code == 1 and says in " ".join(result.output.split()) and not writes(notion)
+
+
+def test_replace_refuses_an_empty_old_a_long_page_and_a_block_too_big(notion, monkeypatch):
+    page = styled_page(notion)
+    assert run("replace", page, "--old", "", "--new", "x", "--yes").exit_code == 2
+    long = run("replace", page, "--old", "Friday", "--new", "x" * 4500, "--yes")
+    assert long.exit_code == 0, long.output
+    assert [len(i["text"]["content"]) for i in writes(notion)[-1][2]["paragraph"]["rich_text"][1:4]] == [2000, 2000, 500]
+    sent = len(writes(notion))
+    monkeypatch.setattr(api, "MAX_RICH_ITEMS", 3)
+    assert run("replace", page, "--old", "Due", "--new", "By", "--yes").exit_code == 1
+    monkeypatch.setattr(api, "block_tree", lambda *a, **k: ([], {"complete": False, "stopped": "blocks"}))
+    assert "too large to read whole" in " ".join(run("replace", page, "--old", "Due", "--new", "By", "--yes").output.split())
+    assert len(writes(notion)) == sent
 
 
 def test_add_previews_then_creates_a_row_in_the_data_source_and_reads_back(notion):

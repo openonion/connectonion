@@ -132,6 +132,15 @@ class TestHistory:
         history = [p for m, p, _ in slack.requests if m == "conversations.history"]
         assert history[0]["channel"] == OPS
 
+    def test_links_and_symbols_read_as_they_were_typed(self, slack, capsys):
+        slack.answers["conversations.history"] = {"ok": True, "messages": [
+            {"type": "message", "user": "U0ALICE001", "ts": "1727500200.000200",
+             "text": "<@U0BOB00001> a &lt; b &amp;&amp; c, see <https://x.com/a|the doc>"}]}
+
+        slack_commands.handle_history(OPS, 5, True)
+
+        assert json_lines(capsys.readouterr().out)[0]["text"] == "@Bob Li a < b && c, see the doc (https://x.com/a)"
+
     def test_each_person_is_looked_up_once(self, slack, capsys):
         slack_commands.handle_history(OPS, 50, json_output=False)
         looked_up = [p["user"] for m, p, _ in slack.requests if m == "users.info"]
