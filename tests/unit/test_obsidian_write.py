@@ -1,8 +1,8 @@
 """Preview-bound writes in synthetic vaults; no registry, model, or real notes."""
 
 import os
+import sys
 from hashlib import sha256
-from contextlib import contextmanager
 
 import pytest
 
@@ -10,7 +10,7 @@ from connectonion.useful_tools import obsidian as api
 from tests.unit.test_obsidian import isolated_home  # noqa: F401
 
 
-POSIX_WRITE = pytest.mark.skipif(os.open not in os.supports_dir_fd, reason="POSIX publication required")
+WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Windows file rules")
 
 
 @pytest.fixture
@@ -27,7 +27,6 @@ def apply(change, vault, path, content, *, folders=("Course",)):
     return change(vault, path, content, folders=folders, yes=True, expect=preview["expect"])
 
 
-@POSIX_WRITE
 def test_create_preview_and_confirmation(vault):
     preview = api.create_note(vault, "Course/New.md", "# 中文\n", folders=["Course"])
     assert preview["preview"] is True
@@ -49,7 +48,6 @@ def test_create_never_overwrites_and_does_not_make_directories(vault):
     assert not (vault / "Course/Missing").exists()
 
 
-@POSIX_WRITE
 def test_append_preserves_frontmatter_and_crlf_and_used_token_fails(vault):
     note = vault / "Course/A.md"
     before = note.read_bytes()
@@ -64,7 +62,6 @@ def test_append_preserves_frontmatter_and_crlf_and_used_token_fails(vault):
 
 @pytest.mark.parametrize("original,content,expected", [(b"", "", b""), (b"a\n", "b", b"a\nb"),
                                                       (b"a", "b", b"a\nb"), (b"a", "", b"a")])
-@POSIX_WRITE
 def test_append_newlines_and_empty_input(vault, original, content, expected):
     note = vault / "Course/A.md"
     note.write_bytes(original)
@@ -76,7 +73,6 @@ def test_append_newlines_and_empty_input(vault, original, content, expected):
         assert note.stat().st_ino == inode
 
 
-@POSIX_WRITE
 def test_empty_create_is_allowed(vault):
     apply(api.create_note, vault, "Course/Empty.md", "")
     assert (vault / "Course/Empty.md").read_bytes() == b""
@@ -151,7 +147,6 @@ def test_create_rejects_replaced_parent_after_preview(vault):
     assert not (vault / "Course/New.md").exists()
 
 
-@POSIX_WRITE
 def test_failed_staging_preserves_original_and_cleans_temp(vault, monkeypatch):
     note = vault / "Course/A.md"
     before = note.read_bytes()
@@ -178,7 +173,7 @@ def test_append_missing_invalid_utf8_and_readonly_fail(vault):
         api.append_note(vault, "Course/A.md", "x", folders=["Course"])
 
 
-@POSIX_WRITE
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps only the read-only bit")
 def test_append_preserves_mode(vault):
     note = vault / "Course/A.md"
     note.chmod(0o640)
@@ -187,7 +182,6 @@ def test_append_preserves_mode(vault):
 
 
 @pytest.mark.parametrize("operation,path", [("create", "Course/New.md"), ("append", "Course/A.md")])
-@POSIX_WRITE
 def test_editor_change_during_staging_is_preserved(vault, monkeypatch, operation, path):
     change = api.create_note if operation == "create" else api.append_note
     preview = change(vault, path, "CLI text", folders=["Course"])
@@ -200,7 +194,6 @@ def test_editor_change_during_staging_is_preserved(vault, monkeypatch, operation
     assert not list((vault / "Course").glob(".co-note-*.tmp"))
 
 
-@POSIX_WRITE
 def test_write_never_indexes_or_reads_sibling_notes(vault, monkeypatch):
     (vault / "Private/Broken.md").write_bytes(b"\xff")
     def forbidden(*args, **kwargs):
@@ -212,7 +205,6 @@ def test_write_never_indexes_or_reads_sibling_notes(vault, monkeypatch):
     assert (vault / "Private/Broken.md").read_bytes() == b"\xff"
 
 
-@POSIX_WRITE
 def test_parent_replaced_while_staging_is_not_written(vault, monkeypatch):
     preview = api.create_note(vault, "Course/New.md", "new", folders=["Course"])
     def swap_during_flush(fd):
@@ -226,33 +218,62 @@ def test_parent_replaced_while_staging_is_not_written(vault, monkeypatch):
     assert not list((vault / "Old").glob(".co-note-*.tmp"))
 
 
-def test_unsupported_directory_handles_refuse_without_a_file(vault, monkeypatch):
-    preview = api.create_note(vault, "Course/New.md", "new", folders=["Course"])
-    @contextmanager
-    def unsupported(path):
-        yield None
-    monkeypatch.setattr(api, "_open_directory", unsupported)
-    with pytest.raises(api.ObsidianError, match="POSIX"):
-        api.create_note(vault, "Course/New.md", "new", folders=["Course"], yes=True, expect=preview["expect"])
-    assert sorted(p.name for p in (vault / "Course").iterdir()) == ["A.md"]
-
-
-@POSIX_WRITE
 def test_busy_directory_refuses_without_writing(vault):
-    import fcntl
     preview = api.create_note(vault, "Course/New.md", "new", folders=["Course"])
-    with api._open_directory(vault / "Course") as parent:
-        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with api._locked_directory(vault / "Course", "create"):
         with pytest.raises(api.ObsidianError, match="Another CLI write"):
             api.create_note(vault, "Course/New.md", "new", folders=["Course"], yes=True, expect=preview["expect"])
     assert sorted(p.name for p in (vault / "Course").iterdir()) == ["A.md"]
+
+
+@WINDOWS
+def test_windows_streams_and_invalid_names_are_refused(vault):
+    for name in ("A.md:x.md", "a?.md", "a|b.md"):
+        with pytest.raises(ValueError, match="Windows note names"):
+            api.create_note(vault, f"Course/{name}", "new", folders=["Course"])
+    assert sorted(p.name for p in (vault / "Course").iterdir()) == ["A.md"]
+
+
+@WINDOWS
+def test_windows_change_keeps_the_spelling_of_the_name(vault):
+    apply(api.append_note, vault, "Course/a.md", "Added")
+    assert [p.name for p in (vault / "Course").iterdir()] == ["A.md"]
+    assert (vault / "Course/A.md").read_bytes().endswith(b"Original\r\nAdded")
+
+
+@WINDOWS
+def test_windows_junction_is_refused(vault):
+    import _winapi
+    _winapi.CreateJunction(str(vault / "Private"), str(vault / "Course/alias"))
+    with pytest.raises(ValueError):
+        api.create_note(vault, "Course/alias/A.md", "new", folders=["Course"])
+    assert not (vault / "Private/A.md").exists()
+
+
+@WINDOWS
+def test_windows_folder_cannot_move_while_it_is_locked(vault):
+    with api._locked_directory(vault / "Course", "create"):
+        with pytest.raises(PermissionError):
+            (vault / "Course").rename(vault / "Old")
+    assert sorted(p.name for p in (vault / "Course").iterdir()) == ["A.md"]
+
+
+@WINDOWS
+def test_windows_note_held_open_elsewhere_is_left_alone(vault):
+    note = vault / "Course/A.md"
+    before = note.read_bytes()
+    preview = api.append_note(vault, "Course/A.md", "Added", folders=["Course"])
+    with note.open("rb"):
+        with pytest.raises(api.ObsidianError):
+            api.append_note(vault, "Course/A.md", "Added", folders=["Course"], yes=True, expect=preview["expect"])
+    assert note.read_bytes() == before
+    assert [p.name for p in note.parent.iterdir()] == ["A.md"]
 
 
 def replace(vault, old, content, **extra):
     return api.replace_in_note(vault, "Course/A.md", old, content, folders=["Course"], **extra)
 
 
-@POSIX_WRITE
 def test_replace_changes_one_passage_and_no_other_byte(vault):
     note = vault / "Course/A.md"
     before = "---\r\ntags: [demo]\r\n---\r\nDue 周五.\r\nKeep\t this \n".encode()
@@ -264,7 +285,6 @@ def test_replace_changes_one_passage_and_no_other_byte(vault):
     assert note.read_bytes() == before.replace("周五".encode(), "周一".encode())
 
 
-@POSIX_WRITE
 def test_an_empty_replacement_removes_the_passage(vault):
     preview = replace(vault, "Original", "")
     replace(vault, "Original", "", yes=True, expect=preview["expect"])

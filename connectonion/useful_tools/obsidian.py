@@ -345,6 +345,9 @@ def _write_target(scope: _Scope, note_path: str, operation: str) -> Path:
     if ("\\" in note_path or relative.is_absolute() or PureWindowsPath(note_path).drive
             or ".." in relative.parts or relative.suffix.lower() != ".md"):
         raise ValueError("Choose a vault-relative .md path with forward slashes and no '..' traversal.")
+    if sys.platform == "win32" and any(char in '<>:"|?*' for char in note_path):
+        # Not only invalid names: 'A.md:x.md' would write a hidden stream inside A.md.
+        raise ValueError('Windows note names cannot contain < > : " | ? or *.')
     current = scope.vault_path
     excluded = {name.casefold() for name in scope.excluded_dirs}
     for part in relative.parts:
@@ -363,7 +366,8 @@ def _write_target(scope: _Scope, note_path: str, operation: str) -> Path:
     if operation != "create" and (not current.stat().st_mode & 0o222 or not os.access(current, os.W_OK)):
         raise ObsidianError("The note is read-only. Check its file permissions first.",
                             f"co obsidian {operation} --help")
-    return current
+    # Windows matches any letter case; resolving keeps the note's own spelling when it is replaced.
+    return current if operation == "create" else current.resolve(strict=True)
 
 
 def _write_snapshot(scope: _Scope, path: Path, operation: str) -> tuple[bytes, tuple]:
@@ -413,35 +417,46 @@ def _replace_bytes(before: bytes, old: str, content: str) -> bytes:
 def _check_write_current(scope, path, parent, operation, content, before, identity, version):
     """Recheck the lexical path and pinned directory before publishing a staged file."""
     _write_target(scope, path.relative_to(scope.vault_path).as_posix(), operation)
-    current, pinned = path.parent.stat(), os.fstat(parent)
-    if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino):
-        raise OSError("The parent directory changed before writing")
+    if parent is not None:
+        current, pinned = path.parent.stat(), os.fstat(parent)
+        if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino):
+            raise OSError("The parent directory changed before writing")
     if (_write_snapshot(scope, path, operation) != (before, identity)
             or _write_version(scope, path, operation, content, before, identity) != version):
         raise ObsidianError("The note or scope changed after preview; preview again.",
                             f"co obsidian {operation} --help")
 
 
-def _lock_write_directory(parent, operation):
-    if parent is None:
-        raise ObsidianError("Safe Obsidian writes require POSIX directory handles (macOS or Linux).",
-                            f"co obsidian {operation} --help")
-    import fcntl
-    try:
-        # External editors do not necessarily share this cooperative lock.
-        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise ObsidianError("Another CLI write is active in this folder. Preview again after it finishes.",
-                            f"co obsidian {operation} --help") from None
+@contextmanager
+def _locked_directory(path: Path, operation: str):
+    """Keep other CLI writers out of one folder; external editors do not share this lock."""
+    lock = None
+    with _open_directory(path) as parent:
+        try:
+            if parent is None:
+                # Windows has no directory handles here. It deletes this file on close, even after a crash.
+                lock = os.open(path / ".co-note.lock", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY)
+            else:
+                import fcntl
+                fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, FileExistsError):
+            raise ObsidianError("Another CLI write is active in this folder. Preview again after it finishes.",
+                                f"co obsidian {operation} --help") from None
+        try:
+            yield parent
+        finally:
+            if lock is not None:
+                os.close(lock)
 
 
 def _commit_note(scope: _Scope, path: Path, operation: str, data: bytes, before: bytes,
                  identity: tuple, content: str, version: str) -> None:
     """Stage the complete result; ordinary staging failures leave the original intact."""
-    staged = f".co-note-{uuid.uuid4().hex}.tmp"
-    with _open_directory(path.parent) as parent:
-        _lock_write_directory(parent, operation)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    with _locked_directory(path.parent, operation) as parent:
+        # Names are relative to the pinned directory; without one (Windows) they are full paths.
+        folder = path.parent if parent is None else Path()
+        staged, target = folder / f".co-note-{uuid.uuid4().hex}.tmp", folder / path.name
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
         descriptor = os.open(staged, flags, 0o600, dir_fd=parent)
         try:
             with os.fdopen(descriptor, "wb") as stream:
@@ -449,12 +464,15 @@ def _commit_note(scope: _Scope, path: Path, operation: str, data: bytes, before:
                 stream.flush()
                 os.fsync(stream.fileno())
             _check_write_current(scope, path, parent, operation, content, before, identity, version)
-            if operation == "create":
-                os.link(staged, path.name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            if operation == "create" and parent is None:
+                os.rename(staged, target)   # Windows refuses a name that exists; POSIX would overwrite it
+                staged = None
+            elif operation == "create":
+                os.link(staged, target, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
             else:
-                os.chmod(staged, stat.S_IMODE(os.stat(path.name, dir_fd=parent, follow_symlinks=False).st_mode),
+                os.chmod(staged, stat.S_IMODE(os.stat(target, dir_fd=parent, follow_symlinks=False).st_mode),
                          dir_fd=parent)
-                os.replace(staged, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                os.replace(staged, target, src_dir_fd=parent, dst_dir_fd=parent)
                 staged = None
         finally:
             if staged is not None:

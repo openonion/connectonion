@@ -97,8 +97,8 @@ occur exactly once. Run the command without confirmation flags first. Review
 its content and target, then use the printed `--yes --expect` command only when
 the user has authorized that exact change. Never manufacture a confirmation hash
 or widen the folder selection to make a write succeed. A stale hash means preview
-again; `--yes` alone is refused. All three are offline and require macOS or
-Linux for actual writes.
+again; `--yes` alone is refused. All three are offline. On Windows, run the
+printed command in PowerShell.
 
 Create never overwrites or makes parent folders. Append preserves the original
 bytes and adds a separator only when needed; empty input makes no change.

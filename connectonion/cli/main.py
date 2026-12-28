@@ -4059,7 +4059,7 @@ def _obsidian_create(
 
     The path is relative to the vault and must be inside the selected folders.
     An existing note stays as it is. Choose a folder that already exists.
-    Saving notes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     The command rejects paths in .obsidian, .trash and .git and paths through
     symbolic links.
     You can create an empty note. The command works offline.
@@ -4100,7 +4100,7 @@ def _obsidian_append(
     search. The list supplies the vault and folders for the preview.
     Note rows last 15 minutes. Use --listing to choose a specific list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Keeps the original text and frontmatter. Adds a line break if needed,
     using CRLF if present, otherwise LF. Empty input changes nothing.
     Append replaces the file, keeping permission bits but not ownership,
@@ -4147,7 +4147,7 @@ def _obsidian_replace(
     Pick a note number such as 1 from ls with --folder, or from
     search. Note rows last 15 minutes. Use --listing to choose a list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Replace writes a new file, keeping permission bits but not ownership,
     extended attributes or ACLs. Pause other editors or sync tools while
     confirming, because they can still write to the file and cause lost changes.
