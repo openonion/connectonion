@@ -68,7 +68,7 @@ def test_sent_emits_its_own_readable_ids_and_listing(tmp_path, monkeypatch, caps
     assert 'sent-id' in output
     assert 'Listing:' in output
     assert 'co gmail read sent-id' in output
-    gmail.list_search.assert_called_once_with('in:sent', max_results=10)
+    gmail.list_search.assert_called_once_with('in:sent', max_results=10, recipients=True)
 
 
 def test_read_mark_read_missing_scope_exits_nonzero(tmp_path, monkeypatch):
