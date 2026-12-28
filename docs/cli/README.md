@@ -410,6 +410,7 @@ co feishu receive                     # next message as one JSON line
 echo "done" | co feishu reply om_9f8e # back to where it was asked
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
+co feishu work calendar               # experimental: your own calendar, tasks, documents and Base
 ```
 
 Uses your own self-built Feishu application over the official long connection:
