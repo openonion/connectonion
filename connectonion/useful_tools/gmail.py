@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [os, base64, google.oauth2.credentials, googleapiclient.discovery, googleapiclient.errors] | imported by [useful_tools/__init__.py] | requires OAuth tokens from 'co auth google' | tested by [tests/unit/test_gmail.py]
   Data flow: Agent calls Gmail methods → refreshes the locally held Google token through oo-api's stateless exchange → builds Gmail API service → direct calls to Gmail REST endpoints → returns formatted results (email summaries, bodies, send confirmations)
   State/Effects: reads GOOGLE_* env vars and OPENONION_API_KEY | persists refreshed tokens only to the selected record (process overrides remain in memory) | makes HTTP calls to Gmail API | can modify mailbox state (mark read/unread, archive, star, send emails)
-  Integration: exposes Gmail class with read_inbox(), get_sent_emails(), search_emails(), get_email_body(), draft CRUD/attachment methods, send(), reply(), forward(), mark_read(), mark_unread(), archive_email(), star_email(), get_labels(), add_label(), count_unread(), get_all_contacts(), analyze_contact(), get_unanswered_emails(), update_contact() | used as agent tool via Agent(tools=[Gmail()])
+  Integration: exposes Gmail class with read_inbox(), get_sent_emails(), search_emails(), get_email_body(), get_email_thread(), draft CRUD/attachment methods, send(), reply(), forward(), mark_read(), mark_unread(), archive_email(), star_email(), get_labels(), add_label(), count_unread(), get_all_contacts(), analyze_contact(), get_unanswered_emails(), update_contact() | used as agent tool via Agent(tools=[Gmail()])
   Performance: network I/O per API call | batch fetching for list operations | email body fetched separately (lazy loading)
   Errors: raises ValueError if OAuth not configured | HttpError from Google API propagates | returns error strings for display to user
 
@@ -71,7 +71,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
-from .gmail_mailbox import GmailMailbox, retry_mailbox_read
+from .gmail_mailbox import GmailMailbox, _headers, attached_files, retry_mailbox_read
 from .mail_forward import forward_message
 
 GMAIL_ATTACHMENT_LIMIT = 25_000_000
@@ -458,24 +458,40 @@ class Gmail(GmailMailbox):
             format='full'
         ).execute()
 
-        headers = message['payload']['headers']
-        subject = next((h['value'] for h in headers if h['name'] == 'Subject'), 'No Subject')
-        from_email = next((h['value'] for h in headers if h['name'] == 'From'), 'Unknown')
-        to_email = next((h['value'] for h in headers if h['name'] == 'To'), 'Unknown')
-        date = next((h['value'] for h in headers if h['name'] == 'Date'), 'Unknown')
+        return self._message_text(message)
 
+    def get_email_thread(self, email_id: str) -> str:
+        """Get the whole conversation an email belongs to, oldest first.
+
+        Args:
+            email_id: Gmail message ID of any email in the conversation
+
+        Returns:
+            Every email in it, each with its ID, headers, attachment names and body
+        """
+        messages = self._thread_messages(email_id)
+        return "\n\n".join(f"=== Email {number} of {len(messages)} (ID: {message['id']}) ===\n{self._message_text(message)}"
+                           for number, message in enumerate(messages, 1))
+
+    def _message_text(self, message: dict) -> str:
+        """One message as an agent or a person reads it."""
+        headers, files = _headers(message), attached_files(message)
         body = self._extract_body(message['payload'])
         if not body:
             body = message.get('snippet', 'No body content')
 
         output = [
-            f"From: {from_email}",
-            f"To: {to_email}",
-            f"Subject: {subject}",
-            f"Date: {date}",
-            "\n--- Email Body ---\n",
-            body
+            f"From: {headers.get('from', 'Unknown')}",
+            f"To: {headers.get('to', 'Unknown')}",
+            *([f"Cc: {headers['cc']}"] if headers.get('cc') else []),
+            f"Subject: {headers.get('subject', 'No Subject')}",
+            f"Date: {headers.get('date', 'Unknown')}",
         ]
+        if files is None:
+            output.append("Attachments: too many to list")
+        elif files:
+            output.append("Attachments: " + ", ".join(file['filename'] for file in files))
+        output += ["\n--- Email Body ---\n", body]
 
         return "\n".join(output)
 
@@ -543,7 +559,10 @@ class Gmail(GmailMailbox):
     @staticmethod
     def _encode_message(message) -> str:
         """Encode an EmailMessage for Gmail's `raw` field."""
-        return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        # At the default 78 columns a longer Message-ID, as Outlook writes them, is encoded
+        # as if it were text, and the recipient's mail program cannot match the reply to it.
+        wide = message.policy.clone(max_line_length=998)
+        return base64.urlsafe_b64encode(message.as_bytes(policy=wide)).decode("ascii")
 
     @staticmethod
     def _attachment_parts(message) -> list[tuple[object, object]]:
@@ -642,13 +661,10 @@ class Gmail(GmailMailbox):
         return drafts
 
     def create_draft(self, to: str, subject: str, body: str, cc: str = None,
-                     bcc: str = None, *, in_reply_to: str = None) -> dict:
-        """Create an unsent Gmail draft, optionally replying in an existing thread."""
-        from email.message import EmailMessage
-
+                     bcc: str = None, *, in_reply_to: str = None, attachments: list = None) -> dict:
+        """Create an unsent Gmail draft, optionally with files or replying in an existing thread."""
         self._require_draft_write_scope()
-        message = EmailMessage()
-        message.set_content(body)
+        message = self._reply_draft_message(body, attachments or [])
         message["To"] = to
         message["Subject"] = subject
         if cc:
@@ -992,11 +1008,11 @@ class Gmail(GmailMailbox):
         people = [formataddr((name, address)) for name, address in getaddresses([recipients]) if address]
         return ', '.join(people) or recipients
 
-    def send_raw(self, raw_message: str) -> str:
-        """Send a message built by compose_raw; return its Gmail message ID."""
+    def send_raw(self, raw_message: str, thread_id: str = None) -> str:
+        """Send a message built by compose_raw, or a reply in its thread; return its Gmail message ID."""
         sent_message = self._get_service().users().messages().send(
             userId='me',
-            body={'raw': raw_message}
+            body={'raw': raw_message, **({'threadId': thread_id} if thread_id else {})}
         ).execute()
         return sent_message['id']
 
@@ -1017,6 +1033,21 @@ class Gmail(GmailMailbox):
         Returns:
             Confirmation message with the sent message ID, or the draft dict when draft=True
         """
+        message, about = self._reply_message(email_id, body, cc=cc, bcc=bcc, attachments=attachments,
+                                             reply_all=reply_all, draft=draft, to=to, subject=subject)
+        if draft:
+            return self._save_new_draft(message, about['thread_id'])
+        sent_id = self.send_raw(self._encode_message(message), about['thread_id'])
+        return f"Reply sent successfully. Message ID: {sent_id}"
+
+    def _compose_reply(self, email_id: str, body: str, **options) -> dict:
+        """The reply `reply` would send now, not sent: its raw message, thread, recipient and subject (for --at)."""
+        message, about = self._reply_message(email_id, body, **options)
+        return {'raw': self._encode_message(message), **about}
+
+    def _reply_message(self, email_id: str, body: str, *, cc: str = None, bcc: str = None, attachments: list = None,
+                       reply_all: bool = False, draft: bool = False, to: str = None, subject: str = None):
+        """Build a reply; return it with its thread and, in plain words, its recipient and subject."""
         from contextlib import ExitStack
         from email.mime.text import MIMEText
 
@@ -1038,16 +1069,7 @@ class Gmail(GmailMailbox):
             message['Bcc'] = self._address_header(bcc)
         for name, value in threading.items():
             message[name] = value
-        if draft:
-            return self._save_new_draft(message, thread_id)
-
-        raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
-        sent_message = self._get_service().users().messages().send(
-            userId='me',
-            body={'raw': raw_message, 'threadId': thread_id}
-        ).execute()
-
-        return f"Reply sent successfully. Message ID: {sent_message['id']}"
+        return message, {'thread_id': thread_id, 'to': recipient, 'subject': subject}
 
     def _reply_draft_message(self, body: str, attachments: list[str]):
         """Build the entire unsent message before creating a draft in Gmail."""

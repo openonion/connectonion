@@ -233,11 +233,36 @@ co outlook read 3 --listing <listing-id> --mark-read
 co outlook read <message-id>
 ```
 
-Prints the full body (sender, subject, date, content). Accepts a `#` with the
+Prints the sender, recipients, Cc, subject, date, attachment names and the full body.
+When something is attached, it ends with the `co outlook download` command that saves
+it; logos and pictures inside the text are not named. Accepts a `#` with the
 `--listing` token of the inbox or search listing that showed it, or a full
 Graph message ID. The message is
 left unread by default. Use `--mark-read` when opening it should consume it;
 that opt-in needs the `Mail.ReadWrite` scope.
+
+**The whole conversation** — `--thread` prints every email of it, oldest first, each
+with its own ID, headers, attachment names and text. Mail you sent and mail in Deleted
+Items is part of it; unsent drafts are left out. With `--json` it is an array of the
+messages `read --json` returns:
+
+```bash
+co outlook read 3 --listing <listing-id> --thread
+co outlook read <message-id> --thread --json
+```
+
+`--mark-read` marks only the email you named.
+
+### `co outlook attachments <#>` — List attachments
+
+```bash
+co outlook attachments 3 --listing <listing-id>
+co outlook attachments <message-id> --json
+```
+
+Names, sizes and types, without downloading. Logos and pictures inside the text are
+listed too, marked `(inside the text)`; `co outlook download` saves those only with
+`--include-inline`. `--mailbox` reads a shared mailbox's email.
 
 ### `co outlook reply <#> <message>` — Reply
 
@@ -297,6 +322,39 @@ The files ride on Graph's reply action, so the message stays in the original
 conversation instead of going out as a new email. Attachments and `--at`
 combine — a scheduled reply keeps its files (they are added to the reply
 draft before it is scheduled).
+
+### `co outlook mark` / `archive` / `move` / `trash` — Organise your mail
+
+```bash
+co outlook mark 3 --read --listing <listing-id>       # or --unread
+co outlook archive 3 --listing <listing-id>
+co outlook move 3 --to Inbox/Quotes --listing <listing-id>
+co outlook trash 3 --listing <listing-id>
+co outlook move <message-id> --to inbox               # back from Archive or Deleted Items
+```
+
+Each takes a `#` with its `--listing` token or a full message ID. `--to` is a path as
+`co outlook folders` prints it; `inbox` is the inbox in every display language. `trash`
+moves the email to Deleted Items and never erases it. `archive` and `trash` end with the
+command that brings the email back, with the ID the email has now: the ID you gave can
+stop working when the email moves.
+
+These need the `Mail.ReadWrite` scope and work on your own mailbox only. A shared
+mailbox (`--mailbox`) stays read-only.
+
+### `co outlook folder create` / `rename` / `delete` — Mail folders
+
+```bash
+co outlook folders                                    # the paths these take
+co outlook folder create Inbox/Quotes                 # the folder above must exist
+co outlook folder rename Inbox/Quotes "Quotes 2026"   # the new name alone, not a path
+co outlook folder delete "Inbox/Quotes 2026"
+```
+
+`create` refuses a name that is taken. `delete` moves the folder with all its mail to
+Deleted Items, where you can move it back in Outlook. Folders that came with Outlook
+(Inbox, Sent Items, Drafts, Archive, Deleted Items, Junk Email and the like) are refused by
+`rename` and `delete`, whatever language Outlook shows their names in.
 
 ### `co outlook forward <#> <to> [message]` — Forward
 
@@ -408,9 +466,16 @@ co outlook sent -n 25      # last 25
 ```bash
 co outlook search "quarterly report"
 co outlook search invoice -n 25
+co outlook search invoice --folder Inbox/Quotes --unread --json
 ```
 
-Matches subject and body via Microsoft Graph search.
+Matches sender, subject and body via Microsoft Graph search, newest first.
+
+- `--last, -n` — how many to show (default: 10)
+- `--folder` — only this folder, not its subfolders; a path from `co outlook folders`
+- `--unread, -u` — only unread emails. Microsoft's search cannot ask for these, so co
+  picks them out of the results, and a search ends at the newest 1,000 matches
+- `--json` — one JSON array with full message IDs, like `co outlook inbox --json`
 
 ### `co outlook scheduled` / `co outlook cancel <#>` — Manage scheduled sends
 

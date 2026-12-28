@@ -104,7 +104,7 @@ def sent_draft(root, saved):
         task = task_records.read(root, card["task"])
         task["history"].append(task_records._history_line(None, "owner", "answer",
                               {"q": card["q"], "value": "sent", "draft": saved["id"]}))
-        if not task_records._summary(task["history"])["asking"]:
+        if not task_records.remaining_question(root, task["history"]):
             task["history"].append(task_records._history_line(None, "owner", "done", {"draft": saved["id"]}))
         task_records._save(root, task)
     from .todo import close_sent
@@ -225,7 +225,7 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
         task["history"].append(task_records._history_line(at, "owner", "answer", fields))
-        if (runtime or not card["bot"]) and not task_records._summary(task["history"])["asking"]:
+        if (runtime or not card["bot"]) and not task_records.remaining_question(root, task["history"]):
             task["history"].append(task_records._history_line(at, "owner", "done", {}))
         task_records._save(root, task)
         updated = task_records.read(root, task_id)
