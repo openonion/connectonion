@@ -10,6 +10,10 @@ Writes **preview locally by default**, without authenticating or making a reques
 
 Google and Microsoft reuse the selected local OAuth account, including refresh. Other API connectors use token settings from `co env` (global `~/.co/keys.env` by default, or `co --env-file file …`). Store secrets using `co env set NAME value --secret`. `dws` manages its own login and account/profile selection.
 
+## Agent sandboxes
+
+[`co sandbox`](sandbox.md) runs commands and moves files through OpenOnion. Sign in with `co auth`. Try `co sandbox list --json`. Add `--yes` to apply a write, including a local download.
+
 ## Google setup
 
 Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and Forms APIs must be enabled in the broker's Google Cloud project. Users of ConnectOnion's hosted OAuth broker cannot enable its APIs themselves; maintainers must enable them before live rollout. Drive access is accepted by the native document APIs; an old read-only grant cannot write. Listing uses the Drive API and filters by document type. Use `--page-token` with `nextPageToken`. Accepts document IDs and edit URLs; published Forms `/d/e/` URLs are not API form IDs.
@@ -415,6 +419,18 @@ Bambu Lab printers do not go through OctoPrint and are not covered.
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
+
+### quickbooks
+
+Read-only. In Intuit's OAuth 2.0 Playground get a refresh token for your app, then set `QUICKBOOKS_CLIENT_ID`, `QUICKBOOKS_CLIENT_SECRET`, `QUICKBOOKS_REFRESH_TOKEN` and `QUICKBOOKS_REALM_ID` (the company ID). For a sandbox company also `co env set QUICKBOOKS_HOST sandbox-quickbooks.api.intuit.com`. `customers`, `customer ID`, `invoices`, `invoice ID`, `expenses`, `expense ID`, `report pnl|balance-sheet FROM TO`, `query "select * from Bill"`. Intuit can replace the refresh token when it is used; `co` keeps the newest one in its token file.
+
+### kakaotalk
+
+Sends a message to your own chat (나와의 채팅). Kakao has no API for reading chats or for writing to a friend's chat as you. Create an app at [Kakao Developers](https://developers.kakao.com/docs/latest/en/kakaotalk-message/rest-api) with the `talk_message` permission and the redirect address `http://localhost:8765/kakao`, set `KAKAO_REST_API_KEY` and `KAKAO_CLIENT_SECRET`, then run `login-url` and `connect CODE`. After that, `send --input-file note.txt --link https://example.com`. A message holds 200 characters and must have a link on a domain registered in your app.
+
+### icloud
+
+iCloud Drive on a Mac, read from the folder macOS keeps in sync, so there is no login. `list [FOLDER]`, `search NAME`, `get FILE --out FOLDER`. `downloaded: false` means the contents are still in iCloud; `get` makes macOS download them. It does not cover iCloud Mail, Calendar or Contacts.
 
 ## Your phone
 

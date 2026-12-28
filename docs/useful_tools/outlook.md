@@ -107,8 +107,9 @@ If Microsoft was connected before contacts were enabled, run
 - `bcc`: Optional BCC recipients
 - `attachments`: Optional list of local file paths (images, screenshots,
   PDFs, etc.). Agent-facing `Outlook()` instances can attach only resolved
-  files inside the current project. The ~3MB total limit is enforced before
-  file contents are read.
+  files inside the current project. The 25MB total limit is enforced before
+  file contents are read. Over 3MB, the mail is first a draft that the files
+  are uploaded to, which needs `Mail.ReadWrite`.
 - `send_at`: Optional UTC ISO time (e.g. `"2026-07-06T15:30:00Z"`) —
   Exchange holds delivery until then (deferred send, works with just the
   `Mail.Send` scope)

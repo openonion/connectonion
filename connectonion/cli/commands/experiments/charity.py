@@ -108,7 +108,7 @@ def _charity(row: dict) -> dict:
     return {
         "name": row["Charity_Legal_Name"], "abn": row["ABN"], "other_names": row["Other_Organisation_Names"] or None,
         "registered_since": _date(row["Registration_Date"]), "established": _date(row["Date_Organisation_Established"]),
-        "address": " ".join(filter(None, (row["Town_City"], row["State"], row["Postcode"]))) or None,
+        "address": " ".join(filter(None, (row["Town_City"], row["State"]))) or None,
         "website": row["Charity_Website"] or None, "size": row["Charity_Size"] or None,
         "purposes": _flags(row, PURPOSES, HELPS), "helps": _flags(row, HELPS),
         "works_in": [state for state in STATES if row[f"Operates_in_{state}"] == "Y"],

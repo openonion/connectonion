@@ -1012,7 +1012,7 @@ def verify_contacts(root: Path, record: str, text: str, items: list[dict], origi
     from a notice she forwarded, "call Fenwick 0405…" on Corin's from a Luma host
     copy, and Luma relays as two people's Email (contacts audit P1, P2, E1, E2).
     An Email is one the page already carried (the map's, or the user's own
-    `co rem stub`), or one the person is named at in a From, To or Cc; a relay
+    `co rem investigate person NAME --email`), or one the person is named at in a From, To or Cc; a relay
     never is. A Phone needs a mail the person sent (or a
     relay message under their name) with the number and nobody else named to
     call beside it. A missing value is Unknown; a wrong one is worse.
@@ -2399,8 +2399,9 @@ def retention_errors(before, after):
             field_key = _line_key(field_match[1])
             if field_key in cited_fact_fields:
                 kept = retired_fact_fields.get(field_key, [])
-                if not kept and field_key in MAPPED_FACTS and mapped_only(before):
-                    kept = cited_fact_fields[field_key]
+                # The explanation and the corrected value can be shown separately.
+                if kept or (field_key in MAPPED_FACTS and mapped_only(before)):
+                    kept = kept + cited_fact_fields[field_key]
         if not kept:
             errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
         elif any(marks - privacy_marks(row) for row in kept):

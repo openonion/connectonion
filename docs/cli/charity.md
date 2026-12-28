@@ -33,3 +33,5 @@ Every answer has `register`: when data.gov.au published this copy, when it was d
 - **Volunteering.** Idealist has an interface on request. Until it may be used here, a web search does this.
 
 Sources: [the register](https://data.gov.au/data/dataset/acnc-register), CC BY 3.0 AU, and [its notes](https://data.gov.au/data/dataset/b050b242-4487-4306-abf5-07ca073e5594/resource/8687e783-a9de-4431-a8fc-d677bc475c03/download/acnc-registered-charities-dataset-user-notes.pdf). Issue #4396.
+
+The address shows the office town and state. You can filter by postcode locally with `--postcode`. The output omits the postcode.

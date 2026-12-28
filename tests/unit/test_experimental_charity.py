@@ -178,3 +178,9 @@ def test_a_page_in_place_of_the_register_is_not_saved(register):
     register.answer = b"<html>Down for maintenance</html>"
     assert "something other than the register" in failure("check", "Heron House")
     assert not register.file.exists()
+
+
+def test_postcode_filters_locally_without_printing_the_postcode(register):
+    rows = ask("search", "--postcode", "2550")["charities"]
+    assert len(rows) == 2
+    assert {row["address"].upper() for row in rows} == {"BEGA NSW"}
