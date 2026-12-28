@@ -3,7 +3,7 @@ Purpose: Notion's REST API for `co notion` — one client for reads and writes, 
 LLM-Note:
   Dependencies: imports from [json, re, time, urllib.parse, httpx, environment.py (setting: process, env file, then the --secret store)] | imported by [cli/commands/notion_commands.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: credential() = a NOTION_API_KEY exported in the shell, else the `co auth notion` sign-in record (renewed through the OpenOnion broker when expired), else NOTION_API_KEY from the selected env file or the --secret store → call(method, path, body) sends https://api.notion.com/v1/<path> with `Authorization: Bearer <key>` and `Notion-Version: 2025-09-03` → JSON dict | parse_target() turns a link or id into {id, block, view} | data_source() resolves a database link to the one data source it means | read_page() returns properties (typed, paginated), the block tree (nested, bounded) and an explicit coverage record
-  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Reads are GET and the read-only POSTs search and data_sources/<id>/query; writes (create, append, add, update) are POST and PATCH, sent only with --yes
+  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Reads are GET and the read-only POSTs search and data_sources/<id>/query; writes (create, append, replace, add, update) are POST and PATCH, sent only with --yes
   Integration: row() is the one shape search/db lists print and --json returns | the 2025-09-03 model: a database is a container of data sources; schema, query and rows belong to a data source
   Errors: NotionError(message, next_step, kind, detail). A read's 429, 5xx or transport failure is retried a bounded number of times (attempts and seconds), then reported; a write is retried only on 429, and after a timeout or 5xx it is reported as unknown_outcome, never re-sent
 """
@@ -1121,6 +1121,56 @@ def append(target_id: str, blocks: list, *, start_at: int = 0) -> int:
                  "next_start": written, "batch_outcome": "unknown" if unknown else "failed"}) from None
         written += len(part)
     return written
+
+
+def find_passage(page_id_: str, old: str) -> tuple[dict, int]:
+    """The one block of a page that holds `old`, and where in its text it starts; anything but one is an error."""
+    flat, coverage = block_tree(page_id_, max_blocks=10_000, max_depth=20)
+    if not coverage["complete"]:
+        raise NotionError("This page is too large to read whole, so co cannot tell that the text is there only once; "
+                          "nothing was changed", f"co notion page {page_id_}", "invalid")
+    found = [(block, match.start()) for _, block in flat
+             for match in re.finditer(f"(?={re.escape(old)})", plain((block.get(block["type"]) or {}).get("rich_text")))]
+    if len(found) != 1:
+        says = "is not on this page. Give it as Notion shows it, without Markdown marks, and within one block" \
+            if not found else f"is on this page {len(found)} times. Give more of the text around it"
+        raise NotionError(f"That text {says}; nothing was changed", f"co notion page {page_id_}", "invalid")
+    return found[0]
+
+
+def _as_written(part: dict) -> dict:
+    """A rich-text item read from Notion, as Notion takes it back: its styling, link or mention kept."""
+    kind = part["type"]
+    inner = part[kind]
+    if inner.get("type") == "user":     # read with the person's name and email; written by id alone
+        inner = {"type": "user", "user": {"id": inner["user"]["id"]}}
+    return {"type": kind, kind: inner, **({"annotations": part["annotations"]} if "annotations" in part else {})}
+
+
+def replaced(rich_text: list, start: int, length: int, new: str) -> list:
+    """rich_text with that passage replaced; `new` takes the style of the text it starts in, the rest keeps its own."""
+    out, position, end, pending = [], 0, start + length, new
+    for part in rich_text:
+        text, begins = plain([part]), position
+        position += len(text)
+        if position <= start or begins >= end:
+            out.append(_as_written(part))
+            continue
+        if part["type"] != "text":
+            raise NotionError("That text includes a mention or an equation, which co does not rewrite; nothing was "
+                              "changed. Give only the words beside it", "co notion replace --help", "invalid")
+        text = text[:max(0, start - begins)] + pending + text[end - begins:]
+        pending = ""
+        out += [_as_written({**part, "text": {**part["text"], "content": piece}}) for piece in split_text(text) if piece]
+    if len(out) > MAX_RICH_ITEMS:
+        raise NotionError("The changed block would be longer than Notion allows; nothing was changed",
+                          "co notion replace --help", "invalid")
+    return out
+
+
+def update_block_text(block: dict, rich_text: list) -> dict:
+    """PATCH one block's text; what is left out (a to-do's tick, a color, the blocks inside) stays as it is."""
+    return call("PATCH", f"blocks/{block['id']}", {block["type"]: {"rich_text": rich_text}})
 
 
 def create_page(parent_id: str, title: str, blocks: list, *, data_source_id: str = "",
