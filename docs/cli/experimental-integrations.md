@@ -383,7 +383,22 @@ An Official Account through the Messaging API, not your personal LINE. Set `LINE
 
 ### qq
 
-Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` and `QQ_BOT_SECRET`. `bot`, `guilds`, `channels GUILD_ID`, `send channel|group|user ID --input-file message.txt [--reply-to MSG_ID]`. Group and user IDs are the openids in your bot's events. QQ restricts messages that do not answer one, so pass `--reply-to` when you can.
+Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` and `QQ_BOT_SECRET`. `bot`, `guilds`, `channels GUILD_ID`, `send channel|group|user ID --input-file message.txt [--reply-to MSG_ID]`. QQ restricts messages that do not answer one, so pass `--reply-to` when you can.
+
+The bot is also an inbox, with the verbs `co telegram` has:
+
+```bash
+co qq check                       # are the keys right, is a listener running
+co qq receive -t 60               # next message as one JSON line; starts the listener
+co qq reply <message-id> "On it"  # answers in that chat, at once
+co qq consume python3 bot.py      # run your program for each message, send its output
+```
+
+`listen` holds one outgoing connection to QQ, so it needs no public address. It receives private messages, group messages that @ the bot, @ messages in guild channels and guild direct messages. A chat is `user:…`, `group:…`, `channel:…` or `dm:…`; `co qq chats` lists them, and the part after the colon is the ID `send` takes. If QQ does not allow your bot one of these kinds, the listener asks for fewer and says so in its log. A short break is caught up; messages sent while no listener ran are not.
+
+QQ limits replies: in private and group chats within 60 minutes, 4 for a private message and 5 for a group message; in guild channels within 5 minutes. A voice message carries QQ's own transcript when it sends one. Pictures and files arrive as links in `attachments`; sending them is not supported yet.
+
+QQ sends each event to the bot either over this connection or to a webhook address. If you set a webhook for the bot, `listen` may stay silent.
 
 [QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/).
 

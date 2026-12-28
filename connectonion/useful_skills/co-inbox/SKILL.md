@@ -27,6 +27,12 @@ message's thread. `co auth slack` sets it up; `co slack channels | history |
 thread | search` read the workspace directly (the co-slack skill). See
 docs/cli/slack.md.
 
+`co qq …` (experimental) takes the same verbs for a QQ official bot
+(`QQ_BOT_APP_ID`, `QQ_BOT_SECRET`), never a personal account. A chat is
+`user:…`, `group:…`, `channel:…` or `dm:…`. `reply` sends at once and QQ allows
+only a few per message within an hour; `co qq send` starts a conversation and
+previews until `--yes`. See docs/cli/experimental-integrations.md.
+
 `co github …` (experimental, never writes to GitHub) is a read-only inbox:
 `co github watch OWNER/REPO` names a repository, and the listener polls its
 issues, pull requests, comments and reviews through `gh`'s own login. It has
