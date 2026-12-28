@@ -196,6 +196,9 @@ text indented beneath:
   looked up once per person per run with the bot token (`users.info`, which is
   why `users:read` is among the bot scopes). Search resolves names the same
   way, so it needs the bot token as well as the user token.
+- **Text as it was typed.** Slack sends `&lt;` for `<` and wraps links in angle
+  brackets. Here and in the inbox, `<https://x.com/a|the doc>` reads
+  `the doc (https://x.com/a)`, and `&lt;`, `&gt;` and `&amp;` are undone.
 - **Tokens saved as secrets count.** Every token is read the way `co env get`
   reads it: the process, the env file, then the store `co env set NAME value
   --secret` writes to.

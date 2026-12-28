@@ -245,15 +245,16 @@ class Gmail(GmailMailbox):
 
         return emails
 
-    def _format_dicts(self, emails):
-        """Format email dicts (from _email_dicts) into a readable list."""
+    def _format_dicts(self, emails, sent=False):
+        """Format email dicts (from _email_dicts) into a readable list; sent mail shows who it went to."""
         if not emails:
             return "No emails found."
 
         output = [f"Found {len(emails)} email(s):\n"]
         for i, email in enumerate(emails, 1):
             status = "[UNREAD]" if email['unread'] else ""
-            output.append(f"{i}. {status} From: {email['from']}")
+            person = f"To: {', '.join(email['to'])}" if sent else f"From: {email['from']}"
+            output.append(f"{i}. {status} {person}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
             output.append(f"   Preview: {email['snippet'][:80]}...")
@@ -302,8 +303,8 @@ class Gmail(GmailMailbox):
         self._last_message_page = results
         return self._email_dicts(results.get('messages', []), last)
 
-    def list_search(self, query: str, max_results: int = 10) -> list:
-        """Search emails and return them as dicts (same shape as list_inbox).
+    def list_search(self, query: str, max_results: int = 10, recipients: bool = False) -> list:
+        """Search emails and return them as dicts (same shape as list_inbox, `recipients` adds to and cc).
 
         Programmatic counterpart of search_emails() — used by the CLI.
         """
@@ -316,7 +317,7 @@ class Gmail(GmailMailbox):
         ).execute()
 
         self._last_message_page = results
-        return self._email_dicts(results.get('messages', []), max_results)
+        return self._email_dicts(results.get('messages', []), max_results, recipients)
 
     def read_inbox(self, last: int = 10, unread: bool = False) -> str:
         """Read emails from inbox.
@@ -418,6 +419,7 @@ class Gmail(GmailMailbox):
         if 'parts' in payload:
             plain_body = None
             html_body = None
+            attached_body = ''
             for part in payload['parts']:
                 mime = part.get('mimeType', '')
                 if mime == 'text/plain' and part['body'].get('data'):
@@ -426,12 +428,15 @@ class Gmail(GmailMailbox):
                     html_body = base64.urlsafe_b64decode(part['body']['data']).decode('utf-8', errors='replace')
                 elif 'parts' in part:
                     nested = self._extract_body(part)
-                    if nested:
+                    if mime.startswith('message/'):  # an attached mail is not what the sender wrote
+                        attached_body = attached_body or nested
+                    elif nested:
                         return nested
             if plain_body:
                 return plain_body
             if html_body:
                 return strip_html(html_body)
+            return attached_body
         return ''
 
     def get_email_body(self, email_id: str) -> str:
@@ -536,7 +541,10 @@ class Gmail(GmailMailbox):
     @staticmethod
     def _encode_message(message) -> str:
         """Encode an EmailMessage for Gmail's `raw` field."""
-        return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        # At the default 78 columns a longer Message-ID, as Outlook writes them, is encoded
+        # as if it were text, and the recipient's mail program cannot match the reply to it.
+        wide = message.policy.clone(max_line_length=998)
+        return base64.urlsafe_b64encode(message.as_bytes(policy=wide)).decode("ascii")
 
     @staticmethod
     def _attachment_parts(message) -> list[tuple[object, object]]:
@@ -1348,14 +1356,17 @@ class Gmail(GmailMailbox):
                          'unread': 'UNREAD' in message.get('labelIds', [])})
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def list_between(self, start: str, end: str, max_results: int = 200) -> list:
-        """Messages received in [start, end), oldest first, with ISO dates.
+    def list_between(self, start: str, end: str, max_results: int = 200, *,
+                     inbox: bool = False, unread: bool = False) -> list:
+        """Messages received in [start, end), oldest first, with ISO dates: the
+        whole mailbox, sent and archived mail too, unless `inbox` or `unread` narrows it.
 
         Gmail's search takes epoch seconds for after:/before:, returns newest
         first, and reports the Date header in RFC 2822; co rem importer wants
         the opposite of all three, so it is normalised here.
         """
-        return self._list_between(start, end, max_results, defer_full=False)
+        where = (" in:inbox" if inbox else "") + (" is:unread" if unread else "")
+        return self._list_between(start, end, max_results, defer_full=False, where=where)
 
     def list_between_for_rem(self, start: str, end: str, max_results: int = 200) -> list:
         """List REM metadata with bounded direct reads and split full windows early.
@@ -1396,14 +1407,14 @@ class Gmail(GmailMailbox):
             rows = list(pool.map(fetch, stubs))
         return sorted(rows, key=lambda row: (row['date'], row['id']))
 
-    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool) -> list:
+    def _list_between(self, start: str, end: str, max_results: int, *, defer_full: bool, where: str = "") -> list:
         from datetime import datetime
         first = int(datetime.fromisoformat(start).timestamp())
         last = int(datetime.fromisoformat(end).timestamp())
         # co rem files the user's own mail under the person it went to, so the
         # listing carries To/Cc, fetched with From in one call per message.
         page = self._get_service().users().messages().list(
-            userId='me', q=f"after:{first} before:{last}", maxResults=max_results).execute(num_retries=3)
+            userId='me', q=f"after:{first} before:{last}{where}", maxResults=max_results).execute(num_retries=3)
         self._last_message_page = page
         # REM bisects every full window to avoid losing mail at the provider's
         # cap. Fetching 200 headers here only to throw them away and fetch them
