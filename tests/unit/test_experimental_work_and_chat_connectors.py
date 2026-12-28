@@ -87,7 +87,6 @@ def calls(monkeypatch):
     ("qq guilds", "GET", "https://api.sgroup.qq.com/users/@me/guilds"),
     ("qq channels g1", "GET", "https://api.sgroup.qq.com/guilds/g1/channels"),
     ("anki decks", "POST", "http://127.0.0.1:8765"),
-    ("anki stats Japanese", "POST", "http://127.0.0.1:8765"),
     ("ticktick projects", "GET", "https://api.ticktick.com/open/v1/project"),
     ("ticktick tasks p1", "GET", "https://api.ticktick.com/open/v1/project/p1/data"),
 ])
@@ -193,6 +192,14 @@ def test_qq_signs_with_its_own_scheme_and_an_echoed_token_is_removed(calls, monk
     assert "[redacted]" in str(failure) and "issued-token" not in str(failure)
 
 
+@pytest.mark.parametrize("entry", ["co", "connectonion", "python -m connectonion.cli.main"])
+@pytest.mark.parametrize("args,group", [(["line", "profile", "U1"], "line"), (["gitlab", "mr", "get", "team/app", "4"], "gitlab")])
+def test_a_refused_request_names_the_help_of_its_own_group(calls, monkeypatch, args, group, entry):
+    """With a Typer that carries its own Click, every connection answered "Next: co --help"."""
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(404, json={}))
+    assert str(runner.invoke(app, args, prog_name=entry).exception).endswith(f"\nNext: co {group} --help")
+
+
 def test_anki_reports_its_own_error_and_a_closed_anki(calls, monkeypatch):
     monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(200, json={"result": None, "error": "duplicate"}))
     assert "duplicate" in str(runner.invoke(app, ["anki", "add", "D", "f", "b", "--yes"]).exception)
@@ -202,6 +209,24 @@ def test_anki_reports_its_own_error_and_a_closed_anki(calls, monkeypatch):
 
     monkeypatch.setattr(httpx, "request", closed)
     assert "Open Anki" in str(runner.invoke(app, ["anki", "decks"]).exception)
+
+
+def test_anki_stats_never_creates_the_deck_it_was_asked_about(calls, monkeypatch):
+    """AnkiConnect's getDeckStats adds a deck for every name it does not know."""
+    decks = {"Default": 1, "Japanese": 2}
+
+    def ankiconnect(method, url, json=None, **kwargs):
+        if json["action"] == "deckNames":
+            return httpx.Response(200, json={"result": list(decks), "error": None})
+        name = next((deck for deck in decks if deck.lower() == json["params"]["decks"][0].lower()), None)
+        number = decks.setdefault(name or json["params"]["decks"][0], len(decks) + 1)
+        return httpx.Response(200, json={"result": {str(number): {"total_in_deck": 7}}, "error": None})
+
+    monkeypatch.setattr(httpx, "request", ankiconnect)
+    assert json.loads(runner.invoke(app, ["anki", "stats", "japanese"]).stdout) == {"2": {"total_in_deck": 7}}
+    refused = runner.invoke(app, ["anki", "stats", "Japanse"]).exception
+    assert "Japanse" in str(refused) and str(refused).endswith("Next: co anki decks")
+    assert list(decks) == ["Default", "Japanese"]
 
 
 def test_anki_search_counts_every_match_and_reads_one_page(calls, monkeypatch):

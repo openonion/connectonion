@@ -65,7 +65,8 @@ def _ssh(target: str, command: str, timeout: int = 300) -> subprocess.CompletedP
         command,
     ]
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout)
     except subprocess.TimeoutExpired:
         # A hung resolver or a box that stops answering mid-deploy raises here.
         # Uncaught it printed a Python traceback, which tells the operator we
