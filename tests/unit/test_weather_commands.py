@@ -157,3 +157,10 @@ def test_an_unknown_place_or_provider_names_the_choices_and_asks_nobody(sky):
 ])
 def test_coordinates_take_the_timezone_of_the_nearest_city(latitude, longitude, zone):
     assert cities.zone_at({"latitude": latitude, "longitude": longitude}) == zone
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)])
+def test_precise_coordinates_do_not_reappear_in_the_forecast(sky, flags):
+    answer = weather("-33.871234,151.211234", *flags)
+    assert "-33.871234" not in answer and "151.211234" not in answer
+    assert "-33.87,151.21" in answer

@@ -173,11 +173,15 @@ def policies(trust: str, prompt: str, notebook: Path | None, text: str, *, quest
 
 
 def provider(co_dir: Path) -> str | None:
-    """host.yaml's `trust_model:`, else its `model:`. None when the owner named neither, and then he is asked."""
+    """host.yaml's `trust_model:`. None when the owner did not write it: no model runs, and he is asked.
+
+    `model:` does not count. A judge is one more model turn before each question, and he chose that one for the
+    agent that answers him, not for this.
+    """
     path = Path(co_dir) / 'host.yaml'
     config = yaml.safe_load(path.read_text(encoding='utf-8')) if path.is_file() else None
     config = config if isinstance(config, dict) else {}
-    chosen = config.get('trust_model') or config.get('model')
+    chosen = config.get('trust_model')
     return chosen.strip() if isinstance(chosen, str) and chosen.strip() else None
 
 
@@ -234,6 +238,13 @@ def _read_answer(said: str, options: list[str], found: list[tuple[str, str]]) ->
     return Verdict('answered', chosen, f'{source}: "{answer["rule"].strip()}"', by='policy')
 
 
+def _why(failure: Exception) -> str:
+    """What went wrong, in one line the owner can act on: a provider that is not installed or signed in says so."""
+    from ...approvals import short
+    said = next((line.strip() for line in str(failure).splitlines() if line.strip()), '')
+    return short(f'{type(failure).__name__}: {said}' if said else type(failure).__name__)
+
+
 def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir: Path, notebook: Path | None,
           who: str = None, level: str = None, model=None) -> Verdict:
     """Yes, no (or one of `options`), or `ask`, with the rule it rests on.
@@ -265,7 +276,7 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
             return Verdict(ASK, basis='no policy, principle or decision of the owner\'s bears on it')
         chosen = provider(co_dir)
         if chosen is None:
-            return Verdict(ASK, basis='no provider is set for the Trust Agent (trust_model: in host.yaml)')
+            return Verdict(ASK, basis='no model judges it: host.yaml has no trust_model:')
         about = memory.background(notebook, _named(compiled, text)[0], BACKGROUND_CHARS) if notebook else []
         written = '\n\n'.join(f'<{tag} name="{name}">\n{body}\n</{tag}>' for tag, held in
                               (('policy', found), ('decided', decided), ('background', about)) for name, body in held)
@@ -273,4 +284,4 @@ def judge(question: str, options: list[str], *, trust: str, prompt: str, co_dir:
         asked = f'{written}\n\nThe question: {question}{wants}\nThe options: {json.dumps(options, ensure_ascii=False)}'
         return _read_answer((model or _ask_model)(chosen, asked), options, found + decided)
     except Exception as failure:  # an unreadable notebook, or a provider that fails, stalls or rambles: never a yes
-        return Verdict(ASK, basis=f'the Trust Agent could not answer: {type(failure).__name__}', by='policy')
+        return Verdict(ASK, basis=f'the Trust Agent could not answer: {_why(failure)}', by='policy')

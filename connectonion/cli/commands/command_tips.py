@@ -246,6 +246,12 @@ NEXT = {
     "co imessage read": HANDLER,
     "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
+    "co discord export": HANDLER,
+    "co discord doctor": HANDLER,
+    "co discord scan": HANDLER,
+    "co discord automod list": HANDLER,
+    "co discord automod create": HANDLER,
+    "co discord automod delete": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,
