@@ -74,7 +74,8 @@ FILE_FIELDS = "id, name, mimeType, modifiedTime, size, webViewLink"
 # Checksums and ownership ride along on every listing, so an agent can prove a
 # local file is already on Drive without reaching into private methods, and
 # can tell its own copy from one somebody shared (#3574).
-CHECK_FIELDS = "md5Checksum, sha256Checksum, ownedByMe"
+# driveId is there only for a file in a shared drive, which nobody owns.
+CHECK_FIELDS = "md5Checksum, sha256Checksum, ownedByMe, driveId"
 LIST_FIELDS = f"nextPageToken, files({FILE_FIELDS}, {CHECK_FIELDS})"
 # What `--type` accepts besides a full MIME type.
 TYPE_SHORTHANDS = {"video": "video/", "image": "image/", "audio": "audio/", "pdf": "application/pdf",
@@ -210,6 +211,7 @@ class GDrive:
             **({"md5": item["md5Checksum"]} if item.get("md5Checksum") else {}),
             **({"sha256": item["sha256Checksum"]} if item.get("sha256Checksum") else {}),
             **({"owned_by_me": bool(item["ownedByMe"])} if "ownedByMe" in item else {}),
+            **({"shared_drive": item["driveId"]} if item.get("driveId") else {}),
         }
 
     def _list(self, query: str, last) -> list:
@@ -521,7 +523,8 @@ class GDrive:
                 part.append(chunk)
                 meter.update(part.size)
 
-    def upload(self, path: str, name: str = None, progress=None) -> dict:
+    def upload(self, path: str, name: str = None, progress=None, folder: str = None,
+               keep_both: bool = False) -> dict:
         """Upload a local file to Drive.
 
         Args:
@@ -529,30 +532,43 @@ class GDrive:
             name: Name to give it in Drive (default: the file's own name)
             progress: optional callable given one status line at a time
                 (bytes, rate, ETA, retries) while a large file is sent
+            folder: id of the Drive folder to put it in (default: the top of My Drive)
+            keep_both: allow a second file of the same name in that folder
 
         The file goes up in UPLOAD_CHUNK pieces. After a dropped connection or a
         Drive server error, Drive is asked what it already holds and the upload
         carries on from there. A new call starts a new upload.
 
         Returns:
-            File dict for the created file
+            File dict for the created file, with the md5 Drive computed
+
+        Raises:
+            FileExistsError: `folder` already holds a file of that name
         """
         local = Path(path).expanduser()
         if not local.is_file():
             raise ValueError(f"File not found: {path}")
 
+        name = name or local.name
+        # Drive allows two files of one name, so a rerun would leave two (#4506).
+        same_name = [] if keep_both or not folder else self._list(_named(name, folder), None)
+        if same_name:
+            raise FileExistsError(f"{name} is already in that folder: {', '.join(f['id'] for f in same_name)}")
+
         say = progress or (lambda line: None)
         with self._media_session() as session, local.open("rb") as handle:
-            start = partial(self._start_upload, session, name or local.name, local)
+            start = partial(self._start_upload, session, name, local, folder)
             return self._file_dict(self._send(session, start, handle, local.stat().st_size, say))
 
     @staticmethod
-    def _start_upload(session, name: str, local: Path):
+    def _start_upload(session, name: str, local: Path, folder: str | None):
         """Open a resumable upload; its Location header is where the bytes go."""
         kind = mimetypes.guess_type(local.name)[0] or "application/octet-stream"
         return session.post(
-            DRIVE_UPLOAD_URL, json={"name": name}, timeout=(30, STALL_SECONDS),
-            params={"uploadType": "resumable", "supportsAllDrives": "true", "fields": FILE_FIELDS},
+            DRIVE_UPLOAD_URL, json={"name": name, **({"parents": [folder]} if folder else {})},
+            timeout=(30, STALL_SECONDS),
+            params={"uploadType": "resumable", "supportsAllDrives": "true",
+                    "fields": f"{FILE_FIELDS}, {CHECK_FIELDS}"},
             headers={"X-Upload-Content-Type": kind, "X-Upload-Content-Length": str(local.stat().st_size)})
 
     @staticmethod
@@ -616,18 +632,25 @@ class GDrive:
 
     def access(self, file_id: str) -> list:
         """Who can open a file or folder: one dict per permission (#3735). Read-only."""
-        result = self._get_service().permissions().list(
-            fileId=file_id, supportsAllDrives=True,
-            fields="permissions(id, type, role, emailAddress, domain, displayName)").execute()
+        service, people, page_token = self._get_service(), [], None
+        while True:  # Drive answers 100 at a time for a file in a shared drive
+            result = service.permissions().list(
+                fileId=file_id, supportsAllDrives=True, pageToken=page_token,
+                fields="nextPageToken, permissions(id, type, role, emailAddress, domain, displayName)").execute()
+            people.extend(result.get("permissions", []))
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
         return [{"type": p.get("type", ""), "role": p.get("role", ""),
                  "who": p.get("emailAddress") or p.get("domain") or ("anyone with the link" if p.get("type") == "anyone" else ""),
                  "name": p.get("displayName", ""), "id": p.get("id", "")}
-                for p in result.get("permissions", [])]
+                for p in people]
 
     def verify(self, paths: list, folder: str | None = None) -> list:
         """Whether each local file already has a byte-identical copy on Drive (#3574). Read-only.
 
-        `on_drive`: a file of the same size and md5 that this account owns.
+        `on_drive`: a file of the same size and md5 that this account owns, or
+        that is in the shared drive `folder` names (nobody owns a file there).
         `shared_copy`: the same bytes, but in a file somebody else owns, which
         disappears when they delete it, so it is not a backup. `differs`: a
         file of that name with other bytes. `missing`: no file of that name.
@@ -642,13 +665,9 @@ class GDrive:
                 for chunk in iter(lambda: handle.read(1 << 20), b""):
                     digest.update(chunk)
             md5, size = digest.hexdigest(), local.stat().st_size
-            escaped = local.name.replace("\\", "\\\\").replace("'", "\\'")
-            query = f"name = '{escaped}' and trashed = false"
-            if folder:
-                query += f" and '{_quoted_id(folder)}' in parents"
-            same_name = self._list(query, None)
+            same_name = self._list(_named(local.name, folder), None)
             same = [f for f in same_name if f.get("md5") == md5 and f["size"] == size]
-            owned = [f for f in same if f.get("owned_by_me")]
+            owned = [f for f in same if f.get("owned_by_me") or (folder and f.get("shared_drive"))]
             status = ("on_drive" if owned else "shared_copy" if same
                       else "differs" if same_name else "missing")
             match = (owned or same or same_name or [{}])[0]
@@ -682,6 +701,12 @@ def _quoted_id(file_id: str) -> str:
     if not file_id or not all(ch.isalnum() or ch in "-_" for ch in file_id):
         raise ValueError(f"{file_id!r} is not a Drive folder id")
     return file_id
+
+
+def _named(name: str, folder: str | None) -> str:
+    """The files().list() query for files of exactly this name, in `folder` when given."""
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    return f"name = '{escaped}' and {_query(folder=folder)}"
 
 
 def _query(*, kind: str | None = None, folder: str | None = None, mine: bool = False) -> str:

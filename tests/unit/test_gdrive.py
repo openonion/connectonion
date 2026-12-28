@@ -793,6 +793,13 @@ def upload_through(tmp_path, monkeypatch):
 
 class TestResumableUpload:
 
+    def test_resuming_a_renamed_upload_keeps_the_destination_folder(self, upload_through):
+        fake = FakeUploads({2: "drop"})
+        sent, _, result = upload_through(fake, folder="team", name="Review.mov", keep_both=True)
+        assert fake.metadata == {"name": "Review.mov", "parents": ["team"]}
+        assert fake.held == sent and fake.queries == 1
+        assert result["id"] == "file-1"
+
     def test_a_large_file_goes_up_in_chunks_with_progress(self, upload_through):
         fake = FakeUploads()
         sent, lines, result = upload_through(fake)
@@ -843,6 +850,35 @@ class TestResumableUpload:
         with pytest.raises(HttpError):
             upload_through(fake)
         assert fake.puts == 1
+
+
+class TestUploadIntoAFolder:
+
+    def test_the_file_is_created_in_that_folder(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[]) as listed:
+            upload_through(fake, 4, folder="folder-1")
+        assert fake.metadata == {"name": "Interview.mov", "parents": ["folder-1"]}
+        assert listed.call_args.args[0] == "name = 'Interview.mov' and trashed = false and 'folder-1' in parents"
+
+    def test_a_taken_name_is_refused_before_anything_is_sent(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[{"id": "file-9"}]):
+            with pytest.raises(FileExistsError, match="file-9"):
+                upload_through(fake, 4, folder="folder-1")
+        assert fake.puts == 0 and not hasattr(fake, "metadata")
+
+    def test_keep_both_uploads_a_second_file(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[{"id": "file-9"}]):
+            upload_through(fake, 4, folder="folder-1", keep_both=True)
+        assert fake.puts == 1
+
+    def test_something_that_is_not_a_folder_id_is_refused(self, upload_through):
+        fake = FakeUploads()
+        with pytest.raises(ValueError, match="not a Drive folder id"):
+            upload_through(fake, 4, folder="x' or name contains '")
+        assert fake.puts == 0
 
 
 class TestUploadAndDelete:

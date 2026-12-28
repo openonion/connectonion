@@ -27,6 +27,10 @@ SEEN = "👀"
 ANSWERING = "✍️"
 
 
+class Unreachable(RuntimeError):
+    """No answer from the platform, so nothing was learned about the token."""
+
+
 class ListenerStopped(RuntimeError):
     """The connection ended in a way no amount of waiting will recover from.
 
@@ -95,4 +99,4 @@ def provider(name: str):
 
 
 __all__ = ["Inbox", "Message", "provider", "PROVIDERS",
-           "SEEN", "ANSWERING", "reactions_enabled", "ListenerStopped"]
+           "SEEN", "ANSWERING", "reactions_enabled", "ListenerStopped", "Unreachable"]

@@ -117,6 +117,14 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co jianying status": "co jianying drafts",
+    "co jianying drafts": 'co jianying edit "<what to change>" --draft <project_id>',
+    "co jianying edit": HANDLER,      # the preview names --yes; a started edit names its task command
+    "co jianying task": HANDLER,      # depends on the answer: wait on, answer a question, or export
+    "co jianying cancel": HANDLER,
+    "co jianying export": HANDLER,    # an unfinished export names the --request-id to repeat
+    "co jianying tools": HANDLER,
+    "co jianying call": HANDLER,
     "co ros topics": "co ros read <topic>",
     "co ros read": HANDLER,           # the message is the answer
     "co ros look": HANDLER,           # the path stands alone: with a tip under it co ai would not look at the picture
@@ -237,6 +245,12 @@ NEXT = {
     "co imessage read": HANDLER,
     "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
+    "co discord export": HANDLER,
+    "co discord doctor": HANDLER,
+    "co discord scan": HANDLER,
+    "co discord automod list": HANDLER,
+    "co discord automod create": HANDLER,
+    "co discord automod delete": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,
@@ -325,6 +339,7 @@ NEXT = {
     "co email share": HANDLER,
     "co email unshare": "See remaining grants:  co email share --list",
     "co email upgrade": "See the new balance:  co status",
+    "co report": 'Only if there is more to add later:  co report <code> "<what changed>"',
     "co handoff send": HANDLER,
     "co handoff status": HANDLER,
     "co handoff contact": HANDLER,

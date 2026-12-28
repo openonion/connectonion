@@ -48,20 +48,22 @@ The CLI automatically:
 Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
+- **Maps in China:** `co amap` (高德地图), `co baidumap` (百度地图)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
-- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
 - **Chat bots:** `co line`, `co qq`
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
-- **Personal:** `co ticktick`, `co anki`
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
@@ -342,6 +344,19 @@ See [handoff.md](handoff.md).
 
 ---
 
+#### `co grokbot`, `co muse`, `co cue`, `co dots`, `co report` - Give a Personal Agent a Task (Experimental)
+
+Send a task to Grok Bot, Muse, Cue or a dot. The agent reports back to yours with `co report`.
+
+```bash
+co grokbot send "Summarise today's open PRs"    # by mail, or your routine's webhook
+co handoff status <id> --wait                   # the report, when it comes
+```
+
+See [personal-agents.md](personal-agents.md).
+
+---
+
 #### `co approvals` - What Your Agent Did, for Whom
 
 Every tool call in a turn, every network EXEC, every Remote Browser request and
@@ -535,7 +550,7 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive search <query>` - find by file name
 - `co gdrive info <full-file-id> --json` - read-only metadata and export format
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
-- `co gdrive put <path>` - upload (`--name`)
+- `co gdrive put <path>` - upload (`--name`, `--in <folder-id>`)
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
@@ -732,7 +747,7 @@ co outlook contact search nadia                       # find by name/email
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
-- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (~3MB Graph limit), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
 - `co outlook sent` - list recently sent emails
 - `co outlook search <query>` - search subject and body
 - `co outlook contact add <name> <email>` - save a contact
@@ -842,6 +857,9 @@ Agents on your servers: co server ls
 co reset
 ```
 
+It acts on the identity the other commands use: `~/.co`, or the folder
+`AGENT_CONFIG_PATH` names. The warning prints that folder before you confirm.
+
 **What it does:**
 - Deletes your account data
 - Clears balance and usage history
@@ -889,6 +907,7 @@ co doctor
   - Python version and path
   - Virtual environment status
   - Command location (`co` in PATH)
+  - Local network access, on a Mac: whether macOS lets `co` reach devices such as a NAS
   - Package installation path
 
 - **Configuration**

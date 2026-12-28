@@ -276,3 +276,17 @@ def test_abstract_round_limit_rejects_nonpositive_and_noninteger_values():
         config['limits']['abstract_rounds_per_night'] = value
         with pytest.raises(RemError, match='Limits must be positive integers'):
             validate(config)
+
+
+def test_the_help_names_the_limits_a_new_notebook_really_gets():
+    import re
+    from pathlib import Path
+
+    import connectonion
+    from connectonion.rem.config import default_config
+
+    page = (Path(connectonion.__file__).parent / "cli/commands/rem_help.md").read_text(encoding="utf-8")
+    said = {name: int(value) for name, value in re.findall(r"^ +limits\.(\w+) +(\d+)\b", page, re.M)}
+    limits = default_config()["limits"]
+    assert {"runner_calls_per_day", "timeout_seconds"} <= said.keys()
+    assert said == {name: limits[name] for name in said}

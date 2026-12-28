@@ -100,6 +100,9 @@ from connectonion import Agent
 - [ ] I have commented my code, particularly in hard-to-understand areas
 - [ ] I have made corresponding changes to the documentation
 - [ ] This PR ships its dev-blog post under docs/blog/ (or a maintainer applied `no-blog`)
+- [ ] If this adds a new connection (an app, service or device), its logo is in
+      this PR: a tile in `assets/logos/` and one line in the README logo wall,
+      in the row it fits. Experimental connections go in the same rows as the rest
 - [ ] My changes generate no new warnings
 - [ ] Any dependent changes have been merged and published
 - [ ] If this targets a maintenance-branch patch, its separate `forward-port-required`

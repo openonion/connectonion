@@ -163,7 +163,8 @@ account owns a Drive file with the same name, size and md5; `shared_copy` when
 the same bytes are only in somebody else's file, which disappears if they
 delete it, so it is not a backup; `differs` when a file of that name has other
 bytes; `missing` otherwise. It reads only, and exits 0 only when every file is
-`on_drive`.
+`on_drive`. Nobody owns a file in a shared drive, so one counts as `on_drive`
+only when `--in` names the shared drive folder it is in.
 
 ```bash
 co gdrive verify ~/video-work/*.mp4 --json
@@ -174,7 +175,8 @@ co gdrive verify clip.mp4 --in <folder-id>
 
 `share` gives one person access to a file or folder at once, as `reader`
 (the default), `commenter` or `writer`. Drive emails them unless
-`--no-notify`. `access` lists who can open it, and reads only.
+`--no-notify`. An address without a Google account needs that email. `access`
+lists who can open it, and reads only.
 
 ```bash
 co gdrive share <folder-id> intern@example.com --role writer
@@ -186,10 +188,19 @@ co gdrive access <folder-id>
 ```bash
 co gdrive put report.pdf
 co gdrive put ./out/report.pdf --name "Q3 Report.pdf"
+co gdrive put film.mp4 --in <folder-id>  # into a folder, also on a shared drive
+co gdrive put film.mp4 --in <folder-id> --json
 co gdrive put interview.mov --quiet      # no progress lines
 ```
 
-Uploads to the root of your Drive and prints the link.
+Uploads to the top of My Drive, or into the folder given with `--in` (`--folder`
+is the same option). Prints the new file's id, size, md5 and link; `--json`
+prints them as one object. Find a folder id with `co gdrive list --type folder`.
+
+With `--in`, a file whose name is already in that folder is refused with exit
+code 1, and the message has the id of the one that is there. Use `--name` for
+another name, or `--keep-both` for a second file of the same name. `put` never
+overwrites a file. Without `--in`, names are not checked.
 
 A large file goes up in 8 MB chunks through one Drive upload session. While it
 runs, a progress line (bytes, rate, time left) goes to stderr, so stdout holds
@@ -261,6 +272,7 @@ drive.upload("report.pdf")
 | 1, missing permission | `co auth google` |
 | 1, unknown row or unreadable cache | `co gdrive list` |
 | 1, missing upload file | `co gdrive put <path to an existing file>` |
+| 1, that name is already in the folder | `co gdrive put <path> --in <folder-id> --name <other name>`, or add `--keep-both` |
 | 1, upload stuck after 5 retries | `co gdrive search <name>`, to see whether it arrived |
 | 1, provider, connection, or local I/O failure | `co gdrive list` |
 | 2, missing download argument | `co gdrive get --help` |
