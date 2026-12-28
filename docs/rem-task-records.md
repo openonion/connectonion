@@ -9,7 +9,7 @@ the line lost the state. Each task has a stable ID across both storage formats.
 
 ## Default file store
 
-`<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem list` and the reader's
+`<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem search` and the reader's
 categories do not show it, the night does not investigate it, and no search indexes it.
 
 ## Try the SQLite Task preview
@@ -266,3 +266,13 @@ submit reply and optional files in place of option. Validate revision,
 owner and question before staging files. Only the delivery receipt needs
 the file references. The history shows the reply and filenames. Reject
 mixed fields, old revisions, permissions, mail and non-session targets.
+
+### A policy decision made after migration
+
+A migrated policy ask points to the original flow. On read, REM checks for a single subsequent allow or deny
+receipt for that exact request. Both outcomes settle the question. Only a standalone task created solely for
+that question reads as done. Other work keeps its status and the latest remaining question comes back into
+view. An incomplete, missing or conflicting record leaves the question open.
+
+This is a local reading of the ledger. It never grants permission, contacts a Bot, changes the task history
+or writes an answer. A copy without the corresponding ledger cannot infer a decision from another device.

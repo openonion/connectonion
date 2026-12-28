@@ -57,8 +57,8 @@ def agenda(tmp_path, monkeypatch):
     todos.save(root, FROZEN)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        data = snapshot(root, local, today=today, **kwargs)
         data["as_of"] = FROZEN.isoformat()
         data["timezone"] = data["status"]["timezone"] = "UTC"
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"],
@@ -84,7 +84,7 @@ def agenda(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE)
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main h1").first.wait_for()
         yield page
         browser.close()
     assert not errors, errors

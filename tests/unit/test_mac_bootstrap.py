@@ -11,7 +11,7 @@ from connectonion.rem import config
 
 def test_bootstrap_reuses_profile_preserves_rem_and_reports_missing_connector(tmp_path, monkeypatch):
     root = tmp_path/'co'
-    monkeypatch.setattr(environment, 'global_config_dir', lambda: root)
+    monkeypatch.setenv('AGENT_CONFIG_PATH', str(root))
     monkeypatch.setattr(sys, 'platform', 'darwin')
     monkeypatch.setattr(mac_bootstrap, '_available_port', lambda: 8123)
     def initialize(ai, key, template, description, yes, force, path):
@@ -106,7 +106,6 @@ def _serve_capture(monkeypatch, root):
 
     root.mkdir(parents=True, exist_ok=True)
     address.save(address.generate(), root)
-    monkeypatch.setattr(environment, 'global_config_dir', lambda: root)
     monkeypatch.setenv('AGENT_CONFIG_PATH', str(root))
     monkeypatch.setattr(agent_index, 'refresh', lambda: [])
     monkeypatch.setattr(server, '_port_in_use', lambda _port: False)

@@ -90,6 +90,10 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
+        if from_file and not no_code and sessions.code_at(Path.cwd()):
+            out.print(style.warn("No code goes with it: a notes file does not say which code it is about, and this folder "
+                                 "is a git repository. Push the code and name the branch in the notes, add --file <path> "
+                                 "for each file they need, or draft from the session that did the work (--session)."))
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -274,9 +278,15 @@ def _draft_code(handoff_id: str) -> list:
 
 def _my_name() -> str:
     """The sender's git user.name, so a person reads a name and not only 0x… ("" when unset)."""
-    import subprocess
-    found = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True)
-    return _as_name(found.stdout.strip())
+    return _as_name(_git_config("user.name"))
+
+
+def _git_config(key: str) -> str:
+    """What git has saved for the person, or "" when it has nothing or is not installed (#4128)."""
+    if not shutil.which("git"):
+        return ""
+    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace").stdout.strip()
 
 
 def _as_name(name: str) -> str:
@@ -320,9 +330,7 @@ def _my_email() -> str:
     own = transport.own_mailbox()
     if own and own[1]:
         return own[1]
-    import subprocess
-    found = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True)
-    return found.stdout.strip()
+    return _git_config("user.email")
 
 
 def _edit(bundle: dict) -> dict:
@@ -586,7 +594,7 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
     if not result.get("success"):
         _fail(f"Not sent: {result.get('error')}", f"co handoff send {bundle['to']} --draft {bundle['id']} --yes")
     record = {"id": bundle["id"], "to": bundle["to"], "from": result.get("from"), "subject": mail["subject"],
-              "message_id": result.get("message_id"), "content_hash": bundle["content_hash"],
+              "title": bundle["title"], "message_id": result.get("message_id"), "content_hash": bundle["content_hash"],
               "secret": secret, "sent_at": sent_at, "keep_names": keep_names,
               "inbox": True, "via": result.get("via", "mail"), "in_their_inbox": result.get("inbox", False),
               "key": sealing.key_text(key), "page": transport.viewer_url(drop, key)}
@@ -646,7 +654,8 @@ def handle_status(handoff_id: str, wait: bool = False, verbose: bool = False, ti
     if sent.exists():
         record = json.loads(sent.read_text(encoding="utf-8"))
         (_task_status if record.get("task") else _sender_status)(record, mails, verbose)
-        sent.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")   # what was answered
+        if "secret" in record:
+            replies.remember(record, "accepted")   # what was answered is saved as it goes out
     _shown_file(handoff_id).write_text(json.dumps(sorted(map(_key, replies.received(handoff_id, mails)))) + "\n")
 
 
@@ -799,7 +808,8 @@ def _questions(record: dict, state: dict) -> None:
         if key in mine:
             out.print(f"  You answered, {mine[key]['at']}: {mine[key]['text']}", markup=False)
         elif key in record.get("waiting", []):
-            out.print("  Waiting on you: they have the session copy and say the answer is not in it.", markup=False)
+            why = "they have the session copy and say the answer is not in it" if record.get("session") else "no session went with it"
+            out.print(f"  Waiting on you: {why}.", markup=False)
         elif key in record.get("answered", []):
             out.print(f"  Answered automatically: {_how_answered(record, q)}", markup=False)
 
@@ -903,7 +913,7 @@ def _resolved(text: str) -> str:
     return transport.page_code(page)
 
 
-def handle_accept(code_text: str, brief: Optional[Path]) -> None:
+def handle_accept(code_text: str, brief: Optional[Path], own_thread: bool = True) -> None:
     code_text = _resolved(code_text)
     code = _parse(code_text)
     _mail_ready()
@@ -951,11 +961,11 @@ def handle_accept(code_text: str, brief: Optional[Path]) -> None:
             print(f"The sender's whole session: {folder / 'session.md'} (search it before asking them anything)")
     if brief or picked:
         out.print(f"Brief saved: {style.path(folder / 'HANDOFF.md')}")
-    thread = _thread_line(picked["bundle"], opener.inside()) if picked and opener.inside() else ""
+    thread = _thread_line(picked["bundle"], opener.inside()) if own_thread and picked and opener.inside() else ""
     if thread:
         (folder / "thread.txt").write_text(thread + "\n", encoding="utf-8")
     repo = not picked or bool(picked["bundle"].get("code"))
-    out.print(_rules(code_text, code["id"], thread, repo), markup=False)
+    out.print(_rules(code_text, code["id"], thread, repo, own_thread), markup=False)
     _next(f'when it is done, co handoff done {code_text} "<what you did, and where the result is>"')
 
 
@@ -1005,6 +1015,11 @@ def _unpack_code(entries: list, patches: list, folder: Path) -> list[str]:
                          f"git apply {saved / 'changes.diff'} and commit those as the sender's uncommitted changes, "
                          "so your own diff is only your work.")
             continue
+        if not shutil.which("git"):   # the sender was already told, so the rest of accept must still print
+            lines.append(f"This computer has no git, so the code was saved and not rebuilt: {saved}. Install git, then "
+                         f"in a new folder: git init, git am {saved / 'commits.mbox'} and git apply "
+                         f"{saved / 'changes.diff'}, leaving out the one whose file is empty.")
+            continue
         target = Path.cwd() / name
         target = target if not target.exists() else Path.cwd() / f"{name}-{entry['commit'][:7]}"
         _rebuild(target, saved, patch)
@@ -1051,18 +1066,19 @@ def _rebuild(target: Path, saved: Path, patch: dict) -> None:
         git("commit", "-q", "-m", "The sender's uncommitted changes")
 
 
-def _rules(code_text: str, handoff_id: str, thread: str = "", repo: bool = True) -> str:
+def _rules(code_text: str, handoff_id: str, thread: str = "", repo: bool = True, pasted: bool = True) -> str:
     """What the recipient's agent does next: printed by accept, so it improves with each release
     instead of being frozen into a mail (#2459).
 
     A handoff gets a conversation of its own (#2569): pasted into one that was about something else, the
     agent stops and hands the person the sender's thread instead of doing the work there. One with no
-    repository keeps what it makes out of whatever project the folder holds."""
+    repository keeps what it makes out of whatever project the folder holds. `pasted` is False in the
+    conversation co handoff open made for this handoff: what is above it is the handoff's own."""
     own = (f"give them this line, word for word, which opens the sender's conversation as one of its own: {thread}"
            if thread else "tell them to paste the line into a new Codex or Claude Code conversation, in the project folder if there is one")
-    return (f"First: if this conversation had other work in it before the line the person pasted, stop here. This handoff "
-            f"needs a conversation of its own: say so, {own}. Otherwise: "
-            "Do the work now, here in this folder, without asking the person here. "
+    first = (f"First: if this conversation had other work in it before the line the person pasted, stop here. This handoff "
+             f"needs a conversation of its own: say so, {own}. Otherwise: " if pasted else "")
+    return (first + "Do the work now, here in this folder, without asking the person here. "
             + ("" if repo else f"The handoff names no repository: unless this folder is empty, put what you make in a new "
                                f"folder here, handoff-{handoff_id}/, not among the files of the project it holds. ")
             + "Ask them only before something "
@@ -1158,7 +1174,7 @@ def handle_answer(handoff_id: str, text: str) -> None:
     if not result.get("success"):
         _fail(f"Not delivered: {result.get('error')}", f'co handoff answer {handoff_id} "<your answer>"')
     record.setdefault("mine", []).append({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "text": text})
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    replies.remember(record, "mine")
     out.print(style.ok(f"Answered {who['mailbox']} about {handoff_id}."))
     _next(f"co handoff status {handoff_id}")
 
@@ -1329,12 +1345,12 @@ def handle_follow(handoff_id: str, agent: str, session: str, cwd: Path, full_acc
     from .project_cmd_lib import load_api_key
     load_api_key()
     bundle = _find(handoff_id)
-    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), full_access)
+    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), handoff_id, full_access)
     seen = {a["at"] for a in _answers_by_hand(handoff_id)}   # the work turn waited for these itself
     deadline = time.time() + FOLLOW_DAYS * 86400
     while not (_home() / "accepted" / handoff_id / "done.json").exists() and time.time() < deadline:
         for answer in [a for a in _answers_by_hand(handoff_id) if a["at"] not in seen]:
-            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), full_access)
+            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), handoff_id, full_access)
             seen |= {a["at"] for a in _answers_by_hand(handoff_id)}
         time.sleep(60)
 
@@ -1412,6 +1428,7 @@ def make_handoff_app(factory) -> typer.Typer:
     def accept(
         code: str = typer.Argument(..., metavar="CODE", help="The coh1.… code from the handoff prompt"),
         brief: Optional[Path] = typer.Option(None, "--brief", exists=True, dir_okay=False, help="The brief from the prompt, saved as a file, to keep with the handoff"),
+        no_thread: bool = typer.Option(False, "--no-thread", help="This conversation is already the handoff's own (co handoff open made it): add no other"),
     ):
         """Accept a handoff someone sent you, from the code in its prompt. Sends the sender an acceptance with your agent address; writes ~/.co/handoff/accepted/<id>/.
 
@@ -1419,7 +1436,7 @@ def make_handoff_app(factory) -> typer.Typer:
         an invite and grants nothing on the sender's agent. Works wherever the
         prompt came from: mail, chat, or a pasted message.
         """
-        handle_accept(code, brief)
+        handle_accept(code, brief, own_thread=not no_thread)
 
     @app.command("thread", epilog="Examples:  co handoff thread ho-1a2b3c4d  |  co handoff thread ho-1a2b3c4d --agent claude")
     def thread(

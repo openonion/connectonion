@@ -56,9 +56,11 @@ back beside it.
 
 - Sites you signed in to with `co browser` before are in the installed Chrome's
   profile. The WTF Browser has its own, so it starts signed out. Use
-  `--engine system` to go on with the old one, or carry a site over:
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
 
   ```bash
+  co browser close
   co browser --engine system tab open old --who me --for "carry a login over"
   co browser -t old go_to https://example.com
   co browser -t old cookies save /tmp/example.json
@@ -235,7 +237,7 @@ co browser tab close mytab                          # release your tab
 co browser close                                    # close browser, stop daemon
 ```
 
-Arguments are plain strings; flags like `--full-page` and `--index=2` map to the function's parameters, and `--index 2` or `--full-page true` mean the same as the `=` forms. For `fill_text_by_selector`, `type_text_by_selector`, and `keyboard_type`, a final `--stdin` reads the text from redirected standard input so passwords and one-run codes do not appear in process arguments. Prefer `fill_text_by_selector` when replacing a controlled framework input; use `type_text_by_selector` to append at a selector.
+Arguments are plain strings; flags like `--full-page` and `--index=2` map to the function's parameters, and `--index 2` or `--full-page true` mean the same as the `=` forms. For `fill_text_by_selector`, `type_text_by_selector`, and `keyboard_type`, a final `--stdin` reads the text from redirected standard input so passwords and one-run codes do not appear in process arguments. `co browser status` and `co browser tab ls` show these commands without the text, and `keyboard_type` does not repeat what it typed into a password field. Prefer `fill_text_by_selector` when replacing a controlled framework input; use `type_text_by_selector` to append at a selector.
 
 `keyboard_type` and `type_text_by_selector` paste the text as one event, so a 1,400-character post goes in at once instead of taking about 0.1 s a character (#2901). Add `--human` to type it key by key with human timing instead, for fields where the cadence matters, such as a login form. When the paste does not land, as in headless Chrome on Windows over SSH, the whole text is inserted through CDP `Input.insertText`, which needs no OS clipboard. The result says which happened: `Entered by paste.`, `Entered by CDP insertText…` or `Entered key by key.` A field that takes neither is typed key by key: Latin per key, and Chinese, Japanese, and Korean runs pasted, falling back to IME composition only when the field's text did not change at all. An empty rich-text editor (Feishu, Lark, Slate) replaces a zero-width placeholder on the first paste, so "grew by the full length" is the wrong test; since 1.8.9b19 the text is typed once, not twice (#1877). A paste that lands partly is not retyped, so still screenshot before pressing Enter.
 
@@ -260,6 +262,11 @@ focus is inside an iframe, the result describes the iframe itself and treats it
 as non-editable; closed shadow roots cannot be inspected. These cases fail safe:
 target the field by selector, or use the explicit override only after verifying
 the frame and intended page-level action.
+
+When a description such as "the password field" is looked up, the model gets a
+list of the page's elements. A filled password field is listed as `(filled)`,
+never with what is typed in it, also after "show password" was pressed. The
+debug copy in `~/.co/debug/elements.json` holds the same list.
 
 Commands that wait on the page have their own time limits, in seconds, which
 `--timeout` changes: `go_to` waits 30 seconds for the page to load,
@@ -289,6 +296,8 @@ Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e
 ```
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
+
+A page that never finishes loading is captured as it stands after 10 seconds, so text in a web font that has not arrived yet may be missing or in another font.
 
 > **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 

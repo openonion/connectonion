@@ -916,7 +916,8 @@ def _summary_instructions(tags: dict, *, candidate=None) -> str:
         'Outcome from final reply and artifacts: done means asked work finished; partial means unfinished; '
         'abandoned means owner switched away or stopped; otherwise unknown. '
         'Decisions: <=3 verbatim spans copied character for character from ONE typed message where the OWNER '
-        'chose a direction, rule, name or trade-off; include that message\'s HH:MM. '
+        'chose a direction, rule, name or trade-off, each to the end of its sentence or clause; '
+        'include that message\'s HH:MM. '
         'Followups: <=3 short open items left undone by final reply or last messages; keep people/project names as written. '
         'Tags: 3–6 per session. Reuse existing tags when they fit. New tags: lowercase, 1–2 words joined by "-", '
         'topic-level product, subsystem or kind of work (email, deploy, rem, billing, release, reader-ui), '
@@ -977,6 +978,16 @@ def _decision_row(decision, row: dict) -> dict | None:
 
 def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[dict]]:
     from .quote_check import correct
+
+    def completion(quote, minute):
+        from .quote_check import whole_clause
+        # Several corrections may share one HH:MM. Their order cannot identify the source.
+        clauses = {whole_clause(quote, m["text"]) for m in row["messages"]
+                   if m["time"] == minute and _quoted_in(quote, m["text"])}
+        if clauses:
+            return clauses.pop() if len(clauses) == 1 else quote
+        return None
+
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise runner.RunFailed("Session summary needs a title")
@@ -987,14 +998,16 @@ def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[d
     decisions, dropped = [], []
     for decision in value.get("decisions", []):
         cited = _decision_row(decision, row)
-        if cited and any(message["time"] == decision.get("time") and _quoted_in(cited["quote"], message["text"])
-                         for message in row["messages"]):
-            decisions.append({"time": decision["time"], "quote": cited["quote"]})
+        said = completion(cited["quote"], decision.get("time")) if cited else None
+        if said is not None:
+            decisions.append({"time": decision["time"], "quote": said})
             continue
         # One character off lost a decision without a word (#2836): take the message's own words instead.
         _, refused, fixed = correct(cited["line"], [cited], answers) if cited else ("", [], [])
         if fixed and fixed[0]["now"]:
-            decisions.append({"time": fixed[0]["source"].split(" ")[0], "quote": fixed[0]["now"]})
+            minute = fixed[0]["source"].split(" ")[0]
+            quote = fixed[0]["now"]
+            decisions.append({"time": minute, "quote": completion(quote, minute) or quote})
         else:
             dropped.append({"session": row["key"], "quote": str((cited or {}).get("quote") or "")[:300],
                             "reason": (refused[0]["reason"] if refused else "") or "not in what the owner typed"})
