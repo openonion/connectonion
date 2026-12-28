@@ -494,7 +494,7 @@ def _why_the_skill_cannot_be_read(skill_md: Path) -> Optional[str]:
     way to write a simple skill — the whole file is the instructions — and
     reporting a working skill is worse than the silence this fixes.
     """
-    content = skill_md.read_text(errors='replace')
+    content = skill_md.read_text(encoding='utf-8', errors='replace')
 
     if not content.strip():
         return 'SKILL.md is empty'

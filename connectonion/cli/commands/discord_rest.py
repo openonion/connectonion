@@ -1,6 +1,8 @@
 """Bot-only Discord REST operations and terminal output for the management CLI."""
 
 import json
+import math
+import time
 from urllib.parse import quote, unquote
 
 import typer
@@ -12,6 +14,7 @@ except ImportError:
 
 from ...environment import selected_env_file
 from .. import style
+from .discord_flags import AUDIT, CHANNEL_TYPES, permission_names
 from .command_tips import mark_next_step_named, selected_tip, success_tips_enabled
 
 
@@ -46,7 +49,29 @@ def _refused(response, path):
     fail(f"Discord HTTP {status}. {hint}", "co discord setup" if status == 401 else "co discord server list")
 
 
-def request(method, path, *, params=None, body=None, reason=None, token=None):
+def map_strings(data, transform):
+    if isinstance(data, dict):
+        return {transform(k): map_strings(v, transform) for k, v in data.items()}
+    if isinstance(data, list):
+        return [map_strings(v, transform) for v in data]
+    return transform(data) if isinstance(data, str) else data
+
+
+def _retry_delay(response, attempt):
+    try:
+        value = response.json()["retry_after"]
+    except (KeyError, TypeError, ValueError):
+        value = response.headers.get("Retry-After")
+    try:
+        delay = float(value)
+    except (TypeError, ValueError):
+        return 2**attempt
+    if not math.isfinite(delay) or delay > 300:
+        _refused(response, "")
+    return delay if delay > 0 else 2**attempt
+
+
+def request(method, path, *, params=None, body=None, reason=None, token=None, optional=()):
     import requests
     from ...inbox.discord import API, Discord
 
@@ -60,11 +85,18 @@ def request(method, path, *, params=None, body=None, reason=None, token=None):
     headers = bot._headers()
     if reason:
         headers["X-Audit-Log-Reason"] = quote(reason, safe="")
-    try:
-        response = requests.request(method, API + path, headers=headers, timeout=15,
-                                    allow_redirects=False, params=params, json=body)
-    except requests.RequestException as exc:
-        fail(f"Discord request failed ({type(exc).__name__}). Check the result before retrying.")
+    retries = 3 if method == "GET" else 0
+    for attempt in range(retries + 1):
+        try:
+            response = requests.request(method, API + path, headers=headers, timeout=15,
+                                        allow_redirects=False, params=params, json=body)
+        except requests.RequestException as exc:
+            fail(f"Discord request failed ({type(exc).__name__}). Check the result before retrying.")
+        if response.status_code != 429 or attempt == retries:
+            break
+        time.sleep(_retry_delay(response, attempt))
+    if response.status_code in optional:
+        return None
     if not 200 <= response.status_code < 300:
         _refused(response, path)
     if response.status_code == 204:
@@ -75,7 +107,15 @@ def request(method, path, *, params=None, body=None, reason=None, token=None):
         fail("Discord returned invalid JSON. Check the result before retrying.")
     if not isinstance(data, (dict, list)):
         fail("Unexpected Discord response. Check the result before retrying.")
-    return data
+    return map_strings(data, lambda value: value.replace(bot.token, "[redacted]"))
+
+
+def message_summary(row):
+    if row.get("content"):
+        return row["content"]
+    parts = [e.get("title") or e.get("description") or "[embed]" for e in row.get("embeds", [])]
+    parts.extend(a.get("filename", "[attachment]") for a in row.get("attachments", []))
+    return " · ".join(part[:120] for part in parts)[:300] or "[no visible text]"
 
 
 def _line(row):
@@ -86,22 +126,32 @@ def _line(row):
         user = row["user"]
         fields = [user.get("id"), user.get("username"), row.get("nick"), row.get("reason"),
                   " ".join(row.get("roles", [])), row.get("communication_disabled_until")]
+    elif "snippet" in row:
+        fields = [row["reason"], row["channel"], row["id"], row["author_id"], row["snippet"]]
+    elif "author_id" in row:
+        fields = [row["id"], row["name"], row["author_id"]]
+    elif "allow_names" in row:
+        fields = ["member" if row["type"] else "role", row["id"], row.get("name"),
+                  "allow " + (", ".join(row["allow_names"]) or "none"),
+                  "deny " + (", ".join(row["deny_names"]) or "none")]
+    elif "trigger_type" in row:
+        fields = [row["id"], row["name"], {1: "keywords", 3: "spam", 5: "mention-spam"}.get(
+            row["trigger_type"], f"trigger {row['trigger_type']}"), "enabled" if row.get("enabled") else "disabled"]
     elif "code" in row:
         fields = [row["code"], (row.get("channel") or {}).get("name"), row.get("uses"), row.get("expires_at")]
     elif "action_type" in row:
-        fields = [row.get("id"), f"action {row['action_type']}", f"by {row.get('user_id')}",
+        fields = [row.get("id"), AUDIT.get(row["action_type"], f"action {row['action_type']}"), f"by {row.get('user_id')}",
                   f"on {row.get('target_id')}", row.get("reason")]
     elif "author" in row:
         fields = [row.get("id"), row.get("timestamp"), row["author"].get("username"),
-                  row.get("content") or "[no visible text]"]
+                  message_summary(row)]
     else:
         fields = [row.get("id"), row.get("name"), row.get("username"), row.get("topic"),
                   row.get("scheduled_start_time")]
         if "type" in row:
-            fields.append({0: "text", 2: "voice", 4: "category", 5: "announcement", 15: "forum"}
-                          .get(row["type"], f"type {row['type']}"))
+            fields.append(CHANNEL_TYPES.get(row["type"], f"type {row['type']}"))
         if "permissions" in row:
-            fields.append(f"permissions {row['permissions']}")
+            fields.append("permissions " + (", ".join(permission_names(row["permissions"])) or str(row["permissions"])))
     return "  ".join(str(f) for f in fields if f is not None and f != "")
 
 
@@ -119,7 +169,15 @@ def _details(data):
         if name in ("user", "author") and isinstance(value, dict):
             value = f"{value.get('username')} ({value.get('id')})"
         if name == "roles" and isinstance(value, list):
-            value = f"{len(value)} roles" if value and isinstance(value[0], dict) else ", ".join(value)
+            if value and isinstance(value[0], dict):
+                for role in value:
+                    _print("role  " + _line(role))
+                continue
+            value = ", ".join(value)
+        if name == "permissions":
+            value = ", ".join(permission_names(value)) or value
+        if isinstance(value, (dict, list)) and data.get("target"):
+            value = json.dumps(value, ensure_ascii=False)
         if value is not None and not isinstance(value, (dict, list)):
             _print(f"{name}  {value}")
 
@@ -130,7 +188,11 @@ def display(data, as_json, tip, *, title="", key=None):
     else:
         rows = data[key] if key else data
         if isinstance(rows, list):
-            style.console().print(f"{title} · {style.count(len(rows))}" if rows else f"No {title.lower()} returned.")
+            if title == "Messages" and not rows:
+                _print("No messages on this page. The channel may be empty, be a category, "
+                       "or hide history from the bot.")
+            else:
+                style.console().print(f"{title} · {style.count(len(rows))}" if rows else f"No {title.lower()} returned.")
             for row in rows:
                 _print(_line(row))
             if isinstance(data, dict) and data.get("has_more"):
@@ -147,6 +209,15 @@ def read(path, title, tip, as_json, *, key=None, **params):
     if key and (not isinstance(data, dict) or not isinstance(data.get(key), list)):
         fail(f"Discord returned no {key} field.")
     rows = data[key] if key else data
+    if title in ("Server", "Roles"):
+        for role in rows if title == "Roles" else data.get("roles", []):
+            if "permissions" in role:
+                role["permission_names"] = permission_names(role["permissions"])
+    if rows and isinstance(rows, list) and len(rows) == query.get("limit") and title != "Pins":
+        cursor = rows[-1].get("user", rows[-1]).get("id")
+        option = "--after" if "after" in params else "--before"
+        if cursor and str(cursor).isascii() and str(cursor).isdigit():
+            typer.echo(f"Full page. Continue with {option} {cursor}.", err=True)
     if callable(tip):
         tip = tip(rows)
     display(data, as_json, tip, title=title, key=key)

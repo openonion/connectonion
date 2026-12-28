@@ -315,13 +315,13 @@ class _Owners:
         for folder in (path, *path.parents):
             git = folder / ".git"
             if self._marker(folder) == "file":
-                match = re.fullmatch(r"gitdir:\s*(.+?)\s*", git.read_text(errors="replace"))
+                match = re.fullmatch(r"gitdir:\s*(.+?)\s*", git.read_text(encoding="utf-8", errors="replace"))
                 gitdir = Path(os.path.normpath(folder / match[1])) if match else git
                 if gitdir.parent.name != "worktrees" or gitdir.parent.parent.name != ".git":
                     return None
                 repo = gitdir.parent.parent.parent
                 head = gitdir / "HEAD"
-                ref = head.read_text(errors="replace").strip() if head.is_file() else ""
+                ref = head.read_text(encoding="utf-8", errors="replace").strip() if head.is_file() else ""
                 branch = ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: refs/heads/") else ""
                 named = self._named_owner([folder.name, branch], repo.name)
                 return named or (str(repo) if repo.is_dir() and self._usable(str(repo))
