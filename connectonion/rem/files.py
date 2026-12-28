@@ -872,6 +872,15 @@ class Notebook:
         self.delete(record)
         return target
 
+    def saved(self, record: str) -> str:
+        """The page exactly as stored, line endings included, for `restore`."""
+        return self._saved(record)
+
+    def restore(self, record: str, text: str) -> None:
+        """Put back text this notebook stored before, byte for byte; caller holds the lock."""
+        self.path(record, writing=True)
+        self._save(record, text)
+
     def move(self, record: str, to: str) -> None:
         """The same page under another name; the caller has checked that the name is free."""
         self._save(to, self._saved(record))

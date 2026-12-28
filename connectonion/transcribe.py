@@ -1,7 +1,7 @@
 """
 Purpose: Audio transcription utility using Gemini API
 LLM-Note:
-  Dependencies: imports from [os, base64, pathlib, mimetypes, google.generativeai] | imported by [user code] | tested by [tests/unit/test_transcribe.py]
+  Dependencies: imports from [base64, pathlib, mimetypes, google.generativeai, environment.setting] | imported by [user code] | tested by [tests/unit/test_transcribe.py]
   Data flow: transcribe(audio, prompt, model) → load audio file → encode base64 → call Gemini API → return text
   State/Effects: reads audio files from disk | makes Gemini API request | no caching
   Integration: exposes transcribe(audio, prompt, model, timestamps) | similar pattern to llm_do()
@@ -31,7 +31,6 @@ Token cost: 32 tokens per second of audio (1 minute = 1,920 tokens)
 
 import base64
 import mimetypes
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -40,6 +39,7 @@ import httpx
 from connectonion.backend import backend_url
 from connectonion.core.usage import DEFAULT_MODEL
 from connectonion.credentials import require_ambient_api_key
+from connectonion.environment import setting
 
 # MIME type mapping for audio formats
 AUDIO_MIME_TYPES = {
@@ -73,7 +73,7 @@ def _get_api_key(model: str) -> str:
         return require_ambient_api_key()
     else:
         # Use Gemini API key directly
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        api_key = setting("GEMINI_API_KEY") or setting("GOOGLE_API_KEY")
         if not api_key:
             raise ValueError(
                 "Gemini API key required. Set GEMINI_API_KEY environment variable."

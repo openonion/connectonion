@@ -251,7 +251,7 @@ def reader(tmp_path, monkeypatch):
         page.on("request", lambda request: requests.append(request.url) if request.url.startswith("http") else None)
         page.route("http*://**/*", lambda route: route.abort())
         page.goto(path.as_uri())
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main h1").first.wait_for()
         yield page, path.as_uri()
         browser.close()
         assert not errors, errors
@@ -4063,7 +4063,7 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(html.as_uri())
-        page.locator('#main .count-line .count').wait_for()
+        page.locator('#main h1').first.wait_for()
 
         def no_private_words():
             visible = page.locator('body').inner_text()
