@@ -1,5 +1,6 @@
 import io
 import json
+import urllib.error
 
 import pytest
 
@@ -254,6 +255,29 @@ def test_first_run_creates_comment_and_sends_token_only_as_header():
     assert requests[1].full_url.endswith("/repos/owner/repo/issues/8/comments")
     assert requests[1].get_header("Authorization") == "Bearer top-secret"
     assert b"top-secret" not in requests[1].data
+
+
+def _refusing_client(body, headers):
+    def open_url(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", headers, io.BytesIO(body))
+    return GitHubClient("top-secret", "owner/repo", open_url=open_url)
+
+
+def test_a_refused_comment_says_why_and_which_permission_was_wanted():
+    """"HTTP 403" alone left nobody able to tell a missing permission from anything else (#2127)."""
+    body = json.dumps({"message": "Resource not accessible\n::error::by integration", "echo": "private review"}).encode()
+    client = _refusing_client(body, {"X-Accepted-GitHub-Permissions": "issues=write; pull_requests=write"})
+    with pytest.raises(ActionError) as refused:
+        client.upsert_review_comment(8, "private review")
+    said = str(refused.value)
+    assert "HTTP 403" in said and "Resource not accessible" in said and "pull_requests=write" in said
+    assert "\n" not in said and "private review" not in said and "top-secret" not in said
+
+
+@pytest.mark.parametrize("body", [b"<html>nope</html>", b"", b"[]"])
+def test_a_refusal_without_a_reason_keeps_the_status(body):
+    with pytest.raises(ActionError, match="HTTP 403.$"):
+        _refusing_client(body, {}).upsert_review_comment(8, "review")
 
 
 def test_rerun_updates_only_the_github_actions_marker():
