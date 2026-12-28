@@ -1,6 +1,6 @@
 ---
 name: co-mail-and-drive
-description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
+description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive and OneDrive files — with `co gmail`, `co outlook`, `co email`, `co gdrive`, and `co onedrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive or OneDrive.
 ---
 
 ## Environment selection in the 1.8.4 implementation
@@ -30,7 +30,7 @@ the `co email` exception). The output still carries the recovery step; read it.
 | `co outlook` | the user's **personal Outlook** | same, on the Microsoft account |
 | `co email` | the **agent's own** address (`*@mail.openonion.ai`) | "send from the agent", "what did the agent receive" |
 | `co gdrive` | the user's **Google Drive** | "my files", "that doc" |
-| `co onedrive` | a **OneDrive / SharePoint folder shared by link** | "put this PDF in the folder they sent", "what is in that SharePoint link" |
+| `co onedrive` | the user's **own OneDrive**, or a **OneDrive / SharePoint folder shared by link** | "my OneDrive", "put this PDF in the folder they sent", "what is in that SharePoint link" |
 | `co outlook calendar` | the user's **Outlook calendar** | "my meetings", "am I free", "book a Teams call" (Google: `co gcalendar`) |
 
 When both mail accounts are connected and the request is ambiguous, ask which one
@@ -105,6 +105,22 @@ Shared Outlook reads need delegated folder access and `co auth microsoft --read-
 Use the same mailbox on each call. Any `--since` window, in Gmail or Outlook, is the
 whole window unless you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
+
+The user's own OneDrive, by path as they see it (quote spaces; `/` is the top):
+
+```bash
+co onedrive ls "Documents/2026"                          # first column is the path the next command takes; --json
+co onedrive search "Q3 report"                           # by name and content, prints paths; --json
+co onedrive get "Documents/2026/report.pdf" --to ~/Downloads
+co onedrive put report.pdf --in Documents/2026           # refuses a taken name without --replace
+co onedrive mkdir Documents/2026/Invoices                # one level; refuses a taken name
+co onedrive mv Documents/draft.pdf --to Archive --name final.pdf   # takes on the new folder's sharing
+co onedrive rm Documents/old.pdf                         # recycle bin, recoverable
+co onedrive put signed.pdf --to <share-link>             # a folder somebody shared by link; ls and get take a link too
+```
+
+`put --in`, `mkdir`, `mv` and `rm` need write access the normal sign-in leaves out: the user runs
+`co auth microsoft --excel` once.
 
 Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
 

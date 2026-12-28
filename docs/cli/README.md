@@ -698,7 +698,15 @@ scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 
 ---
 
-#### `co onedrive` - A folder someone shared with you by link
+#### `co onedrive` - Your own OneDrive, and a folder someone shared with you by link
+
+- `co onedrive ls [path]` / `co onedrive search <words>` - list a folder / find files by name and content (`--json`)
+- `co onedrive get <path>` / `co onedrive put <file> --in <path>` - download / upload (`--replace` for a taken name)
+- `co onedrive mkdir <path>` - create a folder
+- `co onedrive mv <path>` - move (`--to <folder>`), rename (`--name`), or both
+- `co onedrive rm <path>` - move to the recycle bin (recoverable)
+
+The commands that change your OneDrive need `co auth microsoft --excel` once.
 
 After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
 uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
