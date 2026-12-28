@@ -72,7 +72,7 @@ def provider_reason(response, secrets) -> str:
         detail = data.get("detail")
         candidates += [data.get("message"), data.get("error_description"), data.get("err"),
                        detail.get("message") if isinstance(detail, dict) else detail,
-                       data.get("description"), error if isinstance(error, str) else None, data.get("exveErrorMsg")]
+                       data.get("description"), data.get("error_summary"), error if isinstance(error, str) else None, data.get("exveErrorMsg")]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
             candidates += [errors[0].get("message"), errors[0].get("detail"), errors[0].get("title")]

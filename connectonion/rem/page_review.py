@@ -2399,8 +2399,9 @@ def retention_errors(before, after):
             field_key = _line_key(field_match[1])
             if field_key in cited_fact_fields:
                 kept = retired_fact_fields.get(field_key, [])
-                if not kept and field_key in MAPPED_FACTS and mapped_only(before):
-                    kept = cited_fact_fields[field_key]
+                # The explanation and the corrected value can be shown separately.
+                if kept or (field_key in MAPPED_FACTS and mapped_only(before)):
+                    kept = kept + cited_fact_fields[field_key]
         if not kept:
             errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
         elif any(marks - privacy_marks(row) for row in kept):

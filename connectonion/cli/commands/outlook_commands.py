@@ -112,7 +112,7 @@ def _print_listing(outlook, emails: list, title: str, mailbox=None):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(outlook._format_dicts(emails), markup=False, highlight=False)
+        console.print(outlook._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co outlook read 1 --listing {token}{suffix}")
         return
 
@@ -170,7 +170,7 @@ def _check_attachments(attachments: list):
             console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {escape(given)}\n")
             raise typer.Exit(1)
     if sum(p.stat().st_size for p in paths) > OUTLOOK_ATTACHMENT_LIMIT:
-        console.print("\n❌ [bold red]Attachments exceed Outlook's 3MB send limit.[/bold red]\n")
+        console.print("\n❌ [bold red]Attachments exceed Outlook's 25MB send limit.[/bold red]\n")
         raise typer.Exit(1)
 
 
@@ -273,11 +273,11 @@ def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
         # window does not fit, without paging through all of it first.
         limit = NUMBERED_ROWS + 1 if last is None and not json_output else last
         emails = _folder_messages(outlook, mailbox, path, since, until, unread, limit)
-    elif since:
+    elif since or until:
         # No -n is the whole window (#4048); -n still caps it.
         try:
-            emails = (window_listing(outlook, since, until, last) if json_output
-                      else numbered_window(outlook, since, until, last))
+            listing = window_listing if json_output else numbered_window
+            emails = listing(outlook, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
             console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None
@@ -386,7 +386,7 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
                             .replace("Date:", "[cyan]Date:[/cyan]"),
                             title=f"✉️  Email {email_id}", border_style="cyan"))
     console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
     if mailbox:
         print_tip(f"Next: co outlook download {_ref(email_id, listing)} --mailbox {mailbox}")
@@ -494,7 +494,7 @@ def handle_outlook_sent(last: int = 10):
     """List recently sent Outlook emails."""
     outlook = _outlook()
     console.print(f"\n📤 [bold cyan]Outlook sent[/bold cyan] [dim]({resolve_provider_credentials('microsoft').get('EMAIL') or ''})[/dim]\n")
-    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False)
+    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False, soft_wrap=True)
     print_tip("Next: co outlook inbox")
 
 
@@ -593,7 +593,7 @@ def handle_outlook_scheduled():
         # and the same next-step tip as the terminal table.
         for email in scheduled:
             console.print(f"{email['send_at']}  {email['to']}  {email['subject']}  {email['id']}",
-                          markup=False, highlight=False)
+                          markup=False, highlight=False, soft_wrap=True)
         print_tip("Cancel one with: co outlook cancel <#>")
         return
 
