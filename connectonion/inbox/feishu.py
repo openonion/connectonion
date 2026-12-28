@@ -20,6 +20,7 @@ from typing import Optional
 import requests
 
 from .._version import __version__
+from ..environment import setting
 from .store import Inbox, Message, default_home, iso_utc
 from .recovery import HistoryRecovery, LarkError, MissingScope
 
@@ -105,8 +106,8 @@ class Feishu:
         # console.
         self.brand = "Lark" if domain == "lark" else "Feishu"
         self.env_prefix = domain.upper()
-        self.app_id = os.environ.get(f"{self.env_prefix}_APP_ID", "")
-        self.app_secret = os.environ.get(f"{self.env_prefix}_APP_SECRET", "")
+        self.app_id = setting(f"{self.env_prefix}_APP_ID") or ""
+        self.app_secret = setting(f"{self.env_prefix}_APP_SECRET") or ""
         self._token: Optional[str] = None
         self._token_expires_at = 0.0
         self._bot_open_id: Optional[str] = None
@@ -117,7 +118,7 @@ class Feishu:
         """Configuration problems, each with the fix. Empty means complete."""
         problems = []
         for key in ("APP_ID", "APP_SECRET"):
-            if not os.environ.get(f"{self.env_prefix}_{key}"):
+            if not setting(f"{self.env_prefix}_{key}"):
                 problems.append(
                     f"{self.env_prefix}_{key} is not set. "
                     f"Next: co auth {self.name} — scan a QR and the application is "
