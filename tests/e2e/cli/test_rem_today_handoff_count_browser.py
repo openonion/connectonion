@@ -57,7 +57,7 @@ def test_a_running_hand_off_leaves_waiting_on_you_and_a_stopped_one_stays(page_f
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("http*://**/*", lambda route: route.abort())
         page.goto(page_file.as_uri())
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main h1").first.wait_for()
         state = page.evaluate(HAND_OFF, isolated_context=False)
         browser.close()
     assert state["waiting"] >= 2, state
