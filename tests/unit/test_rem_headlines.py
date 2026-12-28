@@ -28,7 +28,7 @@ def test_waiting_counterpart_and_thirty_day_boundary(tmp_path):
 
 
 def test_headline_and_fallback_in_list_and_results():
-    result = _run_reader_js(_functions('waitingTitle', 'homeNightResults') + """
+    result = _run_reader_js(_functions('waitingTitle', 'quotaPause', 'homeNightResults') + """
       const entryPrivacyLevel = () => '', openDisplayTitle = e => ({title:e.t.text}), agToday = () => '2026-12-12',
         agDay = () => '2026-12-11', calendarDay = at => at.slice(0,10), localHour = () => 6,
         isDone = e => e.row.outcome.kind === 'already_handled', preparedReply = () => true,

@@ -191,12 +191,12 @@ def _retitle_known(notebook, people_rows) -> list[str]:
 def _orgs(notebook, org_rows, write):
     """Organisations from the domains of people who now have pages (the map's own rule, additive)."""
     from .map import _record
-    from .org_map import _domain, map_orgs, organisation
+    from .org_map import _domain, _pages_by_domain, map_orgs, organisation
     by_handle, _ = _roster(notebook)
     linked = [{"address": r["address"], "record": by_handle.get(r["address"].casefold()), "one_way": r.get("one_way")}
               for r in org_rows]
     if not write:
-        existing = {d for record in notebook.list("orgs") for d in _domains(notebook.read(record))}
+        existing = {organisation(domain) for domain in _pages_by_domain(notebook)}
         talking = {organisation(_domain(r["address"])) for r in linked if r["record"] and not r["one_way"]
                    and _domain(r["address"])}
         return {"create": sorted(talking - existing), "merge": [], "known": len(talking & existing), "skip": 0}
@@ -204,12 +204,6 @@ def _orgs(notebook, org_rows, write):
     from .service import now
     orgs, created = map_orgs(notebook, linked, now().isoformat(), 0, _record, owner)
     return {"create": created, "merge": [], "known": len(orgs) - len(created), "skip": 0}
-
-
-def _domains(page):
-    import re
-    section = page.partition("## Domains\n")[2].split("\n## ", 1)[0]
-    return {d.casefold().rstrip(".") for d in re.findall(r"^- ([A-Za-z0-9.-]+)\s*$", section, re.M)}
 
 
 def _projects(notebook, project_rows, write):
