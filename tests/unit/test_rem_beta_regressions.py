@@ -159,3 +159,35 @@ def test_a_name_in_the_title_brackets_is_a_name_too(tmp_path):
     nb.write('people/b.md','# Zia Tanaka\n\n## Facts\n- Email: z@hotmail.example\n- Also known as: 子亚\n')
     result=CliRunner().invoke(app,['rem','--root',str(root),'show','子亚'])
     assert result.exit_code!=0 and 'people/a.md' in result.output and 'people/b.md' in result.output
+
+
+def test_a_page_opens_by_its_path_without_the_id(tmp_path):
+    """`show projects/orchard` said no page matches while the listing showed the page (#1989)."""
+    root = tmp_path / 'rem'; prepare(root); nb = Notebook(root)
+    nb.write('projects/orchard-0a1b2c3d4e.md', '# Orchard Planner\n\nTree map.\n- Owner: Unknown\n')
+    nb.write('projects/orchard-react-1b2c3d4e5f.md', '# Orchard React\n\nWidgets.\n')
+    one = CliRunner().invoke(app, ['rem', '--root', str(root), 'show', 'projects/orchard'])
+    assert one.exit_code == 0 and 'Tree map.' in one.output and 'Widgets.' not in one.output
+    assert one.output.rstrip().endswith('investigate projects/orchard-0a1b2c3d4e.md')   # the next step names the real page
+    nb.write('projects/orchard-2c3d4e5f6a.md', '# Orchard Budget\n\nCosts.\n')
+    two = CliRunner().invoke(app, ['rem', '--root', str(root), 'show', 'projects/orchard'])
+    assert two.exit_code != 0
+    assert 'projects/orchard-0a1b2c3d4e.md' in two.output and 'projects/orchard-2c3d4e5f6a.md' in two.output
+
+
+def test_nobody_to_review_is_not_an_empty_notebook(tmp_path):
+    root = tmp_path / 'rem'; prepare(root); _people(root)
+    said = CliRunner().invoke(app, ['rem', '--root', str(root), 'search', '--in', 'people', '--review'])
+    assert said.exit_code == 0 and 'No people are waiting for review.' in said.output
+    assert 'Run init' not in said.output
+    data = CliRunner().invoke(app, ['rem', '--root', str(root), '--json', 'search', '--in', 'people', '--review'])
+    assert json.loads(data.stdout)['data'] == []
+
+
+def test_a_dry_run_with_no_attempts_left_does_not_name_a_sync_that_would_be_refused(tmp_path):
+    root = tmp_path / 'rem'; prepare(root)
+    def next_after(remaining):
+        with patch('connectonion.rem.service.run_sync', return_value={'dry_run': True, 'daily_cap': {'remaining': remaining}}):
+            return CliRunner().invoke(app, ['rem', '--root', str(root), 'sync', '--dry-run']).output.split('Next:')[-1]
+    assert next_after(3).strip().endswith('sync')
+    assert next_after(0).strip().endswith('status')

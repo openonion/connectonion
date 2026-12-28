@@ -56,9 +56,11 @@ back beside it.
 
 - Sites you signed in to with `co browser` before are in the installed Chrome's
   profile. The WTF Browser has its own, so it starts signed out. Use
-  `--engine system` to go on with the old one, or carry a site over:
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
 
   ```bash
+  co browser close
   co browser --engine system tab open old --who me --for "carry a login over"
   co browser -t old go_to https://example.com
   co browser -t old cookies save /tmp/example.json
@@ -294,6 +296,8 @@ Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e
 ```
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
+
+A page that never finishes loading is captured as it stands after 10 seconds, so text in a web font that has not arrived yet may be missing or in another font.
 
 > **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 

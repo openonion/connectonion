@@ -1,9 +1,9 @@
 """
-Purpose: `co notion` — list, search and read Notion pages and databases; create, append, add and update after a preview
+Purpose: `co notion` — list, search and read Notion pages and databases; create, append, replace, add and update after a preview
 LLM-Note:
   Dependencies: imports from [typer, cli/style.py, cli/typer_groups.py, command_tips.py, notion_api.py] | imported by [cli/main.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: argv → typer leaf → notion_api reads → numbered rows (or --json) → one Next line | a write reads its target first, prints a preview, and changes Notion only with --yes (the preview's Next line is that command, by id) | pages, search and db save the shown ids as one short-lived listing; page, db and columns take a row number from the last list (or --listing), a link or an id | changes and show --json are what REM reads (#3249, DD-081): pages edited since a time, and one page as it is now
-  State/Effects: reads change nothing in Notion; create, append, add and update change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
+  State/Effects: reads change nothing in Notion; create, append, replace, add and update change it only with --yes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
   Integration: notion_app is added to the root app in main.py; each "co notion <verb>" is HANDLER in command_tips.NEXT because every handler names its own next command | databases are read through their data source (Notion 2025-09-03) | row numbers use gmail_listings, the same store the Asana and OneNote commands use
   Errors: NotionError → `✗ <cause>` and `Next: <command>` on stderr, exit 1; a wrong argument or a stale row number → exit 2 naming the command to run
 """
@@ -35,7 +35,7 @@ notion_app = typer.Typer(
     cls=_OneSuggestion,
     invoke_without_command=True,
     help="Notion pages and databases from the terminal: list what is shared, search titles, read a page, query a "
-         "database; create a page, append to one, add or update a database row. Reads change nothing; a write "
+         "database; create a page, append to one, replace a passage, add or update a database row. Reads change nothing; a write "
          "only previews until --yes. It works with what NOTION_API_KEY can reach: an internal "
          "connection only the pages given to it, a personal access token everything your account can. Lists are "
          "numbered: page, db and columns take a row number from the last list, a link or an id.",
@@ -757,6 +757,39 @@ def append(target: str = typer.Argument(..., help=PAGE_HELP),
     count = api.append(found["id"], blocks, start_at=start_at) - start_at
     style.console().print(f"{style.ok('✓')} Added {count} block(s) to {escape(api.one_line(api.title_of(found)))}  "
                           f"{style.path(found.get('url', ''))}")
+    _tip(f"co notion page {found['id']}")
+
+
+@notion_app.command("replace", epilog='Example:  co notion replace 1 --old "Due Friday" --new "Due Monday"')
+@_reported
+def replace(target: str = typer.Argument(..., help=PAGE_HELP),
+            old: str = typer.Option(..., "--old", help="Text on the page: within one block, and found exactly once"),
+            new: str = typer.Option(..., "--new", help='What to put there, as plain text; "" takes the old text out'),
+            listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
+            yes: bool = typer.Option(False, "--yes", help=YES_HELP)):
+    """Replace one passage on a page. Changes it only with --yes; otherwise previews.
+
+    The rest of the block keeps its words, bold, links and mentions, and no
+    other block changes. Text found twice, or not at all, exits 1 and changes
+    nothing. Comments on a page and database fields are not searched; for
+    fields use co notion update.
+    """
+    if not old:
+        _usage("--old is empty: give the text to replace", "co notion replace --help")
+    found = api.page(_write_ref(target, listing, yes, "replace"))
+    name = api.one_line(api.title_of(found))
+    block, start = api.find_passage(found["id"], old)
+    before = block[block["type"]]["rich_text"]
+    after = api.replaced(before, start, len(old), new)
+    if not yes:
+        now = api.plain(before)
+        then = now[:start] + new + now[start + len(old):]
+        shown = {"page": f"{name} ({found['id']})", "block": block["type"].replace("_", " "),
+                 "now": api.one_line(now), "then": api.one_line(then) or "(empty)"}
+        return _preview(f"would change one passage in {name}", shown,
+                        _rerun("replace", found["id"], f"--old={old}", f"--new={new}"))
+    api.update_block_text(block, after)
+    style.console().print(f"{style.ok('✓')} Changed one passage in {escape(name)}  {style.path(found.get('url', ''))}")
     _tip(f"co notion page {found['id']}")
 
 
