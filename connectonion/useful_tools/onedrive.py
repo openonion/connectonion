@@ -1,9 +1,9 @@
 """
 Purpose: OneDrive / SharePoint folders and files shared by link, for agents and `co onedrive` (#3679)
 LLM-Note:
-  Dependencies: imports from [base64, mimetypes, pathlib, urllib.parse, httpx, useful_tools/outlook.Outlook] | imported by [useful_tools/__init__.py, cli/commands/onedrive_commands.py] | requires a Files.* scope from 'co auth microsoft' (the full sign-in asks for OneDrive) | tested by [tests/unit/test_onedrive.py]
+  Dependencies: imports from [base64, mimetypes, pathlib, urllib.parse, httpx, useful_tools/outlook.Outlook] | imported by [useful_tools/__init__.py, cli/commands/onedrive_commands.py, cli/commands/experiments/microsoft.py (save_item)] | requires a Files.* scope from 'co auth microsoft' (the full sign-in asks for OneDrive) | tested by [tests/unit/test_onedrive.py]
   Data flow: a share link → Graph /shares/u!<base64url>/driveItem → its drive and item ids → list children, download through the item's pre-authenticated downloadUrl, or upload into the folder (one PUT up to 4 MB, an upload session in 5 MiB chunks above)
-  State/Effects: upload_to_shared() writes one file into the shared folder and never replaces one unless replace=True; download_shared() writes one local file and refuses to overwrite
+  State/Effects: upload_to_shared() writes one file into the shared folder and never replaces one unless replace=True; download_shared() and save_item() write one local file and refuse to overwrite
   Errors: ValueError naming `co auth microsoft` when no file scope was granted; ValueError for a link to a file where a folder is needed, a name not in the folder, or an existing local file | Graph refusals surface as ProviderCredentialError like Outlook's (403: the link does not grant this)
 
 OneDrive tool: read and add files in a folder someone shared with you by link.
@@ -41,6 +41,31 @@ LINK_GONE = ("Microsoft found nothing at this link (HTTP 404): it may have expir
 def share_id(link: str) -> str:
     """Graph's id for a sharing URL: u! and the URL in unpadded base64url."""
     return "u!" + base64.urlsafe_b64encode(link.strip().encode()).decode().rstrip("=")
+
+
+def save_item(item: dict, to: str = ".") -> str:
+    """Save a Graph driveItem's bytes to a path, or under its own name in a folder. Returns the local path."""
+    target = Path(to).expanduser()
+    target = target / Path(item["name"]).name if target.is_dir() else target
+    if target.exists():
+        raise ValueError(f"{target} already exists; nothing was downloaded. Pass another --to path.")
+    with httpx.stream("GET", item["@microsoft.graph.downloadUrl"], timeout=TIMEOUT,
+                      follow_redirects=True) as response:
+        if not response.is_success:
+            # The address opens the file without a sign-in, so it stays out of the message.
+            raise ValueError(f"Microsoft did not send the file (HTTP {response.status_code}); nothing was saved. "
+                             "Try again.")
+        with target.open("xb") as out:
+            try:
+                for chunk in response.iter_bytes():
+                    out.write(chunk)
+            except BaseException:
+                # A download cut off part way must not leave half a file
+                # behind: the next try would refuse it as already there.
+                out.close()
+                target.unlink(missing_ok=True)
+                raise
+    return str(target)
 
 
 class OneDrive:
@@ -99,24 +124,7 @@ class OneDrive:
         if len(files) != 1:
             raise ValueError(f"No file named {name!r} in that folder. See its files with: co onedrive ls <link>"
                              if name else "That link is to a folder; name the file: co onedrive get <link> <name>")
-        target = Path(to).expanduser()
-        target = target / files[0]["name"] if target.is_dir() else target
-        if target.exists():
-            raise ValueError(f"{target} already exists; nothing was downloaded. Pass another --to path.")
-        with httpx.stream("GET", files[0]["@microsoft.graph.downloadUrl"], timeout=TIMEOUT,
-                          follow_redirects=True) as response:
-            response.raise_for_status()
-            with target.open("xb") as out:
-                try:
-                    for chunk in response.iter_bytes():
-                        out.write(chunk)
-                except BaseException:
-                    # A download cut off part way must not leave half a file
-                    # behind: the next try would refuse it as already there.
-                    out.close()
-                    target.unlink(missing_ok=True)
-                    raise
-        return str(target)
+        return save_item(files[0], to)
 
     def upload_to_shared(self, path: str, link: str, replace: bool = False) -> dict:
         """Put a local file into a folder shared by link; an existing name is kept unless replace=True."""

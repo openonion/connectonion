@@ -188,3 +188,18 @@ def test_a_reply_encodes_the_name_and_leaves_the_address_readable(tmp_path, draf
     assert _people(message["Cc"]) == [
         ("李, 四", "li@example.cn"), ("José", "jose@example.com"), ("", "plain@example.com")]
     assert _people(message["Bcc"]) == [("王五", "wang@example.cn")]
+
+
+def test_a_reply_draft_keeps_a_long_message_id_as_it_came_also_after_a_file_is_added(tmp_path):
+    """Outlook's own IDs run past 78 characters; encoded as text, no mail program finds the mail they name."""
+    long_id = f"<{'PSAPR01MB4712' * 6}@PSAPR01MB47123.apcprd01.prod.exchangelabs.com>"
+    gmail, service = _gmail(tmp_path, [(k, long_id if k == "Message-ID" else v) for k, v in ORIGINAL])
+    (tmp_path / "later.pdf").write_bytes(b"later")
+
+    draft = gmail.reply("M1", "Draft for review.", draft=True)
+    created = _decoded(service.users().drafts().create.call_args.kwargs["body"]["message"])
+    gmail.add_draft_attachment(draft["id"], str(tmp_path / "later.pdf"))
+    updated = _decoded(service.users().drafts().update.call_args.kwargs["body"]["message"])
+
+    for message in (created, updated):
+        assert message["In-Reply-To"] == message["References"] == long_id
