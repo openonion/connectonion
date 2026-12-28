@@ -10,6 +10,10 @@ Writes **preview locally by default**, without authenticating or making a reques
 
 Google and Microsoft reuse the selected local OAuth account, including refresh. Other API connectors use token settings from `co env` (global `~/.co/keys.env` by default, or `co --env-file file …`). Store secrets using `co env set NAME value --secret`. `dws` manages its own login and account/profile selection.
 
+## Agent sandboxes
+
+[`co sandbox`](sandbox.md) runs commands and moves files through OpenOnion. Sign in with `co auth`. Try `co sandbox list --json`. Add `--yes` to apply a write, including a local download.
+
 ## Google setup
 
 Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and Forms APIs must be enabled in the broker's Google Cloud project. Users of ConnectOnion's hosted OAuth broker cannot enable its APIs themselves; maintainers must enable them before live rollout. Drive access is accepted by the native document APIs; an old read-only grant cannot write. Listing uses the Drive API and filters by document type. Use `--page-token` with `nextPageToken`. Accepts document IDs and edit URLs; published Forms `/d/e/` URLs are not API form IDs.
@@ -56,7 +60,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### sharepoint
 
-`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
+`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`, `get DRIVE_ID FILE_ID [--to PATH]`. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
 
 [Site API](https://learn.microsoft.com/en-us/graph/api/resources/site?view=graph-rest-1.0).
 
@@ -127,7 +131,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` and `files.content.read` permissions, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`, `search "lease 2026" [--path /Contracts]`, `get /Reports/file.pdf [--to PATH]`. Use `--cursor` while `has_more` is true. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. It needs `files.content.read`: if your app was made without it, tick it on the app's page and run `co dropbox connect` again, because an earlier sign-in keeps its old permissions. Dropbox can take a while to find a file that was just added.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
@@ -277,7 +281,7 @@ Uses a Xero custom connection: set `XERO_CLIENT_ID` and `XERO_CLIENT_SECRET`. `i
 
 Posting through each network's official API (#1819–#1822, #2005). Every post previews first and is published only with `--yes`.
 
-- `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
+- `co bluesky feed`, `replies`, `post TEXT`, `reply URI TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social. `replies` lists answers to you and posts that mention you; give a post's `uri` from there to `reply`. An `https://` address in the text becomes a link; `@names` and `#tags` stay plain text.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
 - `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
@@ -607,6 +611,22 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 `co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
+
+### meituan
+
+Search 美团 for hotels, sights, trains, flights and holiday packages in China.
+
+1. Install Meituan's own CLI: `npm install -g @meituan-travel/ht-ai-open@0.0.4` (Node.js 18 or later).
+2. On [developer.meituan.com](https://developer.meituan.com/), open the console, choose personal developer, and create a token. It is shown once. Meituan's individual developer agreement asks for an ID check and limits the account to mainland Chinese citizens aged 18 or over.
+3. Save it with `co env set MEITUAN_HT_TOKEN <token> --secret`.
+
+`co meituan search "外滩附近的酒店" --city 上海` prints Meituan's answer as JSON. It can take two minutes. It books and pays for nothing.
+
+It does not find restaurants, sports venues, gaming places or group deals.
+
+If something goes wrong, open an issue or write to aaron@openonion.ai.
+
+[Package on npm](https://www.npmjs.com/package/@meituan-travel/ht-ai-open).
 
 ### zapier
 
