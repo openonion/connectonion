@@ -1,6 +1,6 @@
 ---
 name: co-notion
-description: Read the user's Notion through `co notion` — list what is shared, find a page by its title, read a page, query a database by its real columns, answer from Notion with the page as the source, and write only what the user asked (create a page, append, add or update a database row) after a preview. Use when the user mentions Notion, a notion.so link, a Notion database or "my notes/tasks in Notion".
+description: Read the user's Notion through `co notion` — list what is shared, find a page by its title, read a page, query a database by its real columns, answer from Notion with the page as the source, and write only what the user asked (create a page, append, replace a passage, add or update a database row) after a preview. Use when the user mentions Notion, a notion.so link, a Notion database or "my notes/tasks in Notion".
 ---
 
 # co notion
@@ -40,6 +40,7 @@ it everything under it.
 | know a database's fields and allowed values | `co notion columns <database>` |
 | write notes / a summary as a new page | `co notion create <parent page> "<title>" --text -` |
 | add to the end of an existing page | `co notion append <page> -` |
+| correct a sentence, date or name in a page's text | `co notion replace <page> --old "…" --new "…"` |
 | add a task / lead / entry to a database | `co notion add <database> "<title>" --set …` |
 | change a status, date, tag or field | `co notion update <record> --set / --clear / --add / --remove` |
 
@@ -48,7 +49,7 @@ it everything under it.
 shown and expire after 15 minutes; with several lists in play, use the id
 (`--ids`) or `--listing`. Under `--json` no numbers are saved: use ids.
 
-There is no command to delete, to edit or remove existing text, to change a
+There is no command to delete a page or block, to rewrite a whole page, to change a
 database's columns, or to set people, relations or files. Say so; do not try
 another way.
 
