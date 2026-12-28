@@ -13,6 +13,7 @@ No network: the socket and requests are fakes.
 
 import asyncio
 import json
+import re
 
 import pytest
 from typer.testing import CliRunner
@@ -278,4 +279,5 @@ class TestSetup:
         page = CliRunner().invoke(app, ["qq", "--help"]).output
         for verb in ("listen", "receive", "reply", "consume", "chats"):
             assert verb in page
-        assert "--input-file" in CliRunner().invoke(app, ["qq", "send", "--help"], env={"COLUMNS": "200"}).output
+        sending = CliRunner().invoke(app, ["qq", "send", "--help"], env={"COLUMNS": "200"}).output
+        assert "--input-file" in re.sub(r"\x1b\[[0-9;]*m", "", sending)      # CI colours the page
