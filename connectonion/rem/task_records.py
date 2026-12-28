@@ -123,7 +123,7 @@ def _change(task: dict, keys: list[tuple]) -> None:
             task.pop(key, None)
 
 
-def _summary(history: list[dict]) -> dict:
+def _summary(history: list[dict], *, resolved=frozenset()) -> dict:
     """What the frontmatter says, from the history alone."""
     task = {'title': '', 'status': 'open', 'about': [], 'source': [], 'bot': None, 'asking': None, 'draft': None}
     asks = {}   # every question not yet answered, in the order asked
@@ -137,6 +137,8 @@ def _summary(history: list[dict]) -> dict:
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':
+            if line['who'] == 'policy' and one.get('from') in resolved:
+                continue
             asks.pop(one.get('q', ''), None)
             asks[one.get('q', '')] = {'q': one.get('q', ''), 'from': one.get('from', ''), 'text': one.get('text', ''),
                                       'options': json.loads(one.get('options') or '[]')}
@@ -187,6 +189,43 @@ def parse(text: str) -> dict:
     return task
 
 
+def _resolved_flows(root: Path) -> set[str]:
+    """Only one ask followed by one matching decision can settle a migrated question."""
+    from collections import defaultdict
+    from ..network.trust import record
+
+    events = defaultdict(list)
+    for row in record.rows(root):
+        if row.get('flow') == 'answer':
+            events[row.get('ref')].append(row)
+        elif row.get('outcome') == 'ask':
+            events[row.get('id')].append(row)
+    resolved = set()
+    for key, rows in events.items():
+        if not key or len(rows) != 2:
+            continue
+        ask, answer = rows
+        if (ask.get('outcome') == 'ask' and answer.get('flow') == 'answer'
+                and answer.get('outcome') in ('allow', 'deny')
+                and all(ask.get(field) == answer.get(field) for field in ('what', 'to', 'via'))):
+            resolved.add(f'flow:{key}')
+    return resolved
+
+
+def _project_questions(root: Path, tasks: list[dict]) -> list[dict]:
+    """Apply policy receipts on read only. Keep the stored history and projection reproducible."""
+    candidates = [task for task in tasks if task['asking'] and task['asking']['from'].startswith('flow:')]
+    if candidates:
+        resolved = _resolved_flows(root)
+        for task in candidates:
+            if task['asking']['from'] in resolved:
+                asking = _summary(task['history'], resolved=resolved)['asking']
+                if asking:
+                    asking['id'] = f"{task['id']}#{asking['q']}"
+                task['asking'] = asking
+    return tasks
+
+
 def read(root: Path, task_id: str) -> dict:
     from . import task_db
     path = _path(root, task_id)
@@ -194,7 +233,7 @@ def read(root: Path, task_id: str) -> dict:
         return task_db.read(root, task_id)
     if not path.is_file():
         raise RemError(f'No task {task_id}')
-    return parse(path.read_text(encoding='utf-8'))
+    return _project_questions(root, [parse(path.read_text(encoding='utf-8'))])[0]
 
 
 def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
@@ -204,6 +243,7 @@ def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
         return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
     records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
+    _project_questions(root, records)
     if not source_prefix:
         return records
     return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
