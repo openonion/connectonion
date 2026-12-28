@@ -10,6 +10,10 @@ Writes **preview locally by default**, without authenticating or making a reques
 
 Google and Microsoft reuse the selected local OAuth account, including refresh. Other API connectors use token settings from `co env` (global `~/.co/keys.env` by default, or `co --env-file file …`). Store secrets using `co env set NAME value --secret`. `dws` manages its own login and account/profile selection.
 
+## Agent sandboxes
+
+[`co sandbox`](sandbox.md) runs commands and moves files through OpenOnion. Sign in with `co auth`. Try `co sandbox list --json`. Add `--yes` to apply a write, including a local download.
+
 ## Google setup
 
 Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and Forms APIs must be enabled in the broker's Google Cloud project. Users of ConnectOnion's hosted OAuth broker cannot enable its APIs themselves; maintainers must enable them before live rollout. Drive access is accepted by the native document APIs; an old read-only grant cannot write. Listing uses the Drive API and filters by document type. Use `--page-token` with `nextPageToken`. Accepts document IDs and edit URLs; published Forms `/d/e/` URLs are not API form IDs.
@@ -56,7 +60,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### sharepoint
 
-`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
+`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`, `get DRIVE_ID FILE_ID [--to PATH]`. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
 
 [Site API](https://learn.microsoft.com/en-us/graph/api/resources/site?view=graph-rest-1.0).
 
@@ -127,7 +131,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` and `files.content.read` permissions, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`, `search "lease 2026" [--path /Contracts]`, `get /Reports/file.pdf [--to PATH]`. Use `--cursor` while `has_more` is true. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. It needs `files.content.read`: if your app was made without it, tick it on the app's page and run `co dropbox connect` again, because an earlier sign-in keeps its old permissions. Dropbox can take a while to find a file that was just added.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
@@ -428,6 +432,18 @@ Bambu Lab printers do not go through OctoPrint and are not covered.
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
+
+### quickbooks
+
+Read-only. In Intuit's OAuth 2.0 Playground get a refresh token for your app, then set `QUICKBOOKS_CLIENT_ID`, `QUICKBOOKS_CLIENT_SECRET`, `QUICKBOOKS_REFRESH_TOKEN` and `QUICKBOOKS_REALM_ID` (the company ID). For a sandbox company also `co env set QUICKBOOKS_HOST sandbox-quickbooks.api.intuit.com`. `customers`, `customer ID`, `invoices`, `invoice ID`, `expenses`, `expense ID`, `report pnl|balance-sheet FROM TO`, `query "select * from Bill"`. Intuit can replace the refresh token when it is used; `co` keeps the newest one in its token file.
+
+### kakaotalk
+
+Sends a message to your own chat (나와의 채팅). Kakao has no API for reading chats or for writing to a friend's chat as you. Create an app at [Kakao Developers](https://developers.kakao.com/docs/latest/en/kakaotalk-message/rest-api) with the `talk_message` permission and the redirect address `http://localhost:8765/kakao`, set `KAKAO_REST_API_KEY` and `KAKAO_CLIENT_SECRET`, then run `login-url` and `connect CODE`. After that, `send --input-file note.txt --link https://example.com`. A message holds 200 characters and must have a link on a domain registered in your app.
+
+### icloud
+
+iCloud Drive on a Mac, read from the folder macOS keeps in sync, so there is no login. `list [FOLDER]`, `search NAME`, `get FILE --out FOLDER`. `downloaded: false` means the contents are still in iCloud; `get` makes macOS download them. It does not cover iCloud Mail, Calendar or Contacts.
 
 ## Your phone
 
