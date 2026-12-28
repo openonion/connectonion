@@ -1445,6 +1445,8 @@ def test_approval_hold_uses_the_current_service_clock(notebook, monkeypatch):
 def test_outlook_scheduled_reply_receipt_keeps_normal_return_compatible():
     from connectonion.useful_tools.outlook import Outlook
     client = object.__new__(Outlook)
+    client._require_scope = Mock()
+    client._recipients_of_my_own = Mock(return_value=[])  # the mail came from someone else
     client._scheduled_reply = Mock(return_value='scheduled-fern')
     stamp = '2026-11-08T01:10:00+00:00'
     assert client.reply('one', 'Friday works.', stamp, return_receipt=True) == {'id': 'scheduled-fern', 'send_at': stamp}
@@ -1668,6 +1670,7 @@ def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatc
     task_records.ask(notebook, task, "bots/correspondence", "Send?", from_="bot-correspondence", draft_id=draft["id"])
     client = object.__new__(Outlook)
     client._require_scope = Mock()
+    client._recipients_of_my_own = Mock(return_value=[])  # the mail came from someone else
     stamp = service.now() + timedelta(minutes=11)
     sent = {"id": "stable", "isDraft": False, "sentDateTime": stamp.isoformat()}
     missing = ProviderCredentialError("provider_unavailable", "pending", "", status=404)
