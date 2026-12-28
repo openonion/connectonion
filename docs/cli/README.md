@@ -666,7 +666,7 @@ See [asana.md](asana.md).
 Read the Notion pages and databases your key can read (an internal connection:
 the pages given to it): list them, search titles, read a page with its completeness, and query a
 database by its real columns. `changes` and `show --json` let REM read what changed. Writes
-(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
+(`create`, `append`, `replace`, `add`, `update`) print a preview and change Notion only with `--yes`.
 
 ```bash
 co auth notion
@@ -675,6 +675,7 @@ co notion pages
 co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
+co notion replace <page-link> --old "Due Friday" --new "Due Monday"
 ```
 
 See [notion.md](notion.md).
