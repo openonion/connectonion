@@ -9,6 +9,11 @@ from urllib.parse import quote, urlparse
 import httpx
 import typer
 
+try:
+    from typer._click.globals import get_current_context  # Typer 0.27 and later carry a Click of their own
+except ImportError:
+    from click import get_current_context
+
 
 ISSUES = "https://github.com/openonion/connectonion/issues"
 CONTACT = "aaron@openonion.ai"
@@ -47,13 +52,10 @@ def key(name: str) -> str:
 
 def _group_help() -> str:
     """'co <group> --help' for the command being run, so an error names where the setup line is."""
-    try:
-        import click
-
-        words = click.get_current_context().command_path.split()
-    except RuntimeError:
-        return "co --help"
-    return " ".join(words[:2]) + " --help"
+    context = get_current_context(silent=True)
+    while context and context.parent and context.parent.parent:
+        context = context.parent
+    return f"co {context.info_name} --help" if context and context.parent else "co --help"
 
 
 def provider_reason(response, secrets) -> str:
@@ -70,7 +72,7 @@ def provider_reason(response, secrets) -> str:
         detail = data.get("detail")
         candidates += [data.get("message"), data.get("error_description"), data.get("err"),
                        detail.get("message") if isinstance(detail, dict) else detail,
-                       data.get("description"), error if isinstance(error, str) else None]
+                       data.get("description"), data.get("error_summary"), error if isinstance(error, str) else None]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
             candidates += [errors[0].get("message"), errors[0].get("detail"), errors[0].get("title")]
