@@ -177,3 +177,20 @@ def test_the_cli_says_what_went_wrong_and_what_to_run_next(monkeypatch, tmp_path
 
     err = capsys.readouterr().err
     assert "found nothing at this link" in err and "Next:" in err
+
+
+def test_a_refused_download_does_not_print_its_address(monkeypatch, tmp_path):
+    """The download address opens the file without a sign-in, and raise_for_status() put it in the message."""
+    secret = "https://files.example/report.pdf?tempauth=secret"
+
+    class Refused:
+        def __enter__(self):
+            return onedrive_module.httpx.Response(410, request=onedrive_module.httpx.Request("GET", secret))
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(onedrive_module.httpx, "stream", lambda *a, **k: Refused())
+    with pytest.raises(ValueError, match="HTTP 410") as refused:
+        onedrive_module.save_item({"name": "report.pdf", "@microsoft.graph.downloadUrl": secret}, str(tmp_path))
+    assert "tempauth" not in str(refused.value) and not list(tmp_path.iterdir())

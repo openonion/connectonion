@@ -1,9 +1,9 @@
 # Notion pages and databases: `co notion`
 
 List what your Notion key can read, search titles, read a page and
-query a database from the terminal; create a page, append to one, add a
-database row or change its fields. Reads change nothing; every write prints a
-preview and changes Notion only with `--yes`.
+query a database from the terminal; create a page, append to one, replace a
+passage, add a database row or change its fields. Reads change nothing; every
+write prints a preview and changes Notion only with `--yes`.
 Built on Notion's REST API (`https://api.notion.com/v1`), pinned to
 `Notion-Version: 2025-09-03` (the data-source model: a database is a container
 of one or more data sources; schema and queries belong to a data source).
@@ -88,6 +88,7 @@ API version, set `NOTION_VERSION` the same way.
 | `co notion show ROW\|LINK [--json]` | one page as it is now, in the shape REM reads | Read-only |
 | `co notion create PARENT "<title>" [--text T] [--yes]` | a new page under a page | Creates |
 | `co notion append PAGE "<text>" [--start-at N] [--yes]` | content at the end of a page; nothing there changes | Adds |
+| `co notion replace PAGE --old "<text>" --new "<text>" [--yes]` | one passage within one block; the rest of the page stays | Changes |
 | `co notion add DATABASE "<title>" --set "Col=value" [--yes]` | a new record in a data source | Creates |
 | `co notion update RECORD --set/--clear/--add/--remove [--yes]` | only the named fields | Changes |
 
@@ -225,6 +226,12 @@ even the first block fits beside them, the page is created empty and its
 content appended.
 Any write still over Notion's 500 KB request cap — a title or property value too
 long — is refused before anything is sent. Nothing is truncated.
+
+`replace` changes one passage. `--old` is the text as Notion shows it, without
+Markdown marks, within one block; it must be on the page exactly once, or the
+command exits 1 and changes nothing. `--new` is put in as plain text and takes
+the style of the words it replaces; the block's other words keep their bold,
+links and mentions. `--new ""` takes the passage out and leaves the block.
 
 `add` and `update` check every column name and value first: an unknown column,
 a status that does not exist, a malformed number or date exits 1 listing the
