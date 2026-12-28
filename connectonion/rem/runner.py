@@ -23,12 +23,13 @@ from .source import with_local_times
 
 
 class RunFailed(RemError):
-    def __init__(self, message, usage=None, changed=(), refusals=(), report=''):
+    def __init__(self, message, usage=None, changed=(), refusals=(), report='', instructions_chars=None):
         super().__init__(message)
         self.usage = usage
         self.changed = sorted(changed)
         self.refusals = list(refusals)
         self.report = report
+        self.instructions_chars = instructions_chars
 
 
 class WorkspaceUnavailable(RunFailed):
@@ -2436,7 +2437,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
         if isinstance(error, WorkspaceUnavailable):
             raise
         raise RunFailed(str(error), usage, changed(), read_json(directory / "review.json", {}).get("refused", []),
-                        report=str(result.get('result') or '')) from error
+                        report=str(result.get('result') or ''),
+                        instructions_chars=metrics["instructions_chars"]) from error
     metrics.update(repairs=result.get("repairs", 0), repair_usage=result.get("repair_usage", {}))
     insight_counts = {key: result[key] for key in
                       ("insights_proposed", "insights_kept", "insights_rejected", "insights_flips") if key in result}
