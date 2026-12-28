@@ -25,7 +25,7 @@ def test_answer_survives_reopen_without_changing_the_task(tmp_path, sqlite, allo
     flow.answer(tmp_path, key, allow)
     ledger = record.rows(tmp_path)
     for _ in range(2):
-        assert tasks.read(tmp_path, task["id"]) == {**task, "asking": None}
+        assert tasks.read(tmp_path, task["id"]) == {**task, "asking": None, "status": "done"}
         pending = [row["asking"]["from"] for row in tasks.listing(tmp_path) if row["asking"]]
         assert pending == [f"flow:{other}"]
     assert record.rows(tmp_path) == ledger

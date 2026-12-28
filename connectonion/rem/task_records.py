@@ -123,8 +123,8 @@ def _change(task: dict, keys: list[tuple]) -> None:
             task.pop(key, None)
 
 
-def _summary(history: list[dict], *, resolved=frozenset()) -> dict:
-    """What the frontmatter says, from the history alone."""
+def _summary(history: list[dict], *, settled=frozenset()) -> dict:
+    """Stored summaries use history alone. A local read can also account for policy receipts."""
     task = {'title': '', 'status': 'open', 'about': [], 'source': [], 'bot': None, 'asking': None, 'draft': None}
     asks = {}   # every question not yet answered, in the order asked
     for line in history:
@@ -137,9 +137,9 @@ def _summary(history: list[dict], *, resolved=frozenset()) -> dict:
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':
-            if line['who'] == 'policy' and one.get('from') in resolved:
-                continue
             asks.pop(one.get('q', ''), None)
+            if line['who'] == 'policy' and (one.get('from'), line['at']) in settled:
+                continue
             asks[one.get('q', '')] = {'q': one.get('q', ''), 'from': one.get('from', ''), 'text': one.get('text', ''),
                                       'options': json.loads(one.get('options') or '[]')}
         elif verb == 'answer':
@@ -189,41 +189,71 @@ def parse(text: str) -> dict:
     return task
 
 
-def _resolved_flows(root: Path) -> set[str]:
-    """Only one ask followed by one matching decision can settle a migrated question."""
-    from collections import defaultdict
-    from ..network.trust import record
-
-    events = defaultdict(list)
-    for row in record.rows(root):
-        if row.get('flow') == 'answer':
-            events[row.get('ref')].append(row)
-        elif row.get('outcome') == 'ask':
-            events[row.get('id')].append(row)
-    resolved = set()
-    for key, rows in events.items():
-        if not key or len(rows) != 2:
+def _settled_flows(root: Path) -> set[tuple[str, str]]:
+    """Read-only evidence of a decision, never authority to send or grant access."""
+    from collections import Counter
+    # Loading the network package just to read this local log delays the first task list.
+    try:
+        path = state_path(root, 'flows.jsonl')
+        if not path.is_file():
+            return set()
+        with path.open(encoding='utf-8') as stream:
+            rows = [json.loads(line) for line in stream if line.strip()]
+    except (OSError, ValueError, RemError):
+        return set()  # An interrupted append is not a decision.
+    if not all(isinstance(row, dict) and isinstance(row.get('id'), str) and row['id'] for row in rows):
+        return set()
+    ids = Counter(row['id'] for row in rows)
+    answers = Counter(row['ref'] for row in rows if row.get('flow') == 'answer'
+                      and isinstance(row.get('ref'), str))
+    asks, settled = {}, set()
+    for row in rows:
+        if ids[row['id']] != 1:
             continue
-        ask, answer = rows
-        if (ask.get('outcome') == 'ask' and answer.get('flow') == 'answer'
-                and answer.get('outcome') in ('allow', 'deny')
-                and all(ask.get(field) == answer.get(field) for field in ('what', 'to', 'via'))):
-            resolved.add(f'flow:{key}')
-    return resolved
+        if (row.get('outcome') == 'ask' and isinstance(row.get('flow'), str)
+                and row['flow'] not in ('', 'answer') and isinstance(row.get('what'), list)
+                and isinstance(row.get('to'), list) and isinstance(row.get('via'), str)):
+            asks[row['id']] = row
+        if row.get('flow') != 'answer' or not isinstance(row.get('ref'), str):
+            continue
+        ask = asks.get(row['ref'])
+        if not ask or answers[row['ref']] != 1 or row.get('outcome') not in ('allow', 'deny'):
+            continue
+        try:
+            requested = datetime.fromisoformat(ask['at'].replace('Z', '+00:00'))
+            answered = datetime.fromisoformat(row['at'].replace('Z', '+00:00'))
+            if not requested.tzinfo or not answered.tzinfo or answered < requested:
+                continue
+        except (KeyError, AttributeError, TypeError, ValueError):
+            continue
+        if all(k in ask and k in row and ask[k] == row[k] for k in ('what', 'to', 'via')):
+            settled.add(('flow:' + row['ref'], ask['at']))
+    return settled
 
 
-def _project_questions(root: Path, tasks: list[dict]) -> list[dict]:
-    """Apply policy receipts on read only. Keep the stored history and projection reproducible."""
-    candidates = [task for task in tasks if task['asking'] and task['asking']['from'].startswith('flow:')]
-    if candidates:
-        resolved = _resolved_flows(root)
-        for task in candidates:
-            if task['asking']['from'] in resolved:
-                asking = _summary(task['history'], resolved=resolved)['asking']
-                if asking:
-                    asking['id'] = f"{task['id']}#{asking['q']}"
-                task['asking'] = asking
-    return tasks
+def remaining_question(root: Path, history: list[dict]) -> dict | None:
+    """Check after an answer, before deciding whether to append a completion."""
+    ask = _summary(history)['asking']
+    if ask and ask['from'].startswith('flow:'):
+        return _summary(history, settled=_settled_flows(root))['asking']
+    return ask
+
+
+def _with_policy_receipts(root: Path, records: list[dict]) -> list[dict]:
+    """Overlay local receipts once per read, leaving history and replicated projections untouched."""
+    candidates = [t for t in records if t.get('asking') and (t['asking'].get('from') or '').startswith('flow:')]
+    if not candidates or not (settled := _settled_flows(root)):
+        return records
+    for task in candidates:
+        history = task['history']
+        remaining = _summary(history, settled=settled)['asking']
+        if remaining:
+            remaining['id'] = f"{task['id']}#{remaining['q']}"
+        elif (task['source'] == [task['asking']['from']] and task['status'] == 'open'
+              and [line['verb'] for line in history] == ['create', 'ask']):
+            task['status'] = 'done'
+        task['asking'] = remaining
+    return records
 
 
 def read(root: Path, task_id: str) -> dict:
@@ -233,7 +263,7 @@ def read(root: Path, task_id: str) -> dict:
         return task_db.read(root, task_id)
     if not path.is_file():
         raise RemError(f'No task {task_id}')
-    return _project_questions(root, [parse(path.read_text(encoding='utf-8'))])[0]
+    return _with_policy_receipts(root, [parse(path.read_text(encoding='utf-8'))])[0]
 
 
 def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
@@ -243,10 +273,9 @@ def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
         return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
     records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
-    _project_questions(root, records)
-    if not source_prefix:
-        return records
-    return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
+    if source_prefix:
+        records = [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
+    return _with_policy_receipts(root, records)
 
 
 def display(task: dict) -> str:
