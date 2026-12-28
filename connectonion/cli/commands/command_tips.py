@@ -245,6 +245,12 @@ NEXT = {
     "co imessage read": HANDLER,
     "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
+    "co discord export": HANDLER,
+    "co discord doctor": HANDLER,
+    "co discord scan": HANDLER,
+    "co discord automod list": HANDLER,
+    "co discord automod create": HANDLER,
+    "co discord automod delete": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,
@@ -515,6 +521,7 @@ NEXT = {
     "co notion columns": HANDLER,
     "co notion create": HANDLER,
     "co notion append": HANDLER,
+    "co notion replace": HANDLER,
     "co notion add": HANDLER,
     "co notion update": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
