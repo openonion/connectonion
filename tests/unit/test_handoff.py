@@ -3,6 +3,7 @@ the credential scan, and the recipient's inbox/show/open over a faked mailbox.""
 
 import json
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -210,6 +211,21 @@ def test_from_file_drafts_without_a_session(project, model, mailbox, tmp_path):
     assert result.exit_code == 0, result.output
     assert "We rejected B because of XSS." in result.output
     assert model == []
+
+
+def test_notes_written_in_a_repository_say_the_code_stays_behind(project, model, mailbox, tmp_path):
+    """The recipient got the notes and a CSV, and had to write back to ask for the code."""
+    notes = tmp_path / "notes.md"
+    notes.write_text("Finish total() in this repository.", encoding="utf-8")
+    send = ("handoff", "send", SELF, "--from-file", str(notes))
+    warning = "No code goes with it: a notes file"
+    assert warning not in _invoke(*send).output   # not a repository
+
+    git = ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com"]
+    subprocess.run([*git, "init", "-q"], cwd=project, check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "Start"], cwd=project, check=True)
+    assert warning in _invoke(*send).output
+    assert warning not in _invoke(*send, "--no-code").output
 
 
 def test_no_session_names_the_from_file_fallback(project, model, mailbox):

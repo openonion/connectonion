@@ -156,6 +156,10 @@ def handle_call(args) -> int:
         print("usage: co call <address> <command...>  e.g. co call 0x.. co browser -t shot take_screenshot",
               file=sys.stderr)
         return 2
+    from connectonion.address import why_not_an_address
+    if wrong := why_not_an_address(address):
+        print(f"{wrong}\nCopy the agent's whole address, then: co call 0x... <command>", file=sys.stderr)
+        return 2
     command = shlex.join(command_tokens)
 
     keys = _keys_in(co_dir) if co_dir else _load_keys()
