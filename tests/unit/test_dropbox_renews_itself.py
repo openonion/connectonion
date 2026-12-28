@@ -38,7 +38,7 @@ def dropbox(monkeypatch, tmp_path):
     monkeypatch.setattr(httpx, "request", respond)
     monkeypatch.setattr(environment, "load_environment", lambda: None)
     monkeypatch.setattr(environment, "setting", settings.get)
-    monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(secret_store, "put", lambda folder, name, value: saved.update({name: value}))
     return settings, saved, calls, state
 
