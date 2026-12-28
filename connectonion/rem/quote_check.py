@@ -111,6 +111,36 @@ def slip(quote: str, original: str) -> str:
     return fixed if _quoted_in(fixed, original) else ""
 
 
+# Where a clause ends. A full stop inside 1.9.9 or notes.md is not one, nor the one of a list number,
+# nor a colon: what was decided comes after it.
+CLAUSE_END = re.compile(r"[)\]\"”’'`*]*(?:(?<![\s:：]\d)[,.;!?](?=\s|$)|[，。；！？]|(?<![:：])[ \t]*(?:\n|$))")
+CLAUSE_CHARS = 200
+LEAD_IN = re.compile(r"[ \t*]*[:：]")
+
+
+def whole_clause(quote: str, original: str) -> str:
+    """`quote`, already found in `original`, carried on when it is only a lead-in or stops inside a word (#2836).
+
+    Only these two are certainly unfinished. A dictated message has no punctuation to stop at, and carrying
+    every quote on to the next full stop added "how do you think" to decisions that were whole. The quote also
+    stays when the places it stands in go on differently, or run on for more than CLAUSE_CHARS."""
+    body = quote.rstrip(" ,.;:!?，。；：！？…")
+    needle, _ = _letters(re.split(r"…|\.\.\.", body)[-1])
+    hay, index = _letters(original)
+    rests, at = set(), hay.find(needle) if needle else -1
+    while at >= 0:
+        end = index[at + len(needle) - 1] + 1
+        cut = LEAD_IN.match(original, end) or (WORD_CHAR.match(original, end) and WORD_CHAR.match(original[end - 1]))
+        stop = CLAUSE_END.search(original, end) if cut else None
+        rests.add(original[end:stop.start()].rstrip() if stop else "")
+        at = hay.find(needle, at + 1)
+    rest = rests.pop() if len(rests) == 1 else ""
+    if not re.search(r"\w", rest) or len(rest) > CLAUSE_CHARS:
+        return quote
+    whole = _tidy(body + rest)
+    return whole if _quoted_in(whole, original) else quote
+
+
 def correct(text: str, rows: list[dict], answers=()) -> tuple[str, list[dict], list[dict]]:
     """Settle what needs no new reading: slips, and quotes the auditor already answered for."""
     fixed, rest = [], []

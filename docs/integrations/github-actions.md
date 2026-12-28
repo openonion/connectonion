@@ -12,11 +12,14 @@ request number. The workflow grants only:
 ```yaml
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
   checks: read
   statuses: read
   issues: write
 ```
+
+`pull-requests: write` is for the review comment. With `issues: write` alone,
+GitHub answered HTTP 403 after the review had already run.
 
 The workflow never checks out the pull-request branch. It checks out the
 default branch and runs `uses: ./`, so the action implementation comes from
@@ -37,7 +40,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
   checks: read
   statuses: read
   issues: write
