@@ -1,6 +1,6 @@
 ---
 name: co-mail-and-drive
-description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
+description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive and OneDrive files — with `co gmail`, `co outlook`, `co email`, `co gdrive`, and `co onedrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive or OneDrive.
 ---
 
 ## Environment selection in the 1.8.4 implementation
@@ -30,7 +30,7 @@ the `co email` exception). The output still carries the recovery step; read it.
 | `co outlook` | the user's **personal Outlook** | same, on the Microsoft account |
 | `co email` | the **agent's own** address (`*@mail.openonion.ai`) | "send from the agent", "what did the agent receive" |
 | `co gdrive` | the user's **Google Drive** | "my files", "that doc" |
-| `co onedrive` | a **OneDrive / SharePoint folder shared by link** | "put this PDF in the folder they sent", "what is in that SharePoint link" |
+| `co onedrive` | the user's **own OneDrive**, or a **OneDrive / SharePoint folder shared by link** | "my OneDrive", "put this PDF in the folder they sent", "what is in that SharePoint link" |
 | `co outlook calendar` | the user's **Outlook calendar** | "my meetings", "am I free", "book a Teams call" (Google: `co gcalendar`) |
 
 When both mail accounts are connected and the request is ambiguous, ask which one
@@ -48,7 +48,7 @@ co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
 ```
 
-`co outlook` takes the same shape, and adds `download`, `drafts`, `send-draft`, `delete-draft`, `scheduled`, `cancel`, `contact`:
+`co outlook` takes the same shape, and adds `download`, `attachments`, `drafts`, `send-draft`, `delete-draft`, `scheduled`, `cancel`, `contact`:
 
 ```bash
 co outlook                   # bare command = inbox
@@ -58,8 +58,24 @@ co outlook inbox --mailbox quotes@example.com --folder "Inbox/Quotes" --since 1d
 co outlook read ID --mailbox quotes@example.com --json
 co outlook download ID --mailbox quotes@example.com --dir ./samples
 co outlook read 3 --listing <listing-id>            # same token rule as Gmail
+co outlook read ID --thread                         # the whole conversation, oldest first, sent mail included
+co outlook attachments ID                           # names and sizes; co outlook download saves them
 co outlook search "invoice" -n 20
+co outlook search "invoice" --folder Inbox/Quotes --unread --json
 co outlook sent -n 20
+```
+
+Organise Outlook mail and its folders (own mailbox only; `mark`, `archive`, `move` and `trash` also take a row number with `--listing`):
+
+```bash
+co outlook mark <message-id> --read                 # or --unread
+co outlook archive <message-id>
+co outlook move <message-id> --to Inbox/Quotes      # a path from co outlook folders
+co outlook trash <message-id>                       # to Deleted Items, never erased
+co outlook move <message-id> --to inbox             # back; use the ID that archive or trash printed
+co outlook folder create Inbox/Quotes               # the folder above must exist
+co outlook folder rename Inbox/Quotes "Quotes 2026"
+co outlook folder delete "Inbox/Quotes 2026"        # the folder and its mail go to Deleted Items
 ```
 
 A second Microsoft account (another tenant) sits beside the default one:
@@ -91,6 +107,22 @@ Use the same mailbox on each call. Any `--since` window, in Gmail or Outlook, is
 whole window unless you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
 
+The user's own OneDrive, by path as they see it (quote spaces; `/` is the top):
+
+```bash
+co onedrive ls "Documents/2026"                          # first column is the path the next command takes; --json
+co onedrive search "Q3 report"                           # by name and content, prints paths; --json
+co onedrive get "Documents/2026/report.pdf" --to ~/Downloads
+co onedrive put report.pdf --in Documents/2026           # refuses a taken name without --replace
+co onedrive mkdir Documents/2026/Invoices                # one level; refuses a taken name
+co onedrive mv Documents/draft.pdf --to Archive --name final.pdf   # takes on the new folder's sharing
+co onedrive rm Documents/old.pdf                         # recycle bin, recoverable
+co onedrive put signed.pdf --to <share-link>             # a folder somebody shared by link; ls and get take a link too
+```
+
+`put --in`, `mkdir`, `mv` and `rm` need write access the normal sign-in leaves out: the user runs
+`co auth microsoft --excel` once.
+
 Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
 
 ```bash
@@ -101,7 +133,7 @@ co gdrive share <file-id> sam@example.com --role reader          # changes acces
 ```
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,
-`is:unread`). Outlook search is plain text over subject and body.
+`is:unread`). Outlook search is plain text over sender, subject and body.
 
 `co gmail read` preserves unread state by default. `co gmail read 3 --listing <listing-id> --mark-read`
 requires `gmail.modify` or the full-mail grant. A known read-only grant exits
@@ -259,13 +291,22 @@ co gmail star <message-id> --remove
 co gmail label list --json
 co gmail label add <message-id> <label-name-or-id>
 co gmail label remove <message-id> <label-name-or-id>
+co gmail label create Work/2026                 # nested under Work; a taken name is refused
+co gmail label rename Receipts Invoices         # labels nested under it move along
+co gmail label delete Invoices                  # its mail stays
+co gmail move <message-id> --to Work/2026       # adds the label, leaves the inbox
+co gmail move <message-id> --to inbox           # back, also from archive or trash
+co gmail trash <message-id>                     # recoverable for 30 days
 co gmail attachments <message-id> --json
 co gmail download <message-id> --all --to ~/Downloads --json
 co gmail download <message-id> --attachment <attachment-id> --to ~/Downloads --json
 co gmail unanswered --within-days 30 --last 20 --json
 ```
 
-Message numbers also work with their explicit `--listing` token. Mark requires
+Message numbers also work with their explicit `--listing` token. When the user
+says "folder", Gmail's word is label: `move` files a message under one. Deleting
+a label cannot be undone, though its mail stays; no command deletes a message
+for good. Mark requires
 exactly one of `--read`/`--unread`; download requires exactly one of `--all` or
 `--attachment ID`. Modify operations need `gmail.modify` or the full-mail grant;
 reads/downloads need Gmail read access. Missing local scopes let the API decide.

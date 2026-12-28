@@ -4189,39 +4189,88 @@ from .commands.onenote_source_commands import add_source_commands as _onenote_so
 _onenote_source_commands(onenote_app)  # changes / show --json: the REM source contract (DD-081)
 
 
-# OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
+# Your own OneDrive by path, and OneDrive / SharePoint folders shared by link (#3679), from the
+# `co auth microsoft` sign-in. A share link has "://" in it, which no OneDrive path can.
 onedrive_app = _typer_app(
-    help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "
-         "Works from a personal Microsoft account when the link grants access.",
-    epilog="Example:  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
+    help="Files in your own OneDrive, by path like Documents/report.pdf, or in a OneDrive or SharePoint folder someone "
+         "shared with you by link. ls and search read; put, mkdir, mv and rm change your OneDrive.",
+    epilog="Example:  co onedrive ls Documents  |  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
     no_args_is_help=True,
 )
 app.add_typer(onedrive_app, name="onedrive")
 
 
-@onedrive_app.command("ls", epilog="Example:  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
-def _onedrive_ls(link: str = typer.Argument(..., help="The share link, as the person sent it")):
-    """List what a shared folder holds (name, size, last change), or the one file a file link points at. Read-only."""
-    from .commands.onedrive_commands import handle_onedrive_ls
-    handle_onedrive_ls(link)
+@onedrive_app.command("ls", epilog="Example:  co onedrive ls  |  co onedrive ls \"Documents/2026\" --json  |  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
+def _onedrive_ls(where: str = typer.Argument("/", metavar="[PATH|LINK]", help="A folder in your OneDrive, like Documents/2026, or a share link as the person sent it; default is the top of your OneDrive"),
+                 as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """List a folder in your OneDrive or behind a share link (path or name, size, last change). Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_ls, handle_onedrive_own_ls
+    (handle_onedrive_ls if "://" in where else handle_onedrive_own_ls)(where, as_json=as_json)
 
 
-@onedrive_app.command("get", epilog="Example:  co onedrive get <share-link> report.pdf --to ~/Downloads")
-def _onedrive_get(link: str = typer.Argument(..., help="The share link, as the person sent it"),
-                  name: str = typer.Argument("", help="File name inside a shared folder, as co onedrive ls shows it; omit for a link to one file"),
+@onedrive_app.command("search", epilog="Example:  co onedrive search \"Q3 report\" -n 10  |  co onedrive search invoice --json")
+def _onedrive_search(words: str = typer.Argument(..., help="Words in the file's name or text"),
+                     last: int = typer.Option(20, "--last", "-n", min=1, help="At most this many results"),
+                     as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """Search your own OneDrive and print each match's path. Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_search
+    handle_onedrive_search(words, last=last, as_json=as_json)
+
+
+@onedrive_app.command("get", epilog="Example:  co onedrive get \"Documents/2026/report.pdf\" --to ~/Downloads  |  co onedrive get <share-link> report.pdf")
+def _onedrive_get(where: str = typer.Argument(..., metavar="PATH|LINK", help="A file in your OneDrive, like Documents/report.pdf, or a share link as the person sent it"),
+                  name: str = typer.Argument("", help="With a link to a folder: the file's name, as co onedrive ls shows it"),
                   to: str = typer.Option(".", "--to", help="Folder or file path to save to; an existing file is never overwritten")):
-    """Download a shared file to this machine. Writes one new local file; the share is only read."""
-    from .commands.onedrive_commands import handle_onedrive_get
-    handle_onedrive_get(link, name, to)
+    """Download a file to this machine. Writes one new local file; OneDrive is only read."""
+    from .commands.onedrive_commands import handle_onedrive_get, handle_onedrive_own_get
+    if "://" in where:
+        return handle_onedrive_get(where, name, to)
+    if name:
+        print("A path names the whole file; put quotes around one with spaces. Next: co onedrive get --help")
+        raise typer.Exit(2)
+    handle_onedrive_own_get(where, to)
 
 
-@onedrive_app.command("put", epilog="Example:  co onedrive put signed-letter.pdf --to <share-link>  |  co onedrive put v2.pdf --to <share-link> --replace")
+@onedrive_app.command("put", epilog="Example:  co onedrive put report.pdf --in Documents/2026  |  co onedrive put signed-letter.pdf --to <share-link>")
 def _onedrive_put(file: str = typer.Argument(..., help="Local file to upload"),
-                  to: str = typer.Option(..., "--to", help="Share link to the folder to upload into"),
+                  folder: Optional[str] = typer.Option(None, "--in", metavar="PATH", help="Folder in your own OneDrive to put it in; / is the top"),
+                  to: Optional[str] = typer.Option(None, "--to", metavar="LINK", help="Share link to the folder to upload into"),
                   replace: bool = typer.Option(False, "--replace", help="Replace a file of the same name; without it, an existing file is kept and nothing is uploaded")):
-    """Upload a file into a folder shared by link. Writes to the shared folder; the link must allow editing. Undo by deleting it in OneDrive."""
-    from .commands.onedrive_commands import handle_onedrive_put
-    handle_onedrive_put(file, to, replace=replace)
+    """Upload a file into a folder of your OneDrive (--in) or one shared by link (--to). Writes there at once; a shared link must allow editing."""
+    from .commands.onedrive_commands import handle_onedrive_own_put, handle_onedrive_put
+    if bool(folder) == bool(to) or (to and "://" not in to):
+        print("Say where it goes: --in PATH for your own OneDrive, or --to LINK for a shared folder. Next: co onedrive put --help")
+        raise typer.Exit(2)
+    if to:
+        handle_onedrive_put(file, to, replace=replace)
+    else:
+        handle_onedrive_own_put(file, folder, replace=replace)
+
+
+@onedrive_app.command("mkdir", epilog="Example:  co onedrive mkdir Documents/2026")
+def _onedrive_mkdir(path: str = typer.Argument(..., help="The new folder, like Documents/2026; the folder it goes in must be there")):
+    """Create a folder in your OneDrive. Creates it at once; refuses a name that is already there."""
+    from .commands.onedrive_commands import handle_onedrive_mkdir
+    handle_onedrive_mkdir(path)
+
+
+@onedrive_app.command("mv", epilog="Example:  co onedrive mv Documents/draft.pdf --to Archive/2026  |  co onedrive mv Documents/draft.pdf --name final.pdf")
+def _onedrive_mv(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/draft.pdf"),
+                 folder: Optional[str] = typer.Option(None, "--to", metavar="FOLDER", help="Folder to move it into; / is the top"),
+                 name: Optional[str] = typer.Option(None, "--name", help="New name")):
+    """Move a file or folder in your OneDrive, rename it, or both. Changes it at once; people who can open the new folder can then open the file."""
+    if not folder and not name:
+        print("Say where to move it (--to FOLDER), what to call it (--name), or both. Next: co onedrive mv --help")
+        raise typer.Exit(2)
+    from .commands.onedrive_commands import handle_onedrive_mv
+    handle_onedrive_mv(path, folder=folder, name=name)
+
+
+@onedrive_app.command("rm", epilog="Example:  co onedrive rm Documents/old.pdf")
+def _onedrive_rm(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/old.pdf")):
+    """Move a file, or a folder with all it holds, to your OneDrive's recycle bin (recoverable). Removes it at once."""
+    from .commands.onedrive_commands import handle_onedrive_rm
+    handle_onedrive_rm(path)
 
 
 # Microsoft Teams (#1907): chats, joined teams and channels on work/school sign-ins.
@@ -4476,17 +4525,30 @@ def outlook_inbox(
     handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
 
-@outlook_app.command("read", rich_help_panel="Mail", epilog="Example:  co outlook read 3 --listing <listing-id>")
+@outlook_app.command("read", rich_help_panel="Mail", epilog="Examples:  co outlook read 3 --listing <listing-id>  |  co outlook read <message-id> --thread")
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
+    thread: bool = typer.Option(False, "--thread", help="The whole conversation, oldest first, sent mail included; each email with its ID"),
+    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link; with --thread, an array of them."),
     mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
-    """Show one email's body without changing its unread state. Read-only unless --mark-read."""
+    """Show one email or, with --thread, its conversation: headers, attachment names and text. Read-only unless --mark-read."""
     from .commands.outlook_commands import handle_outlook_read
-    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output)
+    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output, thread=thread)
+
+
+@outlook_app.command("attachments", rich_help_panel="Mail", epilog="Example:  co outlook attachments 3 --listing <listing-id>")
+def outlook_attachments(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    json_output: bool = typer.Option(False, "--json", help="Names, types, sizes and IDs as one JSON array"),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """List an email's attachments with their sizes, pictures inside the text included. Read-only; co outlook download saves them."""
+    from .commands.outlook_commands import handle_outlook_attachments
+    handle_outlook_attachments(email_id, listing=listing, mailbox=mailbox, json_output=json_output)
 
 
 @outlook_app.command("download", rich_help_panel="Mail", epilog="Example:  co outlook download 3 --listing <listing-id> --to ./attachments")
@@ -4503,6 +4565,84 @@ def outlook_download(
     """Save an email's attachments to disk. Writes files into --to (default: this directory)."""
     from .commands.outlook_commands import handle_outlook_download
     handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing, mailbox=mailbox)
+
+
+@outlook_app.command("mark", rich_help_panel="Mail", epilog="Example:  co outlook mark 3 --read --listing <listing-id>")
+def outlook_mark(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    read: bool = typer.Option(False, "--read", help="Mark the email read"),
+    unread: bool = typer.Option(False, "--unread", help="Mark the email unread"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Mark an email read or unread; choose exactly one. Changes the email in Outlook."""
+    if read == unread:
+        raise typer.BadParameter("Choose exactly one of --read and --unread.")
+    from .commands.outlook_commands import handle_outlook_mark
+    handle_outlook_mark(email_id, read, listing=listing)
+
+
+@outlook_app.command("archive", rich_help_panel="Mail", epilog="Example:  co outlook archive 3 --listing <listing-id>")
+def outlook_archive(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to your Archive folder. Changes the email in Outlook; co outlook move brings it back."""
+    from .commands.outlook_commands import handle_outlook_archive
+    handle_outlook_archive(email_id, listing=listing)
+
+
+@outlook_app.command("move", rich_help_panel="Mail",
+                     epilog="Examples:  co outlook move 3 --to Inbox/Quotes --listing <listing-id>  |  co outlook move <message-id> --to inbox")
+def outlook_move(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    folder: str = typer.Option(..., "--to", help="Path from co outlook folders, e.g. Inbox/Quotes; inbox works in every display language"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to a folder, or back to the inbox after archive or trash. Changes the email in Outlook."""
+    from .commands.outlook_commands import handle_outlook_move
+    handle_outlook_move(email_id, folder, listing=listing)
+
+
+@outlook_app.command("trash", rich_help_panel="Mail", epilog="Example:  co outlook trash 3 --listing <listing-id>")
+def outlook_trash(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to Deleted Items; never erases it. Changes the email in Outlook; co outlook move <message-id> --to inbox brings it back."""
+    from .commands.outlook_commands import handle_outlook_trash
+    handle_outlook_trash(email_id, listing=listing)
+
+
+outlook_folder_app = _typer_app(
+    help="Create, rename and delete mail folders. co outlook folders lists them.",
+    epilog="Example:  co outlook folder create Inbox/Quotes",
+    no_args_is_help=True,
+)
+outlook_app.add_typer(outlook_folder_app, name="folder", rich_help_panel="Mail")
+
+
+@outlook_folder_app.command("create", epilog="Example:  co outlook folder create Inbox/Quotes")
+def outlook_folder_create(path: str = typer.Argument(..., metavar="PATH", help="The new folder's path, e.g. Work or Inbox/Quotes; the folder above it must exist")):
+    """Create a mail folder; refuses a name that is taken. Changes your Outlook folders."""
+    from .commands.outlook_commands import handle_outlook_folder_create
+    handle_outlook_folder_create(path)
+
+
+@outlook_folder_app.command("rename", epilog="Example:  co outlook folder rename Inbox/Quotes \"Quotes 2026\"")
+def outlook_folder_rename(
+    path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders"),
+    new_name: str = typer.Argument(..., metavar="NEW_NAME", help="The new name alone, not a path"),
+):
+    """Rename a mail folder where it is; its mail stays in it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_rename
+    handle_outlook_folder_rename(path, new_name)
+
+
+@outlook_folder_app.command("delete", epilog="Example:  co outlook folder delete Inbox/Quotes")
+def outlook_folder_delete(path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders")):
+    """Move a mail folder and all the mail in it to Deleted Items, where Outlook can restore it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_delete
+    handle_outlook_folder_delete(path)
 
 
 @outlook_app.command("reply", rich_help_panel="Send", epilog="Examples:  co outlook reply 3 \"Sounds good\" --listing <listing-id>  |  "
@@ -4638,15 +4778,18 @@ def outlook_sent(last: int = typer.Option(10, "--last", "-n", help="How many ema
     handle_outlook_sent(last=last)
 
 
-@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"")
+@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"  |  co outlook search invoice --folder Inbox/Quotes --unread --json")
 def outlook_search(
     query: str = typer.Argument(..., help="Words to find in subject and body; add from:<address>, "
                                         "to:<address> or participants:<address> to narrow by person"),
-    last: int = typer.Option(10, "--last", "-n", help="How many results to show"),
+    last: int = typer.Option(10, "--last", "-n", min=1, help="How many results to show"),
+    folder: Optional[str] = typer.Option(None, "--folder", help="Only in this folder, not its subfolders; a path from co outlook folders, e.g. Inbox/Quotes"),
+    unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails, among the newest 1,000 matches"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON array with full IDs, like co outlook inbox --json"),
 ):
-    """Search your Outlook emails. Read-only."""
+    """Search your Outlook emails, newest first. Read-only."""
     from .commands.outlook_commands import handle_outlook_search
-    handle_outlook_search(query, last=last)
+    handle_outlook_search(query, last=last, folder=folder, unread=unread, json_output=json_output)
 
 
 # Subscription command group. `co sub` (no args) syncs every subscription.

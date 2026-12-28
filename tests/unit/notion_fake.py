@@ -227,10 +227,13 @@ class FakeNotion:
             if len(body.get("children", [])) > 100:
                 raise ValueError("body.children.length should be ≤ 100")
             return page
-        if parts[0] == "blocks" and len(parts) == 2 and method == "GET":
+        if parts[0] == "blocks" and len(parts) == 2 and method in ("GET", "PATCH"):
             for blocks in self.blocks.values():
                 for block in blocks:
                     if block["id"] == parts[1]:
+                        for kind, change in body.items():      # fields left out stay as they are
+                            stored = _from_request([{"type": kind, kind: change}])[0][kind]
+                            block[kind].update(stored)
                         return block
             raise LookupError
         if parts[0] == "blocks" and len(parts) == 3 and parts[2] == "children":
@@ -301,7 +304,8 @@ def _from_request(children):
     for block in deepcopy(children):
         kind = block["type"]
         for item in (block.get(kind) or {}).get("rich_text", []):
-            item["plain_text"] = item["text"]["content"]
+            if item["type"] == "text":
+                item["plain_text"] = item["text"]["content"]
         out.append(block)
     return out
 

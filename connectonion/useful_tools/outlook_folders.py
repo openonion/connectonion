@@ -1,17 +1,26 @@
-"""Read-only Graph folder traversal for one delegated or personal mailbox."""
+"""Read-only Graph folder traversal for one delegated or personal mailbox. Outlook's own methods make the changes."""
 
 from itertools import islice
 import re
 from urllib.parse import quote
 
+from ..provider_credentials import ProviderCredentialError
+
 IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}
 METADATA = "internetMessageId,webLink,parentFolderId,hasAttachments"
+# Graph's names for the folders Outlook made; they stay the same in every display language.
+WELL_KNOWN = ("inbox", "sentitems", "drafts", "archive", "deleteditems", "junkemail", "outbox",
+              "conversationhistory", "clutter", "scheduled", "syncissues")
 
 
 def segment(value):
     if not value or value in {".", ".."}:
         raise ValueError("Supply a non-empty Outlook ID.")
     return quote(value, safe="@=")
+
+
+class UnknownFolder(ValueError):
+    """No folder has this path."""
 
 
 class Mailbox:
@@ -62,6 +71,24 @@ class Mailbox:
             if row.get("childFolderCount"):
                 yield from self.folders(row["id"], path + "/")
 
+    def named(self, parent, name):
+        """IDs of the folders directly in `parent` with this name; Outlook ignores its case."""
+        return [r["id"] for r in self.children(parent) if r["displayName"].casefold() == name.casefold()]
+
+    def is_outlooks_own(self, folder):
+        """Whether a resolved folder came with the mailbox. By ID, because its name is translated."""
+        for name in WELL_KNOWN:
+            try:
+                own = self.client._request("GET", f"{self.root}/mailFolders/{name}",
+                                           params={"$select": "id"}, headers=IMMUTABLE)
+            except ProviderCredentialError as error:
+                if error.status != 404:
+                    raise
+                continue  # Not every mailbox has all of them.
+            if folder in (name, own["id"]):
+                return True
+        return False
+
     def resolve(self, folder):
         parts = folder.split("/")
         if not all(parts):
@@ -71,9 +98,9 @@ class Mailbox:
             parent = "inbox"  # A delegate can have access only to Inbox.
             parts.pop(0)
         for part in parts:
-            matches = [r["id"] for r in self.children(parent) if r["displayName"].casefold() == part.casefold()]
+            matches = self.named(parent, part)
             if len(matches) != 1:
-                raise ValueError("Unknown or ambiguous folder. Check co outlook folders.")
+                raise UnknownFolder(f"Unknown or ambiguous folder: {folder}. Check co outlook folders.")
             parent = matches[0]
         return parent
 

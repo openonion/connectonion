@@ -1,12 +1,16 @@
 """Mailbox semantics and attachment acceptance with synthetic provider data."""
 import base64
+import json
 import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import httplib2
 import pytest
+from googleapiclient.discovery import build
 
 from connectonion.useful_tools.gmail import Gmail
+from connectonion.useful_tools.gmail_mailbox import MailboxError
 
 
 @pytest.fixture
@@ -177,6 +181,126 @@ def test_total_budget_stops_later_files_without_losing_saved_files(gmail, monkey
     assert result['items'][1]['error']['code'] == 'attachment_too_large'
 
 
+class FakeGoogle:
+    """Answers the real Gmail client over HTTP, so a test sees the exact request Google would."""
+
+    def __init__(self, labels=(), message_labels=()):
+        self.labels, self.message_labels, self.writes = list(labels), list(message_labels), []
+
+    def request(self, uri, method='GET', body=None, headers=None, **_):
+        path = uri.split('/users/me/', 1)[1].split('?')[0]
+        if method != 'GET':
+            self.writes.append((method, path, json.loads(body) if body else None))
+        if path == 'labels' and method == 'GET':
+            answer = {'labels': self.labels}
+        elif path.startswith('labels'):
+            answer = {'id': 'Label_9', **(json.loads(body) if body else {})}
+        else:
+            answer = {'id': 'message-id', 'labelIds': self.message_labels}
+        return httplib2.Response({'status': '200'}), json.dumps(answer).encode()
+
+
+LABELS = [{'id': 'INBOX', 'name': 'INBOX', 'type': 'system'}, {'id': 'TRASH', 'name': 'TRASH', 'type': 'system'},
+          {'id': 'Label_1', 'name': 'Work', 'type': 'user'}, {'id': 'Label_2', 'name': 'Work/2026', 'type': 'user'},
+          {'id': 'Label_3', 'name': 'Workshop', 'type': 'user'}, {'id': 'Label_4', 'name': 'Job/2026', 'type': 'user'}]
+
+
+def google(gmail, monkeypatch, message_labels=()):
+    fake = FakeGoogle(LABELS, message_labels)
+    service = build('gmail', 'v1', http=fake, static_discovery=True)
+    monkeypatch.setattr(gmail, '_get_service', lambda: service)
+    return fake
+
+
+def test_create_label_sends_the_name_and_shows_it_in_gmail(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch)
+    assert gmail.create_label(' Receipts/2026 ') == {'id': 'Label_9', 'name': 'Receipts/2026'}
+    assert fake.writes == [('POST', 'labels', {
+        'name': 'Receipts/2026', 'labelListVisibility': 'labelShow', 'messageListVisibility': 'show'})]
+
+
+@pytest.mark.parametrize('name', ['work', 'Inbox', ''])
+def test_create_label_refuses_a_name_that_is_taken_or_empty(gmail, monkeypatch, name):
+    fake = google(gmail, monkeypatch)
+    with pytest.raises(MailboxError):
+        gmail.create_label(name)
+    assert fake.writes == []
+
+
+def test_rename_label_takes_the_labels_nested_under_it_along(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch)
+    assert gmail.rename_label('work', 'Clients') == {'id': 'Label_1', 'name': 'Clients', 'nested': ['Clients/2026']}
+    assert fake.writes == [('PATCH', 'labels/Label_1', {'name': 'Clients'}),
+                           ('PATCH', 'labels/Label_2', {'name': 'Clients/2026'})]
+
+
+def test_rename_label_can_change_only_the_letter_case(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch)
+    gmail.rename_label('Label_3', 'workshop')
+    assert fake.writes == [('PATCH', 'labels/Label_3', {'name': 'workshop'})]
+
+
+@pytest.mark.parametrize('label,new,code', [
+    ('INBOX', 'Mail', 'system_label'), ('Nowhere', 'Mail', 'label_not_found'),
+    ('Workshop', 'WORK', 'label_exists'),
+    ('Work', 'Job', 'label_exists')])  # Work/2026 would become Job/2026, which is there already
+def test_rename_label_refuses_before_changing_anything(gmail, monkeypatch, label, new, code):
+    fake = google(gmail, monkeypatch)
+    with pytest.raises(MailboxError) as refusal:
+        gmail.rename_label(label, new)
+    assert refusal.value.code == code
+    assert fake.writes == []
+
+
+def test_delete_label_deletes_that_label_and_nothing_else(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch)
+    assert gmail.delete_label('Work') == {'id': 'Label_1', 'name': 'Work'}
+    assert fake.writes == [('DELETE', 'labels/Label_1', None)]
+
+
+@pytest.mark.parametrize('label,code', [('trash', 'system_label'), ('Nowhere', 'label_not_found')])
+def test_delete_label_refuses_gmails_own_and_unknown_labels(gmail, monkeypatch, label, code):
+    fake = google(gmail, monkeypatch)
+    with pytest.raises(MailboxError) as refusal:
+        gmail.delete_label(label)
+    assert refusal.value.code == code
+    assert fake.writes == []
+
+
+@pytest.mark.parametrize('held,to,writes', [
+    (['INBOX'], 'Work/2026', [('POST', 'messages/message-id/modify',
+                               {'addLabelIds': ['Label_2'], 'removeLabelIds': ['INBOX', 'SPAM']})]),
+    ([], 'Inbox', [('POST', 'messages/message-id/modify',
+                    {'addLabelIds': ['INBOX'], 'removeLabelIds': ['SPAM']})]),
+    (['TRASH'], 'inbox', [('POST', 'messages/message-id/untrash', None),
+                          ('POST', 'messages/message-id/modify',
+                           {'addLabelIds': ['INBOX'], 'removeLabelIds': ['SPAM']})])])
+def test_move_email_leaves_the_inbox_and_comes_back_from_archive_and_trash(gmail, monkeypatch, held, to, writes):
+    fake = google(gmail, monkeypatch, held)
+    gmail.move_email('message-id', to)
+    assert fake.writes == writes
+
+
+def test_move_email_to_an_unknown_label_names_the_create_command(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch, ['INBOX'])
+    with pytest.raises(MailboxError) as refusal:
+        gmail.move_email('message-id', "Tax '26")
+    assert refusal.value.next_command == """co gmail label create 'Tax '"'"'26'"""
+    assert fake.writes == []
+
+
+def test_move_email_to_trash_points_at_the_trash_command(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch, ['INBOX'])
+    with pytest.raises(MailboxError) as refusal:
+        gmail.move_email('message-id', 'Trash')
+    assert refusal.value.next_command == 'co gmail trash message-id'
+    assert fake.writes == []
+
+
+def test_trash_email_uses_gmails_trash_and_not_delete(gmail, monkeypatch):
+    fake = google(gmail, monkeypatch, ['INBOX'])
+    gmail.trash_email('message-id')
+    assert fake.writes == [('POST', 'messages/message-id/trash', None)]
 def text_part(words, kind='plain'):
     return {'mimeType':f'text/{kind}', 'body':{'data':base64.urlsafe_b64encode(words.encode()).decode()}}
 
