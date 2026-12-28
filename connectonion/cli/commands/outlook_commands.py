@@ -11,6 +11,7 @@ LLM-Note:
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -364,8 +365,8 @@ def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: st
 
 @microsoft_errors("co outlook inbox")
 def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str | None = None,
-                        mailbox: str | None = None, json_output: bool = False):
-    """Show one Outlook message; mark it read only with explicit opt-in."""
+                        mailbox: str | None = None, json_output: bool = False, thread: bool = False):
+    """Show one Outlook message, or its whole conversation; mark it read only with explicit opt-in."""
     if mark_read and (mailbox is not None or json_output):
         raise ValueError("--mailbox and --json are read-only. Omit --mark-read.")
     outlook = _outlook()
@@ -375,21 +376,27 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
         raise typer.Exit(1)
 
     if json_output:
-        print(json.dumps(outlook.get_message(resolved, mailbox=mailbox), ensure_ascii=False))
+        fetch = outlook.list_thread if thread else outlook.get_message
+        print(json.dumps(fetch(resolved, mailbox=mailbox), ensure_ascii=False))
         return
-    body = outlook.get_email_body(resolved, mailbox=mailbox) if mailbox else outlook.get_email_body(resolved)
-    header, _, content = body.partition("\n--- Email Body ---\n")
-    console.print()
-    console.print(Panel.fit(escape(header).replace("From:", "[cyan]From:[/cyan]")
-                            .replace("To:", "[cyan]To:[/cyan]", 1)
-                            .replace("Subject:", "[cyan]Subject:[/cyan]")
-                            .replace("Date:", "[cyan]Date:[/cyan]"),
-                            title=f"✉️  Email {email_id}", border_style="cyan"))
-    console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
+    if thread:
+        body = outlook.get_email_thread(resolved, mailbox=mailbox)
+        files = "\nAttachments: " in body
+        console.print(body, markup=False, highlight=False, soft_wrap=True)
+    else:
+        body = outlook.get_email_body(resolved, mailbox=mailbox, attachments=True)
+        header, _, content = body.partition("\n--- Email Body ---\n")
+        files = "\nAttachments: " in header
+        console.print()
+        console.print(Panel.fit(re.sub(r"(?m)^(From|To|Cc|Subject|Date|Attachments):", r"[cyan]\1:[/cyan]", escape(header)),
+                                title=f"✉️  Email {email_id}", border_style="cyan"))
+        console.print()
+        console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
+    # In a conversation the files belong to one email of it, named by the ID above it.
+    source = "<message-id>" if thread else _ref(email_id, listing)
     if mailbox:
-        print_tip(f"Next: co outlook download {_ref(email_id, listing)} --mailbox {mailbox}")
+        print_tip(f"Next: co outlook download {source} --mailbox {mailbox}")
         return
     marked = "Unread state unchanged. "
     # The scope comes from the same selected record as the token — a per-field
@@ -402,7 +409,31 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
         marked = "Marked read. "
     elif mark_read:
         marked = "Not marked read: run co auth microsoft to grant Mail.ReadWrite. "
-    print_tip(f"\n[dim]{marked}Reply with:[/dim] [bold]co outlook reply {_ref(email_id, listing)} <message>[/bold]\n")
+    save = f"[dim]Save the attachments with:[/dim] [bold]co outlook download {source}[/bold]\n" if files else ""
+    print_tip(f"\n{save}[dim]{marked}Reply with:[/dim] [bold]co outlook reply {_ref(email_id, listing)} <message>[/bold]\n")
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_attachments(email_id: str, *, listing: str | None = None, mailbox: str | None = None,
+                               json_output: bool = False):
+    """List what is attached to an email, the pictures inside its text included, without downloading it."""
+    from .gdrive_commands import _size
+    outlook = _outlook()
+    resolved = _resolve_email_id(outlook, email_id, listing=listing, mailbox=mailbox)
+    rows = outlook.list_attachments(resolved, mailbox=mailbox)
+    if json_output:
+        print(json.dumps(rows, ensure_ascii=False))
+        return
+    ref = _ref(email_id, listing) + (f" --mailbox {mailbox}" if mailbox else "")
+    if not rows:
+        console.print("[yellow]No attachments on that email.[/yellow]")
+        print_tip(f"Next: co outlook read {ref}")
+        return
+    for row in rows:
+        console.print(f"{row['filename']}  {_size(row['size'])}  {row['mime_type']}"
+                      + ("  (inside the text)" if row["inline"] else ""), markup=False, highlight=False, soft_wrap=True)
+    only_inline = " --include-inline" if all(row["inline"] for row in rows) else ""
+    print_tip(f"Next: co outlook download {ref}{only_inline}")
 
 
 @microsoft_errors("co outlook inbox")
@@ -567,14 +598,20 @@ def handle_outlook_sent(last: int = 10):
 
 
 @microsoft_errors("co outlook inbox")
-def handle_outlook_search(query: str, last: int = 10):
+def handle_outlook_search(query: str, last: int = 10, *, json_output: bool = False,
+                          folder: str | None = None, unread: bool = False):
     """Search Outlook emails and list matches with the same numbering contract as the inbox."""
     outlook = _outlook()
-    emails = outlook.list_search(query, max_results=last)
+    emails = outlook.list_search(query, max_results=last, folder=folder, unread=unread)
+    if json_output:
+        print_json_listing(emails)
+        return
     if not emails:
         # Still a listing: its token resolves no row, rather than an older one.
         _save_listing(outlook, [])
-        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{escape(query)}[/bold]\n")
+        scope = "unread " if unread else ""
+        place = f" in {escape(folder)}" if folder else ""
+        console.print(f"\n[cyan]Search:[/cyan] no {scope}emails matching [bold]{escape(query)}[/bold]{place}\n")
         print_tip("Next: co outlook inbox -n 25")
         return
     _print_listing(outlook, emails, f"🔎 Outlook — {query}")

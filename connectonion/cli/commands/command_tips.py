@@ -445,6 +445,7 @@ NEXT = {
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook search": HANDLER,
+    "co outlook attachments": HANDLER,
     "co outlook download": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook scheduled": HANDLER,
     "co outlook drafts": HANDLER,

@@ -233,11 +233,36 @@ co outlook read 3 --listing <listing-id> --mark-read
 co outlook read <message-id>
 ```
 
-Prints the full body (sender, subject, date, content). Accepts a `#` with the
+Prints the sender, recipients, Cc, subject, date, attachment names and the full body.
+When something is attached, it ends with the `co outlook download` command that saves
+it; logos and pictures inside the text are not named. Accepts a `#` with the
 `--listing` token of the inbox or search listing that showed it, or a full
 Graph message ID. The message is
 left unread by default. Use `--mark-read` when opening it should consume it;
 that opt-in needs the `Mail.ReadWrite` scope.
+
+**The whole conversation** — `--thread` prints every email of it, oldest first, each
+with its own ID, headers, attachment names and text. Mail you sent and mail in Deleted
+Items is part of it; unsent drafts are left out. With `--json` it is an array of the
+messages `read --json` returns:
+
+```bash
+co outlook read 3 --listing <listing-id> --thread
+co outlook read <message-id> --thread --json
+```
+
+`--mark-read` marks only the email you named.
+
+### `co outlook attachments <#>` — List attachments
+
+```bash
+co outlook attachments 3 --listing <listing-id>
+co outlook attachments <message-id> --json
+```
+
+Names, sizes and types, without downloading. Logos and pictures inside the text are
+listed too, marked `(inside the text)`; `co outlook download` saves those only with
+`--include-inline`. `--mailbox` reads a shared mailbox's email.
 
 ### `co outlook reply <#> <message>` — Reply
 
@@ -416,9 +441,16 @@ co outlook sent -n 25      # last 25
 ```bash
 co outlook search "quarterly report"
 co outlook search invoice -n 25
+co outlook search invoice --folder Inbox/Quotes --unread --json
 ```
 
-Matches subject and body via Microsoft Graph search.
+Matches sender, subject and body via Microsoft Graph search, newest first.
+
+- `--last, -n` — how many to show (default: 10)
+- `--folder` — only this folder, not its subfolders; a path from `co outlook folders`
+- `--unread, -u` — only unread emails. Microsoft's search cannot ask for these, so co
+  picks them out of the results, and a search ends at the newest 1,000 matches
+- `--json` — one JSON array with full message IDs, like `co outlook inbox --json`
 
 ### `co outlook scheduled` / `co outlook cancel <#>` — Manage scheduled sends
 

@@ -47,7 +47,7 @@ co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
 ```
 
-`co outlook` takes the same shape, and adds `download`, `drafts`, `send-draft`, `delete-draft`, `scheduled`, `cancel`, `contact`:
+`co outlook` takes the same shape, and adds `download`, `attachments`, `drafts`, `send-draft`, `delete-draft`, `scheduled`, `cancel`, `contact`:
 
 ```bash
 co outlook                   # bare command = inbox
@@ -57,7 +57,10 @@ co outlook inbox --mailbox quotes@example.com --folder "Inbox/Quotes" --since 1d
 co outlook read ID --mailbox quotes@example.com --json
 co outlook download ID --mailbox quotes@example.com --dir ./samples
 co outlook read 3 --listing <listing-id>            # same token rule as Gmail
+co outlook read ID --thread                         # the whole conversation, oldest first, sent mail included
+co outlook attachments ID                           # names and sizes; co outlook download saves them
 co outlook search "invoice" -n 20
+co outlook search "invoice" --folder Inbox/Quotes --unread --json
 co outlook sent -n 20
 ```
 
@@ -113,7 +116,7 @@ co gdrive share <file-id> sam@example.com --role reader          # changes acces
 ```
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,
-`is:unread`). Outlook search is plain text over subject and body.
+`is:unread`). Outlook search is plain text over sender, subject and body.
 
 `co gmail read` preserves unread state by default. `co gmail read 3 --listing <listing-id> --mark-read`
 requires `gmail.modify` or the full-mail grant. A known read-only grant exits
