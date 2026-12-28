@@ -35,6 +35,7 @@ from typing import Optional, Union
 
 from .fast_rules import parse_policy
 from .tools import get_trust_verification_tools
+from ...core.usage import DEFAULT_MODEL
 
 # Path to trust policy files (in trust module: policies/)
 PROMPTS_DIR = Path(__file__).parent / "policies"
@@ -44,7 +45,7 @@ PROMPTS_DIR = Path(__file__).parent / "policies"
 TRUST_LEVELS = ["open", "careful", "strict"]
 
 
-def create_trust_agent(trust: Union[str, Path, 'Agent', None], api_key: Optional[str] = None, model: str = "gpt-5-mini") -> Optional['Agent']:
+def create_trust_agent(trust: Union[str, Path, 'Agent', None], api_key: Optional[str] = None, model: str = DEFAULT_MODEL) -> Optional['Agent']:
     """
     DEPRECATED: Use TrustAgent instead.
 

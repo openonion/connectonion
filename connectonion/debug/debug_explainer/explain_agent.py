@@ -11,13 +11,14 @@ LLM-Note:
 
 from pathlib import Path
 
+from ...core.usage import DEFAULT_MODEL
 from .explain_context import RuntimeContext
 
 
 def explain_tool_choice(
     breakpoint_context,
     agent_instance,
-    model: str = "co/gpt-5"
+    model: str = DEFAULT_MODEL
 ) -> str:
     """Explain why the agent chose this specific tool.
 
@@ -27,7 +28,7 @@ def explain_tool_choice(
     Args:
         breakpoint_context: BreakpointContext from the debugger
         agent_instance: The Agent being debugged
-        model: AI model to use (default: co/gpt-5 for consistent debugging)
+        model: AI model to use (default: DEFAULT_MODEL)
 
     Returns:
         Explanation string from the AI agent

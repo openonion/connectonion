@@ -76,6 +76,8 @@ MODEL_PRICING = {
     # shown for it was DEFAULT_PRICING at 1.00/3.00 behind a `~`.
     # cached: OpenAI rows above use 50% of input; not measured for this model.
     "gpt-5": {"input": 1.25, "output": 10.00, "cached": 0.625},
+    # OpenAI's pricing page, 2026-12-28, prompts up to 272K tokens.
+    "gpt-6-luna": {"input": 0.10, "output": 0.50, "cached": 0.01},
 
     # Anthropic Claude models - cached = 10% of input, cache_write = 125% of input
     #
@@ -154,6 +156,8 @@ MODEL_CONTEXT_LIMITS = {
     # of 272000 tokens. Your messages resulted in 450012 tokens." 150,012 was
     # accepted. Not the 128k default it had been taking, and not a round number.
     "gpt-5": 272000,
+    # Maximum input tokens on OpenAI's model page, 2026-12-28.
+    "gpt-6-luna": 922000,
 
     # Anthropic - keyed on the family, as in MODEL_PRICING above
     "claude-sonnet-4": 200000,
@@ -220,7 +224,9 @@ FREE_MANAGED_MODELS = ("co/gemini-3.6-flash",)
 # llama and gemma moved here when free access narrowed to one model. The
 # rollback, co/gemini-3.8-flash, stays one name away for a paying account.
 # Gemini 4 (carbon, hydrogen, argon) is on neither list: the backend answers
-# every account 410 model_retired.
+# every account 410 model_retired. co/claude-sonnet-4, co/o4-mini and co/gpt-5
+# were here until their own providers had shut them down (2026-06-15, 2026-10-23
+# and 2026-12-11).
 PAID_MANAGED_MODELS = (
     "co/gemini-3.8-flash",
     "co/gemini-3.7-flash",
@@ -229,9 +235,6 @@ PAID_MANAGED_MODELS = (
     "co/gemini-2.5-flash",
     "co/llama",
     "co/gemma",
-    "co/gpt-5",
-    "co/o4-mini",
-    "co/claude-sonnet-4",
 )
 
 # Retired managed models: the backend refuses them for every account with

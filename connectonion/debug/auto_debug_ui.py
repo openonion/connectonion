@@ -259,7 +259,7 @@ class AutoDebugUI:
         prompt_display = context.user_prompt if len(context.user_prompt) <= 80 else f"{context.user_prompt[:80]}..."
         sections.append(Text("CONTEXT", style="bold dim"))
         sections.append(Text(f'User Prompt: "{prompt_display}"', style="cyan"))
-        sections.append(Text(f"Iteration: {context.iteration}/{context.max_iterations} | Model: o4-mini", style="dim"))
+        sections.append(Text(f"Iteration: {context.iteration}/{context.max_iterations}", style="dim"))
         sections.append(Text(""))  # Empty line for spacing
 
         # 2. Execution Flow Section

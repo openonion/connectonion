@@ -11,9 +11,10 @@ LLM-Note:
 
 import os
 import sys
+from ..core.usage import DEFAULT_MODEL
 
 
-def auto_debug_exception(model: str = "o4-mini"):
+def auto_debug_exception(model: str = DEFAULT_MODEL):
     """Enable AI debugging for uncaught exceptions ONLY.
 
     Debugs crashes, raised exceptions, and failed assertions. Does NOT debug
@@ -27,7 +28,7 @@ def auto_debug_exception(model: str = "o4-mini"):
         ❌ Logic errors that don't raise exceptions
 
     Args:
-        model: AI model to use (default: o4-mini for speed)
+        model: AI model to use (default: DEFAULT_MODEL)
 
     Example:
         from connectonion import auto_debug_exception

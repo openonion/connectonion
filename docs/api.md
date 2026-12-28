@@ -28,7 +28,7 @@ Agent(
   - `None`: Uses default prompt
 - **api_key** (`Optional[str]`): OpenAI API key (if not using custom LLM)
 - **model** (`str`): Model to use (default: "co/gemini-3.6-flash")
-  - Managed keys: `co/gemini-3.8-flash`, `co/o4-mini`, `co/claude-sonnet-4`
+  - Managed keys: `co/gemini-3.6-flash`, `co/gemini-3.8-flash`
   - Your own key: `gpt-4o-mini`, `claude-sonnet-4-5`, `gemini-3.8-flash`
 
 ### System Prompt Options
@@ -278,8 +278,8 @@ agent = Agent(name="bot", model="co/gemini-3.6-flash")
 4. Response returned in OpenAI-compatible format
 
 **Available co/ models:**
-- Paid (`PAID_MANAGED_MODELS`, once the account has credits): `co/gpt-5`, `co/o4-mini`, `co/claude-sonnet-4`
-- Free (`FREE_MANAGED_MODELS`): `co/gemini-3.8-flash` (default), `co/llama`, `co/gemma`, `co/gemini-3.7-flash` (rollback), `co/gemini-3.6-flash`, `co/gemini-3.5-flash`, `co/gemini-2.5-pro`, `co/gemini-2.5-flash`
+- Paid (`PAID_MANAGED_MODELS`, after a purchase): `co/gemini-3.8-flash`, `co/gemini-3.7-flash`, `co/gemini-3.5-flash`, `co/gemini-2.5-pro`, `co/gemini-2.5-flash`, `co/llama`, `co/gemma`
+- Free (`FREE_MANAGED_MODELS`): `co/gemini-3.6-flash` (default)
 
 **Environment variable:** `OPENONION_API_KEY` (auto-loaded from `.env`)
 

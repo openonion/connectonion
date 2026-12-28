@@ -227,7 +227,7 @@ trace_variable("user_data")
 ```python
 # Use a specific model
 auto_debug(model="gpt-4")  # More thorough analysis
-auto_debug(model="o4-mini")  # Faster, default
+auto_debug()  # Uses the default model, co/gemini-3.6-flash
 ```
 
 ### Disable via Environment

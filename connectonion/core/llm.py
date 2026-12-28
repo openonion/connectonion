@@ -131,7 +131,7 @@ Example Usage
 ------------
 Basic completion:
     >>> from connectonion.llm import create_llm
-    >>> llm = create_llm(model="o4-mini")
+    >>> llm = create_llm(model="gpt-6-luna")
     >>> response = llm.complete([{"role": "user", "content": "Hello"}])
     >>> print(response.content)
 
@@ -139,7 +139,7 @@ Structured output:
     >>> from pydantic import BaseModel
     >>> class Answer(BaseModel):
     ...     value: int
-    >>> llm = create_llm(model="o4-mini")
+    >>> llm = create_llm(model="gpt-6-luna")
     >>> result = llm.structured_complete(
     ...     [{"role": "user", "content": "What is 2+2?"}],
     ...     Answer
@@ -570,7 +570,7 @@ class OllamaLLM(OpenAICompatibleLLM):
 class OpenAILLM(LLM):
     """OpenAI LLM implementation."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "o4-mini", **kwargs):
+    def __init__(self, api_key: Optional[str] = None, model: str = "gpt-6-luna", **kwargs):
         import openai
         self.api_key = api_key or setting("OPENAI_API_KEY")
         if not self.api_key:
@@ -590,6 +590,10 @@ class OpenAILLM(LLM):
         if tools:
             api_kwargs["tools"] = [{"type": "function", "function": tool} for tool in tools]
             api_kwargs["tool_choice"] = "auto"
+            if self.model.startswith(("gpt-6-luna", "gpt-6.1-terra")):
+                # Chat Completions calls tools on these only with reasoning off,
+                # and their own default is medium.
+                api_kwargs.setdefault("reasoning_effort", "none")
 
         response = self._call_provider(
             lambda: self.client.chat.completions.create(**api_kwargs))
@@ -671,7 +675,7 @@ class OpenAILLM(LLM):
 class AnthropicLLM(LLM):
     """Anthropic Claude LLM implementation."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "claude-sonnet-4-20250514", max_tokens: int = 8192, **kwargs):
+    def __init__(self, api_key: Optional[str] = None, model: str = "claude-haiku-5-5", max_tokens: int = 8192, **kwargs):
         import anthropic
         self.api_key = api_key or setting("ANTHROPIC_API_KEY")
         if not self.api_key:
@@ -970,7 +974,7 @@ def _normalize_gemini_chat_kwargs(model: str, kwargs: Dict[str, Any]) -> Dict[st
 
 
 def _is_openai_reasoning_model(model: str) -> bool:
-    """OpenAI's reasoning models: the o-series and the gpt-5 family.
+    """OpenAI's reasoning models: the o-series, the gpt-5 family and gpt-6.
 
     `model` may carry a route prefix ("openai/o4-mini" on OpenRouter). The
     gpt-5 chat variants are ordinary chat models and keep their temperature.
@@ -978,7 +982,7 @@ def _is_openai_reasoning_model(model: str) -> bool:
     name = model.removeprefix("openai/")
     if name.startswith(OPENAI_REASONING_PREFIXES):
         return True
-    return name.startswith("gpt-5") and "chat" not in name
+    return name.startswith(("gpt-5", "gpt-6")) and "chat" not in name
 
 
 def _without_unsupported_temperature(model: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -1120,7 +1124,7 @@ class GeminiLLM(LLM):
 class GroqLLM(LLM):
     """Groq LLM implementation using OpenAI-compatible endpoint."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "groq/llama-3.3-70b-versatile", **kwargs):
+    def __init__(self, api_key: Optional[str] = None, model: str = "groq/openai/gpt-oss-120b", **kwargs):
         import openai
         self.api_key = api_key or setting("GROQ_API_KEY")
         if not self.api_key:
@@ -1279,7 +1283,7 @@ class GrokLLM(LLM):
 class OpenRouterLLM(LLM):
     """OpenRouter LLM implementation using OpenAI-compatible endpoint."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "openrouter/openai/o4-mini", **kwargs):
+    def __init__(self, api_key: Optional[str] = None, model: str = "openrouter/openai/gpt-6-luna", **kwargs):
         import openai
         self.api_key = api_key or setting("OPENROUTER_API_KEY")
         if not self.api_key:
@@ -1466,6 +1470,7 @@ MODEL_REGISTRY = {
     # OpenAI models
     "o3-mini": "openai",
     "o4-mini": "openai",
+    "gpt-6-luna": "openai",
 
     # Claude 4 models
     "claude-opus-4.1": "anthropic",
@@ -1787,7 +1792,7 @@ def create_llm(model: str, api_key: Optional[str] = None, *, base_url: Optional[
     """Factory function to create the appropriate LLM based on model name.
     
     Args:
-        model: The model name (e.g., "o4-mini", "claude-sonnet-4-20250514", "gemini-3.8-flash")
+        model: The model name (e.g., "gpt-6-luna", "claude-haiku-5-5", "gemini-3.8-flash")
         api_key: Optional API key to override environment variable
         base_url: Explicit Chat Completions API base for arbitrary model names.
             Ollama also accepts OLLAMA_BASE_URL; custom endpoints never borrow

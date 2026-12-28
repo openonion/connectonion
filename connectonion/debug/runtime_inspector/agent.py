@@ -6,16 +6,17 @@ LLM-Note:
   State/Effects: reads debug_assistant.md file | creates Agent and RuntimeInspector instances | no writes or global state | inspector has frozen exception frame context
   Integration: exposes create_debug_agent(frame, exception_traceback, model) function | agent gets RuntimeInspector methods as tools via automatic method extraction | used by auto_debug_exception() to analyze crashes
   Performance: one-time setup per exception | loads prompt from file once | inspector methods have minimal overhead
-  Errors: FileNotFoundError if prompt file missing | Agent creation errors propagate | model defaults to "o4-mini" for speed | max_iterations=5 for experimentation loops
+  Errors: FileNotFoundError if prompt file missing | Agent creation errors propagate | model defaults to DEFAULT_MODEL | max_iterations=5 for experimentation loops
 """
 
 from pathlib import Path
 
 from ...core.agent import Agent
+from ...core.usage import DEFAULT_MODEL
 from .runtime_inspector import RuntimeInspector
 
 
-def create_debug_agent(frame=None, exception_traceback=None, model: str = "o4-mini") -> Agent:
+def create_debug_agent(frame=None, exception_traceback=None, model: str = DEFAULT_MODEL) -> Agent:
     """Create a debug agent with runtime inspection capabilities.
 
     The agent uses a RuntimeInspector instance as a tool, which provides
@@ -24,7 +25,7 @@ def create_debug_agent(frame=None, exception_traceback=None, model: str = "o4-mi
     Args:
         frame: The exception frame (from traceback.tb_frame)
         exception_traceback: The traceback object
-        model: LLM model to use (default: o4-mini for speed)
+        model: LLM model to use (default: DEFAULT_MODEL)
 
     Returns:
         Configured Agent with RuntimeInspector as a tool
