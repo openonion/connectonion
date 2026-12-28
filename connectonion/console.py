@@ -678,11 +678,29 @@ class Console:
             f"[{DIM_COLOR}]· {tokens_str} tokens · {cost_str} · {time_str}[/{DIM_COLOR}]"
         )
 
+        self._print_refused(session.get("trace", []))
+
         # Print session path if provided (dim)
         if session_path:
             self.print(f"  [{DIM_COLOR}]{session_path}[/{DIM_COLOR}]")
 
         _rich_console.print()
+
+    def _print_refused(self, trace: list) -> None:
+        """Name the calls that never ran this turn. "complete" only means the model stopped: a digest job
+        whose `co email send` was refused ended the same way as one that sent it (#1293)."""
+        from .approvals import short
+
+        ends = [i for i, entry in enumerate(trace) if entry.get("type") == "turn_result"]
+        turn = trace[ends[-2] + 1:] if len(ends) > 1 else trace
+        refused = [entry for entry in turn if entry.get("declined")]
+        if not refused:
+            return
+        calls = "1 call was" if len(refused) == 1 else f"{len(refused)} calls were"
+        self.print(f"  [{ERROR_COLOR}]{calls} refused and did not run:[/{ERROR_COLOR}]")
+        for entry in refused:
+            args = entry.get("args") or {}
+            self.print(f"    {rich_escape(str(entry.get('name')))}: {rich_escape(str(short(args.get('command') or args)))}")
 
     def _to_plain_text(self, message: str) -> str:
         """Convert Rich markup to plain text for log file."""
