@@ -358,7 +358,8 @@ never tool calls or their output.
 
 `--session <thread id | session id | path>` picks any session;
 `--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
-`--from-file notes.md` sends a notes file as the one message instead.
+`--from-file notes.md` sends a notes file as the one message instead. No code goes
+with notes; in a git repository, send says so and names the ways to send it.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
