@@ -1,7 +1,7 @@
 """
 Purpose: Your own OneDrive by path, and OneDrive / SharePoint folders shared by link, for agents and `co onedrive` (#3679)
 LLM-Note:
-  Dependencies: imports from [base64, contextlib, mimetypes, pathlib, urllib.parse, httpx, useful_tools/outlook.Outlook] | imported by [useful_tools/__init__.py, cli/commands/onedrive_commands.py] | requires a Files.* scope from 'co auth microsoft' (the full sign-in reads files; changing your own needs Files.ReadWrite from 'co auth microsoft --excel') | tested by [tests/unit/test_onedrive.py, tests/unit/test_onedrive_own_files.py]
+  Dependencies: imports from [base64, contextlib, mimetypes, pathlib, urllib.parse, httpx, useful_tools/outlook.Outlook] | imported by [useful_tools/__init__.py, cli/commands/onedrive_commands.py, cli/commands/experiments/microsoft.py (save_item)] | requires a Files.* scope from 'co auth microsoft' (the full sign-in reads files; changing your own needs Files.ReadWrite from 'co auth microsoft --excel') | tested by [tests/unit/test_onedrive.py, tests/unit/test_onedrive_own_files.py]
   Data flow: a share link → Graph /shares/u!<base64url>/driveItem → its drive and item ids; a path → /me/drive/root:/<path> → its item id | then list children, download through the item's pre-authenticated downloadUrl, or upload into the folder (one PUT up to 4 MB, an upload session in 5 MiB chunks above) | the *_onedrive methods return file_dict() dicts, the *_shared ones Graph's own
   State/Effects: uploads write one file and never replace one unless replace=True; downloads write one local file and refuse to overwrite; make_onedrive_folder() and move_in_onedrive() refuse a taken name; trash_in_onedrive() moves an item to OneDrive's recycle bin
   Errors: ValueError naming `co auth microsoft` when no file scope was granted; ValueError in words about the link or the path for what Graph refuses, a taken name, or an existing local file | ProviderCredentialError for an expired sign-in, or one that may only read
@@ -86,6 +86,31 @@ def _root(path: str) -> str:
     return f"/me/drive/root:/{quote(path)}" if path else "/me/drive/root"
 
 
+def save_item(item: dict, to: str = ".") -> str:
+    """Save a Graph driveItem's bytes to a path, or under its own name in a folder. Returns the local path."""
+    target = Path(to).expanduser()
+    target = target / Path(item["name"]).name if target.is_dir() else target
+    if target.exists():
+        raise ValueError(f"{target} already exists; nothing was downloaded. Pass another --to path.")
+    with httpx.stream("GET", item["@microsoft.graph.downloadUrl"], timeout=TIMEOUT,
+                      follow_redirects=True) as response:
+        if not response.is_success:
+            # The address opens the file without a sign-in, so it stays out of the message.
+            raise ValueError(f"Microsoft did not send the file (HTTP {response.status_code}); nothing was saved. "
+                             "Try again.")
+        with target.open("xb") as out:
+            try:
+                for chunk in response.iter_bytes():
+                    out.write(chunk)
+            except BaseException:
+                # A download cut off part way must not leave half a file
+                # behind: the next try would refuse it as already there.
+                out.close()
+                target.unlink(missing_ok=True)
+                raise
+    return str(target)
+
+
 class OneDrive:
     """Files in your own OneDrive, and in OneDrive or SharePoint folders shared with you by link."""
 
@@ -159,29 +184,7 @@ class OneDrive:
         if len(files) != 1:
             raise ValueError(f"No file named {name!r} in that folder. See its files with: co onedrive ls <link>"
                              if name else "That link is to a folder; name the file: co onedrive get <link> <name>")
-        return self._save(files[0], to)
-
-    @staticmethod
-    def _save(item: dict, to: str) -> str:
-        """Write one file to this machine, never over another."""
-        target = Path(to).expanduser()
-        target = target / item["name"] if target.is_dir() else target
-        if target.exists():
-            raise ValueError(f"{target} already exists; nothing was downloaded. Pass another --to path.")
-        with httpx.stream("GET", item["@microsoft.graph.downloadUrl"], timeout=TIMEOUT,
-                          follow_redirects=True) as response:
-            response.raise_for_status()
-            with target.open("xb") as out:
-                try:
-                    for chunk in response.iter_bytes():
-                        out.write(chunk)
-                except BaseException:
-                    # A download cut off part way must not leave half a file
-                    # behind: the next try would refuse it as already there.
-                    out.close()
-                    target.unlink(missing_ok=True)
-                    raise
-        return str(target)
+        return save_item(files[0], to)
 
     def upload_to_shared(self, path: str, link: str, replace: bool = False) -> dict:
         """Put a local file into a folder shared by link; an existing name is kept unless replace=True."""
@@ -310,7 +313,7 @@ class OneDrive:
         item = self._call("GET", _root(path), path=path)
         if "file" not in item:
             raise ValueError(f"{path or 'The top of your OneDrive'} is a folder, not a file; get its files one by one.")
-        return self._save(item, to)
+        return save_item(item, to)
 
     def upload_to_onedrive(self, path: str, folder: str = "/", replace: bool = False) -> dict:
         """Put a local file into a folder of your own OneDrive.
