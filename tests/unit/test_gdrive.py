@@ -5,11 +5,13 @@ Tests cover:
 - token refresh once per instance (mirrors the Gmail contract)
 - list_files/search_files normalization, paging, and query escaping
 - download: binary via get_media, Google-native via export_media, shortcut resolution
-- upload and delete (trash, not permanent)
+- upload: chunks, resuming after a drop, giving up; delete (trash, not permanent)
 """
 
 import hashlib
+import json
 import os
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -699,38 +701,180 @@ class TestReadFileForAttachment:
         service.files.return_value.get_media.assert_not_called()
 
 
-class TestUploadAndDelete:
+class FakeUploads:
+    """A loopback stand-in for Drive's resumable upload protocol.
 
-    def test_upload_sends_the_file_and_returns_its_dict(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(
-            "connectonion.useful_tools.gdrive.MediaFileUpload",
-            lambda path, mimetype=None, resumable=False: MagicMock(),
-        )
-        local = tmp_path / "report.pdf"
-        local.write_bytes(b"data")
-        service = MagicMock()
-        service.files.return_value.create.return_value.execute.return_value = file_resource()
+    `faults` maps the number of a chunk PUT (from 1) to what goes wrong with it:
+    "drop" keeps half the chunk and closes the connection, "lost" keeps it all
+    and closes without answering, an int answers with that HTTP status.
+    """
 
+    def __init__(self, faults=None, every=None):
+        self.faults, self.every = faults or {}, every
+        self.held, self.puts, self.queries = b"", 0, 0
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                fake.metadata = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.answer(200, {"Location": fake.url + "/session"})
+
+            def do_PUT(self):
+                fake.put(self)
+
+            def answer(self, status, headers=None, body=b""):
+                self.send_response(status)
+                for key, value in {**(headers or {}), "Content-Length": str(len(body))}.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def put(self, request):
+        span, total = request.headers["Content-Range"].removeprefix("bytes ").split("/")
+        body = request.rfile.read(int(request.headers["Content-Length"]))
+        if span == "*":
+            self.queries += 1
+            return self.report(request, int(total))
+        self.puts += 1
+        fault = self.every or self.faults.get(self.puts)
+        assert int(span.split("-")[0]) == len(self.held), "a chunk must start where Drive's copy ends"
+        if isinstance(fault, int):
+            return request.answer(fault, body=b'{"error": {"message": "no"}}')
+        self.held += body[:256 * 1024] if fault == "drop" else body
+        if fault:
+            request.close_connection = True
+            return request.connection.shutdown(socket.SHUT_RDWR)
+        self.report(request, int(total))
+
+    def report(self, request, total):
+        if len(self.held) == total:
+            return request.answer(200, {"Content-Type": "application/json"}, json.dumps(file_resource()).encode())
+        request.answer(308, {"Range": f"bytes=0-{len(self.held) - 1}"} if self.held else {})
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+@pytest.fixture
+def upload_through(tmp_path, monkeypatch):
+    """upload_through(fake, size) sends a file to it; returns (bytes sent, lines said, result)."""
+    from connectonion.useful_tools import gdrive
+    monkeypatch.setattr(gdrive, "UPLOAD_CHUNK", 512 * 1024)
+    monkeypatch.setattr(gdrive, "PROGRESS_SECONDS", 0)
+    monkeypatch.setattr(gdrive, "RETRY_WAIT_SECONDS", 0)
+    opened = []
+
+    def run(fake, size=1792 * 1024, **kwargs):
+        opened.append(fake)
+        monkeypatch.setattr(gdrive, "DRIVE_UPLOAD_URL", fake.url + "/start")
+        local, lines = tmp_path / "Interview.mov", []
+        local.write_bytes(os.urandom(size))
         with patch.dict(os.environ, ENV, clear=False):
-            result = drive_with_service(service).upload(str(local))
+            drive = drive_with_service(MagicMock())
+            drive._media_session = requests.Session
+            result = drive.upload(str(local), progress=lines.append, **kwargs)
+        return local.read_bytes(), lines, result
 
-        assert service.files.return_value.create.call_args.kwargs["body"] == {"name": "report.pdf"}
+    yield run
+    for fake in opened:
+        fake.close()
+
+
+class TestResumableUpload:
+
+    def test_a_large_file_goes_up_in_chunks_with_progress(self, upload_through):
+        fake = FakeUploads()
+        sent, lines, result = upload_through(fake)
+        assert fake.held == sent and fake.puts == 4 and fake.queries == 0
         assert result["id"] == "file-1"
+        assert "512.0 KB of 1.8 MB (28%)" in lines[0] and lines[-1].startswith("done: 1.8 MB")
 
-    def test_upload_honours_an_explicit_name(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(
-            "connectonion.useful_tools.gdrive.MediaFileUpload",
-            lambda path, mimetype=None, resumable=False: MagicMock(),
-        )
-        local = tmp_path / "report.pdf"
-        local.write_bytes(b"data")
-        service = MagicMock()
-        service.files.return_value.create.return_value.execute.return_value = file_resource()
+    @pytest.mark.parametrize("size", [0, 4])
+    def test_a_small_file_goes_up_in_one_request_without_progress_lines(self, upload_through, size):
+        fake = FakeUploads()
+        sent, lines, result = upload_through(fake, size)
+        assert fake.held == sent and fake.puts + fake.queries == 1 and not lines
+        assert fake.metadata == {"name": "Interview.mov"} and result["id"] == "file-1"
 
-        with patch.dict(os.environ, ENV, clear=False):
-            drive_with_service(service).upload(str(local), name="Q3 Report.pdf")
+    def test_an_explicit_name_is_the_name_in_drive(self, upload_through):
+        fake = FakeUploads()
+        upload_through(fake, 4, name="Q3 interview.mov")
+        assert fake.metadata == {"name": "Q3 interview.mov"}
 
-        assert service.files.return_value.create.call_args.kwargs["body"]["name"] == "Q3 Report.pdf"
+    def test_a_dropped_connection_continues_from_what_drive_kept(self, upload_through):
+        fake = FakeUploads({2: "drop"})
+        sent, lines, _ = upload_through(fake)
+        assert fake.held == sent and fake.queries == 1
+        assert any("the connection dropped" in line for line in lines)
+
+    @pytest.mark.parametrize("status", [429, 500, 503])
+    def test_a_temporary_refusal_is_retried(self, upload_through, status):
+        fake = FakeUploads({1: status, 3: status})
+        sent, lines, _ = upload_through(fake)
+        assert fake.held == sent
+        assert any(f"HTTP {status}" in line for line in lines)
+
+    def test_a_lost_final_answer_does_not_upload_twice(self, upload_through):
+        fake = FakeUploads({4: "lost"})
+        sent, _, result = upload_through(fake)
+        assert fake.held == sent and fake.puts == 4 and result["id"] == "file-1"
+
+    def test_no_progress_stops_after_the_retries(self, upload_through):
+        from connectonion.useful_tools.gdrive import STALL_RETRIES, DriveUploadError
+        fake = FakeUploads(every=503)
+        with pytest.raises(DriveUploadError, match="check whether the file is on Drive"):
+            upload_through(fake)
+        assert fake.puts == STALL_RETRIES + 1
+
+    def test_a_permission_error_is_not_retried(self, upload_through):
+        from googleapiclient.errors import HttpError
+        fake = FakeUploads(every=403)
+        with pytest.raises(HttpError):
+            upload_through(fake)
+        assert fake.puts == 1
+
+
+class TestUploadIntoAFolder:
+
+    def test_the_file_is_created_in_that_folder(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[]) as listed:
+            upload_through(fake, 4, folder="folder-1")
+        assert fake.metadata == {"name": "Interview.mov", "parents": ["folder-1"]}
+        assert listed.call_args.args[0] == "name = 'Interview.mov' and trashed = false and 'folder-1' in parents"
+
+    def test_a_taken_name_is_refused_before_anything_is_sent(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[{"id": "file-9"}]):
+            with pytest.raises(FileExistsError, match="file-9"):
+                upload_through(fake, 4, folder="folder-1")
+        assert fake.puts == 0 and not hasattr(fake, "metadata")
+
+    def test_keep_both_uploads_a_second_file(self, upload_through):
+        fake = FakeUploads()
+        with patch("connectonion.useful_tools.gdrive.GDrive._list", return_value=[{"id": "file-9"}]):
+            upload_through(fake, 4, folder="folder-1", keep_both=True)
+        assert fake.puts == 1
+
+    def test_something_that_is_not_a_folder_id_is_refused(self, upload_through):
+        fake = FakeUploads()
+        with pytest.raises(ValueError, match="not a Drive folder id"):
+            upload_through(fake, 4, folder="x' or name contains '")
+        assert fake.puts == 0
+
+
+class TestUploadAndDelete:
 
     def test_upload_missing_file_raises(self, tmp_path):
         service = MagicMock()

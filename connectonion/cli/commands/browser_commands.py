@@ -104,16 +104,22 @@ def _prepare_default_engine() -> None:
     told = Path.home() / ".co" / ".wtf_browser"
     if told.exists():
         return
-    print("Getting the WTF Browser ready (a one-time download)…", file=sys.stderr)
+    # Said again on every open until it has started once: with no balance, nothing
+    # is downloaded, so this must not promise that a download is under way.
+    print("Checking whether the WTF Browser can start (the first time, that downloads it)…",
+          file=sys.stderr)
     if resolve("auto").resolved != "onion":
         return
     print(
         f"co browser now opens the WTF Browser ({price_line()}),\n"
         "paid from your ConnectOnion balance for as long as it is open.\n"
         "Stop the charge:  co browser close\n"
-        "Sites you signed in to before are in the installed Chrome, still free:\n"
-        "  co browser --engine system -t <tab> <function>\n"
-        "To keep using that one:  co browser config system\n"
+        "Sites you signed in to before are in the installed Chrome, still free.\n"
+        "To go back to it (close ends every open tab):\n"
+        "  co browser close\n"
+        '  co browser --engine system tab open <tab> --who <you> --for "<task>"\n'
+        "  co browser --engine system -t <tab> go_to <url>\n"
+        "To make that one the default:  co browser config system\n"
         "If you are an agent, tell the person you work for.",
         file=sys.stderr,
     )

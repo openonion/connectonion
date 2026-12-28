@@ -80,3 +80,43 @@ def test_the_header_row_cannot_be_overwritten_by_update():
 
 def test_a_tab_name_with_a_quote_stays_one_name():
     assert gsheet._tab_range("Bob's tab", "A1") == "'Bob''s tab'!A1"
+
+
+def test_a_null_cell_is_written_empty_not_as_the_word_none():
+    gs, api = sheet_with(TABLE)
+    api.append.return_value.execute.return_value = {}
+    gs.append(SHEET, {"topic": "Teaser", "status": None, "views_7d": 0})
+    assert api.append.call_args.kwargs["body"] == {"values": [["Teaser", "", "0"]]}
+    assert gs.update(SHEET, 2, {"status": None}) == {"B2": ""}
+
+
+def test_two_columns_of_one_name_both_survive_and_can_both_be_written():
+    gs, api = sheet_with([["topic", "status", "status"], ["Launch", "draft", "paid"]])
+    assert gs.read(SHEET) == [{"_row": 2, "topic": "Launch", "status": "draft", "status (2)": "paid"}]
+    assert gs.update(SHEET, 2, {"status": "done", "status (2)": "owed"}) == {"B2": "done", "C2": "owed"}
+
+
+def co_read(*args):
+    from typer.testing import CliRunner
+    from connectonion.cli.commands import gsheet_commands
+    from connectonion.cli.main import app
+    gs, api = sheet_with(TABLE)
+    with patch.object(gsheet_commands, "_gsheet", return_value=gs):
+        return CliRunner().invoke(app, ["gsheet", "read", SHEET, *args]), api
+
+
+def test_where_on_a_mistyped_column_names_the_real_ones():
+    result, _ = co_read("--where", "statsu=filming")
+    assert result.exit_code == 2 and result.stdout == ""
+    assert "no column named 'statsu'" in result.stderr and "topic, status, views_7d" in result.stderr
+
+
+def test_where_with_range_is_refused_before_anything_is_read():
+    result, api = co_read("--range", "A1:B9", "--where", "status=filming")
+    assert result.exit_code == 2 and "--where does not work with --range" in result.stderr
+    api.get.assert_not_called()
+
+
+def test_where_that_matches_no_row_is_still_an_ordinary_empty_answer():
+    result, _ = co_read("--where", "status=nothing-like-it")
+    assert result.exit_code == 0 and result.stdout == ""
