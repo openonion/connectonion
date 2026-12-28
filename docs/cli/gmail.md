@@ -83,9 +83,20 @@ A green ● marks unread.
 co gmail read 3 --listing <listing-id>                    # by listing number
 co gmail read 18f2c9d0a1b2c3d4     # by full message id
 co gmail read 3 --listing <listing-id> --mark-read         # explicitly consume it
+co gmail read 18f2c9d0a1b2c3d4 --thread                    # the whole conversation
 ```
 
-Prints headers in a panel and the body below it. Unread state is preserved by
+Prints headers in a panel, with Cc and the attachment names when there are any,
+and the body below it. Pictures the text itself shows, such as a signature's
+logo, are not listed as attachments; `co gmail attachments` lists those too.
+When there are files, the command that saves them is printed as a next step.
+
+`--thread` shows the whole conversation, oldest first, each email with its own
+headers and body. Unsent drafts in it are left out. With `--json` the emails are
+in `data.items`, each with its files in `attachments` as a single read has them.
+`--mark-read` marks every email shown.
+
+Unread state is preserved by
 default; `--mark-read` opts into changing it
 with `gmail.modify` or the full-mail grant. A known read-only grant exits 1;
 missing local scope metadata lets the provider decide. The command never
@@ -105,6 +116,7 @@ reads the body from stdin.
 co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --attach signed.pdf
 co gmail reply 18f2c9d0a1b2c3d4 "Thanks both" --all
 co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft --attach signed.pdf
+co gmail reply 18f2c9d0a1b2c3d4 "Good morning, here it is." --at +12h
 ```
 
 - `--cc`, `--bcc` and `--attach/-a` (repeatable) work as on `co gmail send`, and
@@ -116,8 +128,9 @@ co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft --attach signed.pdf
   attachments in one draft. If a local attachment fails validation, the command
   exits before creating the draft. `co gmail draft attach`, `review` and
   `send` then work on it, and it stays in the thread.
-- There is no `--at`. Gmail's API has no scheduled send, so until the
-  server-side hold (#934) exists, `--draft` is how you hold a reply before it goes.
+- `--at` sends the reply later, still in its thread; see
+  [Scheduled send](#scheduled-send). It is refused together with `--draft`, since
+  a draft waits for you to send it.
 
 ### `co gmail draft` — Build and review an unsent message
 
@@ -219,6 +232,9 @@ several files; their combined size must be at most 25 MB. Because the human
 operator explicitly chooses these paths, the CLI may attach a file outside the
 current project. Agent-facing `Gmail()` tools remain limited to project files.
 
+`--draft` saves the email, with its files, as a Gmail draft and prints the draft
+id instead of sending. It cannot be combined with `--at`.
+
 This command sends immediately and exists for backward compatibility and
 automation. Use `co gmail draft` when a human should inspect recipients, body,
 and the attachment manifest before delivery.
@@ -299,6 +315,7 @@ There is no command that deletes a message for good. `trash` prints the
 ```bash
 co gmail send alice@example.com "Quote" "Attached." --attach quote.pdf --at +12h
 co gmail send alice@example.com "Morning" "See you at 10." --at 2026-12-23T22:00:00Z
+co gmail reply <message-id> "On it" --at +30m      # goes out in the same thread
 co gmail scheduled              # what is waiting, with its id and state
 co gmail cancel <id>            # take one back before it goes
 ```
@@ -322,7 +339,8 @@ sender on this computer sends it when it is due and exits when nothing is left.
   have been sent" and is never sent a second time. Check `co gmail sent`.
 
 `--at` takes `+30m`, `+2h`, or a UTC ISO time with a zone, like Outlook's.
-Replies have no `--at`; `co gmail reply --draft` is the way to hold one.
+A reply is written when you schedule it: its recipients and subject are those of
+the email as it was then.
 
 ## Piping
 

@@ -301,3 +301,89 @@ def test_trash_email_uses_gmails_trash_and_not_delete(gmail, monkeypatch):
     fake = google(gmail, monkeypatch, ['INBOX'])
     gmail.trash_email('message-id')
     assert fake.writes == [('POST', 'messages/message-id/trash', None)]
+
+
+def text_part(words, kind='plain'):
+    return {'mimeType':f'text/{kind}', 'body':{'data':base64.urlsafe_b64encode(words.encode()).decode()}}
+
+
+def picture(name, disposition='inline'):
+    return {'filename':name, 'mimeType':'image/png', 'body':{'attachmentId':name, 'size':9}, 'headers':[
+        {'name':'Content-Disposition', 'value':f'{disposition}; filename="{name}"'},
+        {'name':'Content-ID', 'value':f'<{name}@mail>'}]}
+
+
+def mail(id, sender, words, sent, labels=(), parts=(), **headers):
+    # This thread is built out of order. Never let wall-clock drift reorder its messages.
+    return {**message(id, sender, sent, labels, **{'To':'me@example.test', 'Date':f'day {sent}', **headers}),
+            "internalDate": str(1700000000000 + sent),
+            'payload':{'mimeType':'multipart/mixed', 'body':{'size':0}, 'parts':[text_part(words), *parts],
+                       'headers':[{'name':k, 'value':v} for k, v in
+                                  {'From':sender, 'To':'me@example.test', 'Date':f'day {sent}', **headers}.items()]}}
+
+
+def stored(gmail, monkeypatch, *messages):
+    service = MagicMock()
+    messages = {row['id']:row for row in messages}
+    service.users().messages().get.side_effect = lambda **kw: MagicMock(execute=lambda: messages[kw['id']])
+    service.users().threads().get.side_effect = lambda **kw: MagicMock(
+        execute=lambda: {'id':kw['id'], 'messages':list(messages.values())})
+    monkeypatch.setattr(gmail, '_get_service', lambda: service)
+    monkeypatch.setattr(gmail, '_mailbox_get', lambda path, **kw: messages[path.split('/')[1]], raising=False)
+    return service
+
+
+# The logo is shown inside the text. The photo is marked inline too, as a phone sends it, but nothing in
+# the text shows it, so to a reader it is a file.
+ILLUSTRATED = [text_part('<p>Hi <img src="cid:logo.png@mail"></p>', 'html'), picture('logo.png'), picture('photo.png'),
+               {'filename':'Quote 12.pdf', 'mimeType':'application/pdf', 'body':{'attachmentId':'q', 'size':9}}]
+
+
+def test_read_shows_who_was_copied_and_the_files_but_not_the_logo(gmail, monkeypatch):
+    stored(gmail, monkeypatch, mail('m1', 'alice@example.test', 'See attached.', 1, parts=ILLUSTRATED, CC='Bob <bob@example.test>'))
+    head, _, body = gmail.get_email_body('m1').partition('\n--- Email Body ---\n')
+    assert head.splitlines() == ['From: alice@example.test', 'To: me@example.test', 'Cc: Bob <bob@example.test>',
+                                 'Subject: No Subject', 'Date: day 1', 'Attachments: photo.png, Quote 12.pdf']
+    assert body.strip() == 'See attached.'
+
+
+def test_read_says_nothing_about_a_cc_or_files_that_are_not_there(gmail, monkeypatch):
+    stored(gmail, monkeypatch, mail('m1', 'alice@example.test', 'Hello', 1))
+    assert 'Cc:' not in gmail.get_email_body('m1') and 'Attachments:' not in gmail.get_email_body('m1')
+    assert gmail.read_message('m1')['attachments'] == []
+
+
+def test_a_mail_with_more_files_than_download_takes_can_still_be_read(gmail, monkeypatch):
+    many = [{'filename':f'{i}.txt', 'body':{'attachmentId':str(i), 'size':1}} for i in range(101)]
+    stored(gmail, monkeypatch, mail('m1', 'alice@example.test', 'Hello', 1, parts=many))
+    assert 'Hello' in gmail.get_email_body('m1') and 'Attachments: too many to list' in gmail.get_email_body('m1')
+    assert gmail.read_message('m1')['attachments'] is None
+
+
+def test_json_read_grows_the_files_a_reader_sees(gmail, monkeypatch):
+    stored(gmail, monkeypatch, mail('m1', 'alice@example.test', 'See attached.', 1, parts=ILLUSTRATED))
+    assert [(row['id'], row['filename']) for row in gmail.read_message('m1')['attachments']] == [
+        ('photo.png', 'photo.png'), ('q', 'Quote 12.pdf')]
+
+
+CONVERSATION = [mail('m3', 'bob@example.test', 'Third', 3, Cc='carol@example.test'), mail('m1', 'alice@example.test', 'First', 1),
+                mail('d1', 'me@example.test', 'Not sent yet', 4, ['DRAFT']), mail('m2', 'me@example.test', 'Second', 2, ['SENT'])]
+
+
+def test_a_thread_reads_oldest_first_and_leaves_out_the_unsent_draft(gmail, monkeypatch):
+    service = stored(gmail, monkeypatch, *CONVERSATION)
+    text = gmail.get_email_thread('m2')
+    service.users().threads().get.assert_called_once_with(userId='me', id='thread', format='full')
+    places = [text.index(words) for words in ('1 of 3 (ID: m1)', 'First', '2 of 3 (ID: m2)', 'Second', '3 of 3 (ID: m3)',
+              'From: bob@example.test', 'Cc: carol@example.test', 'Date: day 3', 'Third')]
+    assert places == sorted(places)
+    assert 'Not sent yet' not in text
+
+    data = gmail.read_thread('m2')
+    assert data['thread_id'] == 'thread'
+    assert [(row['id'], row['body']) for row in data['items']] == [('m1', 'First'), ('m2', 'Second'), ('m3', 'Third')]
+
+
+def test_a_thread_that_is_only_a_draft_shows_the_draft(gmail, monkeypatch):
+    stored(gmail, monkeypatch, CONVERSATION[2])
+    assert [row['id'] for row in gmail.read_thread('d1')['items']] == ['d1']

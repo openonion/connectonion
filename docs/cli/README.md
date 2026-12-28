@@ -535,9 +535,9 @@ co gdrive put report.pdf               # upload
 **Subcommands:**
 
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
-- `co gmail read <#>` - show one email; add `--mark-read` to consume it
-- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin)
-- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
+- `co gmail read <#>` - show one email with its Cc and attachment names; `--thread` shows the whole conversation, `--mark-read` consumes it
+- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin); `--draft` saves it unsent, `--at +2h` sends it later
+- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`; `--draft` saves it unsent, `--at +2h` sends it later
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
 - `co gmail label create|rename|delete` - make, rename or delete a label; deleting one keeps its mail

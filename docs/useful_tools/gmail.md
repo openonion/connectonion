@@ -76,7 +76,11 @@ Your agent can now read and manage Gmail.
 ### Content
 
 **`get_email_body(email_id)`**
-- Get full email content
+- Get full email content: From, To, Cc, Subject, Date, the names of attached files, and the body
+
+**`get_email_thread(email_id)`**
+- Get the whole conversation an email belongs to, oldest first, each email with its ID, headers and body
+- `read_thread(email_id)` returns the same as a dict: `{thread_id, items}`
 
 **`get_email_attachments(email_id)`**
 - List attachments (filename, size)
@@ -103,8 +107,8 @@ method.
 **`list_drafts(last=20)`**
 - List draft IDs, recipients, subjects, and attachment counts
 
-**`create_draft(to, subject, body, cc=None, bcc=None)`**
-- Create and return an unsent draft
+**`create_draft(to, subject, body, cc=None, bcc=None, attachments=None)`**
+- Create and return an unsent draft, optionally with a list of files
 
 **`get_draft(draft_id)`**
 - Return recipients, body, and the exact attachment manifest
