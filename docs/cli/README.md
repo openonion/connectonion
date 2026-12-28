@@ -800,7 +800,9 @@ Full reference: [env.md](env.md).
 A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 `co schedule` lists them with next and last run, `co schedule check`
 validates the file, and `co schedule run|pause|resume <name>` control one
-entry without editing the file. Full reference: [schedule.md](schedule.md).
+entry without editing the file. `co schedule machine [--grep TEXT]` lists
+everything that runs by itself on this computer, co's or not, and how to stop
+it. Full reference: [schedule.md](schedule.md).
 
 ### `co project`: where a project stands, and what changed
 

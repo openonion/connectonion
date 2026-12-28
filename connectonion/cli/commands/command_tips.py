@@ -356,6 +356,7 @@ NEXT = {
     "co env *": HANDLER,  # path/get intentionally remain bare values
     "co schedule list": "co schedule run <name>",
     "co schedule check": "co schedule list",
+    "co schedule machine": HANDLER,
     "co schedule run": "co schedule list",
     "co schedule pause": HANDLER,  # names the resume for this entry
     "co schedule resume": "co schedule list",
