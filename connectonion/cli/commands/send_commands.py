@@ -55,9 +55,13 @@ def _progress(label: str):
 
 def handle_send(address: str, paths: list[str], relay_url: str | None) -> int:
     from connectonion import connect
+    from connectonion.address import why_not_an_address
     from connectonion.network.connect import _this_callers_identity
     from connectonion.network.file_send import NotDirect, SendRefused, send_file
 
+    if wrong := why_not_an_address(address):
+        print(f"{wrong}\nCopy the agent's whole address, then: co send 0x... <path>", file=sys.stderr)
+        return 2
     files = _files(paths)
     keys = _this_callers_identity()
     kwargs = {"keys": keys}

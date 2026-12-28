@@ -60,7 +60,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### sharepoint
 
-`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
+`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`, `get DRIVE_ID FILE_ID [--to PATH]`. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
 
 [Site API](https://learn.microsoft.com/en-us/graph/api/resources/site?view=graph-rest-1.0).
 
@@ -131,7 +131,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` and `files.content.read` permissions, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`, `search "lease 2026" [--path /Contracts]`, `get /Reports/file.pdf [--to PATH]`. Use `--cursor` while `has_more` is true. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. It needs `files.content.read`: if your app was made without it, tick it on the app's page and run `co dropbox connect` again, because an earlier sign-in keeps its old permissions. Dropbox can take a while to find a file that was just added.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
