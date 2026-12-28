@@ -56,7 +56,7 @@ _SUBMODULES = ("address", "console", "core", "debug", "derive", "logger",
 
 _FROM = {
     **{name: ".core" for name in (
-        "Agent", "LLM", "create_tool_from_function",
+        "Agent", "LLM", "AzureLLM", "BedrockLLM", "create_tool_from_function",
         "on_agent_ready", "after_user_input", "before_iteration", "after_iteration",
         "before_llm", "after_llm", "before_each_tool", "before_tools",
         "after_each_tool", "after_tools", "on_error", "on_complete", "on_stop_signal",
@@ -146,6 +146,8 @@ __all__ = [
     # Core
     "Agent",
     "LLM",
+    "AzureLLM",
+    "BedrockLLM",
     "Logger",
     "create_tool_from_function",
     "llm_do",

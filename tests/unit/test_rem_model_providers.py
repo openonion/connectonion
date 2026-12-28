@@ -8,7 +8,7 @@ from connectonion import model_providers as providers
 
 def test_every_provider_the_issue_names_is_in_the_registry():
     assert [provider.id for provider in providers.PROVIDERS] == [
-        "ollama", "co", "openai", "anthropic", "google", "groq", "openrouter", "grok", "mistral"]
+        "ollama", "co", "openai", "anthropic", "google", "groq", "openrouter", "grok", "mistral", "bedrock", "azure"]
 
 
 def test_ollama_is_spelled_exactly_as_co_ai_spells_it():
@@ -121,3 +121,13 @@ def test_the_managed_catalogue_says_connected_without_inventing_a_list(monkeypat
     _no_key(monkeypatch, key="token")
     state = providers.state(providers.BY_ID["co"])
     assert state.reachable and state.models == [] and state.detail == "managed"
+
+
+@pytest.mark.parametrize("model", ["bedrock/DeepSeek", "azure/MyDeployment"])
+def test_cloud_deployments_belong_to_the_connectonion_runner(model):
+    from connectonion.cli.co_ai.harness import validate
+
+    provider, name = model.split("/")
+    assert providers.provider_for(model).id == provider
+    assert providers.bare(model) == name
+    assert validate("codex", model)

@@ -75,7 +75,7 @@ def survey(config: dict, *, routes: dict | None = None, timeout: float = model_p
         level["pays"] = funding.for_level(level["model"], config, pays)["pays"]
     return {**saved, "runner_funding": funding.for_runner(config, reading=reading), "providers": rows,
             "note": ("A provider-qualified model (ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, "
-                     "grok/<model>, mistral/<model>) runs on runner coai only.")}
+                     "grok/<model>, mistral/<model>, bedrock/<model>, azure/<deployment>) runs on runner coai only.")}
 
 
 # The Claude Code aliases a notebook can name; it publishes no catalogue to ask.
@@ -177,7 +177,7 @@ def _check_one(config: dict, key: str, model: str, *, runner: str, timeout: floa
         if runner != "coai":
             return  # the runner's own catalogue; REM does not know its names
         raise RemError(f"{key} {model}: co ai does not know which provider serves that name. Name one: "
-                       "ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, grok/<model> or "
+                       "ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, grok/<model>, bedrock/<model>, azure/<deployment> or "
                        "mistral/<model>. `co rem config models` lists what is reachable")
     if provider.qualified and runner != "coai":
         raise RemError(f"{key} {model}: runner {runner} runs on its own model catalogue and cannot "

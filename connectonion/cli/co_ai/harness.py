@@ -29,7 +29,7 @@ HARNESSES = (OURS, *DELEGATED)
 # A delegated harness reaches its own account and knows only its own catalogue.
 # `co/gemini-3.8-flash` names nothing there; passing it through would surface as
 # the delegate's own opaque model error, several seconds and one process later.
-OUR_MODEL_PREFIXES = ("co/", "ollama/", "groq/", "openrouter/", "grok/", "mistral/")
+OUR_MODEL_PREFIXES = ("co/", "ollama/", "groq/", "openrouter/", "grok/", "mistral/", "bedrock/", "azure/")
 
 # Measured 2026-09-12 against codex-cli 0.147.x, verified on disk rather than
 # taken from the model's own report: `workspace-write` reads ANYWHERE (it opened
