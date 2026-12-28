@@ -140,7 +140,18 @@ class TestAnswers:
         [line] = (host.co_dir / "approvals.jsonl").read_text().splitlines()
         entry = json.loads(line)
         assert (entry["path"], entry["via"], entry["decision"], entry["tool"]) == (
-            "phone", "Test phone", "approved", "send_email")
+            "phone", "Test phone", "done", "send_email")
+
+    @pytest.mark.parametrize("question, answer, kept", [
+        ("May I send Mira the slides?", "No", "answered: No"),
+        ("Which password shall I use?", "hunter2", "answered: (not kept)")])
+    def test_a_picked_answer_is_recorded_as_the_answer_and_not_as_an_approval(self, host, phone, question, answer, kept):
+        ask(host, {**CHOICE, "question": question, "options": ["Yes", answer]})
+        [open_question] = host.questions()
+        host.answer(phone.address, phone.answer(open_question, answer))
+        entry = json.loads((host.co_dir / "approvals.jsonl").read_text())
+        assert (entry["decision"], entry["reason"]) == ("done", kept)
+        assert "approved" not in json.dumps(entry) and "hunter2" not in json.dumps(entry)
 
 
 class TestWhatIsNotAYes:
