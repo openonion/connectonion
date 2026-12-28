@@ -542,7 +542,9 @@ def _resolve_page(notebook, selector, *, next_args=("list",)):
         title = next((line[2:].strip() for line in text.splitlines()
                       if line.startswith("# ")), "")
         person = people.get(path, {})
-        names = [title, Path(path).stem, *person.get("emails", []), *person.get("aliases", [])]
+        # `projects/orchard` for projects/orchard-0a1b2c3d4e.md: the listing shows the id, nobody types it (#1989).
+        slug = re.sub(r"-[0-9a-f]{10}$", "", path.removesuffix(".md"))
+        names = [title, Path(path).stem, slug, *person.get("emails", []), *person.get("aliases", [])]
         if path.startswith('knowledge/'):
             from ...rem.topic_map import topic_aliases
             names += topic_aliases(text)
@@ -2547,7 +2549,7 @@ def make_rem_app(factory):
                 category = page.split("/")[0]
             from ...rem.merge import resolve
             text = Notebook(root).read(resolve(root, page))
-            return text, (["investigate", record] if "Unknown" in text else ["list", category])
+            return text, (["investigate", "me" if record == "me" else page] if "Unknown" in text else ["list", category])
         _handle(ctx, operation, recovery)
 
     def list_pages(ctx, category="", *, aliases=False, review=False, table=False, company="", open_only=False, sort="activity"):
@@ -2568,6 +2570,8 @@ def make_rem_app(factory):
             if review:
                 if category not in ("", "people"):
                     raise RemError("--review goes with people")
+                if not held and not ctx.obj["json"]:
+                    return "No people are waiting for review.", ["list", "people"]
                 return sorted(held), (["show", min(held)] if held else ["list", "people"])
             if not category:
                 counts = {name: count for name in CATEGORIES if (count := len(set(notebook.list(name)) - held))}
@@ -2629,10 +2633,19 @@ def make_rem_app(factory):
         _handle(ctx, operation, ["list"])
 
     @rem.command("merge", cls=V("co rem merge"))
-    def merge_pages(ctx: typer.Context, kept: str, old: str,
-                    reason: str = typer.Option("manual merge", "--reason", "-r")):
+    def merge_pages(ctx: typer.Context, kept: str = typer.Argument(""), old: str = typer.Argument(""),
+                    reason: str = typer.Option("manual merge", "--reason", "-r"),
+                    undo: str = typer.Option("", "--undo", metavar="OLD")):
         from ...rem.files import Notebook, RemError, archive_path, maintenance_lock
-        from ...rem.merge import merge_into, resolve
+        from ...rem.merge import merge_into, resolve, undo_merge
+        if undo and kept:
+            raise typer.BadParameter("--undo takes only the merged page: co rem merge --undo OLD")
+        if not undo and not old:
+            raise typer.BadParameter("Give two pages: co rem merge KEPT OLD")
+
+        def undo_operation(root):
+            with maintenance_lock(root):
+                return undo_merge(Notebook(root), undo), ["show", undo]
 
         def operation(root):
             with maintenance_lock(root):
@@ -2647,7 +2660,7 @@ def make_rem_app(factory):
                 archived = archive_path(root, target_old).relative_to(root).as_posix()
                 return {**result, "archived": archived}, ["show", target_kept]
 
-        _handle(ctx, operation, ["list"])
+        _handle(ctx, undo_operation if undo else operation, ["list"])
 
     @rem.command("person", cls=V("co rem person"))
     def person_mark(ctx: typer.Context, handle: str = typer.Argument(..., metavar="HANDLE"),
@@ -2821,7 +2834,8 @@ def make_rem_app(factory):
                                        f"({record['items']} items): {why}")
                     return record, ["status"]
                 if dry_run:
-                    return record, again
+                    # With no attempts left today, the sync it would name is refused (#1989).
+                    return record, (again if collect_only or record["daily_cap"]["remaining"] else ["status"])
                 if record["outcome"] == "failed":
                     # A failed batch must not exit 0: an agent chaining `sync && ...` would walk past it.
                     raise RemError(f"Batch {record['id']} failed: {record.get('error')}")

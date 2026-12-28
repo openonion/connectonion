@@ -52,7 +52,16 @@ def _left() -> dict:
     """What the account has left. HeyGen fills in one of three kinds of billing."""
     account = heygen("user", "me", "get")["data"]
     kind = account.get("billing_type")
-    return {"billing": kind, "left": account.get(kind)}
+    # Do not let a remote field select an arbitrary object for the preview.
+    for plan in ("wallet", "credit", "credits", "subscription", "api", "unlimited"):
+        if kind == plan:
+            details = account.get(plan)
+            if not isinstance(details, dict):
+                return {"billing": plan, "left": None}
+            fields = ("remaining_balance", "remaining_credits", "credits", "balance", "remaining")
+            left = {key: details[key] for key in fields if type(details.get(key)) in (int, float)}
+            return {"billing": plan, "left": left or None}
+    return {"billing": None, "left": None}
 
 
 def _new_file(output: str) -> Path:

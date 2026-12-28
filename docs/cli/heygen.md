@@ -42,3 +42,5 @@ Say that the presenter and the voice are AI-made wherever you publish the video.
 Not included: making a presenter or a voice from a person, translating videos, templates, and scenes from a prompt. HeyGen's own program does these.
 
 Sources: [HeyGen CLI](https://developers.heygen.com/docs/cli), [its source](https://github.com/heygen-com/heygen-cli), [issue #4286](https://github.com/openonion/connectonion/issues/4286).
+
+A missing balance (`null`) means the account did not return a recognized numeric balance. It does not mean zero.

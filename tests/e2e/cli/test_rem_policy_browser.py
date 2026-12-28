@@ -98,7 +98,7 @@ def serve_reader(api, root, monkeypatch, errors):
     def open_page(target, width=1440, language="en", live=True):
         page.set_viewport_size({"width": width, "height": 900})
         page.goto(BASE)
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main h1").first.wait_for()
         page.evaluate("""([hash, language, live]) => { REM.live = live; setInterfaceLanguage(language); location.hash = hash; render(); }""",
                       [target if target.startswith(("c=", "view=")) else "r=" + target.replace("/", "%2F"), language, live], isolated_context=False)
         page.locator("#main h1").first.wait_for()
