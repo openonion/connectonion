@@ -1,4 +1,4 @@
-"""Hosting and code: Cloudflare (#4094, read-only) and GitLab, gitlab.com or self-hosted (#4096)."""
+"""Hosting and code: Cloudflare (#4094) and GitLab, gitlab.com or self-hosted (#4096)."""
 
 import re
 from enum import Enum
@@ -12,9 +12,9 @@ from .api import ExperimentError, emit, group, key, mutation, request, segment, 
 
 cloudflare_app = group(
     "cloudflare",
-    "Cloudflare: zones, DNS records, Workers and their deployments.",
-    "save CLOUDFLARE_API_TOKEN, a user token with Zone:Read, DNS:Read and Workers Scripts:Read, with "
-    "co env set --secret",
+    "Cloudflare: zones, DNS records, and Workers and Pages deployments.",
+    "save CLOUDFLARE_API_TOKEN, a user token with Zone:Read, DNS:Read (DNS:Edit to change records), "
+    "Workers Scripts:Read and Cloudflare Pages:Read, with co env set --secret",
     "zones",
 )
 gitlab_app = group(
@@ -82,6 +82,73 @@ def cloudflare_dns(
 ):
     """Read one zone's DNS records. Read-only."""
     emit(cloudflare(f"zones/{_zone_id(zone)}/dns_records", params={"per_page": limit, "page": page}))
+
+
+class RecordType(str, Enum):
+    A = "A"
+    AAAA = "AAAA"
+    CNAME = "CNAME"
+    MX = "MX"
+    NS = "NS"
+    TXT = "TXT"
+
+
+TTL = typer.Option(None, min=1, max=86400, help="Seconds other servers may keep it; 1 lets Cloudflare choose")
+PROXIED = typer.Option(None, "--proxied/--no-proxied", help="Send web traffic through Cloudflare, or straight to the address")
+
+
+@cloudflare_app.command("dns-add", epilog="Example: co cloudflare dns-add example.com A shop.example.com 203.0.113.10 --yes")
+def cloudflare_dns_add(
+    zone: str = typer.Argument(..., help="Domain name or zone ID"),
+    kind: RecordType = typer.Argument(..., metavar="TYPE", help="A, AAAA, CNAME, MX, NS or TXT"),
+    name: str = typer.Argument(..., help="Full record name, such as shop.example.com"),
+    content: str = typer.Argument(..., help="Address, host name or text the record holds"),
+    ttl: Optional[int] = TTL,
+    proxied: Optional[bool] = PROXIED,
+    priority: Optional[int] = typer.Option(None, min=0, max=65535, help="Mail server priority; an MX record needs one"),
+    yes: bool = typer.Option(False, help="Add the record; otherwise preview"),
+):
+    """Creates one DNS record only with --yes. It leaves other records of the same name alone."""
+    if kind is RecordType.MX and priority is None:
+        raise typer.BadParameter("an MX record needs --priority, such as --priority 10")
+    options = {"proxied": proxied, "priority": priority}
+    body = {"type": kind.value, "name": name, "content": content, "ttl": ttl or 1,
+            **{option: value for option, value in options.items() if value is not None}}
+    if mutation(yes, "Add DNS record", body, {"zone": zone}):
+        emit(cloudflare(f"zones/{_zone_id(zone)}/dns_records", method="POST", body=body))
+
+
+@cloudflare_app.command("dns-change", epilog="Example: co cloudflare dns-change example.com <record-id> --content 203.0.113.20 --yes")
+def cloudflare_dns_change(
+    zone: str = typer.Argument(..., help="Domain name or zone ID"),
+    record: str = typer.Argument(..., help="Record ID from dns"),
+    content: Optional[str] = typer.Option(None, help="New address, host name or text"),
+    ttl: Optional[int] = TTL,
+    proxied: Optional[bool] = PROXIED,
+    yes: bool = typer.Option(False, help="Change the record; otherwise preview"),
+):
+    """Changes one DNS record only with --yes. Prints what it was, so the change can be undone."""
+    changes = {name: value for name, value in (("content", content), ("ttl", ttl), ("proxied", proxied))
+               if value is not None}
+    if not changes:
+        raise typer.BadParameter("give --content, --ttl or --proxied/--no-proxied")
+    path = f"zones/{_zone_id(zone)}/dns_records/{segment(record)}"
+    was = cloudflare(path)["result"]   # a record ID says nothing, so the preview names the record too
+    before = {name: was.get(name) for name in ("type", "name", "content", "ttl", "proxied")}
+    body = {"type": was["type"], "name": was["name"], "ttl": was["ttl"], **changes}
+    if mutation(yes, "Change DNS record", body, {"zone": zone, "record": record, "now": before}):
+        emit({"before": before, **cloudflare(path, method="PATCH", body=body)})
+
+
+@cloudflare_app.command("pages", epilog="Example: co cloudflare pages  |  co cloudflare pages my-site")
+def cloudflare_pages(
+    project: Optional[str] = typer.Argument(None, help="Pages project; omit to list the projects"),
+    account: Optional[str] = typer.Option(None, help="Account ID; needed when the token sees several"),
+    page: int = PAGE,
+):
+    """Read your Pages projects, or one project's deployments. Read-only."""
+    path = f"accounts/{_account_id(account)}/pages/projects"
+    emit(cloudflare(f"{path}/{segment(project)}/deployments" if project else path, params={"page": page}))
 
 
 @cloudflare_app.command("workers", epilog="Example: co cloudflare workers  |  co cloudflare workers --account <account-id>")
