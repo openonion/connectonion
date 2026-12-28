@@ -12,6 +12,8 @@ from connectonion import ExecResult
 from connectonion.cli.commands import call_commands
 from connectonion.cli.commands.call_commands import handle_call
 
+AGENT = "0x" + "a" * 64
+
 
 class FakeRemote:
     """Stand-in for RemoteAgent: records the last call and returns a canned result."""
@@ -45,11 +47,21 @@ class TestUsage:
         assert "remote agent" in capsys.readouterr().out
 
     def test_address_without_command_is_usage_error(self, capsys):
-        assert handle_call(["0xabc"]) == 2
+        assert handle_call([AGENT]) == 2
         assert "usage" in capsys.readouterr().err.lower()
 
+    def test_a_cut_off_address_is_refused_before_anything_is_dialled(self, monkeypatch, capsys):
+        """`co call 0x21a6aaaa ls` said only "connect failed" (#1536)."""
+        fake = install_fake(monkeypatch, None)
+        assert handle_call([AGENT[:42], "ls"]) == 2
+        err = capsys.readouterr().err
+        assert "not a complete agent address" in err and "this has 40" in err
+        assert handle_call(["parrot", "ls"]) == 2
+        assert "not all hex" in capsys.readouterr().err
+        assert fake.calls == []
+
     def test_unknown_option_is_usage_error(self, capsys):
-        assert handle_call(["--nope", "x", "0xabc", "co", "status"]) == 2
+        assert handle_call(["--nope", "x", AGENT, "co", "status"]) == 2
         assert "unknown option" in capsys.readouterr().err
 
     def test_out_without_value_is_usage_error(self, capsys):
@@ -61,19 +73,19 @@ class TestUsage:
 class TestTextResult:
     def test_prints_text_and_returns_zero(self, monkeypatch, capsys):
         install_fake(monkeypatch, ExecResult(text="balance: $4.20", status="success"))
-        assert handle_call(["0xabc", "co", "status"]) == 0
+        assert handle_call([AGENT, "co", "status"]) == 0
         assert capsys.readouterr().out.strip() == "balance: $4.20"
 
     def test_command_is_forwarded_verbatim(self, monkeypatch):
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
-        handle_call(["0xabc", "co", "browser", "-t", "shot", "go_to", "https://x.com"])
+        handle_call([AGENT, "co", "browser", "-t", "shot", "go_to", "https://x.com"])
         # everything after the address is joined into one bash command
         assert fake.calls[0]["tool"] == "bash"
         assert fake.calls[0]["command"] == "co browser -t shot go_to https://x.com"
 
     def test_remote_command_keeps_its_own_flags(self, monkeypatch):
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
-        handle_call(["0xabc", "ls", "-la"])
+        handle_call([AGENT, "ls", "-la"])
         assert fake.calls[0]["command"] == "ls -la"
 
 
@@ -82,7 +94,7 @@ class TestTextResult:
 class TestErrorResult:
     def test_error_result_goes_to_stderr_exit_one(self, monkeypatch, capsys):
         install_fake(monkeypatch, ExecResult(text="", status="error", error="blocked: not whitelisted"))
-        assert handle_call(["0xabc", "rm", "-rf", "/"]) == 1
+        assert handle_call([AGENT, "rm", "-rf", "/"]) == 1
         assert "blocked" in capsys.readouterr().err
 
     def test_connection_exception_is_exit_one(self, monkeypatch, capsys):
@@ -90,7 +102,7 @@ class TestErrorResult:
             raise ConnectionError("relay unreachable")
         monkeypatch.setattr("connectonion.connect", boom, raising=False)
         monkeypatch.setattr(call_commands, "_load_keys", lambda: None)
-        assert handle_call(["0xabc", "co", "status"]) == 1
+        assert handle_call([AGENT, "co", "status"]) == 1
         assert "connection failed" in capsys.readouterr().err
 
 
@@ -101,11 +113,11 @@ class TestImageResult:
         png = base64.b64encode(b"\x89PNG_fake").decode()
         install_fake(monkeypatch, ExecResult(text=f"data:image/png;base64,{png}", status="success"))
         dest = tmp_path / "shot.png"
-        assert handle_call(["--out", str(dest), "0xabc", "co", "browser", "take_screenshot"]) == 0
+        assert handle_call(["--out", str(dest), AGENT, "co", "browser", "take_screenshot"]) == 0
         assert dest.read_bytes() == b"\x89PNG_fake"
         assert capsys.readouterr().out.strip() == str(dest)
 
     def test_timeout_option_parsed(self, monkeypatch):
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
-        handle_call(["--timeout", "5", "0xabc", "co", "status"])
+        handle_call(["--timeout", "5", AGENT, "co", "status"])
         assert fake.calls[0]["timeout"] == 5.0

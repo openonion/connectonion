@@ -20,12 +20,30 @@ COMMENT_MARKER = "<!-- connectonion-pr-review -->"
 MAX_COMMENT_BYTES = 60_000
 MAX_GITHUB_RESPONSE_BYTES = 5_000_000
 MAX_REVIEW_EVIDENCE_BYTES = 300_000
+MAX_REFUSAL_BYTES = 10_000
 MAX_EVIDENCE_PAGES = 20
 MAX_EVIDENCE_ITEMS = 2_000
 
 
 class ActionError(RuntimeError):
     """A review cannot be run or reported safely."""
+
+
+def _refusal(error: urllib.error.HTTPError) -> str:
+    """GitHub's own reason and the permission it wanted, on one short line (#2127).
+
+    Only GitHub's `message` is read: the rest of the body can repeat the request.
+    """
+    text = f"GitHub API request failed with HTTP {error.code}."
+    try:
+        reason = json.loads(error.read(MAX_REFUSAL_BYTES)).get("message")
+    except (OSError, ValueError, AttributeError):
+        reason = None  # a proxy's HTML page, or no body: the status still says what happened
+    needed = error.headers.get("X-Accepted-GitHub-Permissions") if error.headers else None
+    for label, value in (("GitHub said", reason), ("This endpoint accepts", needed)):
+        if value:
+            text += f" {label}: {' '.join(str(value).split())[:200]}."
+    return text
 
 
 class _EvidenceBudget:
@@ -250,7 +268,7 @@ class GitHubClient:
                     raise ActionError("GitHub response exceeds the safe size limit.")
                 return json.loads(data)
         except urllib.error.HTTPError as exc:
-            raise ActionError(f"GitHub API request failed with HTTP {exc.code}.") from None
+            raise ActionError(_refusal(exc)) from None
         except urllib.error.URLError as exc:
             raise ActionError("GitHub API request could not be completed.") from exc
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -265,7 +283,7 @@ class GitHubClient:
             with self._open("GET", path, accept=accept) as response:
                 return budget.read(response).decode("utf-8")
         except urllib.error.HTTPError as exc:
-            raise ActionError(f"GitHub API request failed with HTTP {exc.code}.") from None
+            raise ActionError(_refusal(exc)) from None
         except (urllib.error.URLError, OSError, TimeoutError, UnicodeDecodeError) as exc:
             raise ActionError("GitHub API response could not be read.") from exc
 

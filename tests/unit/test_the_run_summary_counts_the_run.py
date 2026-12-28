@@ -93,3 +93,25 @@ class TestNothingToCount:
         line = _summary(session, capsys)
 
         assert "0 tokens" in line, line
+
+
+class TestARefusedCall:
+    """#1293: a digest whose `co email send` was refused ended "complete", like one that was sent."""
+
+    MAIL = {"type": "tool_result", "name": "bash", "declined": True, "status": "error",
+            "args": {"command": "co email send bob@example.com [digest]"}}
+    END = {"type": "turn_result", "reason": "natural"}
+
+    def test_the_summary_names_the_call_that_did_not_run(self, capsys):
+        said = _summary({"trace": [self.MAIL, self.END]}, capsys)
+
+        assert "1 call was refused and did not run" in said
+        assert "bash: co email send bob@example.com [digest]" in said, said
+
+    def test_a_call_that_ran_and_failed_is_not_called_refused(self, capsys):
+        failed = {key: value for key, value in self.MAIL.items() if key != "declined"}
+
+        assert "refused" not in _summary({"trace": [failed, self.END]}, capsys)
+
+    def test_a_refusal_in_an_earlier_turn_is_not_repeated(self, capsys):
+        assert "refused" not in _summary({"trace": [self.MAIL, self.END, self.END]}, capsys)
