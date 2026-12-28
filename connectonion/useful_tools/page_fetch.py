@@ -34,7 +34,6 @@ TIMEOUT = 20
 MAX_REDIRECTS = 5
 MAX_BYTES = 5_000_000
 CACHE_SECONDS = 15 * 60
-PROMPT_MODEL = "co/gemini-3.8-flash"
 _cache: dict = {}
 
 
@@ -225,7 +224,6 @@ def web_fetch(url: str, prompt: str = "", max_chars: int = 20000) -> str:
     from ..llm_do import llm_do
     answer = llm_do(
         f"Answer from this page only; say so if the page does not answer it.\n\nQuestion: {prompt}\n\n"
-        f"<page url=\"{page['url']}\">\n{page['markdown'][:100_000]}\n</page>",
-        model=PROMPT_MODEL,
+        f"<page url=\"{page['url']}\">\n{page['markdown'][:100_000]}\n</page>"
     )
     return f"URL: {page['url']}\n\n{answer}"
