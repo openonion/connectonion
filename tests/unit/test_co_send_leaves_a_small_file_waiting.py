@@ -170,6 +170,13 @@ def test_co_send_leaves_a_small_file_waiting_when_the_receiver_is_not_reachable(
     assert len(backend.files) == 1
 
 
+def test_co_send_refuses_a_cut_off_address_and_leaves_nothing_waiting(backend, parrot, tmp_path, monkeypatch, capsys):
+    _unreachable(monkeypatch, parrot)
+    assert send_commands.handle_send(parrot["keys"]["address"][:42], [str(_clip(tmp_path, 1000))], None) == 2
+    assert "this has 40" in capsys.readouterr().err
+    assert backend.files == {}
+
+
 def test_co_send_says_a_large_file_cannot_wait(backend, parrot, tmp_path, monkeypatch, capsys):
     _unreachable(monkeypatch, parrot)
     clip = _clip(tmp_path, file_stash.STASH_BYTES + 1)

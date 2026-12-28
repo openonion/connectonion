@@ -1571,18 +1571,21 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
         except WorkspaceUnavailable:
             raise
         except RunFailed as error:
-            result = {"usage": error.usage, "refused": str(error)}
+            result = {"usage": error.usage, "refused": str(error), "instructions_chars": error.instructions_chars}
         shrunk = shrinkage(before, notebook.read(record)) if record in result.get("changed", []) else ""
         if shrunk:
             notebook.write(record, before)
-            result = {"usage": result.get("usage"), "refused": f"Candidate rejected: {shrunk}"}
+            result = {**{key: result.get(key) for key in ("usage", "instructions_chars")},
+                      "refused": f"Candidate rejected: {shrunk}"}
+        # A refused turn cost the same instructions and left the page at its size (#2016).
+        sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
         if result.get("refused"):
+            growth[record] = [len(before), len(before)]
             refusals.append({"record": record, "errors": [result["refused"][:400]]})
         else:
             changed += result.get("changed", [])
             reviews += result.get("review_candidates", [])
             answers += result.get("item_answers", [])
-            sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
             if result.get("page_chars"):
                 growth[record] = result["page_chars"]
             for key, rows in (result.get("quotes") or {}).items():

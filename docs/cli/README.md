@@ -52,7 +52,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
-- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
@@ -60,7 +60,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant), `co mqtt` (sensors, plugs and home-made gadgets on an [MQTT](mqtt.md) broker)
-- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself)
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), `co meituan` (美团, read-only)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
@@ -550,7 +550,7 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive search <query>` - find by file name
 - `co gdrive info <full-file-id> --json` - read-only metadata and export format
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
-- `co gdrive put <path>` - upload (`--name`)
+- `co gdrive put <path>` - upload (`--name`, `--in <folder-id>`)
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
@@ -666,7 +666,7 @@ See [asana.md](asana.md).
 Read the Notion pages and databases your key can read (an internal connection:
 the pages given to it): list them, search titles, read a page with its completeness, and query a
 database by its real columns. `changes` and `show --json` let REM read what changed. Writes
-(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
+(`create`, `append`, `replace`, `add`, `update`) print a preview and change Notion only with `--yes`.
 
 ```bash
 co auth notion
@@ -675,6 +675,7 @@ co notion pages
 co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
+co notion replace <page-link> --old "Due Friday" --new "Due Monday"
 ```
 
 See [notion.md](notion.md).
@@ -747,7 +748,7 @@ co outlook contact search nadia                       # find by name/email
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
-- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (~3MB Graph limit), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
 - `co outlook sent` - list recently sent emails
 - `co outlook search <query>` - search subject and body
 - `co outlook contact add <name> <email>` - save a contact
@@ -907,6 +908,7 @@ co doctor
   - Python version and path
   - Virtual environment status
   - Command location (`co` in PATH)
+  - Local network access, on a Mac: whether macOS lets `co` reach devices such as a NAS
   - Package installation path
 
 - **Configuration**
