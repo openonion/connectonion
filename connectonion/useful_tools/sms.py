@@ -23,7 +23,7 @@ from nacl.exceptions import CryptoError
 from nacl.public import SealedBox
 
 from ..backend import backend_url
-from ..credentials import require_ambient_api_key
+from ..credentials import AmbientCredentialError, require_ambient_api_key
 from ..project import project_identity
 
 
@@ -345,7 +345,7 @@ def _uuid(value: str, name: str) -> str:
 def _identity() -> dict[str, Any]:
     identity = project_identity()
     if not identity or "signing_key" not in identity:
-        raise ValueError("Agent signing key not found. Run 'co init' or 'co auth'.")
+        raise AmbientCredentialError("No agent key found to sign with. Next: co init")
     return identity
 
 
