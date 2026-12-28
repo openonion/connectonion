@@ -408,6 +408,7 @@ See [telegram.md](telegram.md) for setup, credential handling, and errors.
 co feishu listen                      # hold the connection; every message → ~/.co/inbox/feishu/
 co feishu receive                     # next message as one JSON line
 echo "done" | co feishu reply om_9f8e # back to where it was asked
+co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
 ```
