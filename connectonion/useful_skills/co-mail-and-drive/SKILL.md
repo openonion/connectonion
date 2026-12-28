@@ -273,13 +273,22 @@ co gmail star <message-id> --remove
 co gmail label list --json
 co gmail label add <message-id> <label-name-or-id>
 co gmail label remove <message-id> <label-name-or-id>
+co gmail label create Work/2026                 # nested under Work; a taken name is refused
+co gmail label rename Receipts Invoices         # labels nested under it move along
+co gmail label delete Invoices                  # its mail stays
+co gmail move <message-id> --to Work/2026       # adds the label, leaves the inbox
+co gmail move <message-id> --to inbox           # back, also from archive or trash
+co gmail trash <message-id>                     # recoverable for 30 days
 co gmail attachments <message-id> --json
 co gmail download <message-id> --all --to ~/Downloads --json
 co gmail download <message-id> --attachment <attachment-id> --to ~/Downloads --json
 co gmail unanswered --within-days 30 --last 20 --json
 ```
 
-Message numbers also work with their explicit `--listing` token. Mark requires
+Message numbers also work with their explicit `--listing` token. When the user
+says "folder", Gmail's word is label: `move` files a message under one. Deleting
+a label cannot be undone, though its mail stays; no command deletes a message
+for good. Mark requires
 exactly one of `--read`/`--unread`; download requires exactly one of `--all` or
 `--attachment ID`. Modify operations need `gmail.modify` or the full-mail grant;
 reads/downloads need Gmail read access. Missing local scopes let the API decide.

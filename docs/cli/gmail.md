@@ -269,6 +269,31 @@ makes a duplicate.
 and `add` needs `contacts`. A login without them says so and names
 `co auth google` to grant them.
 
+### Labels, moving and the trash
+
+```bash
+co gmail label create Receipts              # a new label
+co gmail label create Work/2026             # 2026, nested under Work
+co gmail label rename Receipts Invoices
+co gmail label delete Invoices              # the label goes, its mail stays
+co gmail move <message-id> --to Work/2026   # into that label and out of the inbox
+co gmail move <message-id> --to inbox       # back from a label, archive, spam or trash
+co gmail trash <message-id>                 # Gmail empties the trash after 30 days
+```
+
+Gmail has labels where other mail programs have folders. `move` adds the label
+and takes the message out of the inbox; other labels on it stay. A label that
+does not exist is refused, and the error prints the `label create` command.
+
+`create` and `rename` refuse a name that is already there; Gmail ignores case.
+Renaming Work also renames the labels nested under it, so Work/2026 becomes
+Clients/2026. `delete` removes only the label you name. Inbox, Sent and the
+other labels Gmail made cannot be renamed or deleted.
+
+There is no command that deletes a message for good. `trash` prints the
+`move ... --to inbox` command that brings the message back. All of these take
+`--json`, and `move` and `trash` take a row number with `--listing`.
+
 ## Scheduled send
 
 ```bash
@@ -317,6 +342,12 @@ co gmail star <message-id> --remove
 co gmail label list --json
 co gmail label add <message-id> <label-name-or-id>
 co gmail label remove <message-id> <label-name-or-id>
+co gmail label create <name>
+co gmail label rename <label-name-or-id> <new-name>
+co gmail label delete <label-name-or-id>
+co gmail move <message-id> --to <label-name-or-id>
+co gmail move <message-id> --to inbox
+co gmail trash <message-id>
 co gmail attachments <message-id> --json
 co gmail download <message-id> --all --to ~/Downloads --json
 co gmail download <message-id> --attachment <attachment-id> --to ~/Downloads --json
@@ -359,8 +390,8 @@ Filesystems without atomic hard-link placement report a failure. Partial results
 retain completed files and include each path, hash or error; inspect before retry.
 
 Actions need `gmail.modify` or the full-mail grant. Read/list/download operations
-need Gmail read access. No label creation, automatic reply, Drive sharing or
-scheduled sending is added. [DD-068](../design-decisions/068-gmail-mailbox-pages-and-downloads.md)
+need Gmail read access. No automatic reply or Drive sharing is
+added. [DD-068](../design-decisions/068-gmail-mailbox-pages-and-downloads.md)
 records the transport and pagination decisions.
 
 ### Human output
