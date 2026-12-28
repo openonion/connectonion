@@ -301,6 +301,8 @@ def test_trash_email_uses_gmails_trash_and_not_delete(gmail, monkeypatch):
     fake = google(gmail, monkeypatch, ['INBOX'])
     gmail.trash_email('message-id')
     assert fake.writes == [('POST', 'messages/message-id/trash', None)]
+
+
 def text_part(words, kind='plain'):
     return {'mimeType':f'text/{kind}', 'body':{'data':base64.urlsafe_b64encode(words.encode()).decode()}}
 
