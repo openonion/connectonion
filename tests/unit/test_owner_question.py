@@ -56,7 +56,7 @@ def test_a_yes_on_the_phone_reaches_the_command_that_waits(folder, host, phone):
     asking.join(10)
     assert got == ["yes"] and host.questions() == []
     line = json.loads((folder / "approvals.jsonl").read_text().splitlines()[-1])
-    assert line["path"] == "phone" and line["decision"] == "approved" and line["tool"] == "sign_in"
+    assert line["path"] == "phone" and line["decision"] == "done" and line["tool"] == "sign_in"
 
 
 def test_a_late_yes_is_found_by_the_same_command_and_used_once(folder, host, phone):
