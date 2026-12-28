@@ -18,7 +18,7 @@ from .api import ExperimentError, cache_name, emit, group, key, mutation, reques
 
 bluesky_app = group(
     "bluesky",
-    "Bluesky: who you are, your recent posts, and posting.",
+    "Bluesky: your recent posts, who answered you, posting and replying.",
     "save BLUESKY_HANDLE and an app password as BLUESKY_APP_PASSWORD (Settings > App passwords) with co env set --secret",
     "feed",
 )
@@ -72,19 +72,65 @@ def bluesky_feed(limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, 
                  params={"actor": session["did"], "limit": limit}))
 
 
+@bluesky_app.command("replies", epilog="Example: co bluesky replies -n 10")
+def bluesky_replies(limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="How many")):
+    """Read the replies to you and the posts that mention you, newest first. Read-only."""
+    session = _bluesky_session()
+    emit(request(f"{_bluesky_host()}/xrpc/app.bsky.notification.listNotifications", token=session["accessJwt"],
+                 params={"reasons": ["reply", "mention"], "limit": limit}))
+
+
+def _bluesky_record(text: str) -> dict:
+    """A post record. Bluesky shows an address as plain text unless a facet marks it, in UTF-8 bytes."""
+    links = []
+    for found in re.finditer(r"https?://[^\s<>\"]+", text):
+        address = found.group().rstrip(".,;:!?'")
+        if address.endswith(")") and "(" not in address:
+            address = address[:-1].rstrip(".,;:!?'")
+        start = len(text[:found.start()].encode("utf-8"))
+        links.append({"index": {"byteStart": start, "byteEnd": start + len(address.encode("utf-8"))},
+                      "features": [{"$type": "app.bsky.richtext.facet#link", "uri": address}]})
+    return {"$type": "app.bsky.feed.post", "text": text, **({"facets": links} if links else {}),
+            "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+
+
+def _bluesky_create(session: dict, record: dict):
+    return request(f"{_bluesky_host()}/xrpc/com.atproto.repo.createRecord", method="POST",
+                   token=session["accessJwt"],
+                   body={"repo": session["did"], "collection": "app.bsky.feed.post", "record": record})
+
+
+@bluesky_app.command("reply", epilog='Example: co bluesky reply at://did:plc:abc/app.bsky.feed.post/3kabc "Thanks!" --yes')
+def bluesky_reply(
+    uri: str = typer.Argument(..., help="Address of the post to answer: its uri from co bluesky replies or feed"),
+    text: str = typer.Argument(..., help="Reply text, up to 300 characters"),
+    yes: bool = typer.Option(False, help="Publish the reply; otherwise preview"),
+):
+    """Publishes a public reply to one Bluesky post only with --yes."""
+    if not re.fullmatch(r"at://did:[^/\s]+/app\.bsky\.feed\.post/[^/\s]+", uri):
+        raise typer.BadParameter("give the post's uri from co bluesky replies, like at://did:plc:abc/app.bsky.feed.post/3kabc")
+    record = _bluesky_record(text)
+    if mutation(yes, "Publish Bluesky reply", record, target={"uri": uri}):
+        session = _bluesky_session()
+        found = request(f"{_bluesky_host()}/xrpc/app.bsky.feed.getPosts", token=session["accessJwt"],
+                        params={"uris": [uri]})["posts"]
+        if not found:
+            raise ExperimentError("That post is gone or hidden from you; nothing was published.\nNext: co bluesky replies")
+        parent = {"uri": found[0]["uri"], "cid": found[0]["cid"]}
+        thread = found[0]["record"].get("reply")   # a reply names the first post of its thread too
+        emit(_bluesky_create(session, {**record, "reply": {"root": thread["root"] if thread else parent,
+                                                           "parent": parent}}))
+
+
 @bluesky_app.command("post", epilog='Example: co bluesky post "Shipped co maps today" --yes')
 def bluesky_post(
     text: str = typer.Argument(..., help="Post text, up to 300 characters"),
     yes: bool = typer.Option(False, help="Publish the post; otherwise preview"),
 ):
-    """Publishes a public Bluesky post only with --yes."""
-    record = {"$type": "app.bsky.feed.post", "text": text,
-              "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+    """Publishes a public Bluesky post only with --yes. A web address in it becomes a link."""
+    record = _bluesky_record(text)
     if mutation(yes, "Publish Bluesky post", record):
-        session = _bluesky_session()
-        emit(request(f"{_bluesky_host()}/xrpc/com.atproto.repo.createRecord", method="POST",
-                     token=session["accessJwt"],
-                     body={"repo": session["did"], "collection": "app.bsky.feed.post", "record": record}))
+        emit(_bluesky_create(_bluesky_session(), record))
 
 
 def _mastodon(path: str, **kwargs):
