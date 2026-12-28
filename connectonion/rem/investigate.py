@@ -99,7 +99,8 @@ def _nothing_found(record: str, subject: str, coverage: list[str], *, me: bool =
 def org_domains(text: str) -> list[str]:
     """Mail domains from the page, even after its title becomes a company name."""
     section = text.partition("## Domains\n")[2].split("\n## ", 1)[0]
-    values = [line[2:].split()[0].casefold() for line in section.splitlines() if line.startswith("- ") and line[2:].strip()]
+    # A written page cites the line, with or without a space: `- example.com[2]`.
+    values = [line[2:].replace("[", " [").split()[0].casefold() for line in section.splitlines() if line.startswith("- ") and line[2:].strip()]
     return sorted({match[1] for value in values if (match := DOMAIN_HANDLE.fullmatch(value))})
 
 
