@@ -600,9 +600,22 @@ A robot on another domain needs its number there too, such as `docker exec -i -e
 
 ### dingtalk
 
-Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
+Install the official `dws` CLI and sign in once with `dws auth login`. Every command takes `--profile NAME` to use another organisation saved in dws, and prints dws's own JSON unchanged.
 
-[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+| Command | What it does |
+| --- | --- |
+| `co dingtalk whoami`, `people NAME` | your user ID; colleagues, with theirs |
+| `co dingtalk calendar [--from DAY] [--to DAY]` | events, today's by default |
+| `co dingtalk event-create TITLE --start "2027-01-05 14:00" --end "2027-01-05 15:00" [--invite USER_ID] [--location PLACE] [--input-file notes.txt]` | creates an event |
+| `co dingtalk todos [--done]`, `todo-create TITLE --assign USER_ID [--due 2027-01-05]`, `todo-done TASK_ID [--reopen]` | to-dos assigned to you; creates one; finishes one |
+| `co dingtalk docs WORDS`, `doc LINK_OR_ID` | searches documents and Drive files; reads a document as Markdown |
+| `co dingtalk meetings [--search WORDS] [--from DAY] [--to DAY]`, `meeting TASK_UUID [--transcript]` | AI meeting notes (听记): the list; one summary or transcript |
+| `co dingtalk groups NAME`, `bots` | the group ID and robot code that `send` needs |
+| `co dingtalk send TEXT --robot CODE --group GROUP_ID` (or `--user USER_ID`) | sends a message as a bot you created |
+
+Times are in this computer's time zone unless you give one (`2027-01-05T14:00+08:00`). `event-create`, `todo-create`, `todo-done` and `send` print a preview and act only with `--yes`. `send` reads the robot code from `DINGTALK_CHAT_ROBOT_CODE` when `--robot` is left out, the same variable dws uses.
+
+[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). For anything else, such as approvals, attendance or sheets, use `dws --help` directly.
 
 ### wecom
 
