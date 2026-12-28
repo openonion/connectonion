@@ -1,21 +1,21 @@
 """
 Purpose: Telegram as an inbox — getUpdates long polling writes files, replies go out through sendMessage
 LLM-Note:
-  Dependencies: imports from [os, time, requests, inbox/__init__.py (ListenerStopped), inbox/store.py, useful_tools/telegram.py (API, NO_TOKEN)] | imported by [inbox/__init__.py via provider()] | tested by [tests/unit/test_inbox_telegram.py]
+  Dependencies: imports from [time, requests, environment.py (setting), inbox/__init__.py (ListenerStopped), inbox/store.py, useful_tools/telegram.py (API, NO_TOKEN)] | imported by [inbox/__init__.py via provider()] | tested by [tests/unit/test_inbox_telegram.py]
   Data flow: run(inbox) → POST /bot<token>/getUpdates {offset, timeout=50} → to_message() → inbox.deliver() → offset = update_id + 1 | send() → POST /bot<token>/sendMessage → "<chat>.<message_id>"
   State/Effects: reads TELEGRAM_BOT_TOKEN, the same token `co telegram send` uses | one outbound long poll at a time, so no port is opened | the offset lives only in memory (see run) | writes connection.json on every transition so `check` can report the real state
   Integration: message ids are "<chat>.<message_id>" because Telegram's message_id is only unique within a chat; send() parses that back for reply_parameters | a group message counts as mentioned when it @s the bot's username, is a /command@bot, or replies to one of the bot's own messages; in a private chat everything is
   Errors: check() names the missing token and the BotFather steps | a transport error in the poll loop is logged and retried with backoff up to 30 s | a revoked token or a second poller ends the listener with ListenerStopped, because no restart fixes either | send() raises RuntimeError with Telegram's own description, minus the token, after honouring one retry_after
 """
 
-import os
 import time
 from typing import Optional
 
 import requests
 
+from ..environment import setting
 from ..useful_tools.telegram import API, NO_TOKEN
-from . import ListenerStopped
+from . import ListenerStopped, Unreachable
 from .store import Inbox, Message, iso_utc
 
 # Long poll length. Telegram holds the request open this long when nothing is
@@ -57,7 +57,7 @@ class Telegram:
     }
 
     def __init__(self):
-        self.token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        self.token = setting("TELEGRAM_BOT_TOKEN") or ""
         self._me: Optional[dict] = None
 
     # ---- setup -------------------------------------------------------------
@@ -73,6 +73,8 @@ class Telegram:
             return problems
         try:
             self.me()
+        except Unreachable as exc:
+            problems.append(f"Could not reach Telegram, so the token was not checked: {exc}. Check your connection.")
         except Exception as exc:  # Telegram's own words are the diagnosis
             problems.append(f"Telegram did not accept the token: {exc}. "
                             f"Next: copy the token again from @BotFather into ~/.co/keys.env")
@@ -282,7 +284,7 @@ class Telegram:
                 response = requests.post(url, json=body, timeout=timeout)
             except requests.RequestException as exc:
                 # The URL carries the token; the class name is the diagnosis.
-                raise RuntimeError(f"Telegram request failed ({type(exc).__name__})") from None
+                raise Unreachable(f"Telegram request failed ({type(exc).__name__})") from None
             try:
                 payload = response.json()
             except ValueError:
