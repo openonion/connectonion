@@ -48,7 +48,7 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
     found = pages(Path(root))
     counts = notebook(root, found)
     seen = (lambda text: text) if show_private else rem_look.glance
-    lines = [*_header(value, program()), "", *_attention(value, seen), *_paused(root, value, spell), *_waiting(root, found, value), *_today(root, value), "",
+    lines = [*_header(value, program()), "", *_attention(value, seen), *_paused(root, value, spell), *_waiting(root, value), *_today(root, value), "",
              *(highlight(part) for row in value.get('stages', []) for part in _clause_rows(row['text'])), "",
              *([highlight(seen(value['calendar']['text'])), ""] if value.get('calendar') else []),
              *([highlight(seen(value['day_plan']['text'])), ""] if value.get('day_plan') else []),
@@ -169,11 +169,11 @@ def _attention(value: dict, seen) -> list[str]:
     return [*lines, ""] if lines else []
 
 
-def _waiting(root, found: dict, value: dict | None = None) -> list[str]:
+def _waiting(root, value: dict | None = None) -> list[str]:
     """What needs the owner, first: the open threads waiting on them, counted as the reader's home counts them."""
     from ...rem.census import open_threads, waiting_counts
     from ...rem.connections import connections
-    found = waiting_counts(open_threads(Path(root), found), connections(Path(root), stale=(value or {}).get("stale_sources")))
+    found = waiting_counts(open_threads(Path(root)), connections(Path(root), stale=(value or {}).get("stale_sources")))
     unmatched = (value or {}).get('closed_unmatched', 0)
     # A mark kept although its line is gone (#3174): said, so nothing the owner closed is lost quietly.
     gone = [rem_look.follow(f"{_plural(unmatched, 'closed item')} no longer match a line on their page", glyph='')] if unmatched else []

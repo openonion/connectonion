@@ -72,6 +72,16 @@ stay out of the queue. Counts describe a bounded scan, not full coverage.
    change with `--yes`. Edit, delete, react and channel send also use the bot.
    Verify the result with a fresh read. Keep invite codes private.
 
+Use `co discord doctor 123` for permission and message visibility checks.
+For explicitly requested local server exports use `co discord export 123 --out history --redact`
+and check the manifest for skipped channels. Keep exports private. Use
+`co discord scan 123` for read-only moderation leads. Inspect
+`co discord channel permissions 234` before changing access or archiving.
+Review `co discord automod list 123` before changing rules. Purge previews
+read live messages and applying fetches a fresh page. Confirm the scope of
+permanent deletion before applying. Scripted bot setup accepts `--from-env`
+or `--token-stdin`. Never put credentials in arguments.
+
 ## Recovery
 
 | Result | Next action |
