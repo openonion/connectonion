@@ -55,7 +55,7 @@ def call(monkeypatch, tmp_path):
     return _run
 
 
-ADDRESS = "0xabc"
+ADDRESS = "0x" + "a" * 64
 
 
 class TestATextResultWithOutSaysSo:

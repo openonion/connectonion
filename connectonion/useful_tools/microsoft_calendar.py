@@ -75,6 +75,7 @@ def _all_day_date(value: str) -> date:
 
 from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
+from .outlook import TIMEOUT
 
 
 def _to_utc(local: datetime) -> datetime:
@@ -155,6 +156,7 @@ class MicrosoftCalendar:
 
     def _request(self, method: str, endpoint: str, **kwargs) -> dict:
         """Make authenticated request to Microsoft Graph API."""
+        kwargs.setdefault("timeout", TIMEOUT)
         token = self._get_access_token()
         headers = {
             "Authorization": f"Bearer {token}",

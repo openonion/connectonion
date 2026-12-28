@@ -145,14 +145,22 @@ def _wire(p, text: str, plain: bool) -> str:
     record and the thing it records disagreeing, which is the whole shape this
     release has been chasing.
 
-    Rendering is not idempotent, so every caller of this sends with
-    `plain=True`: `*bold*` is Markdown italic and a second pass moves it to
-    `_bold_`.
+    Rendering is not idempotent, so what this rendered is sent as it stands
+    (`_as_it_stands`): `*bold*` is Markdown italic and a second pass moves it
+    to `_bold_`.
     """
     render = getattr(p, "render", None)
     if plain or render is None:
         return text
     return render(text)
+
+
+def _as_it_stands(p, plain: bool) -> bool:
+    """`send`'s `plain`: the caller asked for it, or `_wire` already rendered the text.
+
+    Feishu and Lark have no `render`; their `send` marks the text as Markdown
+    itself, and telling it `plain` delivered `**ready**` with the asterisks."""
+    return plain or getattr(p, "render", None) is not None
 
 
 # How long a listener we just started gets to say whether its connection is
@@ -555,7 +563,7 @@ def handle_send(name: str, chat: str, text: Optional[str] = None, reply_to: Opti
         # Lark and Feishu also take an email, a phone number, a saved contact
         # or a group name; what is recorded is the id it resolved to.
         chat = getattr(p, "resolve", str)(chat)
-        sent = p.send(chat, body, reply_to=reply_to, plain=True, **extra)
+        sent = p.send(chat, body, reply_to=reply_to, plain=_as_it_stands(p, plain), **extra)
     except Exception as exc:
         inbox.record_sent(chat=chat, text=body, reply_to=reply_to, error=str(exc), by="send", media=media)
         _refused(name, exc)
@@ -627,7 +635,8 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
     extra.update(tagged)
     _mark_answering(p, inbox, original)
     try:
-        sent = p.send(original.chat, body, reply_to=message_id, fresh=again, plain=True, **extra)
+        sent = p.send(original.chat, body, reply_to=message_id, fresh=again,
+                      plain=_as_it_stands(p, plain), **extra)
     except Exception as exc:
         inbox.record_sent(chat=original.chat, text=body, reply_to=message_id,
                           error=str(exc), by="reply", media=media)
@@ -1150,7 +1159,8 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
             return
         reply = run.stdout.rstrip("\n")
         try:
-            sent = p.send(message.chat, _wire(p, reply, False), reply_to=message.id, plain=True)
+            sent = p.send(message.chat, _wire(p, reply, False), reply_to=message.id,
+                          plain=_as_it_stands(p, False))
         except Exception as exc:
             inbox.record_sent(chat=message.chat, text=reply, reply_to=message.id,
                               error=str(exc), by=consumer)
