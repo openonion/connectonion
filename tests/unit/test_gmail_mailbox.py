@@ -188,7 +188,9 @@ def picture(name, disposition='inline'):
 
 
 def mail(id, sender, words, sent, labels=(), parts=(), **headers):
+    # This thread is built out of order. Never let wall-clock drift reorder its messages.
     return {**message(id, sender, sent, labels, **{'To':'me@example.test', 'Date':f'day {sent}', **headers}),
+            "internalDate": str(1700000000000 + sent),
             'payload':{'mimeType':'multipart/mixed', 'body':{'size':0}, 'parts':[text_part(words), *parts],
                        'headers':[{'name':k, 'value':v} for k, v in
                                   {'From':sender, 'To':'me@example.test', 'Date':f'day {sent}', **headers}.items()]}}
