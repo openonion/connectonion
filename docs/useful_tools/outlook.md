@@ -168,6 +168,29 @@ outlook.reply(
 **`archive_email(email_id)`**
 - Move email to archive folder
 
+**`move_email(email_id, folder)`**
+- Move email to a folder, by its path from `list_folders()`, e.g. `"Inbox/Quotes"`
+- `"inbox"` brings archived or trashed email back, in every display language
+
+**`trash_email(email_id)`**
+- Move email to Deleted Items; it is never erased
+
+An email's ID can change when it moves. `archive_email`, `move_email` and
+`trash_email` end their answer with the ID it has now.
+
+### Folders
+
+**`list_folders()`**
+- Your folders with their `path`, including subfolders
+
+**`create_folder(path)`**, **`rename_folder(path, new_name)`**, **`delete_folder(path)`**
+- `create_folder` makes one level and refuses a name that is taken
+- `delete_folder` moves the folder and its mail to Deleted Items
+- Renaming or deleting one of Outlook's own folders, like Inbox, is refused
+
+Moving mail and changing folders need the `Mail.ReadWrite` scope, which
+`co auth microsoft` asks for.
+
 ### Stats
 
 **`count_unread()`**

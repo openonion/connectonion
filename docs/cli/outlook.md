@@ -298,6 +298,39 @@ conversation instead of going out as a new email. Attachments and `--at`
 combine — a scheduled reply keeps its files (they are added to the reply
 draft before it is scheduled).
 
+### `co outlook mark` / `archive` / `move` / `trash` — Organise your mail
+
+```bash
+co outlook mark 3 --read --listing <listing-id>       # or --unread
+co outlook archive 3 --listing <listing-id>
+co outlook move 3 --to Inbox/Quotes --listing <listing-id>
+co outlook trash 3 --listing <listing-id>
+co outlook move <message-id> --to inbox               # back from Archive or Deleted Items
+```
+
+Each takes a `#` with its `--listing` token or a full message ID. `--to` is a path as
+`co outlook folders` prints it; `inbox` is the inbox in every display language. `trash`
+moves the email to Deleted Items and never erases it. `archive` and `trash` end with the
+command that brings the email back, with the ID the email has now: the ID you gave can
+stop working when the email moves.
+
+These need the `Mail.ReadWrite` scope and work on your own mailbox only. A shared
+mailbox (`--mailbox`) stays read-only.
+
+### `co outlook folder create` / `rename` / `delete` — Mail folders
+
+```bash
+co outlook folders                                    # the paths these take
+co outlook folder create Inbox/Quotes                 # the folder above must exist
+co outlook folder rename Inbox/Quotes "Quotes 2026"   # the new name alone, not a path
+co outlook folder delete "Inbox/Quotes 2026"
+```
+
+`create` refuses a name that is taken. `delete` moves the folder with all its mail to
+Deleted Items, where you can move it back in Outlook. Folders that came with Outlook
+(Inbox, Sent Items, Drafts, Archive, Deleted Items, Junk Email and the like) are refused by
+`rename` and `delete`, whatever language Outlook shows their names in.
+
 ### `co outlook send <to> <subject> <message>` — Send
 
 ```bash
