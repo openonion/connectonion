@@ -35,7 +35,7 @@ def calls(monkeypatch, tmp_path):
     respond.status = made_status = []
     monkeypatch.setattr(httpx, "request", respond)
     monkeypatch.setattr(environment, "load_environment", lambda: None)
-    monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(environment, "setting", lambda name: SECRETS.get(name, "fake-secret"))
     made_status.clear()
     return made, made_status
