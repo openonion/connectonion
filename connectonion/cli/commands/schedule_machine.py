@@ -43,7 +43,15 @@ NOT_LOOKED_AT = ("Not looked at: jobs of the system or other users, Windows Task
 
 def handle_machine(grep: str = "", as_json: bool = False) -> None:
     unread: list = []
-    rows = _services(unread) + _crontab() + _codex(unread)
+    rows = []
+    for read in (_services, _crontab):
+        try:
+            rows.extend(read(unread))
+        except FileNotFoundError as error:
+            unread.append(f"{error.filename or error} (command not found)")
+        except subprocess.TimeoutExpired as error:
+            unread.append(f"{error.cmd[0]} (timed out)")
+    rows.extend(_codex(unread))
     folders = sorted({row["where"] for row in rows if row["co"] and row["where"]})
     rows += [entry for folder in folders for entry in _entries(Path(folder), unread)]
     shown = [row for row in rows if grep.casefold() in row.pop("search").casefold()]
@@ -59,7 +67,7 @@ def handle_machine(grep: str = "", as_json: bool = False) -> None:
             _print_row(row)
     if not shown:
         console.print(f"Nothing here matches {escape(repr(grep))}. Looked at {len(rows)} jobs." if grep
-                      else "Nothing is set to run by itself.")
+                      else "No jobs found in the schedules we could read." if unread else "Nothing is set to run by itself.")
     for line in unread:
         console.print(f"[yellow]could not read:[/yellow] {escape(line)}")
     console.print(f"[dim]{NOT_LOOKED_AT}[/dim]")
@@ -204,7 +212,7 @@ def _systemd() -> list:
 
 # -- crontab, Codex, and co's own schedule.yaml ------------------------------------
 
-def _crontab() -> list:
+def _crontab(_unread: list) -> list:
     if sys.platform == "win32":
         return []
     rows = []

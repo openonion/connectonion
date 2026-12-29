@@ -13,6 +13,7 @@ What it tests:
 import json
 import plistlib
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -172,3 +173,26 @@ def test_the_real_systemctl_is_understood():
     rows = machine._systemd()
     assert bool(rows) == bool(installed) or installed == 0
     assert all(row["name"].endswith((".service", ".timer")) and "disable --now" in row["stop"] for row in rows)
+
+
+@pytest.mark.parametrize("missing", ["systemctl", "crontab"])
+@pytest.mark.parametrize("timeout", [True, False])
+def test_unavailable_scheduler_keeps_other_results(tmp_path, monkeypatch, capsys, missing, timeout):
+    def run(command, **kwargs):
+        if command[0] == missing:
+            if timeout:
+                raise subprocess.TimeoutExpired(command, 30)
+            raise FileNotFoundError(2, "not found", missing)
+        output = "@daily /bin/tidy" if command[0] == "crontab" else ""
+        return subprocess.CompletedProcess(command, 0, output)
+
+    monkeypatch.setattr(machine.sys, "platform", "linux")
+    monkeypatch.setattr(machine.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(machine.subprocess, "run", run)
+    monkeypatch.setattr(machine, "_codex", lambda unread: [machine._row("daily", kind="Codex", when="daily", state="on")])
+    machine.handle_machine(as_json=True)
+    result = json.loads(capsys.readouterr().out)
+    assert any(missing in entry for entry in result["could_not_read"])
+    assert "daily" in {job["name"] for job in result["jobs"]}
+    if missing == "systemctl":
+        assert "tidy" in {job["name"] for job in result["jobs"]}
