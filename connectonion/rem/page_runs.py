@@ -40,7 +40,7 @@ def receipt_path(root, record: str) -> Path:
     if (not record.startswith(KINDS) or ".." in Path(record).parts
             or (record.startswith("knowledge/") and not _topic(root, record))):
         raise RemError(f"{record}: the Investigate button is for people, orgs, projects and tag pages")
-    return state_path(Path(root), f"page-runs/{Path(record).with_suffix('.json')}")
+    return state_path(Path(root), f"page-runs/{Path(record).with_suffix('.json').as_posix()}")
 
 
 def command(root, record: str, mode: str) -> list[str]:
