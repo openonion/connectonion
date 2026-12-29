@@ -617,6 +617,29 @@ class TestOutlookRetriesOnlyWhatIsSafeToRepeat:
 
         assert mock_httpx.request.call_count == 2
 
+    @patch('connectonion.useful_tools.outlook.time.sleep')
+    @patch('connectonion.useful_tools.outlook.httpx')
+    def test_a_slow_send_is_waited_for_on_every_try(self, mock_httpx, _sleep):
+        """httpx gives up after 5 s, and the mail it gave up on may still go out."""
+        import httpx
+        self._responses(mock_httpx, 429, 202)
+        with patch.dict(os.environ, self.ENV, clear=False):
+            from connectonion.useful_tools.outlook import Outlook
+            Outlook().send(to="r@example.com", subject="s", body="b")
+
+        waits = [httpx.Timeout(call.kwargs["timeout"]) for call in mock_httpx.request.call_args_list]
+        assert [wait.read for wait in waits] == [60, 60]
+        assert waits[0].connect <= 15  # a listener with no network must not hang
+
+    @patch('connectonion.useful_tools.outlook.httpx')
+    def test_a_caller_can_ask_for_its_own_timeout(self, mock_httpx):
+        self._responses(mock_httpx, 200)
+        with patch.dict(os.environ, self.ENV, clear=False):
+            from connectonion.useful_tools.outlook import Outlook
+            Outlook()._request("GET", "/me/messages", timeout=120)
+
+        assert mock_httpx.request.call_args.kwargs["timeout"] == 120
+
 
 class TestOutlookSendOperations:
     """Test Outlook send operations with mocked API."""
@@ -701,14 +724,14 @@ class TestOutlookSendOperations:
     def test_core_rejects_oversize_before_the_graph_call(self, tmp_path):
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
 
         with patch.dict(os.environ, {"MICROSOFT_SCOPES": "Mail.Read Mail.Send"}):
             from connectonion.useful_tools.outlook import Outlook
             outlook = Outlook(allow_external_attachments=True)
         outlook._request = MagicMock()
 
-        with pytest.raises(ValueError, match="3MB"):
+        with pytest.raises(ValueError, match="25MB"):
             outlook.send("r@example.com", "S", "B", attachments=[str(huge)])
 
         outlook._request.assert_not_called()
@@ -777,7 +800,7 @@ class TestOutlookSendOperations:
 
         with patch.object(outlook_module, "OUTLOOK_ATTACHMENT_LIMIT", 4):
             with patch.object(outlook, "_open_attachments", side_effect=open_then_grow):
-                with pytest.raises(ValueError, match="3MB"):
+                with pytest.raises(ValueError, match="25MB"):
                     outlook.send("r@example.com", "S", "B", attachments=[str(local)])
 
         outlook._request.assert_not_called()
@@ -1126,14 +1149,14 @@ class TestOutlookReplyAttachments:
         outlook._request.assert_not_called()
 
     def test_oversize_attachment_reports_no_reply_sent(self, tmp_path):
-        """The 3MB send limit applies to replies, and stops the POST."""
+        """The 25MB send limit applies to replies, and stops the POST."""
         huge = tmp_path / "huge.bin"
         huge.write_bytes(b"")
-        os.truncate(huge, 3_000_001)
+        os.truncate(huge, 25_000_001)
         outlook = self._outlook()
         outlook._request = MagicMock()
 
-        with pytest.raises(ValueError, match="3MB"):
+        with pytest.raises(ValueError, match="25MB"):
             outlook.reply("msg-1", "Attached", attachments=[str(huge)])
 
         outlook._request.assert_not_called()
@@ -1720,6 +1743,21 @@ def test_list_between_keeps_the_recipients_names(monkeypatch):
     assert row["cc"] == ["briar@g.com"]
 
 
+def test_list_between_covers_the_whole_mailbox_unless_asked_for_the_inbox(monkeypatch):
+    """co rem reads sent mail through it; co outlook inbox --since must not."""
+    from connectonion.useful_tools.outlook import Outlook
+    outlook = Outlook.__new__(Outlook)
+    asked = []
+    monkeypatch.setattr(outlook, "_request", lambda method, path, params, headers: asked.append(
+        (path, params["$filter"])) or {"value": []}, raising=False)
+    for where in ({}, {"inbox": True}, {"inbox": True, "unread": True}):
+        outlook.list_between("2026-09-01T00:00:00Z", "2026-09-20T00:00:00Z", **where)
+
+    whole = "receivedDateTime ge 2026-09-01T00:00:00Z and receivedDateTime lt 2026-09-20T00:00:00Z"
+    assert asked == [("/me/messages", whole), ("/me/mailFolders/inbox/messages", whole),
+                     ("/me/mailFolders/inbox/messages", whole + " and isRead eq false")]
+
+
 class TestReplyAll:
     """reply_all keeps every original recipient; a plain reply reaches only the sender (#1834)."""
 
@@ -2039,8 +2077,8 @@ def test_rem_attachment_listing_requests_only_metadata_and_follows_pages(monkeyp
 
     monkeypatch.setattr(client, '_request', request)
     assert client.list_attachments('mail-1') == [
-        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size']}
+        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size'], 'inline': False}
         for row in rows]
     assert calls[0] == ('GET', '/me/messages/mail-1/attachments',
-                        {'params': {'$select': 'id,name,contentType,size'}})
+                        {'params': {'$select': 'id,name,contentType,size,isInline'}})
     assert calls[1][1] == '/next-page'

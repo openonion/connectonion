@@ -48,6 +48,6 @@ Half days and cancelling are done in BambooHR.
 
 ## New colleagues
 
-`onboarding` says whether the welcome papers were sent, opened and finished, and what they ask for: personal details, a photo, answers about themselves. BambooHR shows the single onboarding tasks only on its own pages.
+`onboarding` says whether the welcome papers were sent, opened and finished, and what they ask for: personal details, a photo, answers about themselves. The result echoes your search as `query`. If several people match, try a full name. The command keeps directory names and job titles out of the results. BambooHR shows the single onboarding tasks only on its own pages.
 
 Sources: [who's out](https://documentation.bamboohr.com/reference/get-a-list-of-whos-out-1), [time off](https://documentation.bamboohr.com/reference/time-off), [BambooHR's Python SDK](https://github.com/BambooHR/bhr-api-python). Issue [#4375](https://github.com/openonion/connectonion/issues/4375).

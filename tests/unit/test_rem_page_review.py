@@ -2363,6 +2363,19 @@ def test_superseded_fact_field_name_accepted_with_cited_replacement():
     assert any("Preserve privacy marks" in err for err in retention_errors(private_before, after))
 
 
+@pytest.mark.parametrize("mark", ["[sensitive]", "[#private]", "[personal]"])
+def test_corrected_fact_keeps_privacy_on_both_lines(mark):
+    from connectonion.rem.page_review import retention_errors
+
+    header = "# Alice\n\n## Facts\n"
+    before = header + f"- Company: Old Co [1] {mark}\n"
+    correction = f"- Superseded: Company — changed employer [2] {mark}\n"
+    replacement = "- Company: New Co [2]"
+    assert retention_errors(before, header + correction + replacement + f" {mark}\n") == []
+    errors = retention_errors(before, header + correction + replacement + "\n")
+    assert any("Preserve privacy marks" in error for error in errors)
+
+
 def test_the_first_investigation_may_correct_what_the_map_filled_in():
     """#4071: the mail showed an earlier First contact than the map, and the whole page was thrown away."""
     from connectonion.rem.page_review import retention_errors

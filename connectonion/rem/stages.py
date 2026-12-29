@@ -77,7 +77,7 @@ def _counts(root):
     from . import captured_decisions, depth, tag_stage, translate
     return (collection_backlog(root)['waiting'], _investigate(root), len(depth.candidates(root)),
             captured_decisions.pending_count(Notebook(root)),
-            sum(len(translate.backlog(root, language)) for language in translate.languages(root)
+            sum(translate.untranslated(root, language) for language in translate.languages(root)
                 if language.split('-')[0].lower() != 'en'),
             len(tag_stage.candidates(root)))
 

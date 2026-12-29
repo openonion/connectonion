@@ -123,6 +123,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/bamboohr.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/bamboohr.svg" width="80" height="80" alt="BambooHR" title="BambooHR · co bamboohr"></a>
 <a href="docs/cli/experimental-integrations.md#xero"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/xero.svg" width="80" height="80" alt="Xero" title="Xero · co xero"></a>
 <a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
+<a href="docs/cli/experimental-integrations.md#meituan"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meituan.svg" width="80" height="80" alt="Meituan" title="Meituan / 美团 · co meituan"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a></p>
 
 <p><b>Personal agents</b><br>

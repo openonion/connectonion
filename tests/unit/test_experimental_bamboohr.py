@@ -141,9 +141,20 @@ def test_onboarding_shows_the_newest_papers_and_nothing_private(bamboo):
     assert "0400" not in json.dumps(found) and "ayroll" not in json.dumps(found)
 
 
-def test_two_people_with_the_name_are_both_named(bamboo):
+def test_ambiguous_search_requests_a_full_name_without_printing_directory_entries(bamboo):
     said = refused("onboarding", "Mia")
-    assert "Mia Chen (Designer)" in said and "Mia Lee (Engineer)" in said
+    assert "2 people match" in said and "<full name>" in said
+    assert all(word not in said for word in ("Chen", "Lee", "Designer", "Engineer"))
+
+
+def test_partial_match_does_not_print_the_directory_name(bamboo):
+    found = run("onboarding", "Chen")
+    assert found["papers"] == "sent, not opened yet"
+    assert found["query"] == "Chen" and "Mia" not in json.dumps(found)
+
+
+def test_blank_search_does_not_match_the_directory(bamboo):
+    assert "Give a colleague" in refused("onboarding", " ")
 
 
 @pytest.mark.parametrize("code, says", [(401, "refused the key"), (403, "may not see")])

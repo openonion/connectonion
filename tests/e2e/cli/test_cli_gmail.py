@@ -47,7 +47,7 @@ def test_gmail_read_routes_id():
         result = runner.invoke(app, ["gmail", "read", "3"])
 
     assert result.exit_code == 0
-    handler.assert_called_once_with("3", mark_read=False, listing=None)
+    handler.assert_called_once_with("3", mark_read=False, listing=None, thread=False)
 
 
 def test_gmail_read_routes_explicit_mark_read():
@@ -55,7 +55,7 @@ def test_gmail_read_routes_explicit_mark_read():
         result = runner.invoke(app, ["gmail", "read", "3", "--mark-read"])
 
     assert result.exit_code == 0
-    handler.assert_called_once_with("3", mark_read=True, listing=None)
+    handler.assert_called_once_with("3", mark_read=True, listing=None, thread=False)
 
 
 def test_gmail_send_routes_arguments():
@@ -67,7 +67,7 @@ def test_gmail_send_routes_arguments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc="carol@example.com", bcc=None, attachments=None, at=None,
+        cc="carol@example.com", bcc=None, attachments=None, at=None, draft=False,
     )
 
 
@@ -81,7 +81,7 @@ def test_gmail_send_routes_repeated_attachments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc=None, bcc=None, attachments=["one.pdf", "two.csv"], at=None,
+        cc=None, bcc=None, attachments=["one.pdf", "two.csv"], at=None, draft=False,
     )
 
 
@@ -92,7 +92,7 @@ def test_gmail_send_routes_a_scheduled_time():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc=None, bcc=None, attachments=None, at="+2h",
+        cc=None, bcc=None, attachments=None, at="+2h", draft=False,
     )
 
 
@@ -110,7 +110,7 @@ def test_gmail_reply_routes_id_and_message():
 
     assert result.exit_code == 0
     handler.assert_called_once_with("2", "Sounds good", listing=None, cc=None, bcc=None, attachments=None,
-                                    reply_all=False, draft=False)
+                                    reply_all=False, draft=False, at=None)
 
 
 def test_gmail_reply_routes_stdin_marker():
@@ -119,7 +119,7 @@ def test_gmail_reply_routes_stdin_marker():
 
     assert result.exit_code == 0
     handler.assert_called_once_with("2", "-", listing=None, cc=None, bcc=None, attachments=None,
-                                    reply_all=False, draft=False)
+                                    reply_all=False, draft=False, at=None)
 
 
 def test_gmail_reply_routes_cc_files_everyone_and_draft():
@@ -129,7 +129,7 @@ def test_gmail_reply_routes_cc_files_everyone_and_draft():
 
     assert result.exit_code == 0, result.output
     handler.assert_called_once_with("2", "Signed copy attached", listing=None, cc="sam@example.com", bcc=None,
-                                    attachments=["signed.pdf", "notes.pdf"], reply_all=True, draft=True)
+                                    attachments=["signed.pdf", "notes.pdf"], reply_all=True, draft=True, at=None)
 
 
 def test_gmail_send_routes_bcc():
@@ -141,7 +141,7 @@ def test_gmail_send_routes_bcc():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "-",
-        cc=None, bcc="dan@example.com", attachments=None, at=None,
+        cc=None, bcc="dan@example.com", attachments=None, at=None, draft=False,
     )
 
 

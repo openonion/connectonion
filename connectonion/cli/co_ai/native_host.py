@@ -116,6 +116,8 @@ class _NativeHostAgent(Agent):
         from ...rem.bot_files import capture
         from ...rem.files import RemError
         files = []
+        if self.provider != 'codex' and hasattr(self.io, 'set_bot_phase'):
+            self.io.set_bot_phase('working')  # Only Codex reports its own start.
         result = self.execute_tool(self.tool, {
             'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })

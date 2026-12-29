@@ -156,22 +156,24 @@ def _packets(person: str) -> list:
 @bamboohr_app.command("onboarding", epilog='Example: co bamboohr onboarding "Mia"')
 def onboarding(name: str = typer.Argument(..., help="The new colleague's name, or a part of it")):
     """Show how far a new colleague's welcome papers are, and what these ask for. Read-only."""
+    name = name.strip()
+    if not name:
+        raise ExperimentError("Give a colleague’s name. Next: co bamboohr onboarding --help")
     everyone = _bamboo("employees/directory").get("employees") or []
     people = [one for one in everyone if name.lower() in (one.get("displayName") or "").lower()]
     if not people:
         raise ExperimentError(f"No {name} in the company directory that you can see. Next: check the name in BambooHR")
     if len(people) > 1:
-        names = ", ".join(f"{one['displayName']} ({one.get('jobTitle') or 'no title'})" for one in people[:10])
-        raise ExperimentError(f"{len(people)} people match {name}: {names}. Next: co bamboohr onboarding \"<full name>\"")
+        raise ExperimentError(f"{len(people)} people match. Next: co bamboohr onboarding \"<full name>\"")
     papers = _packets(str(people[0]["id"]))
     if not papers:
-        emit({"name": people[0]["displayName"], "papers": None, "note": "No welcome papers that you can see."})
+        emit({"query": name, "papers": None, "note": "No welcome papers that you can see."})
         return
     latest = papers[0]
     sent = "opened, not finished" if latest.get("viewedDatetime") else "sent, not opened yet"
     wanted = {"personal details": "requiresPersonalInformation", "a photo": "requiresPhoto",
               "answers about themselves": "requiresPersonalQuestions"}
-    emit({"name": people[0]["displayName"], "papers": WORDS.get(latest.get("status"), sent),
+    emit({"query": name, "papers": WORDS.get(latest.get("status"), sent),
           "sent": latest.get("sentDatetime"), "opened": latest.get("viewedDatetime"), "finished": latest.get("completedDatetime"),
           "they_ask_for": [words for words, field in wanted.items() if latest.get(field)],
           "note": "BambooHR shows the single onboarding tasks only on its own pages."})

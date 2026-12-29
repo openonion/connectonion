@@ -404,20 +404,35 @@ def bot(as_json: Json = False):
     display(_identity(), as_json, "co discord server list")
 
 
-def setup(yes: Yes = False, as_json: Json = False):
+def setup(yes: Yes = False, as_json: Json = False,
+          from_env: bool = typer.Option(False, "--from-env", help="Use the shell DISCORD_BOT_TOKEN."),
+          token_stdin: bool = typer.Option(False, "--token-stdin", help="Read a bot token from standard input.")):
     """Set up a bot from https://discord.com/developers/applications (Bot page).
     Writes DISCORD_BOT_TOKEN to the selected env file with --yes, replacing any previous bot
-    after a hidden prompt and verification. Open the printed install link and grant permissions."""
+    after verification. Defaults to a hidden prompt. Open the printed install link and grant permissions."""
     from ...environment import selected_env_file, process_environment, EnvironmentError
     from ...env_file import upsert_env
+    if from_env and token_stdin:
+        raise typer.BadParameter("Choose only one token source.")
     path = selected_env_file()
     if not yes:
         display({"preview": True, "action": "Verify and save DISCORD_BOT_TOKEN", "file": str(path),
                  "portal": "https://discord.com/developers/applications"}, as_json, "co discord setup --yes")
         return
-    if "DISCORD_BOT_TOKEN" in process_environment():
+    shell = process_environment()
+    if "DISCORD_BOT_TOKEN" in shell and not from_env:
         fail("Your shell overrides the bot token. Unset DISCORD_BOT_TOKEN before saving.", "co discord setup", 2)
-    token = _prompt_token()
+    if from_env:
+        token = shell.get("DISCORD_BOT_TOKEN", "").strip()
+        if not token:
+            fail("Set DISCORD_BOT_TOKEN in the shell.", "co discord setup --help", 3)
+    elif token_stdin:
+        import sys
+        token = _prompt_token() if sys.stdin.isatty() else sys.stdin.readline().strip()
+    else:
+        token = _prompt_token()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", token):
+        fail("Supply only the bot token from the Bot page.", "co discord setup", 2)
     identity = _identity(token)
     try:
         upsert_env(path, {"DISCORD_BOT_TOKEN": token})
@@ -436,12 +451,15 @@ def _prompt_token():
             token = getpass.getpass("Discord bot token (hidden): ").strip()
         except (getpass.GetPassWarning, EOFError):
             fail("A terminal with hidden input is required.", "co discord setup --help", 2)
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", token):
-        fail("Paste only the bot token from the Bot page.", "co discord setup", 2)
     return token
 
 
 def register(app):
+    from . import discord_channels, discord_moderation, discord_export, discord_health
+    discord_channels.register(channel)
+    discord_moderation.register(app, channel)
+    discord_export.register(app)
+    discord_health.register(app)
     app.command("setup", epilog="Example:  co discord setup  |  co discord setup --yes")(setup)
     app.command("bot", epilog="Example:  co discord bot")(bot)
     for name, group in (("server", server), ("channel", channel), ("role", role), ("member", member), ("invite", invite)):
