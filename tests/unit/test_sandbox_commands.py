@@ -1,6 +1,7 @@
 """No provider or account needed. Exercise the public Typer tree and HTTP boundary."""
 
 import json
+import sys
 
 import httpx
 import pytest
@@ -230,3 +231,66 @@ def test_video_timeout_error_requires_exact_detail(calls, monkeypatch):
         monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
         done = invoke("exec", "box", "--timeout", "600", "--yes", "node capture.cjs")
         assert done.exit_code == 1 and expected in done.stderr
+
+
+@pytest.mark.parametrize(
+    "tier,reason,expect", [("T0", "access", "$100"), ("T1", "network", "--allow-network"), ("T2", "timeout", "T3")]
+)
+def test_tier_denial(calls, monkeypatch, tier, reason, expect):
+    response = httpx.Response(403, json={"detail": {"tier": tier, "reason": reason, "message": "never-print-this"}})
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
+    done = invoke("create", "--yes", "--json")
+    assert (
+        done.exit_code == 1 and tier in done.stderr and expect in done.stderr and "never-print-this" not in done.stderr
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Emulates the remote GNU/Linux split and cat commands locally")
+def test_chunks(calls, monkeypatch, tmp_path):
+    import subprocess
+    from pathlib import Path
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    remote = tmp_path / "file ' & ;.bin"
+    src.write_bytes(b"x" * (8 * 1024 * 1024) + b"end")
+    sizes = []
+
+    def send(self, req, **kwargs):
+        if req.url.path.endswith("/exec"):
+            result = subprocess.run(json.loads(req.content)["command"], shell=True, capture_output=True)
+            return httpx.Response(200, json={"exit_code": result.returncode, "output": ""})
+        path = Path(req.url.params["path"])
+        if req.url.path.endswith("/entries"):
+            return httpx.Response(
+                200,
+                json=[dict(name=x.name, is_dir=False, size=x.stat().st_size) for x in reversed(list(path.iterdir()))],
+            )
+        if req.method == "PUT":
+            sizes.append(len(req.content))
+            path.write_bytes(req.content)
+            return httpx.Response(204)
+        return httpx.Response(200, content=path.read_bytes())
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    assert invoke("upload", "box", str(src), str(remote), "--chunked", "--yes").exit_code == 0
+    assert sizes == [8388608, 3]
+    assert invoke("download", "box", str(remote), str(dst), "--chunked", "--yes").exit_code == 0
+    assert src.read_bytes() == dst.read_bytes() == remote.read_bytes()
+
+
+def test_failed_part_removes_incomplete_download(calls, monkeypatch, tmp_path):
+    commands = []
+
+    def send(self, req, **kwargs):
+        if req.url.path.endswith("/exec"):
+            commands.append(json.loads(req.content)["command"])
+            return httpx.Response(200, json={"exit_code": 0, "output": ""})
+        if req.url.path.endswith("/entries"):
+            return httpx.Response(200, json=[dict(name="p00000000", is_dir=False, size=3)])
+        return httpx.Response(200, content=b"x")
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    dest = tmp_path / "incomplete"
+    assert invoke("download", "box", "movie", str(dest), "--chunked", "--yes").exit_code == 1
+    assert not dest.exists() and commands[-1].startswith("rm -rf -- /tmp/co-parts-")

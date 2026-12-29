@@ -2,7 +2,7 @@
 
 Run a command inside a private CPU sandbox and bring the results back to your computer.
 The CLI uses your selected OpenOnion identity. Run `co auth` first. Only oo-api
-holds the Daytona organization key. Creation uses organization credits and requires preview access.
+holds the Daytona organization key. Creation uses organization credits and requires T1 or higher.
 
 ## Try a round trip
 
@@ -27,13 +27,26 @@ co sandbox delete box-1 --yes
 ```
 
 Expect `HELLO` from the command and the downloaded file. Each run gets a fresh
-shell in the same sandbox. The command timeout defaults to 30 seconds (1–120, or up to 600 for new video-render sandboxes).
+shell in the same sandbox. The command timeout defaults to 30 seconds. See the tier limits below.
 Use `entries ID [DIRECTORY]` to list one level. The default is the working
-directory. Transfers allow up to 10 MiB. Upload can replace a remote file.
+directory. A single request allows up to 10 MiB. Use `--chunked` for larger files. Upload can replace a remote file.
 Download requires a new local file.
 
-Outbound network access is blocked by default. Defaults allow three sandboxes per address,
-including stopped ones. Idle sandboxes stop after 15 minutes. They are deleted
+## Sandbox tiers
+
+Completed Stripe top-ups totaling $100 automatically qualify the address for T1.
+An administrator can grant T1, T2 or T3 directly, including for an unpaid pilot.
+Other addresses have T0 and can only list, inspect, stop or delete their own sandboxes.
+The cap counts stopped boxes until deletion.
+
+| Tier | Boxes | vCPU per box | RAM per box | Command | Video command |
+|---|---:|---:|---:|---:|---:|
+| T1 | 2 | 4 | 8 GiB | 120 s | 600 s |
+| T2 | 4 | 8 | 16 GiB | 300 s | 600 s |
+| T3 | 8 | 16 | 32 GiB | 600 s | 600 s |
+
+For video jobs choose `--template video-render` and pass `--timeout 600` to exec.
+Outbound network access is blocked by default. Idle sandboxes stop after 15 minutes. They are deleted
 after 60 minutes stopped or four hours from creation, whichever comes first.
 Save your files before stopping. This API cannot restart a stopped sandbox.
 
@@ -155,32 +168,17 @@ capture smaller frame ranges in separate calls using consecutive filenames.
 
 ### Transfer more than 10 MiB
 
-For a large archive, replace the upload above with these commands. Use a fresh
-directory and sandbox so no old parts match the patterns.
+Use the same sandbox ID for the input and output.
 
 ```sh
-split -b 8388608 project.tar.gz input.part-
-for part in input.part-??; do
-  co sandbox upload box-1 "$part" "$part" --yes || exit 1
-done
-co sandbox exec box-1 'cat input.part-?? > project.tar.gz' --yes
+co sandbox upload box-1 project.tar.gz project.tar.gz --chunked --yes
+co sandbox download box-1 movie.mp4 movie.mp4 --chunked --yes
 ```
 
-For a large movie, replace the download with the following. Download every
-part shown by `entries` in sequence. This example assumes two parts.
-
-```sh
-co sandbox exec box-1 'split -b 8388608 movie.mp4 movie.part- && sha256sum movie.mp4 > movie.sha256' --yes
-co sandbox entries box-1
-co sandbox download box-1 movie.part-aa movie.part-aa --yes
-co sandbox download box-1 movie.part-ab movie.part-ab --yes
-co sandbox download box-1 movie.sha256 movie.sha256 --yes
-cat movie.part-?? > movie.mp4
-sha256sum -c movie.sha256
-```
-
-On macOS use `shasum -a 256 -c movie.sha256` for verification.
-Verify the local movie before running `co sandbox delete box-1 --yes`.
+The CLI uses 8 MiB parts and verifies SHA-256 before completing the transfer.
+The sandbox needs GNU coreutils and free disk for the parts and assembled file.
+Temporary parts are removed after transfer. If a connection is lost, check the
+sandbox before retrying. Download everything you need before stopping the job.
 
 ## Credentials and network
 
@@ -223,8 +221,7 @@ write a JSON object with `error`, `status` and `next` to stderr in JSON mode.
 Local failures have no HTTP status. CLI usage errors exit 2.
 
 - For a missing or rejected login, run `co auth` with the same account selection.
-- A preview 403 identifies the address to send to the OpenOnion operator for
-  allowlisting. Listing sandboxes does not establish creation access. For a
+- A tier 403 shows the current tier and how to upgrade. Listing sandboxes does not establish creation access. For a
   network denial, omit `--allow-network` or ask about approved domains.
 - For HTTP 429, wait for the pending creation or delete an unused sandbox.
 - For HTTP 503, ask the backend operator to check configuration. Signing in again cannot enable Daytona.

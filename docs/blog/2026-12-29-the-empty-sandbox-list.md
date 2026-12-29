@@ -11,8 +11,8 @@ sandbox before it looks up the image. Someone who loses preview access
 still needs to find and delete any sandboxes they own. That's why the
 list keeps working.
 
-The server now tells a caller denied preview access which public address
-to give the operator. A separate denial tells someone who requested
+The server now reports the current tier. T0 users can reach T1 through
+$100 in cumulative Stripe top-ups or an administrator grant. A separate denial tells someone who requested
 network access when they can leave out `--allow-network`.
 
 Getting past that check would have exposed another problem. The video

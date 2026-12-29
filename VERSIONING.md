@@ -402,7 +402,7 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 
 ## Unreleased
 
-- `co sandbox` distinguishes preview access from network denials and supports
+- `co sandbox` reports tier limits and upgrade options, transfers large files in 8 MiB parts with `--chunked`, and supports
   [offline video renders](docs/cli/sandbox.md#render-html-and-canvas-offline)
   with up to 600 seconds per command on updated video sandboxes.
 
