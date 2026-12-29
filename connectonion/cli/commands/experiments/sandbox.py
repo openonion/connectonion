@@ -91,18 +91,23 @@ class Result(TypedDict):
     exit_code: int
 
 
-def denial_message(response: httpx.Response) -> str:
-    # Only display known policy messages. Arbitrary upstream text can contain credentials.
+def policy_detail(response: httpx.Response) -> str | None:
     try:
         body = response.json()
     except ValueError:
-        return ERRORS[403]
+        return None
     detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) else None
+
+
+def denial_message(response: httpx.Response) -> str:
+    # Only display known policy messages. Arbitrary upstream text can contain credentials.
+    detail = policy_detail(response)
     if detail == "Sandbox network not enabled":
         return "Sandbox network not enabled. Omit --allow-network for offline jobs. 沙箱联网未启用。"
     if detail == "Sandbox preview requires access":
         return "Sandbox preview access required. Contact the OpenOnion operator. 请联系管理员。"
-    if isinstance(detail, str) and re.fullmatch(
+    if detail and re.fullmatch(
         r"Identity 0x[0-9a-fA-F]{64} is not on the sandbox preview allowlist\. Contact the OpenOnion operator\.",
         detail,
     ):
@@ -137,7 +142,7 @@ def request(method: str, path: str, as_json: bool, *, response_type=Box, expecte
         message = ERRORS.get(status, f"Unexpected HTTP {status}. 后端响应异常。")
         if status == 403:
             message = denial_message(response)
-        if status == 422 and b"Timeout above 120 seconds requires video-render" in response.content:
+        if status == 422 and policy_detail(response) == "Timeout above 120 seconds requires video-render":
             message = "Timeout above 120 seconds requires video-render. 仅视频模板支持长时间运行。"
         if status == 429 and b"creation already in progress" in response.content:
             message = "Creation in progress. Wait and list before retrying. 正在创建，请稍后查看列表。"

@@ -47,7 +47,9 @@ co sandbox create --template video-render --yes
 
 `default` uses the default snapshot. `python` checks Python 3. `node` checks
 Node and npm. The operator can assign separate snapshots. `video-render`
-requires an approved CPU snapshot with FFmpeg, ffprobe, Python 3 and Node.
+requires an approved CPU snapshot with FFmpeg, ffprobe, Python 3, Node,
+Chromium at `PUPPETEER_EXECUTABLE_PATH` and a loadable `puppeteer-core`.
+Operators must rebuild and approve older images before the new creation probe runs.
 A missing video snapshot gives 503. Try this small offline test once enabled.
 
 ```sh

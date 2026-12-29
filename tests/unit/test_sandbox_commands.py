@@ -83,7 +83,7 @@ def test_preview_never_contacts_backend_or_reads_file(calls, args):
 
 def test_exec_preserves_shell_text_exit_and_output(calls):
     command = "printf '%s' '$HOME' | cat"
-    done = invoke("exec", "box", command, "--timeout", "600", "--yes", "--json")
+    done = invoke("exec", "box", "--timeout", "600", "--yes", command, "--json")
     assert done.exit_code == 7
     assert json.loads(done.stdout) == {"exit_code": 7, "output": "失败\n"}
     (request,) = calls
@@ -221,3 +221,12 @@ def test_network_denial(calls, monkeypatch):
     monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
     done = invoke("create", "--allow-network", "--yes", "--json")
     assert done.exit_code == 1 and "Omit --allow-network" in done.stderr and "preview" not in done.stderr.lower()
+
+
+def test_video_timeout_error_requires_exact_detail(calls, monkeypatch):
+    message = "Timeout above 120 seconds requires video-render"
+    for detail, expected in [(message, message), ([{"input": message}], "Check the request parameters")]:
+        response = httpx.Response(422, json={"detail": detail})
+        monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
+        done = invoke("exec", "box", "--timeout", "600", "--yes", "node capture.cjs")
+        assert done.exit_code == 1 and expected in done.stderr
