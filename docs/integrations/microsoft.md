@@ -125,6 +125,9 @@ Microsoft lets people approve it themselves; an organisation can still insist on
 an administrator, and then the command prints a link that approves only this. As
 with transcripts, a refusal or another account changes nothing.
 
+`co onedrive put --in`, `mkdir`, `mv` and `rm` use the same permission to change
+your own OneDrive.
+
 `co excel update` still previews, and writes only with `--yes`. A workbook in
 someone else's SharePoint library may still answer 403.
 

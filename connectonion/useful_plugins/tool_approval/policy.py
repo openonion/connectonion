@@ -231,6 +231,7 @@ _CO_PATH_EFFECTS = {
     ("teams", "send"): ("external_effect", "ask", "sending a Teams message requires human approval"),
     ("youtube", "put"): ("publication", "ask", "uploading a video publishes it"),
     ("youtube", "update"): ("publication", "ask", "changing a published video requires human approval"),
+    ("onedrive", "mv"): ("external_effect", "ask", "a moved file can be opened by everyone who can open the new folder"),
     ("gmail", "draft", "send"): ("external_effect", "ask", "sending mail requires human approval"),
     ("env", "get"): ("credentials", "deny", "credential access is never auto-approved"),
     ("env", "set"): ("credentials", "ask", "changing a stored setting requires human approval"),

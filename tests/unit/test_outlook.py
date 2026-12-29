@@ -2077,8 +2077,8 @@ def test_rem_attachment_listing_requests_only_metadata_and_follows_pages(monkeyp
 
     monkeypatch.setattr(client, '_request', request)
     assert client.list_attachments('mail-1') == [
-        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size']}
+        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size'], 'inline': False}
         for row in rows]
     assert calls[0] == ('GET', '/me/messages/mail-1/attachments',
-                        {'params': {'$select': 'id,name,contentType,size'}})
+                        {'params': {'$select': 'id,name,contentType,size,isInline'}})
     assert calls[1][1] == '/next-page'

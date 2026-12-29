@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from connectonion.cli.main import app
 from connectonion.cli.commands import gmail_commands as gm
+from connectonion.useful_tools.gmail_mailbox import MailboxError
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def client(tmp_path, monkeypatch):
     (['mark','message-id','--read'],'mark_read'), (['mark','message-id','--unread'],'mark_unread'),
     (['star','message-id'],'star_email'), (['star','message-id','--remove'],'unstar_email'),
     (['archive','message-id'],'archive_email'),
+    (['move','message-id','--to','Projects'],'move_email'), (['trash','message-id'],'trash_email'),
     (['label','add','message-id','Projects'],'add_label'), (['label','remove','message-id','Projects'],'remove_label')])
 def test_actions_route_and_emit_one_complete_envelope(client, args, method):
     getattr(client, method).return_value = 'done'
@@ -37,7 +39,36 @@ def test_actions_route_and_emit_one_complete_envelope(client, args, method):
     assert getattr(client, method).call_args.args == ('message-id',)
 
 
-@pytest.mark.parametrize('args', [['mark','id'], ['mark','id','--read','--unread'],
+@pytest.mark.parametrize('args,method,call', [
+    (['create','Work/2026'],'create_label',{'name':'Work/2026'}),
+    (['rename','Work','Job'],'rename_label',{'label':'Work', 'name':'Job'}),
+    (['delete','Work'],'delete_label',{'label':'Work'})])
+def test_label_changes_report_the_label_and_need_no_message(client, args, method, call):
+    getattr(client, method).return_value = {'id':'Label_1', 'name':'Job'}
+    result = CliRunner().invoke(app, ['gmail','label',*args,'--json'])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data['data'] == {'id':'Label_1', 'name':'Job', 'action':f'label.{args[0]}', 'complete':True}
+    getattr(client, method).assert_called_once_with(**call)
+
+
+@pytest.mark.parametrize('args', [['label','create','Work'], ['label','delete','Work'], ['move','id','--to','inbox'], ['trash','id']])
+def test_a_readonly_grant_cannot_reorganise_the_mailbox(client, args):
+    client._credentials.scopes = {'gmail.readonly'}
+    result = CliRunner().invoke(app, ['gmail',*args,'--json'])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)['next_command'] == 'co auth google'
+    assert not (client.create_label.called or client.delete_label.called or client.move_email.called or client.trash_email.called)
+
+
+def test_a_refusal_prints_the_command_the_tool_named(client):
+    client.move_email.side_effect = MailboxError('label_not_found', 'No label.', 'co gmail label create Tax')
+    result = CliRunner().invoke(app, ['gmail','move','message-id','--to','Tax','--json'])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)['next_command'] == 'co gmail label create Tax'
+
+
+@pytest.mark.parametrize('args', [['mark','id'], ['move','id'], ['mark','id','--read','--unread'],
     ['download','id','--to','.'], ['download','id','--to','.','--all','--attachment','a'],
     ['inbox','--last','501'], ['read']])
 def test_json_usage_failures_are_exit_two_without_provider_access(client, args):
@@ -52,6 +83,18 @@ def test_read_json_does_not_mutate_unless_requested(client):
     assert result.exit_code == 0
     assert json.loads(result.stdout)['data']['body'] == 'Hello'
     client.mark_read.assert_not_called()
+
+
+def test_read_thread_json_is_one_envelope_and_marks_only_what_was_unread(client):
+    client.read_thread.return_value = {'thread_id':'T1', 'items':[
+        {'id':'one', 'body':'First', 'unread':False}, {'id':'two', 'body':'Second', 'unread':True}]}
+    result = CliRunner().invoke(app, ['gmail','read','one','--thread','--mark-read','--json'])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data['operation'] == 'read' and data['data']['thread_id'] == 'T1'
+    assert [row['body'] for row in data['data']['items']] == ['First', 'Second']
+    assert data['next_command'] == 'co gmail reply two <message>'
+    client.mark_read.assert_called_once_with('two')
 
 
 def test_known_readonly_grant_blocks_mutation_and_returns_typed_error(client):
