@@ -91,6 +91,7 @@ WRITES = [
     (["todoist", "complete", "task"], "POST"),
     (["trello", "create", "list", "Task"], "POST"),
     (["trello", "move", "card", "list"], "PUT"),
+    (["trello", "comment", "card", "Sent"], "POST"),
     (["hubspot", "create", "--input-file", "-"], "POST"),
     (["confluence", "create", "space", "Report", "--input-file", "-"], "POST"),
     (["zendesk", "reply", "ticket", "--input-file", "-"], "PUT"),
