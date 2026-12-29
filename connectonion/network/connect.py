@@ -287,7 +287,7 @@ async def probe_endpoints(agent_address: str, relay_url: str, timeout: float = 3
     resolve_endpoint walks this list and throws each failure away, which is
     right for connecting and useless for diagnosing. A share reported only
     "the host is not reachable directly"; finding that the host announced
-    `http://34.129.161.131:8001` behind a firewall allowing 22/80/443 took a
+    `http://203.0.113.20:8001` behind a firewall allowing 22/80/443 took a
     manual relay query and a curl (#1387). This returns the same walk with the
     answers in it.
     """

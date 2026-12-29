@@ -249,6 +249,8 @@ def llm_do(
     - Anthropic: "claude-sonnet-4-20250514", "claude-opus-4-20250514"
     - Google: "gemini-3.8-flash"
     - ConnectOnion Managed: "co/gemini-3.8-flash", "co/gpt-5" (no API keys needed!)
+    - The coding agent on this machine: "claude-code", "codex", or with its model,
+      "claude-code/opus" (its own sign-in, one text question, no other parameters)
 
     Args:
         input: The input text/question to send to the LLM

@@ -12,6 +12,10 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
+For the user's own Lark or Feishu calendar, tasks, documents and Base (not the
+bot's messages), use `co lark work --help` (experimental, through lark-cli).
+Writes there preview until `--yes`.
+
 For Discord DMs, inbox search and server administration, use the **co-discord** skill.
 Check the inbox identity with `co discord check` before sending.
 Inbox send and reply act immediately and can use a linked personal account.
@@ -26,6 +30,12 @@ Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
 message's thread. `co auth slack` sets it up; `co slack channels | history |
 thread | search` read the workspace directly (the co-slack skill). See
 docs/cli/slack.md.
+
+`co qq …` (experimental) takes the same verbs for a QQ official bot
+(`QQ_BOT_APP_ID`, `QQ_BOT_SECRET`), never a personal account. A chat is
+`user:…`, `group:…`, `channel:…` or `dm:…`. `reply` sends at once and QQ allows
+only a few per message within an hour; `co qq send` starts a conversation and
+previews until `--yes`. See docs/cli/experimental-integrations.md.
 
 `co github …` (experimental, never writes to GitHub) is a read-only inbox:
 `co github watch OWNER/REPO` names a repository, and the listener polls its
@@ -124,6 +134,7 @@ co lark send +61412345678 "Hello"          # a phone: looked up first (+country 
 co lark send "Ops Room" "Deploy done"      # a group the bot is in, by its exact name
 co lark send on_7c6d "Hello"               # a person's id: the `sender` of any message in the log
 co lark contacts add Alex alex@example.com # then: co lark send Alex "Hello"
+co lark download <message id>              # a file, picture or video they sent: saves it, prints the path
 ```
 
 `co lark groups` lists every group the bot is in with its name, from Lark

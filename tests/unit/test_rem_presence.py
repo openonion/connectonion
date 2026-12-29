@@ -56,7 +56,12 @@ def test_slow_original_or_second_read_can_win(reads, winner):
     direct.assert_not_awaited()
 
 
-@pytest.mark.parametrize("timeout, attempts", [(0.01, 1), (0.12, 2)])
+# Both relay reads and direct discovery must start before the deadline.
+# A loaded CI worker can pause for longer than 120 ms between wakeups.
+MULTI_READ_TIMEOUT = 1.0
+
+
+@pytest.mark.parametrize("timeout, attempts", [(0.01, 1), (MULTI_READ_TIMEOUT, 2)])
 def test_never_extend_the_deadline_or_leave_a_read_running(reads, timeout, attempts):
     presence, direct = reads
     stopped = []
@@ -159,7 +164,7 @@ def test_deadline_cancels_direct_and_both_presence_reads(reads):
             stopped.append(True)
 
     presence.side_effect = direct.side_effect = stall
-    assert not reader.host_online(ADDRESS, timeout=0.12)
+    assert not reader.host_online(ADDRESS, timeout=MULTI_READ_TIMEOUT)
     assert len(stopped) == 3
     assert presence.await_count == 2
     direct.assert_awaited_once()

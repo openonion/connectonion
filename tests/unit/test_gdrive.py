@@ -793,6 +793,13 @@ def upload_through(tmp_path, monkeypatch):
 
 class TestResumableUpload:
 
+    def test_resuming_a_renamed_upload_keeps_the_destination_folder(self, upload_through):
+        fake = FakeUploads({2: "drop"})
+        sent, _, result = upload_through(fake, folder="team", name="Review.mov", keep_both=True)
+        assert fake.metadata == {"name": "Review.mov", "parents": ["team"]}
+        assert fake.held == sent and fake.queries == 1
+        assert result["id"] == "file-1"
+
     def test_a_large_file_goes_up_in_chunks_with_progress(self, upload_through):
         fake = FakeUploads()
         sent, lines, result = upload_through(fake)

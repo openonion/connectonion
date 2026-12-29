@@ -130,6 +130,9 @@ co gdrive list --all --type pdf --in <folder-id> --mine --json   # md5/sha256 on
 co gdrive verify ./exports/*.pdf --in <folder-id>                # on_drive, differs or missing
 co gdrive access <file-id>                                       # who can open it
 co gdrive share <file-id> sam@example.com --role reader          # changes access; asks Drive to email them
+co gdrive unshare <file-id> sam@example.com                      # takes that access back
+co gdrive mkdir "Client films" --in <folder-id>                  # prints the new id
+co gdrive mv <file-id> --to <folder-id> --name new.pdf           # move, rename, or both; takes on the folder's sharing
 ```
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,

@@ -172,6 +172,7 @@ NEXT = {
     # -- groups --
     "co feishu listen": "co feishu receive --timeout 0",
     "co feishu receive": "co feishu reply <message-id>",
+    "co feishu download": "co feishu reply <message-id>",
     "co feishu send": "co feishu receive --timeout 0",
     "co feishu reply": "co feishu receive --timeout 0",
     "co feishu done": "co feishu receive --timeout 0",
@@ -188,8 +189,10 @@ NEXT = {
     "co feishu contacts add": HANDLER,
     "co feishu contacts ls": HANDLER,
     "co feishu contacts rm": "co feishu contacts ls",
+    "co feishu work *": "co feishu work --help",
     "co lark listen": "co lark receive --timeout 0",
     "co lark receive": "co lark reply <message-id>",
+    "co lark download": "co lark reply <message-id>",
     "co lark send": "co lark receive --timeout 0",
     "co lark reply": "co lark receive --timeout 0",
     "co lark done": "co lark receive --timeout 0",
@@ -206,6 +209,7 @@ NEXT = {
     "co lark contacts add": HANDLER,
     "co lark contacts ls": HANDLER,
     "co lark contacts rm": "co lark contacts ls",
+    "co lark work *": "co lark work --help",
     "co whatsapp listen": "co whatsapp receive --timeout 0",
     "co whatsapp receive": "co whatsapp reply <message-id>",
     "co whatsapp send": "co whatsapp receive --timeout 0",
@@ -356,6 +360,7 @@ NEXT = {
     "co env *": HANDLER,  # path/get intentionally remain bare values
     "co schedule list": "co schedule run <name>",
     "co schedule check": "co schedule list",
+    "co schedule machine": HANDLER,
     "co schedule run": "co schedule list",
     "co schedule pause": HANDLER,  # names the resume for this entry
     "co schedule resume": "co schedule list",
@@ -498,6 +503,18 @@ NEXT = {
     "co telegram chats": HANDLER,
     "co telegram log": "co telegram ls",
     "co telegram consume": "co telegram ls",
+    "co qq listen": "co qq receive --timeout 0",
+    "co qq receive": "co qq reply <message-id>",
+    "co qq reply": "co qq receive --timeout 0",
+    "co qq done": "co qq receive --timeout 0",
+    "co qq edit": "co qq log",
+    "co qq delete": "co qq log",
+    "co qq react": "co qq log",
+    "co qq check": HANDLER,
+    "co qq ls": "co qq receive --timeout 0",
+    "co qq chats": HANDLER,
+    "co qq log": "co qq ls",
+    "co qq consume": "co qq ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
     "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
@@ -539,6 +556,8 @@ NEXT = {
     "co notion update": HANDLER,
     "co notion comments": HANDLER,
     "co notion comment": HANDLER,
+    "co notion trash": HANDLER,
+    "co notion restore": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
     "co granola check": HANDLER,
     "co granola folders": HANDLER,

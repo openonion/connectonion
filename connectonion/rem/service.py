@@ -30,6 +30,7 @@ from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, rea
 from .mail import AUTOMATED_SENDER, _address, collect_mail
 from .mail_archive import archive_state, resume_stalled
 from .chat import CHAT_KINDS, chat_home, collect_chat
+from .trigger import run_trigger
 from .source import KINDS, collect, pending_metadata, timestamp
 
 MAIL_KINDS = ("gmail", "outlook")
@@ -1834,10 +1835,16 @@ def _safe_read_error(name: str, error: str, *, code: str = "", next_command: str
 
 
 def _collection_failure(name: str, error: Exception) -> dict:
-    """Only structured recovery or the exception class may reach the notebook."""
+    """Only structured recovery, an HTTP status or the exception class may reach the notebook."""
+    from .mail import error_status
+    status = error_status(error)
+    # `provider_unavailable` with a status is the mail server's own answer (Graph 429, 500),
+    # not the sign-in service failing: `co status` has nothing to say about it (#2876).
     if isinstance(error, ProviderCredentialError) and error.code in CREDENTIAL_FAILURES:
-        return _credential_failure(name, error.code, scoped=True)
-    return {"source": name, "error": f"{name.title()} read failed: {type(error).__name__}"}
+        if error.code != "provider_unavailable" or error.status is None:
+            return _credential_failure(name, error.code, scoped=True)
+    detail = f"HTTP {status} {_http_reason(status)}" if status is not None else type(error).__name__
+    return {"source": name, "error": f"{name.title()} read failed: {detail}"}
 
 
 def _record_source_read(root: Path, name: str, error: str = "", *, dropped_missing: int = 0, failure: dict | None = None) -> None:
@@ -2006,7 +2013,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
         feedback.synchronize(updated, selected_feedback)
     from .runner import worker_effort
     record = {"id": "run_" + uuid.uuid4().hex, "started_at": started.isoformat(),
-              "harness": config["runner"], "model": config["model"], "speed": config["speed"],
+              "trigger": run_trigger(root), "harness": config["runner"], "model": config["model"], "speed": config["speed"],
               "effort": worker_effort(config), "phase": "sync", "sources": list(selected), "items": len(items),
               "runner_attempts": 0, "outcome": "no_change", "usage": None, "changed": [], "refused": 0,
               "extracted": not selected_feedback and len(items) > limits["items_per_batch"],

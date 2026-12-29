@@ -411,6 +411,7 @@ echo "done" | co feishu reply om_9f8e # back to where it was asked
 co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
+co feishu work calendar               # experimental: your own calendar, tasks, documents and Base
 ```
 
 Uses your own self-built Feishu application over the official long connection:
@@ -558,7 +559,9 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
-- `co gdrive share <id> <email>` / `co gdrive access <id>` - give one person access / list who has it
+- `co gdrive share <id> <email>` / `co gdrive unshare <id> <email>` / `co gdrive access <id>` - give one person access / take it back / list who has it
+- `co gdrive mkdir <name>` - create a folder (`--in <folder-id>`)
+- `co gdrive mv <id>` - move (`--to <folder-id>`), rename (`--name`), or both
 
 See [gdrive.md](gdrive.md) for details.
 
@@ -594,7 +597,7 @@ tokens and granted scopes remain local. See [Google auth](../integrations/google
 #### `co syno` - Synology NAS
 
 Verified profiles, source-labeled inspections, ordinary file operations and
-explicit sharing-link controls. All twenty core leaves support `--json`,
+explicit sharing-link controls. All core leaves support `--json`,
 `--nas`, `--non-interactive` and `--timeout`.
 
 ```bash
@@ -682,6 +685,7 @@ co notion append <page-link> "Notes from today" --yes
 co notion replace <page-link> --old "Due Friday" --new "Due Monday"
 co notion update <row-link> --add "Owner=Ann Lee"
 co notion comment <page-link> "Done"
+co notion trash <page-link>        # to Notion's Trash; co notion restore brings it back
 ```
 
 See [notion.md](notion.md).
@@ -805,7 +809,9 @@ Full reference: [env.md](env.md).
 A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 `co schedule` lists them with next and last run, `co schedule check`
 validates the file, and `co schedule run|pause|resume <name>` control one
-entry without editing the file. Full reference: [schedule.md](schedule.md).
+entry without editing the file. `co schedule machine [--grep TEXT]` lists
+everything that runs by itself on this computer, co's or not, and how to stop
+it. Full reference: [schedule.md](schedule.md).
 
 ### `co project`: where a project stands, and what changed
 

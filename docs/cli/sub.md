@@ -123,7 +123,7 @@ With no subcommand, walks `~/.co/subscriptions.txt` and re-syncs each publisher 
 co sub
 ```
 
-If a publisher is unreachable the command stops at the failure — re-run after fixing the underlying issue. (Fail-fast is intentional: tolerating mid-loop failures hides real problems. Revisit if anyone hits this with many subscriptions.)
+If one publisher is refused (its record names another address, its signature does not verify, or the relay answers with an error), the command prints its alias, its address, the reason and `co sub remove <alias>`, then refreshes the others and exits 1. The skills it already installed stay as they were. If the relay cannot be reached at all, the command stops there.
 
 Cost-wise, each subscription costs `1 + N_skills` HTTP requests against the relay (1 profile + 1 per skill body). For 5 publishers with ~20 skills each that's ~100 requests — tolerable but not cheap. A future `profile-head` endpoint on the relay will let `co sub` skip publishers whose version hasn't changed; the CLI surface won't change when that lands.
 

@@ -1,5 +1,7 @@
 """Read-first Dropbox, Figma and Shopify experiments."""
 
+import json
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
@@ -24,7 +26,7 @@ figma_app = group(
 )
 shopify_app = group(
     "shopify",
-    "Shopify: read products and order status.",
+    "Shopify: read products, orders and what was ordered.",
     "save SHOPIFY_URL (https://store.myshopify.com) and SHOPIFY_TOKEN; token needs product/order read scopes",
     "products",
 )
@@ -198,13 +200,36 @@ def products(
     emit(shopify(query, {"first": limit, "after": after}))
 
 
-@shopify_app.command("orders", epilog="Example: co shopify orders --limit 10")
+@shopify_app.command("orders", epilog="Example: co shopify orders --since 2027-01-01")
 def orders(
     limit: int = typer.Option(20, min=1, max=100, help="Page size"),
     after: Optional[str] = typer.Option(None, help="pageInfo.endCursor when hasNextPage is true"),
+    since: Optional[datetime] = typer.Option(None, formats=["%Y-%m-%d"], metavar="YYYY-MM-DD",
+                                             help="Only orders created on or after this day; repeat it with --after"),
 ):
-    """Read recent order IDs and fulfilment/financial status, subject to app access. Read-only."""
-    query = """query($first: Int!, $after: String) { orders(first: $first, after: $after) {
-      nodes { id name displayFinancialStatus displayFulfillmentStatus }
+    """Read orders, newest first: number, date, total and status, subject to app access. Read-only."""
+    query = """query($first: Int!, $after: String, $query: String) {
+      orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
+      nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus
+        currentTotalPriceSet { shopMoney { amount currencyCode } } }
       pageInfo { hasNextPage endCursor } } }"""
-    emit(shopify(query, {"first": limit, "after": after}))
+    created = {"query": f"created_at:>={since:%Y-%m-%d}"} if since else {}
+    emit(shopify(query, {"first": limit, "after": after, **created}))
+
+
+@shopify_app.command("order", epilog='Example: co shopify order "#1001"')
+def order(number: str = typer.Argument(..., help="Order number as the shop shows it, such as #1001")):
+    """Read one order: its items, prices, total and status, without customer data. Read-only."""
+    query = """query($query: String) { orders(first: 1, query: $query) { nodes {
+      id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus
+      currentSubtotalPriceSet { shopMoney { amount currencyCode } }
+      totalShippingPriceSet { shopMoney { amount currencyCode } }
+      currentTotalPriceSet { shopMoney { amount currencyCode } }
+      totalRefundedSet { shopMoney { amount currencyCode } }
+      lineItems(first: 100) { nodes { title variantTitle sku quantity currentQuantity
+        discountedUnitPriceSet { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } } } } }"""
+    found = shopify(query, {"query": f"name:{json.dumps(number)}"})
+    if not found["data"]["orders"]["nodes"]:
+        raise ExperimentError(f"No order {number} that this app can see. Shopify shows an app only the last 60 days "
+                              "unless it has read_all_orders.\nNext: co shopify orders")
+    emit(found)

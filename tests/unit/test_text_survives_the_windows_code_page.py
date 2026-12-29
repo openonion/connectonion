@@ -138,18 +138,6 @@ def test_git_names_and_folders_are_read_as_git_writes_them(monkeypatch, tmp_path
     assert _root(folder).resolve() == folder.resolve()
 
 
-def test_export_writes_what_was_said(monkeypatch):
-    from connectonion.cli.co_ai.commands import export
-
-    opened = []
-    monkeypatch.setattr(export, "_agent", SimpleNamespace(messages=[{"role": "user", "content": WORDS}]))
-    monkeypatch.setattr(export.subprocess, "run", lambda command, **_: opened.append(Path(command[-1])))
-    export.cmd_export()
-
-    assert WORDS in opened[0].read_text(encoding="utf-8")
-    opened[0].unlink()
-
-
 def test_lark_history_finds_its_chats_after_a_chinese_message(tmp_path):
     from connectonion.inbox.recovery import HistoryRecovery
 

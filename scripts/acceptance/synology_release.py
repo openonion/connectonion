@@ -49,7 +49,7 @@ class Journey:
     def inspect(self):
         profiles = self.cli('profile inventory', 'nas', 'list')
         assert any(p['name'] == self.nas for p in profiles['items'])
-        status = self.cli('aggregate status', 'status', '--refresh', partial=True)
+        status = self.cli('aggregate status', 'status', partial=True)
         assert status['checks']['connectivity']['data']['authenticated'] is True
         for name, args in [('network', ('network','status')), ('storage', ('storage','status')),
                            ('disks', ('storage','disks')), ('services', ('service','list'))]:

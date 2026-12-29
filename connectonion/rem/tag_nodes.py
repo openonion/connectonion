@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import tags
 from .tags import PRIVATE
+from .trigger import run_trigger
 from .page_review import prose as visible_prose
 from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
@@ -378,6 +379,7 @@ def write_nodes(root: Path, *, limit: int = 50, only: str = "", run=None, ready=
     linked = {slug: named[slug] for slug in slugs if slug in named}
     slugs = [slug for slug in slugs if slug not in linked]
     record = {"id": "run_" + uuid.uuid4().hex, "phase": "investigate", "stage": "tag-page", "started_at": service.now().isoformat(),
+              "trigger": run_trigger(root),
               "outcome": "running", "items": len(slugs), "written": [], "linked": linked, "failed": 0, "errors": [],
               "usage": {}, "model": settings["model"], **({"record": node_record(root, slugs[0])} if len(slugs) == 1 else {})}
     started, path = time.monotonic(), state_path(root, f"runs/{record['id']}.json")

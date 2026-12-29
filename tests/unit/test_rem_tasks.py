@@ -547,6 +547,42 @@ def test_stop_reaps_codex_after_worker_crash(task_notebook, fake_codex, monkeypa
                     os.killpg(pid, signal.SIGKILL)
 
 
+@pytest.mark.parametrize('ask', ['status', 'stop'])
+def test_a_claude_left_by_a_killed_worker_is_ended(task_notebook, tmp_path, ask):
+    # #2906: SIGKILL runs no handler in the worker, and claude -p works on in its own session.
+    import signal
+    import subprocess
+    from contextlib import suppress
+    from connectonion.rem import tasks
+    receipt = tasks.reserve(task_notebook, night.listing(task_notebook)[0], agent='claude')
+    claude = tmp_path / 'claude'
+    claude.write_text('#!/usr/bin/env python3\nimport subprocess\n'
+                      'print(subprocess.Popen(["sleep", "60"], start_new_session=True).pid, flush=True)\n'
+                      'import time\ntime.sleep(60)\n')
+    claude.chmod(0o700)
+
+    def left(folder):
+        return subprocess.Popen([str(claude), '-p', '--add-dir', str(folder), '--', 'two\nlines'],
+                                start_new_session=True, stdout=subprocess.PIPE, text=True)
+    folder = Path(receipt['receipt']).parent
+    ours, other = left(folder), left(folder.with_name(folder.name + '0'))
+    tools = [int(run.stdout.readline()) for run in (ours, other)]
+    try:
+        write_json(Path(receipt['receipt']), {**receipt, 'result': 'running', 'pid': 999999999,
+                                             'command': '-m connectonion.rem.tasks --root fictional'})
+        saved = getattr(tasks, ask)(task_notebook, receipt['id'])
+        assert saved['result'] == ('stopped' if ask == 'stop' else 'failed')
+        assert _gone(ours.pid) and _gone(tools[0]), 'Claude or its tool works on after its worker died'
+        assert other.poll() is None, "another task's Claude was ended"
+    finally:
+        for pid in (ours.pid, other.pid, *tools):
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for run in (ours, other):
+            run.wait()
+            run.stdout.close()
+
+
 @pytest.mark.parametrize('native', [False, True])
 @pytest.mark.parametrize('automatic', [False, True])
 def test_both_rounds_dispatch_after_drafts_only_when_opted_in(task_notebook, monkeypatch, native, automatic):

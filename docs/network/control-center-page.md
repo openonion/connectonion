@@ -12,7 +12,9 @@ A custom page is the single file `.co/control_center.html`.
 **Each client sees its own activity.** The starter's "Recent" list is rendered
 for the connecting client's verified address: it shows the runs that address
 started and nobody else's, admins included. The "Scheduled" section is operator
-configuration and is shown only to an admin. A custom `.co/control_center.html` is
+configuration and is shown only to an admin. So is the admin section,
+where **Last error** gives the time and the reason of the newest failed turn; the
+person whose turn failed is told only that it failed. A custom `.co/control_center.html` is
 served as written to every client, so do not put anything in it that a visitor
 should not read.
 

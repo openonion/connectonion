@@ -1084,7 +1084,8 @@ Options:  --channel stable|preview|pinned  Select the release channel for upgrad
           --morning-time HH:MM             Local daily time to open the REM reader in a GUI session.
           --disable-morning                Turn off and remove the morning REM reader job.
 Effects:  Opening the default reader registers a missing daily job for an eligible uv tool
-          install. The job stages and verifies the official PyPI release before swapping.
+          install. If a REM turn is running, the job waits for it to end, up to 12 hours.
+          The job stages and verifies the official PyPI release before swapping.
           The installed reader rebuilds an incompatible derived index under the maintenance
           lock before publishing its cache. An owned Host switches on its existing port
           once idle. Upgrade and reader failures appear in co rem upgrade status.
@@ -1101,6 +1102,7 @@ Usage:    co rem logs [RUN] [--usage [--days N]]
 Example:  co rem logs --usage --days 7
 Inputs:   Run co rem logs without arguments to list runs.
           RUN is a run ID copied from that listing. It shows one run in full.
+          trigger says what started it: schedule, reader, cli, host-remote or agent.
           --usage totals tokens by stage, model and source.
 Next:     co rem logs RUN
 Back:     co rem --help

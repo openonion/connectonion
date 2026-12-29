@@ -515,8 +515,8 @@ def deploy(
     raise typer.Exit(1)
 
 
-@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
-def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
+@app.command(epilog="Example:  co auth  |  co auth all  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
+def auth(service: Optional[str] = typer.Argument(None, help="login, all, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
          scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: choose permissions in the browser. Optionally limit the request, e.g. --scopes gmail.readonly,calendar.readonly."),
          app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
                                               help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
@@ -540,7 +540,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
-    """Sign in to OpenOnion (login, status, logout) or connect a service. Writes tokens to the env file; notion opens Notion to pick the pages co may use (through the OpenOnion sign-in service), or takes a pasted token when that is not available, saved encrypted; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create; asana makes a token in the co browser (it copies your Chrome cookies for asana.com into it for the run and removes them afterwards; an Asana sign-in it already had is left alone), falls back to pasting one, and saves it encrypted instead. status is Read-only."""
+    """Sign in to OpenOnion (login, status, logout) or connect a service. all asks about Google, Microsoft and Notion in turn and skips the ones already connected. Writes tokens to the env file; notion opens Notion to pick the pages co may use (through the OpenOnion sign-in service), or takes a pasted token when that is not available, saved encrypted; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create; asana makes a token in the co browser (it copies your Chrome cookies for asana.com into it for the run and removes them afterwards; an Asana sign-in it already had is left alone), falls back to pasting one, and saves it encrypted instead. status is Read-only."""
     if scopes is not None and service != "google":
         print("--scopes is only supported for Google. Next: co auth google --help")
         raise typer.Exit(2)
@@ -592,6 +592,9 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     elif service == "asana":
         from .commands.asana_auth import handle_asana_auth
         handle_asana_auth(paste=paste)
+    elif service == "all":
+        from .commands.auth_all import handle_auth_all
+        handle_auth_all()
     elif service == "status":
         from .commands.auth_commands import handle_auth_status
         handle_auth_status()
@@ -606,7 +609,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
         # `co auth status` minted a keypair and `co auth logout` logged you in.
         # A word we do not know must not do the one thing that writes secrets.
         from .commands.command_tips import print_tip
-        print(f"Unknown auth target: {service}. Use one of: login, status, logout, "
+        print(f"Unknown auth target: {service}. Use one of: login, all, status, logout, "
               "google, microsoft, notion, feishu, lark, slack, asana.")
         print_tip("Next: co auth status")
         raise typer.Exit(2)
@@ -806,7 +809,7 @@ def _browser_verb(args: List[str]) -> Optional[str]:
     for token in args:
         if skip_next:
             skip_next = False
-        elif token == "--engine":
+        elif token in ("--engine", "--profile-dir"):
             skip_next = True
         elif not token.startswith("-"):
             return token
@@ -851,6 +854,11 @@ def browser(
              "or auto (the default: WTF Browser, or your Chrome when it cannot start). "
              "Wins over the default set with `co browser config`.",
     ),
+    profile_dir: Optional[Path] = typer.Option(
+        None, "--profile-dir", metavar="DIR",
+        help="Keep logins and tabs in this folder, in a browser of its own beside the usual one. "
+             "Give it on every command for that browser, close included.",
+    ),
     args: List[str] = typer.Argument(None, help="Browser function + args, or: \"<instruction>\""),
 ):
     """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: the WTF Browser, billed while it is open, or your installed Chrome (free) with --engine system.
@@ -863,6 +871,9 @@ def browser(
     cookies · close. Local Chrome data: {history,import} — history lists visits;
     import carries Chrome logins into this browser.
     `co browser help` shows how to use each one."""
+    if profile_dir:
+        from .browser_agent.transport import use_profile
+        use_profile(profile_dir)
     if args and args[0] == "history":
         from .commands.browser_history import handle_browser_history
         raise typer.Exit(handle_browser_history(args[1:]))
@@ -1582,7 +1593,8 @@ def server_invoice(
 # open, so the command list says so wherever `co --help` is read.
 schedule_app = _typer_app(
     help="This agent's own recurring work, from .co/schedule.yaml: see it, check it, run an entry now, "
-         "pause or resume one. Bare 'co schedule' lists entries. Reads and writes .co/schedule-state.json only; "
+         "pause or resume one. Bare 'co schedule' lists entries; 'co schedule machine' lists everything "
+         "that runs by itself on this computer. Reads and writes .co/schedule-state.json only; "
          "never edits schedule.yaml.",
     epilog='Example:  co schedule run "morning report"  |  '
            "Workflow:  co schedule check  →  co schedule  →  co schedule run <name>  |  "
@@ -1608,6 +1620,19 @@ def schedule_list(json_output: bool = typer.Option(False, "--json", help="Entrie
     """List each entry: cadence, next run, last run and status, reason, session, paused. Read-only."""
     from .commands.schedule_commands import handle_list
     handle_list(json_output)
+
+
+@schedule_app.command("machine", epilog="Example:  co schedule machine  |  co schedule machine --grep backup  |  "
+                                        "co schedule machine --json  |  Back: co schedule --help")
+def schedule_machine(grep: str = typer.Option("", "--grep", metavar="TEXT", help="Only jobs with this text in their name, folder, command or prompt"),
+                     json_output: bool = typer.Option(False, "--json", help="The same jobs as JSON")):
+    """List everything set to run by itself on this computer, with its last activity and the command that stops it. Read-only.
+
+    Covers launchd or systemd, crontab, Codex automations, and the schedule.yaml
+    of each agent co keeps running. Jobs co did not start are listed apart.
+    """
+    from .commands.schedule_machine import handle_machine
+    handle_machine(grep, json_output)
 
 
 @schedule_app.command("check", epilog="Example:  co schedule check  |  Back: co schedule --help")
@@ -2470,6 +2495,7 @@ _INBOX_IDS = {
     "telegram": ("-1001234567890", "-1001234567890.42"),  # "<chat>.<message_id>"
     "discord": ("1180123456789012345", "1180123987654321098"),
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
+    "qq": ("group:B2C3D4E5F6A1", "ROBOT1.0_abc123"),  # what kind of chat, then its openid
     "github": ("openonion/connectonion#2147",
                "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
     # A chat.guid has semicolons, so the example carries its shell quotes.
@@ -2518,7 +2544,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     that read and empty the local queue, and no send, reply, edit, delete or
     react; its consume keeps the command's output on this machine."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
-    brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
+    brand = {"github": "GitHub", "imessage": "iMessage", "qq": "QQ"}.get(name, name.capitalize())
     with_send = with_send and not read_only
     not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
@@ -2758,6 +2784,16 @@ def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
         from .commands.lark_commands import handle_groups
         handle_groups(name)
 
+    @group.command("download", epilog=f"Example:  {co} download {_INBOX_IDS[name][1]}  |  {co} download {_INBOX_IDS[name][1]} --to ./files",
+                   help="Save the files, pictures or video in a received message. Prints one path per file. "
+                        f"Writes files; sends nothing. Up to 100 MB each, {brand}'s limit.")
+    def _download(
+        message_id: str = typer.Argument(..., help=f"Id of a received message, from `{co} log` or `receive`"),
+        to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
+    ):
+        from .commands.lark_commands import handle_download
+        handle_download(name, message_id, to)
+
     contacts = _typer_app(
         help=f"Names for people and chats, so `{co} send Alex` works. Kept in this inbox's contacts.json; nothing changes on {brand}.",
         epilog=f'Example:  {co} contacts add Alex alex@example.com  |  {co} contacts ls  |  {co} contacts rm Alex')
@@ -2788,8 +2824,15 @@ def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
     return group
 
 
-app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "feishu"), name="feishu")
-app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "lark"), name="lark")
+def _with_work(group: typer.Typer, name: str) -> typer.Typer:
+    """Add `co lark work …`: your calendar, tasks, documents and Base, through lark-cli."""
+    from .commands.experiments.lark_work import work_group
+    group.add_typer(work_group(name), name="work")
+    return group
+
+
+app.add_typer(_with_work(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot. Experimental: work, your own calendar, tasks, documents and Base."), "feishu"), "feishu"), name="feishu")
+app.add_typer(_with_work(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot. Experimental: work, your own calendar, tasks, documents and Base."), "lark"), "lark"), name="lark")
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
 _discord_app = _inbox_group(
@@ -3580,6 +3623,18 @@ def gdrive_share(
     handle_gdrive_share(file_id, email, role=role, notify=not no_notify, listing=listing)
 
 
+@gdrive_app.command("unshare", epilog=f"Example:  co gdrive unshare {_DRIVE_ID} intern@example.com  |  "
+                                      "co gdrive unshare 2 intern@example.com --listing <listing-id>")
+def gdrive_unshare(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    email: str = typer.Argument(..., help="The address it was shared with"),
+):
+    """Take back one person's access to a file or folder. Changes who can open it at once; Drive does not email them."""
+    from .commands.gdrive_commands import handle_gdrive_unshare
+    handle_gdrive_unshare(file_id, email, listing=listing)
+
+
 @gdrive_app.command("access", epilog=f"Example:  co gdrive access {_DRIVE_ID}  |  co gdrive access 2 --listing <listing-id> --json")
 def gdrive_access(
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
@@ -3624,6 +3679,28 @@ def gdrive_put(
     from .commands.gdrive_commands import handle_gdrive_put
     options = {key: value for key, value in (("folder", folder), ("keep_both", keep_both), ("as_json", as_json)) if value}
     handle_gdrive_put(path, name=name, quiet=quiet, **options)
+
+
+@gdrive_app.command("mkdir", epilog=f"Example:  co gdrive mkdir \"Client films\"  |  co gdrive mkdir Raw --in {_DRIVE_ID}")
+def gdrive_mkdir(
+    name: str = typer.Argument(..., help="Name of the new folder"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Create it inside this folder; default is the top of My Drive"),
+):
+    """Create a folder in Drive and print its id. Creates it at once; refuses if a folder of that name is already there."""
+    from .commands.gdrive_commands import handle_gdrive_mkdir
+    handle_gdrive_mkdir(name, folder=folder)
+
+
+@gdrive_app.command("mv", epilog=f"Example:  co gdrive mv {_DRIVE_ID} --to <folder-id>  |  co gdrive mv {_DRIVE_ID} --name \"Q3 final.pdf\"")
+def gdrive_mv(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    folder: Optional[str] = typer.Option(None, "--to", metavar="FOLDER_ID", help="Folder to move it into; root is the top of My Drive"),
+    name: Optional[str] = typer.Option(None, "--name", help="New name"),
+):
+    """Move a file or folder into another folder, rename it, or both. Changes it at once; people who can open the new folder can then open the file."""
+    from .commands.gdrive_commands import handle_gdrive_mv
+    handle_gdrive_mv(file_id, folder=folder, name=name, listing=listing)
 
 
 @gdrive_app.command("rm", epilog="Example:  co gdrive rm <file-id>  |  co gdrive rm 2 --listing <listing-id>")
@@ -4069,7 +4146,7 @@ def _obsidian_create(
 
     The path is relative to the vault and must be inside the selected folders.
     An existing note stays as it is. Choose a folder that already exists.
-    Saving notes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     The command rejects paths in .obsidian, .trash and .git and paths through
     symbolic links.
     You can create an empty note. The command works offline.
@@ -4110,7 +4187,7 @@ def _obsidian_append(
     search. The list supplies the vault and folders for the preview.
     Note rows last 15 minutes. Use --listing to choose a specific list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Keeps the original text and frontmatter. Adds a line break if needed,
     using CRLF if present, otherwise LF. Empty input changes nothing.
     Append replaces the file, keeping permission bits but not ownership,
@@ -4157,7 +4234,7 @@ def _obsidian_replace(
     Pick a note number such as 1 from ls with --folder, or from
     search. Note rows last 15 minutes. Use --listing to choose a list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Replace writes a new file, keeping permission bits but not ownership,
     extended attributes or ACLs. Pause other editors or sync tools while
     confirming, because they can still write to the file and cause lost changes.
@@ -4921,14 +4998,14 @@ def sub_remove(target: str = typer.Argument(..., help="Alias or 0x address to un
 
 
 @app.command(epilog="Example:  co audit co  |  co audit co gmail --review  |  co audit yt-dlp  |  "
-                    "co audit co --inventory > base.json  |  co audit co --since base.json --review")
+                    "co audit co gmail --review --model claude-code  |  co audit co --inventory > base.json  |  co audit co --since base.json --review")
 def audit(
     command: List[str] = typer.Argument(..., help="The command to audit, as you would type it: co, co gmail, yt-dlp, gh pr"),
     review: bool = typer.Option(False, "--review", help="After the hard rules pass, have a model judge clarity, effects, example, simplicity, and a short reference when selecting a listed item. Calls a model"),
     since: Optional[Path] = typer.Option(None, "--since", help="Only commands added or changed since an inventory from co audit --inventory"),
     inventory: bool = typer.Option(False, "--inventory", help="Print each command's help fingerprint as JSON, for --since"),
     json_output: bool = typer.Option(False, "--json", help="Findings as JSON"),
-    model: str = typer.Option(DEFAULT_MODEL, "--model", help="Model for --review; pin it so reruns compare like with like"),
+    model: str = typer.Option(DEFAULT_MODEL, "--model", help="Model for --review: claude-code or codex runs it on your own sign-in there. Pin it so reruns compare like with like"),
 ):
     """Is a CLI fit for an agent harness? Runs its --help pages and scores them: usage, examples, documented flags, every subcommand reachable. Read-only; --review calls a model."""
     from .commands.audit_commands import handle_audit
@@ -4943,6 +5020,11 @@ app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |
 from .commands.experiments.register import register as register_experiments  # noqa: E402
 
 register_experiments(app)
+
+# co qq keeps its own `send` (it previews until --yes); the inbox verbs stand beside it.
+from .commands.experiments.personal import qq_app  # noqa: E402
+
+_inbox_group("qq", "", group=qq_app, with_send=False)
 
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 

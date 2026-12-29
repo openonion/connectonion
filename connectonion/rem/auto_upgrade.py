@@ -13,7 +13,6 @@ import json
 import os
 import plistlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -27,6 +26,7 @@ from typing import Any, Sequence
 from packaging.version import InvalidVersion, Version
 
 from .files import RemError, read_json, state_path, write_json
+from .schedule import Systemd, wait_for_install
 
 UPGRADE_LABEL = "ai.openonion.co-upgrade"
 MORNING_LABEL = "ai.openonion.co-rem-morning"
@@ -231,8 +231,13 @@ def rem_turn_active(root: Path | None) -> bool:
     return False
 
 
-def _wait_for_idle_notebook(root: Path, *, scheduled: bool) -> bool:
-    deadline = time.monotonic() + (15 * 60 if scheduled else 0)
+# REM's own night can hold the notebook from before the upgrade's hour until morning. Fifteen minutes of waiting
+# gave up inside it every night, so the machine stayed on its old release (#4789).
+BUSY_WAIT_SECONDS = 12 * 60 * 60
+
+
+def _wait_for_idle_notebook(root: Path) -> bool:
+    deadline = time.monotonic() + BUSY_WAIT_SECONDS
     while rem_turn_active(root):
         if time.monotonic() >= deadline:
             return False
@@ -434,15 +439,24 @@ def run_atomic_upgrade(
         if target == installed:
             return write_upgrade_state({"outcome": "up_to_date", "current": installed, "target": target, "at": _now_iso()}, home_dir)
 
-    if not _wait_for_idle_notebook(rem_root, scheduled=scheduled and not dry_run):
-        result = {
-            "outcome": "deferred_busy",
+    if rem_turn_active(rem_root):
+        waits = scheduled and not dry_run
+        busy = {
+            "outcome": "waiting_for_rem" if waits else "deferred_busy",
             "current": installed,
             "target": target,
-            "reason": "A REM maintenance turn is currently running; upgrade deferred until idle.",
+            "reason": ("A REM maintenance turn is running; the upgrade installs when it ends." if waits else
+                       "A REM maintenance turn is currently running; upgrade deferred until idle."),
             "at": _now_iso(),
         }
-        return write_upgrade_state(result, home_dir)
+        write_upgrade_state(busy, home_dir)
+        if not waits:
+            return busy
+        if _wait_for_idle_notebook(rem_root):
+            # Hours may have passed: the install, the choice of release and the newest one are all read again.
+            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True)
+        return write_upgrade_state({**busy, "outcome": "deferred_busy", "at": _now_iso(),
+                                    "reason": "REM maintenance turns ran for 12 hours; the next daily check tries again."}, home_dir)
 
     if dry_run:
         return {"outcome": "dry_run", "from": installed, "to": target, "channel": config["channel"], "at": _now_iso()}
@@ -552,21 +566,6 @@ def _upgrade_result(installed: str, target: str, channel: str, root: Path) -> di
             "root": str(root.resolve()), "prewarmed": False, "at": _now_iso()}
 
 
-def resilient_shell_command(command: list[str], *, log_path: Path | None = None) -> list[str]:
-    """Wrap a scheduled CLI command so a transient missing binary/module skips cleanly without a traceback (#3363)."""
-    binary = command[0]
-    joined = shlex.join(command)
-    log_redirect = f" >> {shlex.quote(str(log_path))} 2>&1" if log_path is not None else ""
-    msg = "co is upgrading or unavailable; skipping this turn and retrying later."
-    script = (
-        f"if [ ! -x {shlex.quote(binary)} ]; then "
-        f"printf '%s %s\\n' \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" {shlex.quote(msg)}{log_redirect}; "
-        f"exit 0; fi; "
-        f"exec {joined}"
-    )
-    return ["/bin/sh", "-c", script]
-
-
 class _DailyCalendarJob:
     """Idempotent daily macOS LaunchAgent / Linux systemd user timer for background ConnectOnion upkeep."""
 
@@ -615,7 +614,7 @@ class _DailyCalendarJob:
         if not (0 <= hour <= 23 and 0 <= minute <= 59):
             raise RemError("hour must be 0..23 and minute must be 0..59")
         time_str = f"{hour:02d}:{minute:02d}"
-        cmd = resilient_shell_command([*self._co_cmd(), *self.subcommand], log_path=log_path)
+        cmd = wait_for_install([*self._co_cmd(), *self.subcommand])
 
         if self.platform == "darwin":
             path = self.plist_path()
@@ -641,10 +640,9 @@ class _DailyCalendarJob:
             return {"scheduler": "launchd", "label": self.label, "installed": True, "time": time_str, "plist": str(path)}
 
         if self.platform.startswith("linux"):
-            execute = " ".join(f'"{arg.replace(chr(34), chr(92) + chr(34))}"' for arg in cmd)
             service = "\n".join([
                 "[Unit]", f"Description={self.description}", "",
-                "[Service]", "Type=oneshot", f"ExecStart={execute}", "",
+                "[Service]", "Type=oneshot", f"ExecStart={Systemd.exec_start(cmd)}", "",
             ])
             timer = "\n".join([
                 "[Unit]", f"Description={self.description} timer", "",

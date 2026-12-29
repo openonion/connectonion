@@ -30,7 +30,7 @@ def test_daily_after_upgrade_and_wrap_at_midnight(job, monkeypatch):
     assert night.enable(LOCAL, route(PEER)) == "01:15"
     plist = plistlib.loads(job.plist_path().read_bytes())
     assert plist["StartCalendarInterval"] == {"Hour": 1, "Minute": 15}
-    assert "devices nightly run --scheduled" in plist["ProgramArguments"][-1]
+    assert plist["ProgramArguments"][-4:] == ["devices", "nightly", "run", "--scheduled"]
     monkeypatch.setattr(night, "read_upgrade_config", lambda: {"time": "23:55"})
     assert night.enable(LOCAL) == "00:10"
     assert list(night.settings()["peers"]) == [PEER]

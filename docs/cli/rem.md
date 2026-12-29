@@ -16,7 +16,7 @@ The count covers consecutive failures, which can have different causes.
 Reading status neither replays a task nor changes the schedule.
 
 Jump to [Start here](#start-here) · [Commands](#commands) ·
-[Source controls](#source) · [Scheduling](#scheduling-and-accounting) ·
+[Source coverage](#source-coverage-and-output) · [Scheduling](#scheduling-and-accounting) ·
 [Reader layout](#what-the-reader-shows).
 
 Check your installed release. The exact commands are
@@ -807,7 +807,10 @@ WeChat skill. The check reads the rules separately from chat content.
 A mixed-source page can have a missing email as well as a verified chat message. A missing
 original means the claim could not be checked. An unsupported claim means
 the reviewer disputed it. An inconclusive review is separate from a pass.
-Use `co rem logs` for individual runs. A parked draft stays out of the
+Use `co rem logs` for individual runs. Each run's `trigger` says what started it:
+`kind` is `schedule`, `reader`, `cli`, `host-remote` or `agent`; `via` is the command
+or the reader's request; `by` is the owner, a caller's address or the agent's name.
+Runs saved by older versions have no trigger. A parked draft stays out of the
 notebook until a later attempt passes review.
 
 The review uses the messages already supplied to the task. For a cited
@@ -3561,6 +3564,12 @@ Exact time pairs use one rule with position selection, avoiding extra combinatio
 Spring DST gaps move forward by the gap; a repeated hour is served once, at its
 first occurrence. Moving the computer to another timezone needs `co rem start`
 to select the matching scheduler. No REM timer daemon is added.
+
+A job that fires while ConnectOnion is being replaced waits for it: it asks its
+own Python for the package once a minute, for up to 30 minutes, and then starts
+as usual. If the package does not come back, the run ends with one line in the
+job's log and exit code 1. A job installed by an earlier version gets this the
+next time `co rem start` runs.
 
 The job imports the checkout that ran `co rem start` when that is a source
 checkout, and nothing for an installed package; it never copies the shell's

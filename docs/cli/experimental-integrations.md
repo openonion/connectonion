@@ -20,14 +20,14 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gdocs
 
-`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`. Read includes all document tabs; append writes plain text to the first tab. It does not replace or style the entire document.
+`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`, `replace ID '{{NAME}}' Alice`. Read includes all document tabs; append writes plain text to the first tab. Replace changes every exact match in every tab and prints `occurrencesChanged`. If nothing matches it exits 1. It does not style text.
 
 [Docs get/create/batchUpdate](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents).
 
 
 ### gslides
 
-`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively. It does not generate slide layouts.
+`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively, and exits 1 if nothing matches. It does not generate slide layouts.
 
 [Slides API](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations).
 
@@ -72,7 +72,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### todo
 
-`co todo lists`, `tasks LIST_ID`, `create LIST_ID TITLE`, `complete LIST_ID TASK_ID`. Task paging supports `--skip` and `--limit`; lists return Graph's pagination metadata.
+`co todo today` prints the open tasks due today or overdue, from every list. `lists`, `tasks LIST_ID`, `create LIST_ID TITLE [--due YYYY-MM-DD]`, `complete LIST_ID TASK_ID`. In the JSON from `tasks`, `dueDateTime` is in UTC, so a date can look one day early; `today` gives the day itself. Task paging supports `--skip` and `--limit`; lists return Graph's pagination metadata.
 
 [Microsoft To Do API](https://learn.microsoft.com/en-us/graph/api/resources/todo-overview?view=graph-rest-1.0).
 
@@ -106,7 +106,7 @@ Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST
 
 ### hubspot
 
-Set `HUBSPOT_TOKEN` from an app with contacts/deals access. `contacts`, `contact ID`, `deals`, `create --input-file contact.json`. Paging uses `--after` from `paging.next.after`. Create takes the provider body, e.g. `{"properties":{"email":"alice@example.com","firstname":"Alice"}}`.
+Set `HUBSPOT_TOKEN` from an app with contacts/deals access. `search contacts|deals WORDS`, `contacts`, `contact ID`, `deals`, `create --input-file contact.json`, `update contacts|deals ID --set NAME=VALUE` (repeat `--set` for more), `note contacts|deals ID TEXT`. Names after `--set` are HubSpot's property names, such as `dealstage`. Paging uses `--after` from `paging.next.after`. Create takes the provider body, e.g. `{"properties":{"email":"alice@example.com","firstname":"Alice"}}`.
 
 [HubSpot CRM contacts](https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/guide).
 
@@ -119,13 +119,13 @@ Set `STRIPE_API_KEY`, preferably a restricted read key. `customers`, `invoices`,
 
 ### confluence
 
-Uses the same `JIRA_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` as `co jira`, so one Atlassian API token serves both. Scoped tokens that need the `api.atlassian.com` gateway are not supported. `spaces`, `pages SPACE_ID`, `read PAGE_ID`, `create SPACE_ID TITLE --input-file body.html`. Paging uses `--cursor` from `_links.next`. Create publishes a page in Confluence storage-format HTML. This experiment does not edit existing pages.
+Uses the same `JIRA_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` as `co jira`, so one Atlassian API token serves both. Scoped tokens that need the `api.atlassian.com` gateway are not supported. `search WORDS [--space KEY]`, `spaces`, `pages SPACE_ID`, `read PAGE_ID`, `create SPACE_ID TITLE --input-file body.html`, `update PAGE_ID --input-file body.html --version N [--title TITLE]`. Paging uses `--cursor` from `_links.next`. Create publishes a page in Confluence storage-format HTML. Update replaces the whole text of a page. `--version` is the `version.number` that `read` gave you; if somebody has edited the page since, nothing is changed.
 
 [Confluence v2 API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/).
 
 ### zendesk
 
-Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKEN`; enable API token access. `tickets`, `read TICKET_ID`, `comments TICKET_ID`, `reply TICKET_ID --input-file reply.txt`. Cursor paging uses `--after` from `meta.after_cursor`. Reply defaults to an **internal note**. `--public --yes` posts a customer-visible reply.
+Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKEN`; enable API token access. `search WORDS`, `tickets`, `read TICKET_ID`, `comments TICKET_ID`, `reply TICKET_ID --input-file reply.txt`, `status TICKET_ID open|pending|hold|solved`. `search` also takes Zendesk's own terms, such as `status:open`. Your Zendesk may email the customer when a status changes, depending on its triggers. Cursor paging uses `--after` from `meta.after_cursor`. Reply defaults to an **internal note**. `--public --yes` posts a customer-visible reply.
 
 [Zendesk ticket API](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/).
 
@@ -172,7 +172,7 @@ co jianying cancel <taskId> --yes
 
 ### shopify
 
-Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/order read access. `products`, `orders`, with `--limit` and `--after` from `pageInfo.endCursor` when `hasNextPage` is true. Uses Admin GraphQL `2026-07`. Order history and protected customer data depend on the app's approved access; the query reads IDs and status, without customer fields. Token renewal is manual.
+Set `SHOPIFY_URL=https://store.myshopify.com` and `SHOPIFY_TOKEN` with product/order read access. `products`, `orders [--since YYYY-MM-DD]`, `order '#1001'`. `orders` is newest first, with each order's date and total; `order` adds what was bought and at what price. Both lists take `--limit` and `--after` from `pageInfo.endCursor` when `hasNextPage` is true. Uses Admin GraphQL `2026-07`. Order history and protected customer data depend on the app's approved access; no command reads customer fields. Shopify shows an app only the last 60 days of orders unless it has `read_all_orders`. Token renewal is manual.
 
 [Shopify Admin GraphQL](https://shopify.dev/docs/api/admin-graphql/2026-07).
 
@@ -282,7 +282,7 @@ Uses a Xero custom connection: set `XERO_CLIENT_ID` and `XERO_CLIENT_SECRET`. `i
 Posting through each network's official API (#1819–#1822, #2005). Every post previews first and is published only with `--yes`.
 
 - `co bluesky feed`, `replies`, `post TEXT`, `reply URI TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social. `replies` lists answers to you and posts that mention you; give a post's `uri` from there to `reply`. An `https://` address in the text becomes a link; `@names` and `#tags` stay plain text.
-- `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
+- `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`, `replies`, `reply STATUS_ID TEXT`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`; replies also need `read:statuses` and `read:notifications`. `reply` names the author, so they are told, and goes to the same audience as the post it answers.
 - `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
 
@@ -324,7 +324,7 @@ Post IDs can omit `t3_` and comment IDs can omit `t1_`. For either comment or re
 
 ### cloudflare
 
-Set `CLOUDFLARE_API_TOKEN` to a user API token with Zone:Read, DNS:Read and Workers Scripts:Read. `check`, `zones`, `dns example.com`, `workers [--account ID]`, `deployments WORKER [--account ID]`. When the token sees one account, `--account` is optional. `check` confirms that a user token is active; Cloudflare's endpoint does not list permissions, and account-owned tokens need a different endpoint. Read-only: Wrangler remains the tool for deploying.
+Set `CLOUDFLARE_API_TOKEN` to a user API token with Zone:Read, DNS:Read, Workers Scripts:Read and Cloudflare Pages:Read; changing records needs DNS:Edit. `check`, `zones`, `dns example.com`, `dns-add example.com A shop.example.com 203.0.113.10`, `dns-change example.com RECORD_ID --content 203.0.113.20`, `pages [PROJECT]`, `workers [--account ID]`, `deployments WORKER [--account ID]`. When the token sees one account, `--account` is optional. `check` confirms that a user token is active; Cloudflare's endpoint does not list permissions, and account-owned tokens need a different endpoint. `dns-change` shows the record as it is now, before and after the change, so you can put it back. There is no command to delete a record. Wrangler remains the tool for deploying.
 
 [Cloudflare API](https://developers.cloudflare.com/api/).
 
@@ -357,7 +357,7 @@ The Google Analytics Admin API and Data API must be enabled in the project that 
 
 ### clickup
 
-Set `CLICKUP_TOKEN` to a personal token (`pk_...`). `workspaces`, `spaces WORKSPACE_ID`, `lists SPACE_ID`, `tasks LIST_ID [--closed]`, `task ID`, `comments ID`, `create LIST_ID TITLE`, `update ID --status "in progress"`, `comment ID --input-file reply.txt`. The v2 API has no text search, so there is no `search` command.
+Set `CLICKUP_TOKEN` to a personal token (`pk_...`). `mine WORKSPACE_ID [--today]` prints the open tasks assigned to you from every list; `--today` keeps those due today or overdue. `workspaces`, `spaces WORKSPACE_ID`, `lists SPACE_ID`, `tasks LIST_ID [--closed]`, `task ID`, `comments ID`, `create LIST_ID TITLE [--due YYYY-MM-DD] [--assignee USER_ID]`, `update ID --status "in progress"`, `comment ID --input-file reply.txt`. The v2 API has no text search, so there is no `search` command.
 
 [ClickUp API](https://developer.clickup.com/).
 
@@ -369,7 +369,7 @@ Set `SERVICENOW_URL=https://<instance>.service-now.com`, `SERVICENOW_USER` and `
 
 ### salesforce
 
-Set `SALESFORCE_URL` to your My Domain address, and `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` of an app with the client credentials flow enabled and a run-as user. That user's permissions apply. A sandbox uses its own address. `query "SELECT Id, Name FROM Account" [-n 50]`, `objects`, `record TYPE ID`, `create TYPE --input-file fields.json`, `update TYPE ID --input-file fields.json`. Browser sign-in is not supported yet.
+Set `SALESFORCE_URL` to your My Domain address, and `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` of an app with the client credentials flow enabled and a run-as user. That user's permissions apply. A sandbox uses its own address. `query "SELECT Id, Name FROM Account" [-n 50]`, `objects`, `fields TYPE` (field names, types, allowed values, and which ones a new record needs), `record TYPE ID`, `create TYPE --input-file fields.json`, `update TYPE ID --input-file fields.json`. Browser sign-in is not supported yet.
 
 [Salesforce REST API](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/).
 
@@ -383,7 +383,22 @@ An Official Account through the Messaging API, not your personal LINE. Set `LINE
 
 ### qq
 
-Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` and `QQ_BOT_SECRET`. `bot`, `guilds`, `channels GUILD_ID`, `send channel|group|user ID --input-file message.txt [--reply-to MSG_ID]`. Group and user IDs are the openids in your bot's events. QQ restricts messages that do not answer one, so pass `--reply-to` when you can.
+Tencent's official bot platform, not a personal QQ account. Set `QQ_BOT_APP_ID` and `QQ_BOT_SECRET`. `bot`, `guilds`, `channels GUILD_ID`, `send channel|group|user ID --input-file message.txt [--reply-to MSG_ID]`. QQ restricts messages that do not answer one, so pass `--reply-to` when you can.
+
+The bot is also an inbox, with the verbs `co telegram` has:
+
+```bash
+co qq check                       # are the keys right, is a listener running
+co qq receive -t 60               # next message as one JSON line; starts the listener
+co qq reply <message-id> "On it"  # answers in that chat, at once
+co qq consume python3 bot.py      # run your program for each message, send its output
+```
+
+`listen` holds one outgoing connection to QQ, so it needs no public address. It receives private messages, group messages that @ the bot, @ messages in guild channels and guild direct messages. A chat is `user:…`, `group:…`, `channel:…` or `dm:…`; `co qq chats` lists them, and the part after the colon is the ID `send` takes. If QQ does not allow your bot one of these kinds, the listener asks for fewer and says so in its log. A short break is caught up; messages sent while no listener ran are not.
+
+QQ limits replies: in private and group chats within 60 minutes, 4 for a private message and 5 for a group message; in guild channels within 5 minutes. A voice message carries QQ's own transcript when it sends one. Pictures and files arrive as links in `attachments`; sending them is not supported yet.
+
+QQ sends each event to the bot either over this connection or to a webhook address. If you set a webhook for the bot, `listen` may stay silent.
 
 [QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/).
 
@@ -416,7 +431,7 @@ Bambu Lab printers do not go through OctoPrint and are not covered.
 
 ### ticktick
 
-Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
+Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `today` prints your open tasks for today and overdue ones, from every list. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
 
@@ -600,15 +615,38 @@ A robot on another domain needs its number there too, such as `docker exec -i -e
 
 ### dingtalk
 
-Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
+Install the official `dws` CLI and sign in once with `dws auth login`. Every command takes `--profile NAME` to use another organisation saved in dws, and prints dws's own JSON unchanged.
 
-[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+| Command | What it does |
+| --- | --- |
+| `co dingtalk whoami`, `people NAME` | your user ID; colleagues, with theirs |
+| `co dingtalk calendar [--from DAY] [--to DAY]` | events, today's by default |
+| `co dingtalk event-create TITLE --start "2027-01-05 14:00" --end "2027-01-05 15:00" [--invite USER_ID] [--location PLACE] [--input-file notes.txt]` | creates an event |
+| `co dingtalk todos [--done]`, `todo-create TITLE --assign USER_ID [--due 2027-01-05]`, `todo-done TASK_ID [--reopen]` | to-dos assigned to you; creates one; finishes one |
+| `co dingtalk docs WORDS`, `doc LINK_OR_ID` | searches documents and Drive files; reads a document as Markdown |
+| `co dingtalk meetings [--search WORDS] [--from DAY] [--to DAY]`, `meeting TASK_UUID [--transcript]` | AI meeting notes (听记): the list; one summary or transcript |
+| `co dingtalk groups NAME`, `bots` | the group ID and robot code that `send` needs |
+| `co dingtalk send TEXT --robot CODE --group GROUP_ID` (or `--user USER_ID`) | sends a message as a bot you created |
+
+Times are in this computer's time zone unless you give one (`2027-01-05T14:00+08:00`). `event-create`, `todo-create`, `todo-done` and `send` print a preview and act only with `--yes`. `send` reads the robot code from `DINGTALK_CHAT_ROBOT_CODE` when `--robot` is left out, the same variable dws uses.
+
+[dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). For anything else, such as approvals, attendance or sheets, use `dws --help` directly.
 
 ### wecom
 
 Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
 
-`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+| Command | What it does |
+| --- | --- |
+| `co wecom check`, `contacts NAME` | whether you are signed in; colleagues, with their user IDs |
+| `co wecom calendar [--from DAY] [--to DAY]` | events, the next 30 days by default |
+| `co wecom event-create TITLE --start "2027-01-05 14:00" --end "2027-01-05 15:00" [--invite USER_ID] [--location PLACE] [--input-file notes.txt]` | creates an event |
+| `co wecom todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`, `todo-done TODO_ID [--everyone]` | to-dos; creates one; finishes one |
+| `co wecom docs WORDS`, `doc LINK_OR_ID` | searches documents; reads one as Markdown |
+| `co wecom meetings [--search WORDS] [--from DAY] [--to DAY]`, `meeting MEETING_ID [--sub ID] [--transcript]` | meetings; one meeting's details and AI notes, or its transcript |
+| `co wecom chats`, `send TEXT --chat CHAT_ID` | the last 20 chats your bot is in; sends a message there as the bot |
+
+`event-create`, `todo-create`, `todo-done` and `send` print a preview and act only with `--yes`. Your company's administrator decides what the bot may read.
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 

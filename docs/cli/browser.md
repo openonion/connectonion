@@ -86,7 +86,7 @@ version. An Apple Silicon release can arrive before an Intel or Windows release.
 An open session keeps its browser until you close it. When everyone has finished
 using the shared browser, run `co browser close` to end that session.
 
-The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.19 on macOS and 0.0.18 elsewhere).
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.20 on Windows, 0.0.19 on macOS and 0.0.18 on Linux).
 To install the driver separately without starting a paid session, run
 `co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 
@@ -144,8 +144,17 @@ signed catalogue for the newest compatible build. Finder and `co` use the same
 `/Applications/WTF Browser.app`. When the installer lacks permission there,
 it uses `~/Applications/WTF Browser.app`. Run `co browser status` to see the
 actual path and version. By default, Finder and `co` share the WTF Browser
-profile and its logins. Set `CO_BROWSER_PROFILE_DIR` before starting a new
-daemon to isolate automation in its own profile.
+profile and its logins. To keep automation apart, name
+a folder for it:
+
+```bash
+co browser --profile-dir ~/robot -t work go_to example.com
+co browser --profile-dir ~/robot close
+```
+
+That starts a second browser beside the usual one, with its own logins and tabs.
+Give `--profile-dir` on every command for it, `close` included: without it a
+command reaches the usual browser. Each open WTF Browser is billed.
 
 Close a running older app and retry the command to update it. The driver
 verifies the replacement before launch and restores the previous app if the

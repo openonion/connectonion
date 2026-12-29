@@ -423,17 +423,26 @@ def receipt_for(root, key):
     return _project(receipt) if receipt and not receipt.get('dismissed') else None
 
 
-def _reap_codex(receipt):
-    pid, command = receipt.get('codex_pid'), receipt.get('codex_command')
-    if not pid or not command:
+def _reap_claude(folder):
+    """End a `claude -p` whose worker was killed before it could (#2906).
+
+    Claude runs in its own session and does not notice; Codex's app-server and
+    its stdin close with the worker. `--add-dir <this task's folder>`, which
+    comes before the prompt, is what tells this run from the owner's others.
+    """
+    from .live_host import NO_PS
+    if NO_PS:
         return
-    process = subprocess.run(['ps', '-ww', '-p', str(pid), '-o', 'uid=', '-o', 'command='],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2)
-    fields = process.stdout.strip().split(maxsplit=1)
-    if len(fields) == 2 and fields[0] == str(os.getuid()) and (' ' + command + ' ') in (' ' + fields[1]):
-        codex_exec._terminate_descendants(pid)
-        with suppress(ProcessLookupError):
-            os.killpg(pid, signal.SIGKILL)
+    table = subprocess.run(['ps', '-ww', '-Ao', 'pid=,uid=,command='], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=10)
+    for line in table.stdout.splitlines():
+        if f' --add-dir {folder} -- ' not in line:
+            continue
+        pid, uid = map(int, line.split(maxsplit=2)[:2])
+        if uid == os.getuid():
+            codex_exec._terminate_descendants(pid)
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 def _reconcile(root, folder, *, stopped=False):
@@ -442,7 +451,7 @@ def _reconcile(root, folder, *, stopped=False):
         receipt = read_json(folder / 'receipt.json', {})
         exited = receipt.get('result') in ACTIVE and not _alive(receipt)
         if exited:
-            _reap_codex(receipt)
+            _reap_claude(folder)
             receipt.update(result='stopped' if stopped else 'failed', exit_code=130 if stopped else None,
                            finished_at=now().isoformat(), reason='Worker exited without a terminal receipt')
             write_json(folder / 'receipt.json', receipt)
@@ -486,7 +495,7 @@ def stop(root, task_id):
             with suppress(ProcessLookupError):
                 os.kill(receipt['pid'], signal.SIGTERM)
         else:
-            _reap_codex(receipt)
+            _reap_claude(folder)
             receipt.update(result='stopped', exit_code=130, finished_at=now().isoformat())
             write_json(folder / 'receipt.json', receipt)
     deadline = time.monotonic() + 5

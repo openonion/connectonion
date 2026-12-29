@@ -17,6 +17,8 @@ DEFAULT_TIMEOUT = 60
 # Asking again cannot change anything on the NAS. Login is not here: repeating one
 # can spend a one-time password or count towards DSM's lockout.
 REPEATABLE = {'list', 'list_share', 'getinfo', 'get', 'query', 'status'}
+# Their 'start' and 'stop' run a job on the NAS that changes no file.
+READ_ONLY_TASKS = {'SYNO.FileStation.Search', 'SYNO.FileStation.MD5'}
 READ_ATTEMPTS = 3
 FIRST_READ_SECONDS = 20
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -64,7 +66,7 @@ class SynologyTransport:
     """One NAS/account connection; credentials never fall back field by field."""
 
     def __init__(self, url: str, account: str, password: str = '', *, sid: str = '',
-                 ca_cert: str | None = None, timeout: float | None = None, persist: bool = True,
+                 ca_cert: str | None = None, trusted_cert: str | None = None, timeout: float | None = None, persist: bool = True,
                  otp_callback: Callable[[], str] | None = None,
                  on_session: Callable[[str], None] | None = None):
         settings = validate_settings({'url':url, 'account':account, 'ca_cert':ca_cert})
@@ -75,6 +77,7 @@ class SynologyTransport:
         self.url, self.account = settings['url'], settings['account']
         self.password, self.sid = password, sid
         self.ca_cert = settings.get('ca_cert')
+        self.trusted_cert = trusted_cert
         self.timeout = timeout
         self._deadline = time.monotonic() + timeout
         self._persist = persist
@@ -104,7 +107,7 @@ class SynologyTransport:
             return self._shared[1]
         self._close_client()
         try:
-            verification = tls_context(self.ca_cert)
+            verification = tls_context(self.ca_cert, self.trusted_cert)
         except (OSError, ssl.SSLError):
             raise SynologyError('The selected CA certificate could not be loaded.', 'tls_setup_required') from None
         # The session travels as _sid. A cookie kept from one reply could outlive it.
@@ -132,7 +135,7 @@ class SynologyTransport:
                 self._progress()
                 return result
             except httpx.TransportError as error:
-                code, reason, message = failure(error, self.url)
+                code, reason, message = failure(error, self.url, self.trusted_cert)
             if repeatable and code == 'network_error' and attempt < READ_ATTEMPTS:
                 pause = .5 * attempt
                 if self._deadline - time.monotonic() > pause:
@@ -220,14 +223,14 @@ class SynologyTransport:
 
     @staticmethod
     def _is_mutation(api: str, method: str) -> bool:
-        return method in {'start','create','delete','rename','upload','set','stop'} and api != 'SYNO.FileStation.Search'
+        return method in {'start','create','delete','rename','upload','set','stop'} and api not in READ_ONLY_TASKS
 
     def _call(self, api: str, method: str, version: int, params: dict) -> dict:
         path, version = self._api(api, version)
         values = {'api':api, 'version':version, 'method':method, '_sid':self.sid}
         for key, value in params.items():
             if value is not None:
-                encoded = isinstance(value, (dict,list,bool)) or (isinstance(value,str) and key in {'folder_path','dest_folder_path','taskid'})
+                encoded = isinstance(value, (dict,list,bool)) or (isinstance(value,str) and key in {'folder_path','dest_folder_path','file_path','taskid'})
                 values[key] = json.dumps(value, separators=(',', ':')) if encoded else value
         return self._json_request('POST', f'/webapi/{path}', data=values,
                                   mutation=self._is_mutation(api, method), repeatable=method in REPEATABLE)

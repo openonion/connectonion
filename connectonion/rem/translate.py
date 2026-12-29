@@ -23,6 +23,7 @@ from .config import LANGUAGE
 from .files import Notebook, RemError, atomic_write, state_path, write_json
 from .tags import without_tags
 from .tags import PRIVATE as PRIVACY_TAG
+from .trigger import run_trigger
 
 # Glossary and preservation rules apply to new translations. Keep the version:
 # invalidating every cache would leave existing notebooks in English until retranslated.
@@ -375,7 +376,7 @@ def _run_translation(root, record, language, config, text, *, on_run=None):
     task = prepare(root, record, language, directory=workspace, text=text)
     prose = task["prose"]
     run = {"id": "run_" + uuid4().hex, "started_at": now().isoformat(),
-           "phase": "translate", "record": record, "language": language, "outcome": "failed",
+           "trigger": run_trigger(root), "phase": "translate", "record": record, "language": language, "outcome": "failed",
            "usage": None, "harness": config["runner"], "model": config["model"], "runner_attempts": 0}
     if on_run:
         on_run(run["id"])

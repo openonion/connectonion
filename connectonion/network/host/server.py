@@ -138,8 +138,13 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
                     "error": f"forbidden: exec requires a contact or admin, "
                              f"you are {level}"}
 
-        return exec_handler(create_agent, exec_permissions, tool_name, args,
-                            owner=(level == "admin"))
+        from ...useful_tools.bash import REMOTE_CALLER
+        asking = REMOTE_CALLER.set(requester_address)
+        try:
+            return exec_handler(create_agent, exec_permissions, tool_name, args,
+                                owner=(level == "admin"))
+        finally:
+            REMOTE_CALLER.reset(asking)
 
     return handle_ws_exec
 
@@ -1548,8 +1553,9 @@ def host(
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
-    # Where the local reader's token lives (rem_http.py): beside this Host's key.
-    route_handlers["identity_dir"] = co_dir
+    # Where the local reader's token lives (rem_http.py): beside this Host's key. The Host co init leaves
+    # running has its own .co and speaks with the key in ~/.co, where `co rem open` reads the token (#4788).
+    route_handlers["identity_dir"] = Path(addr_data.get("source") or co_dir)
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
     # The owner's paired phones see and answer what running turns ask (phones.py).

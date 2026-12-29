@@ -12,6 +12,18 @@ co auth
 co auth google
 ```
 
+Or let one command walk you through it:
+
+```bash
+co auth all
+```
+
+It signs in to OpenOnion if needed, then asks about Google, Microsoft and
+Notion. A service that is already connected is left alone, and you can skip any
+of them. If one sign-in is refused or you stop it with Ctrl-C, it goes on with
+the next. The summary names the command to retry; the exit code is 1 when a
+sign-in you started did not finish. It needs a terminal.
+
 What `co auth` does:
 - Authenticates your agent and saves a secure token
 - Signs in as your global identity (`~/.co/keys/`) and saves the token to

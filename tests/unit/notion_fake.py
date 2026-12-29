@@ -203,6 +203,9 @@ class FakeNotion:
             if method == "GET":
                 return page
             if method == "PATCH":
+                if body.get("in_trash") is False and page["in_trash"] and page["parent"]["type"] == "workspace":
+                    raise ValueError("Workspace-level pages cannot be restored through the API")
+                page["in_trash"] = body.get("in_trash", page["in_trash"])
                 for name, value in body.get("properties", {}).items():
                     kind = page["properties"][name]["type"]
                     page["properties"][name] = {"id": page["properties"][name].get("id", name), "type": kind,

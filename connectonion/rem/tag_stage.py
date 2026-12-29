@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import tags
 from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
+from .trigger import run_trigger
 
 BATCH = 20
 EXCERPT = 5000
@@ -282,6 +283,7 @@ def tag_pages(root: Path, *, limit: int = 200, run=None, say=None, only=None) ->
         raise RemError(f"{problem}; run `{fix}` and tag again")
     rows, started = (list(only) if only else candidates(root)[:limit]), time.monotonic()
     record = {"id": "run_" + uuid.uuid4().hex, "phase": "tag", "started_at": service.now().isoformat(),
+              "trigger": run_trigger(root),
               "outcome": "running", "runner_attempts": 0, "changed": [], "added_lines": {}, "items": len(rows), "tagged": 0,
               "failed": 0, "refused": [], "errors": [], "usage": {}, "model": settings["model"]}
     path = state_path(root, f"runs/{record['id']}.json")

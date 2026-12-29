@@ -407,6 +407,7 @@ def _logged(root, record, phase, call, quiet=False):
     from ...rem.service import abandon_stale_runs, running_marker
     from ...rem.inquiry import stage_config
     from ...rem.runner import worker_effort
+    from ...rem.trigger import run_trigger
     # The model and effort its turns run at: investigation's level (#3099), which the
     # weekly budget charges by. It said the notebook's level-3 model and no effort.
     config = stage_config(root, read_config(root), "investigate")
@@ -416,7 +417,7 @@ def _logged(root, record, phase, call, quiet=False):
            "record": record, "harness": config["runner"], "model": config["model"],
            "speed": config["speed"], "effort": worker_effort(config), "outcome": "running",
            "runner_attempts": 0, "usage": None, "changed": [], "sources": [], "items": 0,
-           "quota": {"before": quota.read(config)}, **running_marker()}
+           "quota": {"before": quota.read(config)}, "trigger": run_trigger(root), **running_marker()}
     path = state_path(root, f"runs/{run['id']}.json")
     write_json(path, run)
     from .rem_output import Turn
@@ -1044,12 +1045,13 @@ def _first_translation(root, config, say, *, language="", reason="") -> dict:
         return {"started": False, "reason": reason}
     records = written_pages(root)
     say(f"Translating {len(records)} pages into {language}…")
+    from ...rem.trigger import run_trigger
     started = now().isoformat()
     report = translate_pages(root, language, records, workers=config["limits"]["workers"],
                              say=lambda line: say(line) if ": failed:" in line else None)
     write_json(state_path(root, f"runs/run_{uuid4().hex}.json"), {
         "started_at": started, "finished_at": now().isoformat(), "phase": "init-translation",
-        "outcome": "partial" if report["failed"] else "completed", **report})
+        "outcome": "partial" if report["failed"] else "completed", "trigger": run_trigger(root), **report})
     return {"started": True, **report}
 
 
@@ -1199,7 +1201,7 @@ def init_global_rem(*, yes: bool = False, codex: dict | None = None) -> None:
         prepare(root)
     grant_init_sources(root)
     if not any(mail_available(kind) for kind in MAIL_KINDS):
-        typer.echo("No mailbox connected; using local sessions. Connect: co auth google or co auth microsoft; mail joins the next scheduled round.")
+        typer.echo("No mailbox connected; using local sessions. Connect: co auth all; mail joins the next scheduled round.")
     waiting = _init_runner_waiting(root, codex)
     if waiting:
         typer.echo(waiting)
@@ -1608,12 +1610,13 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 from datetime import datetime, timezone
                 from uuid import uuid4
                 from ...rem.files import write_json
+                from ...rem.trigger import run_trigger
                 stamp = datetime.now(timezone.utc).isoformat()
                 write_json(state_path(root, f"runs/run_{uuid4().hex}.json"), {
                     "started_at": stamp, "finished_at": stamp, "phase": "model access",
                     "outcome": "failed", "error": access_problem[:300], "changed": [], "items": 0,
                     "harness": config["runner"], "model": config["model"], "speed": config["speed"],
-                    "sources": []})
+                    "sources": [], "trigger": run_trigger(root)})
                 result["model_access"] = {"ready": False, "problem": access_problem, "fix": access_fix}
                 say(f"Model access failed: {access_problem}. Run {access_fix}, then retry init; "
                     "the map and saved mail are retained.")

@@ -1,5 +1,6 @@
 """Chat bots and personal tools: LINE (#4101), QQ (#4102), Anki (#4105) and TickTick / 滴答清单 (#4091)."""
 
+from datetime import datetime
 from enum import Enum
 from typing import Optional
 
@@ -16,10 +17,11 @@ line_app = group(
 )
 qq_app = group(
     "qq",
-    "QQ: your official bot's identity, guilds, channels, and messages.",
+    "QQ: your official bot as an inbox (listen, receive, reply), its guilds and channels.",
     "save QQ_BOT_APP_ID and QQ_BOT_SECRET of an official bot (q.qq.com) with co env set --secret; this cannot read "
     "or send from a personal QQ account",
-    "bot",
+    "check  |  co qq listen  |  co qq receive -t 60",
+    "send previews until --yes; reply and consume send to the chat at once.",
 )
 anki_app = group(
     "anki",
@@ -29,7 +31,7 @@ anki_app = group(
 )
 ticktick_app = group(
     "ticktick",
-    "TickTick / 滴答清单: projects, tasks, create and complete.",
+    "TickTick / 滴答清单: projects, tasks, what is due today, create and complete.",
     "save TICKTICK_TOKEN (Settings > Account > API Token) with co env set --secret; for a 滴答清单 account also "
     "co env set TICKTICK_HOST dida365.com",
     "projects",
@@ -125,7 +127,7 @@ def qq_channels(guild: str = typer.Argument(..., help="Guild ID from guilds")):
 @qq_app.command("send", epilog="Example: co qq send channel <channel-id> --input-file message.txt --reply-to <msg-id> --yes")
 def qq_send(
     kind: QQTarget = typer.Argument(..., help="Where: a guild channel, a QQ group, or one user"),
-    target: str = typer.Argument(..., help="Channel ID, or the group/user openid from a bot event"),
+    target: str = typer.Argument(..., help="Channel ID, or a group or user openid: the part after the colon in co qq chats"),
     input_file: str = MESSAGE_FILE,
     reply_to: Optional[str] = typer.Option(None, help="ID of the message to answer; QQ may refuse a message that answers none"),
     yes: bool = typer.Option(False, help="Send the message; otherwise preview"),
@@ -227,6 +229,13 @@ def ticktick_projects():
 def ticktick_tasks(project: str = typer.Argument(..., help="Project ID from projects")):
     """Read a project's open tasks and columns. Read-only."""
     emit(ticktick(f"project/{segment(project)}/data"))
+
+
+@ticktick_app.command("today", epilog="Example: co ticktick today")
+def ticktick_today():
+    """Read your open tasks for today and overdue ones, from every list; at most 200. Read-only."""
+    end = datetime.now().astimezone().replace(hour=23, minute=59, second=59, microsecond=0)
+    emit(ticktick("task/filter", method="POST", body={"status": [0], "endDate": f"{end:%Y-%m-%dT%H:%M:%S.000%z}"}))
 
 
 @ticktick_app.command("create", epilog='Example: co ticktick create "Pay rent" --project <project-id> --due 2027-01-05T09:00:00+0000 --yes')

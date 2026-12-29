@@ -21,25 +21,26 @@ Every leaf accepts `--nas NAME`, `--json`, `--non-interactive` and `--timeout
 SECONDS`. Common flags work before groups or after leaves; conflicting repeated
 values are usage errors. Use actual `--help` for any leaf before guessing flags.
 The provider waiting budget defaults to 60 seconds, maximum 3600. Do not add
-`--timeout` to `upload` or `download`: without it they run as long as bytes keep
+`--timeout` to `upload`, `download`, `verify` or `info --md5`: without it they run as long as work keeps
 moving and stop after 60 seconds of nothing; with it, the whole transfer must fit.
 
 | Command | Arguments/options |
 | --- | --- |
-| `co syno login` | `--name NAME`, `--url HTTPS_URL` or `--quickconnect ID`, `--username USER`, `--password-stdin`, `--ca-cert FILE`, `--credential-store keyring\|file`, `--monitoring FILE`, `--snmp-secrets-file FILE` |
+| `co syno login` | `--name NAME`, `--url HTTPS_URL` or `--quickconnect ID`, `--username USER`, `--password-stdin`, `--ca-cert FILE`, `--trust-cert SHA256` (only a fingerprint the user has compared with the NAS; show it to them, never accept it yourself), `--credential-store keyring\|file`, `--monitoring FILE`, `--snmp-secrets-file FILE` |
 | `co syno logout` | Clear local auth; keep profile settings |
 | `co syno nas list` | Saved profiles/default |
 | `co syno nas use NAME` | Select default |
-| `co syno status` | `--refresh`, or `--operation ID [--wait]` |
-| `co syno network status` | `--refresh` |
-| `co syno storage status` | `--refresh` |
-| `co syno storage disks` | `--refresh` |
-| `co syno service list` | `--running`, `--refresh` |
+| `co syno status` | `--operation ID [--wait]` |
+| `co syno network status` | common options only |
+| `co syno storage status` | common options only |
+| `co syno storage disks` | common options only |
+| `co syno service list` | `--running` |
 | `co syno ls [PATH]` | `--limit N`, `--cursor TOKEN`, `--sort name\|modified\|size`, `--order asc\|desc` |
-| `co syno info PATH` | Full NAS path |
+| `co syno info PATH` | Full NAS path; `--md5` for a file |
 | `co syno search QUERY --in PATH` | `--glob`, `--type file\|directory\|all`, `--limit N`, `--cursor TOKEN` |
 | `co syno download PATH` | `--to LOCAL`, `--recursive`, `--overwrite` or `--skip-existing`, `--dry-run`, migration `--listing ID` |
-| `co syno upload LOCAL REMOTE_DIR` | `--recursive`, `--overwrite` or `--skip-existing`, `--dry-run` |
+| `co syno upload LOCAL REMOTE_DIR` | `--recursive`, `--overwrite` or `--skip-existing`, `--verify`, `--dry-run` |
+| `co syno verify LOCAL REMOTE` | `--recursive`; REMOTE is the copy itself |
 | `co syno mkdir PATH` | `--parents`, `--dry-run` |
 | `co syno copy SOURCE DEST` | `--recursive`, `--overwrite`, `--dry-run` |
 | `co syno move SOURCE DEST` | `--overwrite`, `--dry-run` |
@@ -117,6 +118,10 @@ refreshes auth, prompts, persists caches/state or submits mutations. It is a
 preflight, not a reservation. It does not read a share password; password
 validation is deferred. Read every completed/skipped/failed/unstarted item after
 a partial transfer. Do not assume recursive work or uploads are atomic.
+
+Before deleting a local original, run `co syno verify LOCAL REMOTE --recursive
+--json` and require `verified: true`. A matching size is not proof. Each file is
+`match`, `differs` or `missing`; anything but all `match` exits 1.
 
 A known pending copy/move has an `operation_id`. Inspect that same task:
 

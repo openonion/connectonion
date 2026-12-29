@@ -206,7 +206,7 @@ from .exceptions import (
     ProviderServiceError,
     TruncatedResponseError,
 )
-from .usage import DEFAULT_DIRECT_GEMINI_MODEL, DEFAULT_MODEL, TokenUsage, calculate_cost
+from .usage import DEFAULT_DIRECT_GEMINI_MODEL, DEFAULT_MODEL, RETIRED_MANAGED_MODELS, TokenUsage, calculate_cost
 
 
 def _is_paid_account_required(error) -> bool:
@@ -1689,6 +1689,11 @@ class OpenOnionLLM(LLM):
         drift, and the half that drifts is the half nobody tested.
         """
         import openai
+        if f"co/{self.model}" in RETIRED_MANAGED_MODELS:
+            # Not sent at all: chat completions answers a retired model with 200
+            # and a notice as the assistant's text, which an agent takes for the
+            # model's own reply. Only the other endpoints answer 410.
+            raise ModelRetiredError(None, model=f"co/{self.model}")
         try:
             return send()
         except openai.APIStatusError as e:
@@ -1808,6 +1813,13 @@ def create_llm(model: str, api_key: Optional[str] = None, *, base_url: Optional[
         if model.startswith("co/"):
             raise ValueError("Use a raw model name with base_url; co/ selects managed routing")
         return OpenAICompatibleLLM(model=model, api_key=api_key, base_url=base_url, **kwargs)
+
+    # The coding agent on this machine, on its own sign-in. Before the name
+    # inference below, which would send "claude-code" to Anthropic's API.
+    if model.partition("/")[0] in ("claude-code", "codex"):
+        from .local_agent_llm import ClaudeCodeLLM, CodexLLM
+        local = ClaudeCodeLLM if model.startswith("claude-code") else CodexLLM
+        return local(model=model, api_key=api_key, **kwargs)
 
     # Check if it's a co/ model (OpenOnion managed keys)
     if model.startswith("co/"):

@@ -1,4 +1,4 @@
-"""The twenty-command NAS parser and inherited common options."""
+"""The NAS parser and inherited common options."""
 
 from typing import Optional
 import typer
@@ -17,7 +17,7 @@ def common_params():
     return [typer.core.TyperOption(param_decls=['--nas'],type=str,default=None,help='Select a saved NAS for this invocation.'),
             typer.core.TyperOption(param_decls=['--json'],is_flag=True,default=False,help='Emit one JSON result; never prompt.'),
             typer.core.TyperOption(param_decls=['--non-interactive'],is_flag=True,default=False,help='Never prompt.'),
-            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Limit for the whole command in seconds (0 < seconds <= 3600). Default 60; without it, upload and download stop only after 60 seconds with no progress.')]
+            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Limit for the whole command in seconds (0 < seconds <= 3600). Default 60; without it, upload, download, verify and info --md5 stop only after 60 seconds with no progress.')]
 
 
 class SynologyCommand(typer.core.TyperCommand):
@@ -129,7 +129,6 @@ def command(app,name,example,help_text=None,hidden=False):
 
 
 # Help shared by options that mean the same thing on several commands.
-REFRESH_HELP='Accepted for compatibility; this command always checks live.'
 LIMIT_HELP='How many results to show per page.'
 CURSOR_HELP='next_cursor printed by the previous page, to show the next page.'
 LISTING_HELP='listing_id printed by ls or search; needed when PATH is a row number from that output.'
@@ -157,11 +156,12 @@ def login(name:Optional[str]=typer.Option(None,'--name',help='Profile name to sa
           username:Optional[str]=typer.Option(None,'--username',help='DSM account name; asked for when omitted.'),
           password_stdin:bool=typer.Option(False,'--password-stdin',help='Read the DSM password from the first line of standard input.'),
           ca_cert:Optional[str]=typer.Option(None,'--ca-cert',help='CA certificate file to trust when the NAS uses a private certificate.'),
+          trust_cert:Optional[str]=typer.Option(None,'--trust-cert',help='SHA-256 fingerprint of the one certificate to accept from --url, for a NAS that still has its factory certificate. Login shows it when the usual checks fail.'),
           credential_store:str=typer.Option('keyring','--credential-store',help='OS keyring, or explicit POSIX file fallback.'),
           monitoring:Optional[str]=typer.Option(None,'--monitoring',help='JSON file with explicit non-secret snmp/ssh settings.'),
           snmp_secrets_file:Optional[str]=typer.Option(None,'--snmp-secrets-file',help='Private JSON file with snmp_auth/snmp_priv; otherwise prompt.')):
     commands.execute('login',lambda o:commands.handle_login(o,name=name,url=url,quickconnect=quickconnect,username=username,
-        password_stdin=password_stdin,ca_cert=ca_cert,credential_store=credential_store,monitoring=monitoring,snmp_secrets_file=snmp_secrets_file))
+        password_stdin=password_stdin,ca_cert=ca_cert,trust_cert=trust_cert,credential_store=credential_store,monitoring=monitoring,snmp_secrets_file=snmp_secrets_file))
 
 
 @command(syno_app,'logout','co syno --nas home logout','Sign out of a saved NAS. Removes its saved password and session from this computer and keeps the profile settings. '
@@ -192,38 +192,36 @@ def nas_use(name:str=typer.Argument(...,help='Name of a saved NAS, as shown by c
          'Check that the NAS is reachable and summarise its device, network, storage, disks and services. Read-only. '
          'Exits 1 when some of those checks could not run. With --operation, shows the progress of an earlier copy or move '
          'and never starts it again.')
-def status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP+' Cannot be combined with --operation.'),
-           operation:Optional[str]=typer.Option(None,'--operation',help='operation_id printed by an earlier copy or move; shows its progress.'),
+def status(operation:Optional[str]=typer.Option(None,'--operation',help='operation_id printed by an earlier copy or move; shows its progress.'),
            wait:bool=typer.Option(False,'--wait',help='With --operation, keep checking until it finishes or --timeout runs out.')):
     def run(o):
-        if (wait and not operation) or (operation and refresh):
-            commands._error('invalid_input','--wait requires --operation; --operation cannot be combined with --refresh.')
+        if wait and not operation:
+            commands._error('invalid_input','--wait requires --operation.')
         client=commands._syno(o)
         return client.operation_status(operation,wait=wait) if operation else client.status()
     commands.execute('status',run)
 
 
-@command(network_app,'status','co syno network status --refresh','Show each NAS network interface (up or down, speed, IPv4 addresses) and how long this computer takes to reach the NAS. '
+@command(network_app,'status','co syno network status --json','Show each NAS network interface (up or down, speed, IPv4 addresses) and how long this computer takes to reach the NAS. '
          'Read-only. Reads the NAS over SNMP, so it needs co syno login --monitoring. Always checks live.')
-def network_status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def network_status():
     commands.execute('network status',lambda o:commands._syno(o).network_status())
 
 
 @command(storage_app,'status','co syno storage status --json','Show each storage volume with its health, free and total space, exactly as the NAS reports them. Read-only. '
          'Does not show which disks make up a volume; see co syno storage disks. Needs co syno login --monitoring.')
-def storage_status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def storage_status():
     commands.execute('storage status',lambda o:commands._syno(o).storage_status())
 
 
-@command(storage_app,'disks','co syno storage disks --refresh','Show each disk with its model, status, and the health and temperature readings the NAS reports; a missing reading means the NAS did not provide it. Read-only. Needs co syno login --monitoring.')
-def storage_disks(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+@command(storage_app,'disks','co syno storage disks --json','Show each disk with its model, status, and the health and temperature readings the NAS reports; a missing reading means the NAS did not provide it. Read-only. Needs co syno login --monitoring.')
+def storage_disks():
     commands.execute('storage disks',lambda o:commands._syno(o).storage_disks())
 
 
 @command(service_app,'list','co syno service list --running','List NAS system services and whether each is running; --running shows only running ones. Read-only. '
          'Connects over SSH with the key and known-hosts file set in co syno login --monitoring.')
-def service_list(running:bool=typer.Option(False,'--running',help='Show only services that are running.'),
-                 refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def service_list(running:bool=typer.Option(False,'--running',help='Show only services that are running.')):
     commands.execute('service list',lambda o:commands._syno(o).service_list(running=running))
 
 
@@ -241,8 +239,26 @@ def ls(path:str=typer.Argument('/',help='Full NAS folder path, such as /home/doc
 
 
 @command(syno_app,'info','co syno info /home/docs/report.pdf','Inspect a complete NAS file or directory path. Read-only.')
-def info(path:str=typer.Argument(...,help='Full NAS path, such as /home/docs/report.pdf.')):
-    commands.execute('info',lambda o:commands._syno(o).info(path))
+def info(path:str=typer.Argument(...,help='Full NAS path, such as /home/docs/report.pdf.'),
+         md5:bool=typer.Option(False,'--md5',help='Also have the NAS compute the MD5 of a file. It reads the whole file: minutes for tens of GB.')):
+    def run(o):
+        client=commands._syno(o)
+        result=client.info(path)
+        if md5:
+            if result['type']!='file':
+                commands._error('invalid_input','--md5 needs a file, not a folder.')
+            result['md5']=client.md5(path)
+        return result
+    commands.execute('info',run)
+
+
+@command(syno_app,'verify','co syno verify ./data /home/archive/data --recursive',
+         'Check that NAS copies are identical to local files, by size and then MD5. Read-only. Each file is match, differs or '
+         'missing, and the command fails unless every one matches. Run it before deleting the local copy.')
+def verify(local:str=typer.Argument(...,help='File or folder on this computer.'),
+           path:str=typer.Argument(...,help='Full NAS path of its copy, not the folder that contains it.'),
+           recursive:bool=typer.Option(False,'--recursive',help='Required to check a folder and everything in it.')):
+    commands.execute('verify',lambda o:commands._syno(o).verify(local,path,recursive=recursive))
 
 
 @command(syno_app,'search','co syno search invoice --in /home/docs --type file',
@@ -261,7 +277,7 @@ def search(query:str=typer.Argument(...,help='Part of the name to find; a patter
     commands.execute('search',run)
 
 
-def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listing=None):
+def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listing=None,verify=False):
     def run(o):
         if overwrite and skip_existing:
             commands._error('invalid_input','Choose --overwrite or --skip-existing.')
@@ -269,7 +285,7 @@ def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listi
         if direction=='download':
             return client.download(client.state.resolve(path,listing),dest,recursive=recursive,overwrite=overwrite,
                                    skip_existing=skip_existing,dry_run=dry_run)
-        return client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run)
+        return client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run,verify=verify)
     commands.execute(direction,run)
 
 
@@ -294,8 +310,9 @@ def upload(local:str=typer.Argument(...,help='File or folder on this computer.')
            recursive:bool=typer.Option(False,'--recursive',help=RECURSIVE_HELP),
            overwrite:bool=typer.Option(False,'--overwrite',help='Replace NAS files that already exist; existing folders are merged.'),
            skip_existing:bool=typer.Option(False,'--skip-existing',help='Keep NAS files that already exist and upload only the rest.'),
+           verify:bool=typer.Option(False,'--verify',help='After each file, compare its MD5 on the NAS with the local file and stop at a mismatch. Skipped files are not checked.'),
            dry_run:bool=typer.Option(False,'--dry-run',help=TRANSFER_DRY_RUN_HELP)):
-    transfer('upload',local,directory,recursive,overwrite,skip_existing,dry_run)
+    transfer('upload',local,directory,recursive,overwrite,skip_existing,dry_run,verify=verify)
 
 
 @command(syno_app,'mkdir','co syno mkdir /home/docs/archive --parents --dry-run','Create a folder inside an existing shared folder on the NAS. Creates it on the NAS; --parents also creates missing folders '

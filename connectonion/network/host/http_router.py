@@ -129,7 +129,7 @@ def session_handler(storage: SessionStorage, session_id: str,
     session = storage.get(session_id)
     if not session or not _readable_by(session_owner(session), caller, is_admin):
         return None
-    return session.model_dump()
+    return session.model_dump(exclude={"error"})
 
 
 def sessions_handler(storage: SessionStorage, caller: str | None = None,
@@ -143,7 +143,7 @@ def sessions_handler(storage: SessionStorage, caller: str | None = None,
 
     mine = [s for s in storage.list()
             if _readable_by(session_owner(s), caller, is_admin)]
-    return {"sessions": [s.model_dump() for s in mine]}
+    return {"sessions": [s.model_dump(exclude={"error"}) for s in mine]}
 
 
 def health_handler(agent_name: str, start_time: float) -> dict:
