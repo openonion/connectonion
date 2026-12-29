@@ -248,6 +248,26 @@ class Phones:
         return [{"id": event["id"], "body": describe(event, active.session_id, self.name)}
                 for active, event in self._open()]
 
+    def decline_choice(self, phone: str, question: str) -> None:
+        """Close only an outstanding ask_user request. Never submit words or approve a tool."""
+        entry = self.paired(phone)
+        if entry is None:
+            raise PhoneError("unpaired", "This phone is not paired with this computer.")
+        for active, event in self._open():
+            if event["id"] != question:
+                continue
+            if json.loads(describe(event, active.session_id, self.name))["kind"] != "choice":
+                raise PhoneError("invalid", "Only a choice can be declined this way.")
+            response = {"type": "ASK_USER_RESPONSE", "request_id": question, "declined": True}
+            if active.io.answer_request(response):
+                break
+            approvals.append(self.co_dir, {
+                "path": "phone", "who": approvals.identity(phone), "session": active.session_id,
+                "tool": "ask_user", "decision": "declined", "via": entry["name"],
+            })
+            return
+        raise PhoneError("stale", "This question was already answered or is no longer open.")
+
     def answer(self, phone: str, data: dict) -> None:
         entry = self.paired(phone)
         if entry is None:
