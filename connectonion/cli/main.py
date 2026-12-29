@@ -3849,13 +3849,13 @@ app.add_typer(jira_app, name="jira")
 # Obsidian: local Markdown notes with explicit folder selection.
 obsidian_app = _typer_app(
     help="Browse Obsidian vaults, find changed notes, and read or search selected notes. "
-         "Preview changes before creating or appending to notes.\n\n"
+         "Preview changes before creating, appending to or replacing text in notes.\n\n"
          "Run co obsidian on its own to list all registered vaults, including unavailable ones. "
          "If a vault is available, the output suggests a command to browse it. "
          "Use --folder to choose where to look for notes.\n\n"
          "Writes: Numbered lists save row numbers outside the vault for 15 minutes. "
          "JSON lists do not save row numbers. "
-         "create and append save a note only with --yes --expect from a preview.\n\n"
+         "create, append and replace save a note only with --yes --expect from a preview.\n\n"
          "All Obsidian commands work offline.\n\n"
          "Exit 0 means the list loaded, even if it is empty. "
          "Exit 1 means the list could not be read or its row numbers could not be saved. "
@@ -4131,6 +4131,49 @@ def _obsidian_append(
     from .commands.obsidian_commands import handle_obsidian_write
     handle_obsidian_write("append", note_path, content, vault=vault, folders=folders or (),
                           yes=yes, expect=expect, json_output=json_output, listing=listing)
+
+
+@obsidian_app.command("replace", epilog='Example:\n\nco obsidian ls --vault Personal --folder Course\n\n'
+                                       'Example:  co obsidian replace 1 --old "Due Friday" --content "Due Monday"')
+def _obsidian_replace(
+    note_path: str = typer.Argument(..., help="Note row number for a preview, or a vault-relative path"),
+    old: str = typer.Option(..., "--old", help="Text in the note to replace: within one line, without tabs, and found exactly once"),
+    content: str = typer.Option(..., "--content", help="Exact UTF-8 text to put there; '-' reads standard input"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; omit for a numbered row or when one vault is available"),
+    folders: List[str] = typer.Option(None, "--folder", help="Vault-relative folder, required for a note path; repeat to select several; '.' selects the whole vault"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Use the rows from a specific ls or search list (lasts 15 minutes)"),
+    yes: bool = typer.Option(False, "--yes", help="Write to a note path. For a row, preview and run the command shown after Next"),
+    expect: Optional[str] = typer.Option(None, "--expect", help="Required with --yes: unchanged confirmation hash from the preview"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview or operation result as JSON; Next goes to stderr"),
+):
+    """Replace one passage in a Markdown note. It previews until --yes --expect. Writes one note.
+
+    Copy --old from the note as it is written there, for example from
+    co obsidian read. It must occur exactly once. If it occurs more often,
+    give more of the line. An empty --content removes the passage.
+    The rest of the note stays byte for byte as it was.
+
+    Pick a note number such as 1 from ls with --folder, or from
+    search. Note rows last 15 minutes. Use --listing to choose a list.
+
+    Saving changes is only supported on macOS and Linux.
+    Replace writes a new file, keeping permission bits but not ownership,
+    extended attributes or ACLs. Pause other editors or sync tools while
+    confirming, because they can still write to the file and cause lost changes.
+
+    --yes requires --expect from a preview; neither flag alone writes.
+    The preview shows a command under Next to save the change. If you
+    used --content -, pipe the same text into the command again.
+    --content - requires a pipe; it never waits for interactive typing.
+
+    Exit 0 means the preview or write succeeded.
+    Exit 1 means the text was not found or was found more than once, the
+    write failed, or the preview no longer matches. See the error message.
+    Exit 2 means an argument or path is invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_write
+    handle_obsidian_write("replace", note_path, content, vault=vault, folders=folders or (),
+                          yes=yes, expect=expect, json_output=json_output, listing=listing, old=old)
 
 
 # OneNote (#1887): the notebooks `co auth microsoft` grants since 1.8.9.

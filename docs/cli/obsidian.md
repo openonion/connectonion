@@ -1,8 +1,8 @@
 # Obsidian notes from the terminal
 
 `co obsidian` discovers local vaults and lists, reads and searches Markdown
-notes in selected folders. `create` and `append` add explicit, preview-bound
-writes. The commands run offline without a model.
+notes in selected folders. `create`, `append` and `replace` add explicit,
+preview-bound writes. The commands run offline without a model.
 Run it without a subcommand to list every vault registered in Obsidian,
 including unavailable ones. `co obsidian --help` shows the command overview
 without reading the registry or any notes.
@@ -172,7 +172,7 @@ the user's approved scope, tracks its cursor, and handles unavailable sources.
 Nightly collection, live citation routing and the end-to-end audit are part of
 the REM integration.
 
-## Create or append a note
+## Create, append to or change a note
 
 Use an existing selected folder and a vault-relative `.md` path. Preview first:
 
@@ -194,6 +194,18 @@ writable UTF-8 note; it preserves its original bytes and frontmatter. If needed,
 it inserts one line break before the added text (CRLF when present in the note,
 otherwise LF). Empty append content is a no-op. Symlinks, hard-linked append
 targets, excluded directories and paths outside the selection are refused.
+
+`replace` swaps one passage and leaves every other byte as it was:
+
+```sh
+co obsidian replace Course/Plan.md --vault Personal --folder Course --old 'Due Friday' --content 'Due Monday'
+```
+
+Copy `--old` from the note as it is written there. It has to sit within one line,
+without tabs, and occur exactly once: text that is missing or found more than once
+is refused, so give more of the line. `--content` may span lines through `-`; an
+empty `--content` removes the passage. The confirmation covers both texts.
+`replace` publishes the file the way `append` does, with the same limits below.
 
 After `ls --folder` or `search`, `co obsidian append 1 --content 'Review complete'`
 can preview a note row in its saved scope. The confirmation command uses an
@@ -219,9 +231,9 @@ The proposed content is included in the preview; review it before sharing output
 Saving notes is only supported on macOS and Linux.
 Unsupported platforms refuse the write; Windows write behavior is not implemented.
 A staged file is flushed before publication. Create publishes without replacing
-an existing name. Append replaces the target with the complete new file and keeps
+an existing name. Append and replace put the complete new file in place of the target and keeps
 its permission bits; inode identity, ownership, extended attributes and ACLs are
-not preserved by that replacement. Do not use append when those metadata must be
+not preserved by that replacement. Do not use them when those metadata must be
 retained. A nonblocking directory lock serializes these CLI writers, and the
 original content and scope are checked again before publication. Pause other
 editors or sync tools while confirming, because they can still write to the file
