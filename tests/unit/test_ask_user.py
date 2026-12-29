@@ -271,3 +271,11 @@ class TestAskUserInjection:
 
         assert trace["status"] == "success"
         assert trace["result"] == "10"
+
+
+def test_decline_does_not_choose_or_authorize_an_action():
+    agent = FakeAgent()
+    agent.io = Mock()
+    agent.io.receive.return_value = {"declined": True}
+    result = ask_user(agent, "Which account?", ["Work", "Personal"])
+    assert "declined" in result and "Do not proceed" in result
