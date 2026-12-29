@@ -41,6 +41,7 @@ class FakeNotion:
         self.files = {}
         # The people pages name as created_by; Notion answers users/<id> only with the user-information capability.
         self.users = {"user-ann": {"object": "user", "id": "user-ann", "type": "person", "name": "Ann"}}
+        self.comments = {}          # page or block id -> comments, in the order they were made
         # Notion stops one query at 10,000 results (has_more false, request_status incomplete).
         self.query_cap = 10_000
         # The guide warns the incomplete mark can come before the last page: True puts it on every page
@@ -96,6 +97,13 @@ class FakeNotion:
         return self.add_page(id, title, parent={"type": "data_source_id", "data_source_id": ds_id,
                                                 "database_id": self.sources[ds_id]["parent"]["database_id"]},
                              properties=properties, blocks=blocks, edited=edited, created=created)
+
+    def add_comment(self, where, text, *, thread=None, name="Ann"):
+        comment = {"object": "comment", "id": uid(next(self.ids)), "discussion_id": thread or uid(next(self.ids)),
+                   "created_time": self.stamp(), "created_by": {"object": "user", "id": "user-ann"},
+                   "display_name": {"type": "user", "resolved_name": name}, "rich_text": rich(text)}
+        self.comments.setdefault(where, []).append(comment)
+        return comment
 
     def edit(self, page_id, *, edited, blocks=None, properties=None, trash=None):
         page = self.pages[page_id]
@@ -162,6 +170,17 @@ class FakeNotion:
         parts = path.split("/")
         if (method, path) == ("GET", "users/me"):
             return self.workspace
+        if (method, path) == ("GET", "users"):
+            return self._page_list(list(self.users.values()), params, body)
+        if (method, path) == ("GET", "comments"):
+            return self._page_list(self.comments.get(params["block_id"], []), params, body)
+        if (method, path) == ("POST", "comments"):
+            thread = body.get("discussion_id")
+            if ("parent" in body) == bool(thread):
+                raise ValueError("Exactly one of parent or discussion_id should be defined")
+            where = (next(k for k, made in self.comments.items() if thread in {c["discussion_id"] for c in made})
+                     if thread else next(iter(body["parent"].values())))
+            return self.add_comment(where, plain(body["rich_text"]), thread=thread)
         if method == "GET" and parts[0] == "users" and len(parts) == 2:
             return self.users[parts[1]]          # KeyError is a LookupError: a 404, as Notion answers
         if (method, path) == ("POST", "search"):
