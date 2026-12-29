@@ -40,7 +40,7 @@ AUTH = "Sign in with co auth. 请运行 co auth 登录或重新认证。"
 TIMEOUT = "Timed out. Check state before retrying. 请求超时，请先检查状态。"
 ERRORS = {
     401: AUTH,
-    403: "Preview or network access denied. 当前账号没有预览或联网权限。",
+    403: "Sandbox access denied. 当前账号没有操作权限。",
     404: "Sandbox, path or API not found. 找不到沙箱、路径或接口，请检查账号和服务版本。",
     413: "File exceeds 10 MiB or setup exceeds 512 KiB. 文件或初始化参数过大。",
     422: "Check the request parameters. 请检查请求参数。",
@@ -54,6 +54,8 @@ INVALID = "Unexpected sandbox response. 沙箱服务返回异常，请检查后�
 
 def fail(message: str, as_json: bool, status: int | None = None) -> NoReturn:
     tip = "co auth" if message == AUTH else "co sandbox list"
+    if status == 403 and "preview" in message:
+        tip = "co auth status"
     error = {"error": message, "status": status, "next": selected_tip(tip)}
     text = json.dumps(error, ensure_ascii=False) if as_json else f"{message}\nNext: {error['next']}"
     typer.echo(text, err=True)
@@ -89,6 +91,25 @@ class Result(TypedDict):
     exit_code: int
 
 
+def denial_message(response: httpx.Response) -> str:
+    # Only display known policy messages. Arbitrary upstream text can contain credentials.
+    try:
+        body = response.json()
+    except ValueError:
+        return ERRORS[403]
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if detail == "Sandbox network not enabled":
+        return "Sandbox network not enabled. Omit --allow-network for offline jobs. 沙箱联网未启用。"
+    if detail == "Sandbox preview requires access":
+        return "Sandbox preview access required. Contact the OpenOnion operator. 请联系管理员。"
+    if isinstance(detail, str) and re.fullmatch(
+        r"Identity 0x[0-9a-fA-F]{64} is not on the sandbox preview allowlist\. Contact the OpenOnion operator\.",
+        detail,
+    ):
+        return detail + " 请联系管理员开通沙箱预览权限。"
+    return ERRORS[403]
+
+
 def request(method: str, path: str, as_json: bool, *, response_type=Box, expected=200, timeout=90, **kwargs):
     from ..project_cmd_lib import load_api_key
 
@@ -114,6 +135,10 @@ def request(method: str, path: str, as_json: bool, *, response_type=Box, expecte
     status = response.status_code
     if status != expected:
         message = ERRORS.get(status, f"Unexpected HTTP {status}. 后端响应异常。")
+        if status == 403:
+            message = denial_message(response)
+        if status == 422 and b"Timeout above 120 seconds requires video-render" in response.content:
+            message = "Timeout above 120 seconds requires video-render. 仅视频模板支持长时间运行。"
         if status == 429 and b"creation already in progress" in response.content:
             message = "Creation in progress. Wait and list before retrying. 正在创建，请稍后查看列表。"
         if status == 503 and b"Video snapshot" in response.content:
@@ -220,7 +245,7 @@ def status(box: str = ID, as_json: bool = JSON):
 def execute(
     box: str = ID,
     command: str = typer.Argument(..., help="One quoted shell command."),
-    timeout: int = typer.Option(30, "--timeout", min=1, max=120, help="Remote timeout in seconds."),
+    timeout: int = typer.Option(30, "--timeout", min=1, max=600, help="Seconds (max 120, or 600 for video-render)."),
     yes: bool = YES,
     as_json: bool = JSON,
 ):

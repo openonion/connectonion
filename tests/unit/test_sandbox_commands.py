@@ -83,13 +83,13 @@ def test_preview_never_contacts_backend_or_reads_file(calls, args):
 
 def test_exec_preserves_shell_text_exit_and_output(calls):
     command = "printf '%s' '$HOME' | cat"
-    done = invoke("exec", "box", command, "--timeout", "120", "--yes", "--json")
+    done = invoke("exec", "box", command, "--timeout", "600", "--yes", "--json")
     assert done.exit_code == 7
     assert json.loads(done.stdout) == {"exit_code": 7, "output": "失败\n"}
     (request,) = calls
     assert request.method == "POST" and str(request.url) == BASE + "/box/exec"
-    assert json.loads(request.content) == {"command": command, "timeout": 120}
-    assert request.extensions["timeout"]["read"] > 120
+    assert json.loads(request.content) == {"command": command, "timeout": 600}
+    assert request.extensions["timeout"]["read"] > 600
     assert invoke("exec", "box", command, "--yes").stdout == "失败\n"
 
 
@@ -121,7 +121,7 @@ def test_entries(calls):
         ["status", "../auth"],
         ["status", "a?b"],
         ["create", "--task-id", "a b", "--yes"],
-        ["exec", "box", "pwd", "--timeout", "121", "--yes"],
+        ["exec", "box", "pwd", "--timeout", "601", "--yes"],
         ["entries", "box", ""],
     ],
 )
@@ -203,3 +203,21 @@ def test_contention(monkeypatch, calls):
     )
     done = invoke("create", "--yes")
     assert done.exit_code == 1 and "正在创建" in done.stderr and "配额" not in done.stderr
+
+
+@pytest.mark.parametrize("json_mode", [True, False])
+def test_preview_denial(calls, monkeypatch, json_mode):
+    address = "0x" + "ab" * 32
+    detail = f"Identity {address} is not on the sandbox preview allowlist. Contact the OpenOnion operator."
+    response = httpx.Response(403, json={"detail": detail, "other": "mock-session"})
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
+    done = invoke("create", "--yes", *(["--json"] if json_mode else []))
+    assert done.exit_code == 1 and detail in done.stderr and "mock-session" not in done.stderr
+    assert "co auth status" in done.stderr
+
+
+def test_network_denial(calls, monkeypatch):
+    response = httpx.Response(403, json={"detail": "Sandbox network not enabled"})
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: response)
+    done = invoke("create", "--allow-network", "--yes", "--json")
+    assert done.exit_code == 1 and "Omit --allow-network" in done.stderr and "preview" not in done.stderr.lower()
