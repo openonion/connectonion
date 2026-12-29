@@ -33,6 +33,10 @@ from .remote_browser import run_remote_browser
 
 console = Console()
 
+# All a paired reader may send once connected. ONBOARD_SUBMIT stays: a new code
+# from the owner may give the same device more.
+READER_FRAMES = {"WIKI_READ", "PONG", "ONBOARD_SUBMIT"}
+
 
 def _access_revoked(conn, trust_agent, blacklist):
     """Check local trust files on each frame without repeating onboarding/LLM."""
@@ -57,7 +61,7 @@ def _trust_stamp(trust_agent):
 
     co_dir = getattr(trust_agent, "_co_dir", None)
     stamp = []
-    for name in ("blocklist", "contacts", "whitelist", "admins"):
+    for name in ("blocklist", "contacts", "whitelist", "admins", "readers"):
         try:
             stat = list_file(name, co_dir).stat()
             stamp.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
@@ -318,6 +322,12 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     trust, blacklist, whitelist,
                 )
                 track_viewer()
+                continue
+
+            if conn.get("rem_only") and msg_type not in READER_FRAMES:
+                await send_msg({"type": "ERROR", "code": "read_only",
+                                "message": "forbidden: this device can only read co rem",
+                                "request_id": data.get("request_id"), "retryable": False})
                 continue
 
             # A v2 CONNECT signs the capability that enables this gate. Keep the

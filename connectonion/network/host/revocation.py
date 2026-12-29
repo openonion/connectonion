@@ -11,7 +11,7 @@ from rich.console import Console
 
 REVOKED = "Your access to this agent was revoked by its admin."
 # Handoffs only permits handoff messages; it grants no tool access to revoke.
-TRUST_GRANTS = {"admin": 3, "whitelist": 2, "contact": 1}
+TRUST_GRANTS = {"admin": 4, "whitelist": 3, "contact": 2, "reader": 1}
 
 
 def current_trust_level(trust_agent, address):
@@ -19,7 +19,15 @@ def current_trust_level(trust_agent, address):
     level = trust_agent.get_level(address)
     if level == "blocked":
         return level
-    return "admin" if trust_agent.is_admin(address) else level
+    if trust_agent.is_admin(address):
+        return "admin"
+    return "reader" if is_reader(trust_agent, address) else level
+
+
+def is_reader(trust_agent, address):
+    """A custom trust agent may predate readers; then nobody is one."""
+    check = getattr(trust_agent, "is_reader", None)
+    return bool(check and address and check(address) is True)
 
 
 def lost_access(trust_agent, address, granted, group=None):
