@@ -133,11 +133,11 @@ def _moved_links(notebook: Notebook, old: str, new: str) -> None:
         origin = old if page == new else page
 
         def relink(match):
-            linked = _normal(f"{Path(origin).parent}/{match[2]}{match[3]}")
+            linked = _normal(f"{Path(origin).parent.as_posix()}/{match[2]}{match[3]}")
             if not notebook_path(linked) or (linked != old and page != new):
                 return match[0]
             linked = new if linked == old else linked
-            return f"[{match[1]}]({posixpath.relpath(linked, str(Path(page).parent))}{match[4] or ''})"
+            return f"[{match[1]}]({posixpath.relpath(linked, Path(page).parent.as_posix())}{match[4] or ''})"
 
         original = notebook.read(page)
         updated = MOVED_LINK.sub(relink, original)

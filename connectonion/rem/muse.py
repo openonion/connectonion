@@ -36,7 +36,7 @@ MUSE_TURNS = ("Now do Turn 1 only.",
 
 def ledger_dir(root, record) -> Path:
     # 2026-10-20: pages deepened in parallel in different categories can share a stem.
-    return state_path(root, f"enrich/{Path(record).with_suffix('')}")
+    return state_path(root, f"enrich/{Path(record).with_suffix('').as_posix()}")
 
 
 def _archive_note(root) -> str:

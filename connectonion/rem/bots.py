@@ -198,7 +198,7 @@ def _legacy_replies(root, bot, receipt_id):
     from . import tasks
     folder = tasks.directory(root, receipt_id)
     for attempt in [folder, *(folder.parent / "history").glob(folder.name + "-*")]:
-        relative = attempt.relative_to(root / ".state")
+        relative = attempt.relative_to(root / ".state").as_posix()
         receipt = read_json(state_path(root, f"{relative}/receipt.json"), {})
         if receipt.get("bot") != bot or receipt.get("result") != "completed":
             continue
