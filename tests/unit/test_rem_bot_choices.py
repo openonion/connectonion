@@ -473,3 +473,41 @@ def test_clarification_rechecks_at_bot_admission(choice):
 
     with pytest.raises(RemError, match="did not accept"):
         task_questions.answer_choice(root, packet, bot_turn=delayed, ensure_owner=lambda sid: "owner")
+
+
+@pytest.mark.parametrize("sqlite",[False, True])
+def test_question_message_refs_survive_reopen_and_stay_bound(choice, sqlite):
+    from connectonion.rem import task_db
+    root, card = choice
+    if sqlite:
+        task_db.migrate(root, write=True)
+    other = task_records.create(root, "Unrelated")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="d"*32)
+    route = dict(bot_turn=lambda *a, **kw: kw["verify"](None,None), ensure_owner=lambda s:"owner")
+    for _ in range(2):
+        assert task_questions.answer_choice(root, packet, **route)["sent"]
+    rows = {row["task"]:row for row in task_questions.bot_choices(root)}
+    assert rows[card["task"]]["message_refs"] == [{"id":"d"*32, "files":False}]
+    assert "message_refs" not in rows[other]
+    assert "timezone" not in json.dumps(rows)
+    assert "timezone" not in str(task_records.read(root,card["task"])["history"])
+    task_records.ask(root, card["task"], "bots/code", "Another?", options=["Yes","No"], from_="bot-code")
+    assert not any("message_refs" in row for row in task_questions.bot_choices(root))
+
+
+def test_late_question_index_cannot_break_undo_or_reorder_messages(choice):
+    from connectonion.rem import task_clarification
+    root, card = choice
+    route = dict(bot_turn=lambda *a, **kw: kw["verify"](None,None), ensure_owner=lambda s:"owner")
+    packet = dict(task=card["task"],revision=card["revision"],message="Context")
+    for digit in ("f","a"):
+        receipt = task_questions.answer_choice(root, dict(**packet,client_message_id=digit*32), **route)
+    task_records.append(root, card["task"], "owner", "context", question_message="e"*32,
+                        revision=card["revision"], session="bot-code")
+    assert [r["id"] for r in task_questions.bot_choices(root)[0]["message_refs"]] == ["f"*32,"a"*32]
+    task_questions.mark(root, card["task"], card["revision"], "ignored")
+    before = task_records.read(root, card["task"])["history"]
+    task_clarification._record(root, {**receipt,"client_message_id":"b"*32}, "bot-code", False)
+    assert task_records.read(root, card["task"])["history"] == before
