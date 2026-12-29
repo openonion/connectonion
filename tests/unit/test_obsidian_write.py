@@ -246,3 +246,54 @@ def test_busy_directory_refuses_without_writing(vault):
         with pytest.raises(api.ObsidianError, match="Another CLI write"):
             api.create_note(vault, "Course/New.md", "new", folders=["Course"], yes=True, expect=preview["expect"])
     assert sorted(p.name for p in (vault / "Course").iterdir()) == ["A.md"]
+
+
+def replace(vault, old, content, **extra):
+    return api.replace_in_note(vault, "Course/A.md", old, content, folders=["Course"], **extra)
+
+
+@POSIX_WRITE
+def test_replace_changes_one_passage_and_no_other_byte(vault):
+    note = vault / "Course/A.md"
+    before = "---\r\ntags: [demo]\r\n---\r\nDue 周五.\r\nKeep\t this \n".encode()
+    note.write_bytes(before)
+    preview = replace(vault, "Due 周五", "Due 周一")
+    assert note.read_bytes() == before
+    assert (preview["old"], preview["content"]) == ("Due 周五", "Due 周一")
+    replace(vault, "Due 周五", "Due 周一", yes=True, expect=preview["expect"])
+    assert note.read_bytes() == before.replace("周五".encode(), "周一".encode())
+
+
+@POSIX_WRITE
+def test_an_empty_replacement_removes_the_passage(vault):
+    preview = replace(vault, "Original", "")
+    replace(vault, "Original", "", yes=True, expect=preview["expect"])
+    assert (vault / "Course/A.md").read_bytes().endswith(b"---\r\n")
+
+
+@pytest.mark.parametrize("body,old,said", [(b"one", "two", "does not contain"), (b"a b a", "a", "more than once"),
+                                           (b"aaa", "aa", "more than once")])
+def test_replace_never_guesses_the_place(vault, body, old, said):
+    (vault / "Course/A.md").write_bytes(body)
+    with pytest.raises(api.ObsidianError, match=said):
+        replace(vault, old, "x")
+    assert (vault / "Course/A.md").read_bytes() == body
+
+
+@pytest.mark.parametrize("old", ["", "two\nlines", "a\ttab"])
+def test_replace_needs_text_within_one_line(vault, old):
+    with pytest.raises(ValueError, match="one line"):
+        replace(vault, old, "x")
+
+
+def test_a_confirmation_does_not_cover_another_passage(vault):
+    (vault / "Course/A.md").write_bytes(b"one two")
+    token = replace(vault, "one", "x")["expect"]
+    with pytest.raises(api.ObsidianError, match="preview again"):
+        replace(vault, "two", "x", yes=True, expect=token)
+    assert (vault / "Course/A.md").read_bytes() == b"one two"
+
+
+def test_replace_never_creates_a_note(vault):
+    with pytest.raises(api.ObsidianError, match="replace never creates"):
+        api.replace_in_note(vault, "Course/None.md", "a", "b", folders=["Course"])

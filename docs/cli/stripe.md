@@ -1,6 +1,6 @@
 # co stripe
 
-See who paid you, and send an invoice, on your own Stripe account.
+Review payments by customer ID, and send an invoice, on your own Stripe account.
 
 **Experimental:** if something fails, email aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues) with the command and what it printed.
 
@@ -47,6 +47,8 @@ For about a day, the same `create` command gives you the same invoice instead of
 `send` works the same way, so a repeat within a day does not send a second email.
 
 ## Amounts
+
+`payments` identifies a customer by Stripe ID when available. Guest payments can have a null `customer`. The list leaves out billing names, billing email addresses and receipt addresses. Use the payment ID in the Stripe Dashboard to check a specific payer.
 
 `payments` and `invoice` print money as people write it, such as `1200.00 AUD` or `1200 JPY`. The lists `customers`, `invoices` and `subscriptions` are Stripe's own answer, unchanged, and count in the smallest unit: `120000` is 1200.00 AUD, and 120000 JPY.
 

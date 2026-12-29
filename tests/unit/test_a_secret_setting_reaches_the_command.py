@@ -50,3 +50,70 @@ def test_a_stored_value_that_will_not_open_says_so(co_dir):
 
     with pytest.raises(secret_store.Undecryptable):
         setting("DEMO_API_KEY")
+
+
+@pytest.mark.parametrize("platform, names", [
+    ("telegram", ["TELEGRAM_BOT_TOKEN"]),
+    ("discord", ["DISCORD_BOT_TOKEN"]),
+    ("discord", ["DISCORD_USER_TOKEN"]),
+    ("feishu", ["FEISHU_APP_ID", "FEISHU_APP_SECRET"]),
+    ("lark", ["LARK_APP_ID", "LARK_APP_SECRET"]),
+])
+def test_a_chat_platform_finds_its_saved_secrets(co_dir, monkeypatch, platform, names):
+    from connectonion.inbox import provider
+
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    assert provider(platform).missing()
+
+    for name in names:
+        secret_store.put(co_dir, name, "from-the-store")
+
+    assert provider(platform).missing() == []
+
+
+def test_a_telegram_message_goes_out_with_the_saved_token(co_dir, monkeypatch):
+    from connectonion.useful_tools import telegram
+
+    asked = []
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.setattr(telegram.requests, "post",
+                        lambda url, **_: asked.append(url) or type("R", (), {
+                            "status_code": 200, "json": lambda self: {"ok": True, "result": {"message_id": 7}}})())
+    secret_store.put(co_dir, "TELEGRAM_BOT_TOKEN", "from-the-store")
+
+    assert telegram.send_telegram("42", "hello")["success"]
+    assert "/botfrom-the-store/" in asked[0]
+
+
+@pytest.mark.parametrize("model, name", [
+    ("gpt-5", "OPENAI_API_KEY"),
+    ("claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
+    ("gemini-2.5-pro", "GEMINI_API_KEY"),
+    ("groq/llama-3.3-70b", "GROQ_API_KEY"),
+    ("grok/grok-4", "XAI_API_KEY"),
+    ("openrouter/openai/gpt-5", "OPENROUTER_API_KEY"),
+    ("mistral/mistral-large", "MISTRAL_API_KEY"),
+])
+def test_a_model_runs_on_its_saved_key_and_the_host_says_which(co_dir, monkeypatch, model, name):
+    from connectonion.core.llm import create_llm
+    from connectonion.network.host.server import _model_key_source
+
+    for variable in (name, "GOOGLE_API_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    secret_store.put(co_dir, name, "from-the-store")
+
+    llm = create_llm(model)
+
+    assert llm.api_key == "from-the-store"
+    assert _model_key_source(llm) == f"{name}, saved with co env set --secret"
+
+
+def test_a_recording_is_transcribed_with_the_saved_key(co_dir, monkeypatch):
+    from connectonion.transcribe import _get_api_key
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    secret_store.put(co_dir, "GEMINI_API_KEY", "from-the-store")
+
+    assert _get_api_key("gemini-2.5-flash") == "from-the-store"

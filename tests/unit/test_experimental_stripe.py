@@ -154,13 +154,14 @@ def test_an_invoice_that_should_not_go_out_is_refused(account, change, said):
 
 def test_payments_are_short_in_real_money_and_carry_no_client_secret(account):
     account.payments = [{"id": "pi_1", "created": 1798800000, "livemode": True, "status": "succeeded", "amount": 5000,
-                         "currency": "jpy", "client_secret": "pi_1_secret_x", "customer": "cus_1", "description": "Logo",
-                         "latest_charge": {"amount_refunded": 1000, "billing_details": {"name": "Anna", "email": None}}},
+                         "currency": "jpy", "client_secret": "pi_1_secret_x", "customer": "cus_1", "description": "Logo", "receipt_email": "receipt@example.com",
+                         "latest_charge": {"amount_refunded": 1000, "billing_details": {"name": "Anna", "email": "billing@example.com"}}},
                         {"id": "pi_2", "created": 1798800000, "livemode": True, "status": "requires_payment_method",
                          "amount": 999, "currency": "usd", "latest_charge": None}]
     page = stripe("payments", "--limit", "2")
     assert page["next"] == "co stripe payments --limit 2 --after pi_2"
     first, second = page["payments"]
-    assert (first["amount"], first["refunded"], first["from"]["name"]) == ("5000 JPY", "1000 JPY", "Anna")
+    assert (first["amount"], first["refunded"], first["customer"]) == ("5000 JPY", "1000 JPY", "cus_1")
+    assert all(value not in json.dumps(page) for value in ("Anna", "billing@example.com", "receipt@example.com"))
     assert (second["amount"], second["status"]) == ("9.99 USD", "requires_payment_method")
     assert "secret" not in json.dumps(page)

@@ -245,6 +245,12 @@ NEXT = {
     "co imessage read": HANDLER,
     "co imessage search": HANDLER,  # names the chat of the first match
     "co discord backfill": HANDLER,
+    "co discord export": HANDLER,
+    "co discord doctor": HANDLER,
+    "co discord scan": HANDLER,
+    "co discord automod list": HANDLER,
+    "co discord automod create": HANDLER,
+    "co discord automod delete": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,
@@ -361,15 +367,22 @@ NEXT = {
     "co obsidian show": HANDLER,
     "co obsidian create": HANDLER,
     "co obsidian append": HANDLER,
+    "co obsidian replace": HANDLER,
     "co onenote ls": HANDLER,        # each handler names the next onenote command (#1887)
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
+    "co onenote search": HANDLER,
+    "co onenote append": HANDLER,
     "co onenote create": HANDLER,
     "co onenote changes": HANDLER,
     "co onenote show": HANDLER,
     "co onedrive ls": HANDLER,       # each handler names the next onedrive command (#3679)
     "co onedrive get": HANDLER,
     "co onedrive put": HANDLER,
+    "co onedrive search": HANDLER,
+    "co onedrive mkdir": HANDLER,
+    "co onedrive mv": HANDLER,
+    "co onedrive rm": HANDLER,
     "co teams check": HANDLER,       # each handler names the next teams command (#1907)
     "co teams chats": HANDLER,
     "co teams ls": HANDLER,
@@ -421,6 +434,11 @@ NEXT = {
     "co project share": HANDLER,  # `do` in its reply is the next step
     "co outlook inbox": HANDLER,
     "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
+    "co outlook folder *": HANDLER,
+    "co outlook mark": HANDLER,
+    "co outlook archive": HANDLER,   # the way back, with the ID the email has now
+    "co outlook move": HANDLER,
+    "co outlook trash": HANDLER,     # the way back, with the ID the email has now
     "co outlook accounts default": "co outlook accounts",
     "co outlook accounts remove": "co outlook accounts",
     "co outlook read": HANDLER,
@@ -434,6 +452,7 @@ NEXT = {
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook search": HANDLER,
+    "co outlook attachments": HANDLER,
     "co outlook download": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook scheduled": HANDLER,
     "co outlook drafts": HANDLER,
@@ -515,6 +534,7 @@ NEXT = {
     "co notion columns": HANDLER,
     "co notion create": HANDLER,
     "co notion append": HANDLER,
+    "co notion replace": HANDLER,
     "co notion add": HANDLER,
     "co notion update": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.

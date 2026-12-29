@@ -122,17 +122,15 @@ for _kind in ("customers", "invoices", "subscriptions"):
 
 @stripe_app.command("payments", epilog="Example: co stripe payments --limit 10")
 def payments(limit: int = Limit, after: Optional[str] = After):
-    """List payments, newest first: who, how much, whether it succeeded, what was refunded. Needs a key that reads PaymentIntents and Charges. Read-only."""
+    """List payments, newest first: customer ID, how much, whether it succeeded, what was refunded. Needs a key that reads PaymentIntents and Charges. Read-only."""
     page = _stripe("payment_intents", params={"limit": limit, "starting_after": after, "expand[]": "data.latest_charge"})
     rows = []
     for one in page["data"]:
         charge, currency = one.get("latest_charge") or {}, one["currency"]
-        payer = charge.get("billing_details") or {}
         rows.append({
             "payment": one["id"], "date": _day(one["created"]), "mode": _mode(one), "status": one["status"],
             "amount": _money(one["amount"], currency), "refunded": _money(charge.get("amount_refunded", 0), currency),
             "disputed": charge.get("disputed", False), "failure": charge.get("failure_message"),
-            "from": {"name": payer.get("name"), "email": payer.get("email") or one.get("receipt_email")},
             "customer": one.get("customer"), "description": one.get("description"),
         })
     more = page["has_more"] and rows

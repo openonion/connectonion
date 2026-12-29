@@ -52,7 +52,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` ([payments, and an invoice in two steps](stripe.md)), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
-- **Developer tools:** `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
@@ -60,10 +60,10 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
-- **Personal:** `co ticktick`, `co anki`
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), `co meituan` (美团, read-only)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
@@ -535,11 +535,14 @@ co gdrive put report.pdf               # upload
 **Subcommands:**
 
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
-- `co gmail read <#>` - show one email; add `--mark-read` to consume it
-- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin)
-- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
+- `co gmail read <#>` - show one email with its Cc and attachment names; `--thread` shows the whole conversation, `--mark-read` consumes it
+- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin); `--draft` saves it unsent, `--at +2h` sends it later
+- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`; `--draft` saves it unsent, `--at +2h` sends it later
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail label create|rename|delete` - make, rename or delete a label; deleting one keeps its mail
+- `co gmail move <#> --to <label>` - file a message under a label; `--to inbox` brings it back, also from the trash
+- `co gmail trash <#>` - move a message to the trash (recoverable for 30 days)
 - `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
 - `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
 - `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
@@ -550,7 +553,7 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive search <query>` - find by file name
 - `co gdrive info <full-file-id> --json` - read-only metadata and export format
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
-- `co gdrive put <path>` - upload (`--name`)
+- `co gdrive put <path>` - upload (`--name`, `--in <folder-id>`)
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
@@ -666,7 +669,7 @@ See [asana.md](asana.md).
 Read the Notion pages and databases your key can read (an internal connection:
 the pages given to it): list them, search titles, read a page with its completeness, and query a
 database by its real columns. `changes` and `show --json` let REM read what changed. Writes
-(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
+(`create`, `append`, `replace`, `add`, `update`) print a preview and change Notion only with `--yes`.
 
 ```bash
 co auth notion
@@ -675,6 +678,7 @@ co notion pages
 co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
+co notion replace <page-link> --old "Due Friday" --new "Due Monday"
 ```
 
 See [notion.md](notion.md).
@@ -686,6 +690,8 @@ See [notion.md](notion.md).
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
+`co onenote search "week 5"` finds pages by title and
+`co onenote append "Week 5" "One more result."` adds to the end of one.
 The row list lasts 15 minutes; page and section IDs remain available for
 scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 `co onenote changes --since <ISO> --section <id> --json` and
@@ -694,7 +700,15 @@ scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 
 ---
 
-#### `co onedrive` - A folder someone shared with you by link
+#### `co onedrive` - Your own OneDrive, and a folder someone shared with you by link
+
+- `co onedrive ls [path]` / `co onedrive search <words>` - list a folder / find files by name and content (`--json`)
+- `co onedrive get <path>` / `co onedrive put <file> --in <path>` - download / upload (`--replace` for a taken name)
+- `co onedrive mkdir <path>` - create a folder
+- `co onedrive mv <path>` - move (`--to <folder>`), rename (`--name`), or both
+- `co onedrive rm <path>` - move to the recycle bin (recoverable)
+
+The commands that change your OneDrive need `co auth microsoft --excel` once.
 
 After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
 uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
@@ -720,7 +734,7 @@ checks and Microsoft Graph limits.
 
 Run `co obsidian` to list registered vaults and `co obsidian ls --vault 1` to
 see the folders in the first vault. Choose a folder with `--folder`, then
-list, read or search its Markdown notes. `create` and `append` preview changes;
+list, read or search its Markdown notes. `create`, `append` and `replace` preview changes;
 writing requires `--yes --expect` from that preview. See the [Obsidian command guide](obsidian.md)
 for examples.
 
@@ -746,10 +760,14 @@ co outlook contact search nadia                       # find by name/email
 
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
+- `co outlook read <#> --thread` - the whole conversation, oldest first
+- `co outlook attachments <#>` - names, sizes and types of what is attached
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
-- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (~3MB Graph limit), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook mark <#> --read|--unread`, `archive <#>`, `move <#> --to FOLDER`, `trash <#>` - organise your own mail; `trash` moves to Deleted Items and `move <message-id> --to inbox` brings it back
+- `co outlook folder create PATH`, `folder rename PATH NEW_NAME`, `folder delete PATH` - mail folders, by the paths `co outlook folders` prints
+- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
 - `co outlook sent` - list recently sent emails
-- `co outlook search <query>` - search subject and body
+- `co outlook search <query>` - search sender, subject and body (`--last/-n`, `--folder PATH`, `--unread/-u`, `--json`)
 - `co outlook contact add <name> <email>` - save a contact
 - `co outlook contact list` - list saved contacts (`--last/-n`)
 - `co outlook contact search <query>` - find contacts by name or email
@@ -907,6 +925,7 @@ co doctor
   - Python version and path
   - Virtual environment status
   - Command location (`co` in PATH)
+  - Local network access, on a Mac: whether macOS lets `co` reach devices such as a NAS
   - Package installation path
 
 - **Configuration**
