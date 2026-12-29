@@ -435,8 +435,16 @@ def test_signed_clarification_keeps_question_open_and_retry_identity(choice):
                    dict(message=" "), dict(bot="bots/another"), dict(files="[]")):
         assert not send(**change)["ok"]
     assert not calls
-    routes["bot_registry"] = {"bot-code": SimpleNamespace(status="running")}
-    assert not send()["ok"]
+    routes["bot_registry"] = {"bot-code": SimpleNamespace(status="running", owner=True)}
+    busy = dict(task=card["task"], revision=card["revision"], sent=False, blocked="busy",
+                client_message_id="a"*32)
+    assert send()["result"] == busy
+    assert not send("other")["ok"]
+    assert not send(message="changed")["ok"]
+    routes["bot_registry"]["bot-code"].owner = "different"
+    assert not send(client_message_id="d"*32)["ok"]
+    routes["bot_registry"]["bot-code"].owner = True
+    assert send()["result"] == busy
     assert not calls
     routes["bot_registry"].clear()
     result = send()["result"]
@@ -511,3 +519,43 @@ def test_late_question_index_cannot_break_undo_or_reorder_messages(choice):
     before = task_records.read(root, card["task"])["history"]
     task_clarification._record(root, {**receipt,"client_message_id":"b"*32}, "bot-code", False)
     assert task_records.read(root, card["task"])["history"] == before
+
+
+@pytest.mark.parametrize("interruption", ["uncertain", "closed", "new_owner", "available"])
+def test_busy_clarification_revalidates_after_restart(choice, interruption):
+    from connectonion.network.host.rem_http import local_bot_sender
+    from connectonion.rem.files import RemError
+
+    root, card = choice
+    packet = dict(task=card["task"], revision=card["revision"], message="Which timezone?",
+                  client_message_id="c"*32)
+    calls = []
+    routes = dict(bot_registry={"bot-code": SimpleNamespace(status="running", owner="me")},
+                  ensure_bot_owner=lambda sid: "me",
+                  bot_turn=lambda *a, **kw: calls.append(kw) or True)
+
+    async def submit():
+        return await asyncio.to_thread(task_questions.answer_choice, root, packet,
+                                       bot_turn=local_bot_sender(routes), ensure_owner=routes["ensure_bot_owner"])
+
+    assert asyncio.run(submit())["blocked"] == "busy"
+    assert not calls
+    active = routes["bot_registry"].pop("bot-code")
+    if interruption == "available":
+        assert asyncio.run(submit())["sent"]
+        routes["bot_registry"]["bot-code"] = active
+        assert asyncio.run(submit())["sent"]
+        assert len(calls) == 1
+        return
+    if interruption == "uncertain":
+        routes["bot_turn"] = lambda *a, **kw: False
+        with pytest.raises(RemError):
+            asyncio.run(submit())
+        routes["bot_registry"]["bot-code"] = active
+    elif interruption == "closed":
+        task_questions.answer(root, card["task"], card["revision"], "Mon", chat=True)
+    else:
+        routes["ensure_bot_owner"] = lambda sid: "new"
+    with pytest.raises(RemError):
+        asyncio.run(submit())
+    assert not calls

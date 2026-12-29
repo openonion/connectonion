@@ -220,3 +220,9 @@ For an outlined task, title remains the submitted title used for matching the lo
 ### Task voice checkpoints (#4171)
 
 On the owner-only REM_WORK or loopback route, transcribe with purpose=task and split="1" returns text and an outlineTicket. Persist text before using outline_task with that ticket and text. Send no audio in this step. The ticket binds the owner, notebook and exact trimmed transcript. A second call shares the result during the ten-minute cache window (up to 32 entries). Missing or expired context only does local formatting without invoking a provider. Neither command creates or dispatches a task. Only compose with the recording's original key does that. Legacy transcribe responses can still include the full outline.
+
+## Busy task clarifications
+
+For a clarification sent through `REM_TASK_ANSWER` or `/rem/task-choice`, match the original task, revision and client_message_id before reading the receipt. A successful transport can carry an unsent result with `sent: false` and `blocked: "busy"`. This means the Host rejected this clarification before Bot admission while the same owner's Bot was running. It does not identify what the Bot is working on.
+
+Only that explicit refusal permits automatic retry with the exact original packet, including attachments and message ID, against the same Host. Retain the packet locally before sending. A timeout, malformed result, owner change or failed verification gives no such permission. Decisions and approvals never use this retry rule. The Host checks the current question and session at admission and keeps the original attachment paths across attempts. A previously uncertain attempt cannot become safe to replay just because another turn is now running.
