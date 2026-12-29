@@ -194,6 +194,26 @@ def _listener_died(inbox: Inbox, code, when: str = "at once") -> None:
     sys.exit(EXIT_CONFIG if code == EXIT_CONFIG else 1)
 
 
+def _full_id(name: str, inbox: Inbox, given: str, *, received: bool = True, sent: bool = False) -> str:
+    """The whole id for the last few characters of one (#3320); says which message it took.
+
+    Not a row number: rows move when a message arrives, and a reply to the
+    wrong row goes to the wrong person. An id nothing matches comes back as it
+    was, for the caller to refuse in its own words."""
+    found = inbox.ids_ending(given, received=received, sent=sent)
+    if not found or given in found:
+        return given
+    for full, record in found.items():
+        who = "you" if "ok" in record else record.get("sender_name") or record.get("sender") or "?"
+        text = " ".join(str(record.get("text", "")).split())[:60]
+        errors.print(f"{full}  {who}: {text}", style="dim", markup=False, highlight=False, soft_wrap=True)
+    if len(found) > 1:
+        errors.print(f"{len(found)} messages end with {given}. Nothing was done. "
+                     f"Give more of the id. Next: co {name} log", style="red")
+        sys.exit(1)
+    return next(iter(found))
+
+
 def handle_done(name: str, message_id: str) -> None:
     """Forget a taken message without replying, so it does not come back.
 
@@ -203,6 +223,7 @@ def handle_done(name: str, message_id: str) -> None:
     the day it arrived.
     """
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id)
     if not inbox.known(message_id):
         errors.print(f"no message {message_id} in {inbox.cur} or {inbox.received}; nothing to mark done. "
                      f"Next: co {name} ls", style="red")
@@ -624,6 +645,7 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
     p = _configured(name, sends=True)
     inbox = Inbox(name)
     tagged = _mentions(p, name, mentions)
+    message_id = _full_id(name, inbox, message_id)
     original = inbox.lookup(message_id)
     if original is None:
         errors.print(f"no message {message_id} in {inbox.received}. Next: co {name} log", style="red")
@@ -674,6 +696,7 @@ def handle_edit(name: str, message_id: str, text: Optional[str] = None,
         _unsupported(p, name, "edit")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, received=False, sent=True)
     original = inbox.lookup_sent(message_id)
     if original is None:
         # Deliberately not "no such message": we can only edit our own, so the
@@ -700,6 +723,7 @@ def handle_delete(name: str, message_id: str) -> None:
         _unsupported(p, name, "delete")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, sent=True)
     ours = inbox.lookup_sent(message_id)
     if ours is not None:
         chat, sender = ours["chat"], ""
@@ -763,6 +787,7 @@ def handle_react(name: str, message_id: str, emoji: str) -> None:
         _unsupported(p, name, "react", "POST /im/v1/messages/<id>/reactions")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, sent=True)
     ours = inbox.lookup_sent(message_id)
     if ours is not None:
         chat, sender, mine = ours["chat"], "", True

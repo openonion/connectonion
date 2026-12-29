@@ -54,6 +54,7 @@ history on that Mac, read-only. See docs/cli/imessage.md.
 | take the next message and act on it yourself | `co feishu receive` |
 | run a program for every message, forever | `co feishu consume -- <command>` |
 | answer a message you took | `co feishu reply <id> "text"` |
+| the id is long | its last 4 or more characters are enough in `reply`, `edit`, `delete`, `react` and `done`; two matches are listed and nothing is done. In a script, keep the whole id |
 | decide not to answer one | `co feishu done <id>` |
 | send without being asked | `co feishu send <chat> "text"` |
 | **send to a person or group by email, phone or name** | `co feishu send alex@example.com "text"` |
