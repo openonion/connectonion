@@ -376,12 +376,16 @@ def run_atomic_upgrade(
     home_dir = _home_dir(home)
     rem_root = Path(root) if root is not None else home_dir / ".co" / "rem"
 
-    def attempt():
-        return _upgrade_once(home_dir, rem_root, dry_run=dry_run, prewarm=prewarm,
-                             run=run, fetch=fetch, scheduled=scheduled)
-
     deadline = time.monotonic() + 12 * 3600
     wall_deadline = time.time() + 12 * 3600
+
+    def expired():
+        return time.monotonic() >= deadline or time.time() >= wall_deadline
+
+    def attempt():
+        return _upgrade_once(home_dir, rem_root, dry_run=dry_run, prewarm=prewarm,
+                             run=run, fetch=fetch, scheduled=scheduled, expired=expired)
+
     result = attempt()
     if not scheduled or dry_run or result["outcome"] != "deferred_busy":
         return result
@@ -390,9 +394,9 @@ def run_atomic_upgrade(
     # calendar job alive for one retry, without polling PyPI while busy.
     # Some monotonic clocks pause during suspend. Never retry a stale job
     # after waking the following day, even if the lock is now free.
-    while time.monotonic() < deadline and time.time() < wall_deadline:
+    while not expired():
         time.sleep(300)
-        if time.monotonic() >= deadline or time.time() >= wall_deadline:
+        if expired():
             break
         config = read_upgrade_config(home_dir)
         if (not config["enabled"] or config.get("pinned_version")
@@ -402,7 +406,14 @@ def run_atomic_upgrade(
     return result
 
 
-def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled):
+def _record_pin(home_dir, installed, config):
+    return write_upgrade_state({
+        "outcome": "pinned", "current": installed,
+        "pinned_version": config.get("pinned_version") or installed, "at": _now_iso(),
+    }, home_dir)
+
+
+def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled, expired):
     config = read_upgrade_config(home_dir)
     installed = current_version()
 
@@ -421,13 +432,7 @@ def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled
         return write_upgrade_state(result, home_dir)
 
     if config.get("channel") == "pinned" or config.get("pinned_version"):
-        result = {
-            "outcome": "pinned",
-            "current": installed,
-            "pinned_version": config.get("pinned_version") or installed,
-            "at": _now_iso(),
-        }
-        return write_upgrade_state(result, home_dir)
+        return _record_pin(home_dir, installed, config)
 
     try:
         target = latest_pypi_version(config["channel"], fetch=fetch)
@@ -462,7 +467,9 @@ def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled
         if target == installed:
             return write_upgrade_state({"outcome": "up_to_date", "current": installed, "target": target, "at": _now_iso()}, home_dir)
 
-    if not _wait_for_idle_notebook(rem_root, scheduled=scheduled and not dry_run):
+    idle = _wait_for_idle_notebook(rem_root, scheduled=scheduled and not dry_run)
+    # Sleep can also interrupt the initial 15-minute wait, before the retry loop.
+    if not idle or (scheduled and not dry_run and expired()):
         result = {
             "outcome": "deferred_busy",
             "current": installed,
@@ -475,8 +482,15 @@ def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled
     if dry_run:
         return {"outcome": "dry_run", "from": installed, "to": target, "channel": config["channel"], "at": _now_iso()}
 
-    if scheduled and not read_upgrade_config(home_dir)["enabled"]:
-        return {"outcome": "disabled", "current": installed, "at": _now_iso()}
+    if scheduled:
+        latest = read_upgrade_config(home_dir)
+        if not latest["enabled"]:
+            return {"outcome": "disabled", "current": installed, "at": _now_iso()}
+        if latest["channel"] == "pinned" or latest.get("pinned_version"):
+            return _record_pin(home_dir, installed, latest)
+        if latest["channel"] != config["channel"] or current_version() != installed:
+            return {"outcome": "skipped", "reason": "Channel or installation changed while waiting.",
+                    "at": _now_iso()}
 
     uv = find_uv()
     if not uv:
