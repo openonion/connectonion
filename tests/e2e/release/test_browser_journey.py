@@ -1,9 +1,12 @@
 """co browser drives a real Chrome from the installed co: open a tab, read a page, fill a form and send it."""
 
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+
+from connectonion.cli.browser_agent.transport import namespaced_address
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(300)]
 
@@ -23,7 +26,9 @@ class _Shop(BaseHTTPRequestHandler):
 
 
 def test_a_form_is_read_filled_and_sent(computer):
-    me = computer("me")
+    # HOME alone does not isolate the daemon. Never drive or close an existing browser.
+    me = computer("me", CO_BROWSER_SOCK=namespaced_address(f"release-{uuid.uuid4().hex}"))
+    me.env["CO_BROWSER_PROFILE_DIR"] = str(me.home / "profile")
     shop = HTTPServer(("127.0.0.1", 0), _Shop)
     shop.asked = []
     threading.Thread(target=shop.serve_forever, daemon=True).start()

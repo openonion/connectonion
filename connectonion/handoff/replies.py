@@ -233,7 +233,8 @@ _CHANGED = "this code is cut off or has a typo; copy it again, character for cha
 # 1.9.9a13: accepted links can be read locally even when the mailbox is offline.
 # 1.9.9a14: recipients can list direct messages without waiting for email.
 # 1.9.9a15: full-address handoffs and targeted status queries.
-MIN_VERSION = "1.9.9a15"
+# 1.9.9a16: first handoffs can arrive without a subject.
+MIN_VERSION = "1.9.9a16"
 # From the floor's own tag, so what runs is the script that was released, not whatever main has now.
 INSTALLER = f"https://raw.githubusercontent.com/openonion/connectonion/v{MIN_VERSION}/install.sh"
 
