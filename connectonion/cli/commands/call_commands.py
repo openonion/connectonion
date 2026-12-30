@@ -9,6 +9,7 @@ LLM-Note:
   Errors: usage errors → stderr + exit 2 | connection/tool errors → stderr + exit 1 | the remote gates the command against ITS .co/host.yaml whitelist, so a non-whitelisted command comes back as an error result
 """
 
+import math
 import shlex
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ USAGE = (
     "\n"
     "Options (before the address):\n"
     "  --out PATH        save an image result (screenshot) to PATH; else ./screenshot.png\n"
-    "  --timeout SEC     seconds to wait for the result (default 60)\n"
+    "  --timeout SEC     seconds for connection and result together (default 60)\n"
     "  --relay URL       relay server (default: configured backend)\n"
     "  --global, -g      sign as your global identity (~/.co), not this project's\n"
     "  --co-dir DIR      sign with the key in DIR/keys\n"
@@ -125,6 +126,9 @@ def handle_call(args) -> int:
                 return 2
             try:
                 timeout = float(val)
+                if timeout <= 0 or not math.isfinite(timeout):
+                    print("usage: --timeout needs a finite positive number", file=sys.stderr)
+                    return 2
             except ValueError:
                 print("usage: --timeout needs a number", file=sys.stderr)
                 return 2
