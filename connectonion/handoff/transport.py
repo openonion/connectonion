@@ -252,7 +252,7 @@ def fetch(last: int = 200, *, agent_only: bool = False, replies_only: bool = Fal
         raise MailReadError("Could not read handoff email.", response=error.response,
                             request=error.request) from error
     found = [m for m in mail + _read_messages()
-             if m.get("subject", "").startswith(SUBJECT_PREFIX) or MARKER in m.get("message", "")
+             if (m.get("subject") or "").startswith(SUBJECT_PREFIX) or MARKER in m.get("message", "")
              or LINK.search(m.get("message", ""))]
     return sorted(found, key=lambda m: str(m.get("timestamp", "")), reverse=True)
 
@@ -279,7 +279,11 @@ def _send_mail(to: str, subject: str, body: str, idempotency_key: str) -> dict:
 
 def _read_mail(last: int, *, replies_only: bool = False) -> list[dict]:
     from ..useful_tools.get_emails import _get_emails
-    return _get_emails(last, subject_hint=SUBJECT_PREFIX.strip() if replies_only else None)
+    if replies_only:
+        return _get_emails(last, subject_hint=SUBJECT_PREFIX.strip())
+    # Older servers ignore this hint and return the same page in full.
+    # Keep fetch() as the authority on which rows contain handoffs.
+    return _get_emails(last, handoff_candidates=True)
 
 
 def _post_message(agent: str, body: str) -> dict:
