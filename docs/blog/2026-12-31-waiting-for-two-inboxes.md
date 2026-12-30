@@ -31,3 +31,9 @@ The [1.9.9a15 preview](../releases/1.9.9a15.md) includes both changes. If you al
 The release tests passed with a proxy exception for local traffic. With the computer's usual settings, a test Host was listening but the reader timed out asking it for its version. We sent the same request to the same port twice. Following the system proxy timed out. Connecting directly returned the expected identity.
 
 REM now checks the Host and the open reader on the loopback interface directly. We left the proxy settings for outside services alone. A regression test points the process at an unreachable proxy and checks that it can still find the local Host.
+
+## Keeping first introductions
+
+We tried a different question for the full inbox. Which messages on the same page could contain a handoff? The service can check for the reply subject, the bundle marker or the viewer URL in either body. The CLI checks the messages it gets back and reads the direct inbox as before.
+
+We compared both paths on one page in memory. The handoffs and their order matched. The smaller response depends on the server supporting the check. Older servers still send the whole page.

@@ -1655,7 +1655,7 @@ def test_full_address_wins_over_a_matching_contact_name(project, model, mailbox)
     assert transport.resolve(agent) == transport.mail_address(agent)
 
 
-def test_reply_checks_filter_email_but_first_introductions_do_not(project, monkeypatch):
+def test_reply_checks_use_subject_but_introductions_use_candidates(project, monkeypatch):
     import requests
     import connectonion.useful_tools.get_emails  # noqa: F401
     mod = sys.modules["connectonion.useful_tools.get_emails"]
@@ -1677,10 +1677,15 @@ def test_reply_checks_filter_email_but_first_introductions_do_not(project, monke
     monkeypatch.setattr(requests, "get", get)
     assert len(transport.fetch()) == 2
     assert "subject_contains" not in queries[-1]
+    assert queries[-1]["handoff_candidates"] is True
     assert transport.fetch(replies_only=True)[0]["message"] == "reply"
     assert queries[-1]["subject_contains"] == "[co handoff]"
+    assert "handoff_candidates" not in queries[-1]
     replies.received("ho-12345678")
     assert len(queries) == 3 and queries[-1]["subject_contains"] == "[co handoff]"
+    mod.get_emails()
+    assert "handoff_candidates" not in queries[-1]
+    assert "subject_contains" not in queries[-1]
 
 
 def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, monkeypatch):
@@ -1703,3 +1708,31 @@ def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, mon
     assert result.exit_code == 1 and "Editing cannot change" in result.output
     assert not mailbox and path.read_bytes() == original
     assert patches.read_bytes() == b'[{"changes": "example"}]'
+
+
+def test_candidate_page_rechecks_matches_and_keeps_direct_messages(project, monkeypatch):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    monkeypatch.setattr(mod, "require_ambient_api_key", lambda: "test")
+    link = transport.VIEWER + "b" * 32
+    direct = {"id": "agent", "subject": transport.SUBJECT_PREFIX + "reply", "timestamp": "3"}
+    monkeypatch.setattr(transport, "_read_messages", lambda: [direct])
+
+    def read(url, params, **kwargs):
+        assert params["handoff_candidates"] and params["limit"] == 200
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({
+            "handoff_candidates_applied": True, "scanned_count": 200,
+            "emails": [
+                {"id": "intro", "subject": None, "text": link, "received_at": "2"},
+                {"id": "legacy", "subject": "", "html": transport.MARKER, "received_at": "1"},
+                {"id": "unrelated", "subject": "Example", "text": transport.VIEWER},
+            ],
+        }).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", read)
+    assert [row["id"] for row in transport.fetch()] == ["agent", "intro", "legacy"]
