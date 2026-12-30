@@ -24,7 +24,18 @@ LOCAL_NETWORK_HELP = (
     'Local Network, allow the app that runs co (your terminal, or {binary}), then run the command again.')
 
 
-def tls_context(ca_cert: str | None) -> ssl.SSLContext | bool:
+def is_loopback(url: str) -> bool:
+    """Only direct local endpoints bypass the environment proxy, without resolving DNS."""
+    host = urlsplit(url).hostname
+    if host in ("localhost", "localhost."):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def tls_context(ca_cert: str | None, *, loopback: bool = False) -> ssl.SSLContext | bool:
     """Trust exactly the certificate the user named, the same way on every Python.
 
     Python 3.13 turned two verification flags on by default: one accepts a named
@@ -33,7 +44,8 @@ def tls_context(ca_cert: str | None) -> ssl.SSLContext | bool:
     and not on 3.12, or the reverse. Host name and expiry are checked either way.
     """
     if not ca_cert:
-        return True
+        # Direct connections bypass proxies but still honor SSL_CERT_FILE and SSL_CERT_DIR.
+        return httpx.create_ssl_context(trust_env=True) if loopback else True
     context = ssl.create_default_context(cafile=ca_cert)
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     context.verify_flags &= ~ssl.VERIFY_X509_STRICT

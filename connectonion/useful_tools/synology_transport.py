@@ -10,7 +10,7 @@ from typing import Callable
 
 import httpx
 
-from .synology_connection import failure, tls_context
+from .synology_connection import failure, is_loopback, tls_context
 from .synology_profiles import ProfileError, validate_settings
 
 DEFAULT_TIMEOUT = 60
@@ -104,13 +104,14 @@ class SynologyTransport:
             return self._shared[1]
         self._close_client()
         try:
-            verification = tls_context(self.ca_cert)
+            local = is_loopback(self.url)
+            verification = tls_context(self.ca_cert, loopback=local)
         except (OSError, ssl.SSLError):
             raise SynologyError('The selected CA certificate could not be loaded.', 'tls_setup_required') from None
         # The session travels as _sid. A cookie kept from one reply could outlive it.
         cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
         client = httpx.Client(base_url=self.url, verify=verification, cookies=cookies,
-                              follow_redirects=False, transport=self._transport)
+                              follow_redirects=False, transport=self._transport, trust_env=not local)
         self._shared = (self._transport, client)
         return client
 

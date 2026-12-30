@@ -41,7 +41,7 @@ runpy.run_module("connectonion.cli.main", run_name="__main__")
 
 def _info(port):
     try:
-        return httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0).json()
+        return httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0, trust_env=False).json()
     except (httpx.HTTPError, ValueError):
         return None
 
@@ -139,7 +139,7 @@ def test_open_after_an_upgrade_ends_on_a_host_of_the_installed_version(upgraded)
 
     from connectonion.rem.live_host import reader_token
     first = httpx.get(f"http://127.0.0.1:{port}/rem", params={"token": reader_token(record.parent)},
-                      follow_redirects=True, timeout=20)
+                      follow_redirects=True, timeout=20, trust_env=False)
     assert first.status_code == 200 and "Alice Chen" in first.text
     with closing(sqlite3.connect(index)) as db:
         assert db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone() == (store.SCHEMA_VERSION,)
@@ -151,7 +151,7 @@ def test_a_tab_open_before_the_upgrade_is_served_by_the_installed_version_with_n
     replaces that Host on its port; the tab's cookie is still good there."""
     from connectonion.rem.live_host import reader_token
     old, port, owner, record = upgraded
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}", follow_redirects=True, timeout=20) as tab:
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", follow_redirects=True, timeout=20, trust_env=False) as tab:
         first = tab.get("/rem", params={"token": reader_token(record.parent)})
         assert first.status_code == 200 and "Alice Chen" in first.text
         deadline = time.monotonic() + 30   # under the suite's 60 s limit, so the failure is this sentence

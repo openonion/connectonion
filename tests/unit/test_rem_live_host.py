@@ -158,7 +158,7 @@ def _free_port():
 
 def _answering(port):
     try:
-        return httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0).status_code == 200
+        return httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0, trust_env=False).status_code == 200
     except httpx.HTTPError:
         return False
 
@@ -781,3 +781,27 @@ def test_scheduled_handoff_waits_for_approval_and_verifies_same_port(startup, mo
     assert restarted == []
     assert live_host.renew_idle(directory=startup) == "restarted"
     assert restarted == [18765]
+
+
+def test_local_probes_ignore_proxy_settings(monkeypatch):
+    for key in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    for key in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(key, "http://127.0.0.1:1")
+    with serving("local-test", "1") as port:
+        assert live_host._info(port)["address"] == "local-test"
+
+
+def test_active_reader_probe_stays_on_loopback(monkeypatch, tmp_path):
+    monkeypatch.setattr(live_host, "local_reader", lambda _: "http://127.0.0.1:8181")
+    monkeypatch.setattr("connectonion.project.selected_identity_dir", lambda: tmp_path)
+    monkeypatch.setattr(live_host, "reader_token", lambda _: "test-token")
+    seen = []
+
+    def get(url, **options):
+        seen.append((url, options.get("trust_env")))
+        return httpx.Response(200, json={"active_reader_age_s": 1})
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert reader._active_reader_open("local-test")
+    assert seen == [("http://127.0.0.1:8181/rem/version?probe=1", False)]
