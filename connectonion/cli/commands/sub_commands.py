@@ -358,13 +358,23 @@ def _resolve_target(target: str) -> tuple[str, Optional[str]]:
 
 
 def handle_sub_sync_all(relay: Optional[str] = None) -> None:
-    """Walk ~/.co/subscriptions.txt and sync each entry. Fails fast on first error."""
+    """Refresh all subscriptions and report refusals after trying every publisher."""
     subs = _read_subs()
     if not subs:
         console.print("\n[dim]No subscriptions yet. Try `co sub sync 0x...`[/dim]\n")
         return
-    for address, _alias in subs:
-        handle_sub_sync_one(address, relay=relay)
+    refused = False
+    for address, alias in subs:
+        try:
+            handle_sub_sync_one(address, relay=relay)
+        except ValueError as error:
+            refused = True
+            console.print(
+                f"Refused {alias} ({address}): {error}. Remove with: co sub remove {alias}",
+                markup=False, soft_wrap=True,
+            )
+    if refused:
+        raise SystemExit(1)
 
 
 def handle_sub_sync_one(target: str, relay: Optional[str] = None) -> None:

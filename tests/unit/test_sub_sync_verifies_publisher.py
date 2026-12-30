@@ -272,3 +272,17 @@ def test_a_signed_alias_cannot_overwrite_another_publishers_bundle(
 
     assert existing.read_text(encoding="utf-8") == "original publisher"
     assert sub._read_subs() == [(original["address"], PROFILE["alias"])]
+
+
+def test_sync_all_refuses_wrong_publisher_and_continues(isolated_home, monkeypatch, capsys):
+    wrong = address.generate()["address"]
+    good = address.generate()
+    sub._write_subs([(wrong, "first"), (good["address"], "second")])
+    _relay(monkeypatch, good)
+    with pytest.raises(SystemExit) as error:
+        sub.handle_sub_sync_all()
+    assert error.value.code == 1
+    output = " ".join(capsys.readouterr().out.split())
+    assert "co sub remove first" in output and wrong in output
+    assert not (sub.SUBS_DIR / "first").exists()
+    assert (sub.SUBS_DIR / "second/skills/safe-skill/SKILL.md").exists()

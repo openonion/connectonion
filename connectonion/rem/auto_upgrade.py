@@ -375,6 +375,34 @@ def run_atomic_upgrade(
     """Check and atomically upgrade a uv-tool ConnectOnion install, preserving the old binary on any failure."""
     home_dir = _home_dir(home)
     rem_root = Path(root) if root is not None else home_dir / ".co" / "rem"
+
+    def attempt():
+        return _upgrade_once(home_dir, rem_root, dry_run=dry_run, prewarm=prewarm,
+                             run=run, fetch=fetch, scheduled=scheduled)
+
+    deadline = time.monotonic() + 12 * 3600
+    wall_deadline = time.time() + 12 * 3600
+    result = attempt()
+    if not scheduled or dry_run or result["outcome"] != "deferred_busy":
+        return result
+
+    # A daily REM turn can occupy the same slot every night. Keep the existing
+    # calendar job alive for one retry, without polling PyPI while busy.
+    # Some monotonic clocks pause during suspend. Never retry a stale job
+    # after waking the following day, even if the lock is now free.
+    while time.monotonic() < deadline and time.time() < wall_deadline:
+        time.sleep(300)
+        if time.monotonic() >= deadline or time.time() >= wall_deadline:
+            break
+        config = read_upgrade_config(home_dir)
+        if (not config["enabled"] or config.get("pinned_version")
+                or config["channel"] == "pinned" or not rem_turn_active(rem_root)):
+            # Recheck the install, opt-out, pin, channel and target after waiting.
+            return attempt()
+    return result
+
+
+def _upgrade_once(home_dir, rem_root, *, dry_run, prewarm, run, fetch, scheduled):
     config = read_upgrade_config(home_dir)
     installed = current_version()
 
