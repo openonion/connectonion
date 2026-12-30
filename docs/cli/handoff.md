@@ -511,3 +511,9 @@ the whole brief on stdin.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
   an acceptance, question or answer arrives; the Host also prints them.
+
+## Interrupted connections
+
+The CLI retries a disconnected page or agent inbox read once. If delivery is uncertain,
+check `co handoff status <id>` before sending again. After acceptance, use the
+`co handoff done` command printed by `accept` to avoid fetching the link a second time.
