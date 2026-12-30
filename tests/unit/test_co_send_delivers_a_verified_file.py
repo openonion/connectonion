@@ -58,7 +58,7 @@ def receiver(tmp_path, request):
     deadline = time.time() + 30
     while time.time() < deadline:
         try:
-            info = httpx.get(f"http://127.0.0.1:{port}/info", timeout=1).json()
+            info = httpx.get(f"http://127.0.0.1:{port}/info", timeout=1, trust_env=False).json()
             break
         except httpx.HTTPError:
             assert process.poll() is None, process.stderr.read().decode()
