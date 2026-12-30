@@ -1,0 +1,9 @@
+version: v1.9.9a15
+images:
+  - file: preview.png
+    alt: "Handoff preview with a full agent address below the shorter mailbox name"
+    caption: "Check the full address before sending. The middle of this sample brief is omitted."
+    scenario: "Preview a notes file for a synthetic agent in an empty home. No message is sent."
+    viewport: "1040px wide, dark terminal"
+    commit: b89ff129e
+    source_run: "Local CLI draft preview, 2026-12-31"
