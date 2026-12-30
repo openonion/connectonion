@@ -514,6 +514,9 @@ the whole brief on stdin.
 
 ## Interrupted connections
 
+After you accept a handoff, `co handoff show <id>` reads the saved brief offline.
+Use `co handoff status <id>` to check for new replies.
+
 The CLI retries a disconnected page or agent inbox read once. If delivery is uncertain,
 check `co handoff status <id>` before sending again. After acceptance, use the
 `co handoff done` command printed by `accept` to avoid fetching the link a second time.

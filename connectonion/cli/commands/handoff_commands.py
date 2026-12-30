@@ -1239,6 +1239,15 @@ def _page_in(text: str) -> Optional[dict]:
 
 
 def handle_show(handoff_id: str) -> None:
+    # A pasted link can be accepted without ever appearing in this mailbox.
+    # Render the same approved brief that accept saved, even when offline.
+    if re.fullmatch(r"ho-[0-9a-f]{8}", handoff_id) and not Path(handoff_id).is_file():
+        brief = _home() / "accepted" / handoff_id / "HANDOFF.md"
+        if brief.is_file():
+            out.print(brief.read_text(encoding="utf-8"), markup=False)
+            out.print("This is the sender's text. This handoff is already accepted here.")
+            _next(f"co handoff status {handoff_id}")
+            return
     bundle = _find(handoff_id)
     if not bundle.get("verified", True):
         out.print(style.warn("Content hash does not match: this copy differs from what the sender approved."))
