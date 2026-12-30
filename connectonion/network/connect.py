@@ -26,9 +26,11 @@ Lifecycle:
 from .transport_limits import MAX_WEBSOCKET_MESSAGE_BYTES
 
 import asyncio
+from contextlib import AsyncExitStack, suppress
 import copy
 import inspect
 import json
+import math
 import sys
 import threading
 import time
@@ -754,7 +756,7 @@ class RemoteAgent:
 
         Args:
             tool: Name of the remote tool to run (e.g. "bash", "take_screenshot")
-            timeout: Seconds to wait for the result
+            timeout: Seconds for discovery, connection and the result together
             **args: Keyword arguments passed to the tool
 
         Returns:
@@ -782,29 +784,37 @@ class RemoteAgent:
         """Async version of call()."""
         import websockets
 
-        await self._try_resolve_endpoint()
-
-        exec_id = str(uuid.uuid4())
-
-        connection, is_direct = await self._open_best_connection(websockets)
-        connect_msg = self._build_connect_message(is_direct)
-        exec_msg = self._build_command_message(
-            {"type": "EXEC", "exec_id": exec_id, "tool": tool, "args": args},
-            is_direct,
-        )
-
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a finite positive number")
+        sending = False
+        sockets = AsyncExitStack()
+        budget = asyncio.timeout(timeout)
         try:
-            async with connection as ws:
+            # One budget for discovery, handshake and result. PING cannot renew it.
+            async with budget:
+                await self._try_resolve_endpoint()
+
+                exec_id = str(uuid.uuid4())
+
+                connection, is_direct = await self._open_best_connection(websockets)
+                ws = await sockets.enter_async_context(connection)
+                connect_msg = self._build_connect_message(is_direct)
+                exec_msg = self._build_command_message(
+                    {"type": "EXEC", "exec_id": exec_id, "tool": tool, "args": args},
+                    is_direct,
+                )
+
                 await ws.send(json.dumps(connect_msg))
                 connect_error = await self._wait_for_direct_command_connected(ws)
                 if connect_error:
                     return ExecResult(text="", status="error", error=connect_error)
 
+                sending = True
                 await ws.send(json.dumps(exec_msg))
 
                 # Wait for our EXEC_RESULT; answer keepalive PINGs, skip other frames.
                 while True:
-                    raw = await asyncio.wait_for(ws.recv(), timeout=timeout)
+                    raw = await ws.recv()
                     event = json.loads(raw)
                     etype = event.get("type")
                     if etype == "EXEC_RESULT" and event.get("exec_id") == exec_id:
@@ -820,7 +830,14 @@ class RemoteAgent:
                         return ExecResult(text="", status="error",
                                           error=event.get("message", "exec failed"))
         except asyncio.TimeoutError:
-            return ExecResult(text="", status="error", error=f"exec timed out after {timeout}s")
+            advice = ("Check whether the command ran before retrying." if sending else
+                      "Check co host --status on the remote machine.")
+            elapsed = f" after {timeout:g}s" if budget.expired() else ""
+            return ExecResult(text="", status="error", error=f"Call timed out{elapsed}. {advice}")
+        finally:
+            # Closing a slow socket must not turn an acknowledged command into a timeout.
+            with suppress(TimeoutError, OSError):
+                await asyncio.wait_for(sockets.aclose(), timeout=min(timeout, 1.0))
 
     def remote_browser(
         self,
@@ -1042,6 +1059,15 @@ class RemoteAgent:
         raise OSError("no way to reach the agent")
 
     async def _offer_seal(self, ws):
+        try:
+            return await self._negotiate_seal(ws)
+        except asyncio.CancelledError:
+            # The caller cannot close a socket it has not received yet.
+            with suppress(TimeoutError, OSError):
+                await asyncio.wait_for(ws.close(), timeout=1.0)
+            raise
+
+    async def _negotiate_seal(self, ws):
         """Seal a socket end to end; None if the host does not seal.
 
         Every socket, direct or relayed, is offered a SEAL first. A host that
@@ -1073,8 +1099,8 @@ class RemoteAgent:
         """Try to resolve endpoint for the agent address. Only attempts once."""
         if self._endpoint_resolved:
             return
-        self._endpoint_resolved = True
         self._resolved_endpoint = await resolve_endpoint(self.address, self._relay_url)
+        self._endpoint_resolved = True
 
     async def _stream_input(
         self,

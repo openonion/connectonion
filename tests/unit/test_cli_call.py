@@ -120,3 +120,11 @@ def test_empty_connect_timeout_suggests_checking_the_host(monkeypatch, capsys):
     assert handle_call(["0xabc", "co", "status"]) == 1
     error = capsys.readouterr().err
     assert "timed out" in error and "co host --status" in error
+
+
+@pytest.mark.parametrize("seconds", ["0", "-1", "nan", "inf"])
+def test_invalid_timeout_is_rejected_before_execution(monkeypatch, seconds, capsys):
+    fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
+    assert handle_call(["--timeout", seconds, "0xabc", "co", "--version"]) == 2
+    assert not fake.calls
+    assert "positive" in capsys.readouterr().err
