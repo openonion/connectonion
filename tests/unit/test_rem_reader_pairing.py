@@ -185,3 +185,16 @@ async def test_reader_cannot_load_work_or_connection_inventory(host):
     assert all("connections" not in item["result"] for item in sent[1:3])
     assert not sent[1]["result"].get("today_queue")
     assert not any(item["ok"] for item in sent[3:])
+
+
+@pytest.mark.asyncio
+async def test_background_polls_do_not_revoke_reader_on_reconnect(host):
+    code = pairing.mint(host.root, grant="reader")
+    sent = await talk(host, CONNECT, submit(code), ask(), ask(op="task_choices"),
+                      ask(op="bot_session"), ask("directory"))
+    assert sent[3]["ok"] and sent[6]["ok"]
+    for refused in sent[4:6]:
+        assert not refused["ok"] and refused.get("code") == "read_only"
+        assert "result" not in refused
+    again = await talk(host, CONNECT, ask())
+    assert again[0]["status"] == "reader" and again[1]["ok"]

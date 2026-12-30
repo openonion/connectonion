@@ -93,10 +93,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
         root = routes.get("rem_root")
         trust = routes.get("trust_agent")
         owner = bool(trust and trust.is_admin(conn.get("agent_address")))
-        if not owner and not (trust and is_reader(trust, conn.get("agent_address"))
-                              and data.get("op") in ("reader", "page")):
+        if not owner and not (trust and is_reader(trust, conn.get("agent_address"))):
             response["error"] = "co rem is available only to the Host owner"
-        elif not owner and data.get("op") == "reader" and data.get("resource") not in MEMORY_RESOURCES:
+        elif not owner and not (
+            data.get("op") == "page"
+            or (data.get("op") == "reader" and data.get("resource") in MEMORY_RESOURCES)
+        ):
+            # A background workspace poll is outside the grant, not a revocation.
             response.update(code="read_only", error="Only memory is available to this device")
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
