@@ -210,3 +210,15 @@ def test_only_loopback_endpoints_bypass_proxy(host):
     assert is_loopback(f"https://{host}:5001")
     assert not is_loopback("https://localhost.example.com")
     assert not is_loopback("https://192.168.1.5")
+
+
+def test_loopback_loads_the_same_environment_ca_as_external_connections(tmp_path, monkeypatch):
+    _, _, ca = certificates(tmp_path, 'localhost')
+    monkeypatch.setenv('SSL_CERT_FILE', str(ca))
+    # The fixture CA lacks the extensions required for a strict TLS handshake.
+    # Compare the loaded roots and policy without relaxing verification.
+    local = synology_connection.tls_context(None, loopback=True)
+    normal = httpx.create_ssl_context(trust_env=True)
+    assert local.get_ca_certs(binary_form=True) == [ssl.PEM_cert_to_DER_cert(ca.read_text())]
+    assert local.verify_flags == normal.verify_flags
+    assert local.check_hostname and local.verify_mode == ssl.CERT_REQUIRED

@@ -15,11 +15,12 @@ MAX_DISCOVERY_BYTES=1024*1024
 
 
 def _read_discovery(method: str, url: str, *, timeout: float, ca_cert=None, **kwargs) -> dict:
-    verification=tls_context(ca_cert)
+    local = is_loopback(url)
+    verification = tls_context(ca_cert, loopback=local)
     deadline=time.monotonic()+timeout
     try:
         with httpx.stream(method,url,timeout=timeout,verify=verification,follow_redirects=False,
-                          trust_env=not is_loopback(url),**kwargs) as reply:
+                          trust_env=not local,**kwargs) as reply:
             if reply.status_code!=200:
                 raise SynologyError('Discovery endpoint did not return a successful HTTPS response.', 'discovery_failed')
             raw=bytearray()
