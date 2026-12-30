@@ -283,7 +283,8 @@ def test_sync_all_refuses_wrong_publisher_and_continues(isolated_home, monkeypat
         sub.handle_sub_sync_all()
     assert error.value.code == 1
     output = " ".join(capsys.readouterr().out.split())
-    assert "co sub remove first" in output and wrong in output
+    assert "co sub sync first" in output and wrong in output
+    assert "different address" in output and "co sub remove" not in output
     assert not (sub.SUBS_DIR / "first").exists()
     assert (sub.SUBS_DIR / "second/skills/safe-skill/SKILL.md").exists()
 
@@ -305,3 +306,27 @@ def test_sync_all_keeps_going_after_a_connection_failure(isolated_home, monkeypa
     assert seen == [first, second]
     output = capsys.readouterr().out
     assert "first" in output and "co sub remove" not in output
+
+
+def test_bad_profile_keeps_local_copy_and_suggests_retry(isolated_home, monkeypatch, capsys):
+    first, second = (address.generate()["address"] for _ in range(2))
+    sub._write_subs([(first, "atlas"), (second, "studio")])
+    previous = sub.SUBS_DIR / "atlas" / "README.md"
+    previous.parent.mkdir(parents=True)
+    previous.write_text("saved")
+    seen = []
+
+    def fetch(target, relay):
+        seen.append(target)
+        if target == first:
+            raise ValueError("relay returned no publisher profile")
+
+    monkeypatch.setattr(sub, "handle_sub_sync_one", fetch)
+    with pytest.raises(SystemExit) as error:
+        sub.handle_sub_sync_all(relay="https://relay.example")
+    assert error.value.code == 1
+    assert seen == [first, second]
+    assert previous.read_text() == "saved"
+    output = capsys.readouterr().out
+    assert "co sub sync atlas --relay https://relay.example" in output
+    assert "co sub remove" not in output

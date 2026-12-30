@@ -269,4 +269,4 @@ without changing the rollback rule or CLI.
 
 `co sub` continues with the next publisher if a connection fails or a publisher record is refused.
 It exits with status 1 after the batch if any of these checks failed. A connection error leaves
-the subscription in place. Run `co sub sync <address>` to retry that publisher.
+the subscription in place. Run `co sub sync <alias>` to retry that publisher.
