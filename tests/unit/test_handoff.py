@@ -1681,3 +1681,22 @@ def test_reply_checks_filter_email_but_first_introductions_do_not(project, monke
     assert queries[-1]["subject_contains"] == "[co handoff]"
     replies.received("ho-12345678")
     assert len(queries) == 3 and queries[-1]["subject_contains"] == "[co handoff]"
+
+
+def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, monkeypatch):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    path = Path.home() / ".co/handoff/drafts" / f"{draft}.json"
+    original = path.read_bytes()
+    editor = project / "editor.py"
+    editor.write_text(
+        "import json, pathlib, sys\n"
+        "p = pathlib.Path(sys.argv[1])\n"
+        "p.write_text(json.dumps(dict(json.loads(p.read_text()), to='other@example.com')))\n"
+    )
+    import shlex
+    monkeypatch.setenv("VISUAL", shlex.join([sys.executable, str(editor)]))
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--edit", "--yes")
+    assert result.exit_code == 1 and "Editing cannot change" in result.output
+    assert not mailbox and path.read_bytes() == original

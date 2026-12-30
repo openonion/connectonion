@@ -345,10 +345,14 @@ def _my_email() -> str:
 
 
 def _edit(bundle: dict) -> dict:
-    path = _save_draft(bundle)
+    import tempfile
+
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    subprocess.run([*shlex.split(editor), str(path)], check=True)
-    return bundles.seal(json.loads(path.read_text(encoding="utf-8")))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "draft.json"
+        path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        subprocess.run([*shlex.split(editor), str(path)], check=True)
+        return bundles.seal(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _drafts() -> Path:
