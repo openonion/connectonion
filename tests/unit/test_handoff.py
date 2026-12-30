@@ -1689,6 +1689,8 @@ def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, mon
     draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
     path = Path.home() / ".co/handoff/drafts" / f"{draft}.json"
     original = path.read_bytes()
+    patches = path.with_suffix(".code.json")
+    patches.write_bytes(b'[{"changes": "example"}]')
     editor = project / "editor.py"
     editor.write_text(
         "import json, pathlib, sys\n"
@@ -1697,6 +1699,7 @@ def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, mon
     )
     import shlex
     monkeypatch.setenv("VISUAL", shlex.join([sys.executable, str(editor)]))
-    result = _invoke("handoff", "send", agent, "--draft", draft, "--edit", "--yes")
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--no-code", "--edit", "--yes")
     assert result.exit_code == 1 and "Editing cannot change" in result.output
     assert not mailbox and path.read_bytes() == original
+    assert patches.read_bytes() == b'[{"changes": "example"}]'
