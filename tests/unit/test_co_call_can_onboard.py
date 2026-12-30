@@ -92,6 +92,7 @@ def _agent_that(monkeypatch, script, tty=True, invite="LETMEIN"):
     monkeypatch.setattr("builtins.input", lambda *a: invite)
 
     agent = RemoteAgent(AGENT, keys=None, relay_url="wss://relay.test")
+    agent._endpoint_resolved = True  # The fake relay is the endpoint. Skip live discovery.
     return agent, socket
 
 

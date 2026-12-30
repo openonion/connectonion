@@ -1278,6 +1278,7 @@ def test_quoted_browser_task_reaches_client_as_one_argument(monkeypatch):
     monkeypatch.setattr(browser_commands, "send", lambda line, **kwargs: received.append(
         (line, kwargs)) or 0)
     monkeypatch.setattr(browser_commands, "_next_tip", lambda: "")
+    monkeypatch.setattr(browser_commands, "_ensure_paid_client", lambda: None)
     result = CliRunner().invoke(main.app, ["browser", "find the pricing page"])
 
     assert result.exit_code == 0, result.output
