@@ -316,14 +316,14 @@ def open_page(drop_id: str, key: bytes | None) -> dict | None:
     return sealing.unlock(key, view["page"], f"{drop_id}:page")
 
 
-def _read_with_retry(url: str, **kwargs):
+def _read_with_retry(url: str, *, timeout: float, **kwargs):
     """Retry a disconnected read once. Never replay a send or acceptance."""
     import requests
 
     try:
-        return requests.get(url, **kwargs)
+        return requests.get(url, timeout=timeout, **kwargs)
     except requests.ConnectionError:
-        return requests.get(url, **kwargs)
+        return requests.get(url, timeout=timeout, **kwargs)
 
 
 def _view(drop_id: str) -> dict | None:
