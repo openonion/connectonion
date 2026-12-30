@@ -128,7 +128,7 @@ def mailbox(monkeypatch):
     monkeypatch.setattr(transport, "drop", drop)
     monkeypatch.setattr(transport, "open_page", lambda drop_id, key: pages[drop_id])
     monkeypatch.setattr(transport, "pickup", lambda code: {"bundle": pages[code["drop"]]["bundle"], "code": [], "context": ""})
-    monkeypatch.setattr(transport, "fetch", lambda last=200: [
+    monkeypatch.setattr(transport, "fetch", lambda last=200, *, replies_only=False: [
         m for m in reversed(mails) if m["subject"].startswith(transport.SUBJECT_PREFIX) or transport.MARKER in m["message"]
         or transport.LINK.search(m["message"])])
     monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "token")
@@ -641,7 +641,7 @@ def _fake_open(monkeypatch) -> list:
 
     monkeypatch.setattr(opener, "start", fake_start)
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(transport, "fetch", lambda last=200: [])   # not in the recipient's agent mailbox
+    monkeypatch.setattr(transport, "fetch", lambda last=200, *, replies_only=False: [])   # not in the recipient's agent mailbox
     return seeds
 
 
@@ -1653,3 +1653,31 @@ def test_full_address_wins_over_a_matching_contact_name(project, model, mailbox)
     assert result.exit_code == 0
     assert f"Agent: {agent}" in result.output
     assert transport.resolve(agent) == transport.mail_address(agent)
+
+
+def test_reply_checks_filter_email_but_first_introductions_do_not(project, monkeypatch):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    monkeypatch.setattr(mod, "require_ambient_api_key", lambda: "test")
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+    queries = []
+
+    def get(url, params, **kwargs):
+        queries.append(params)
+        response = requests.Response()
+        response.status_code = 200
+        # Older servers ignore subject_contains and return the normal page.
+        response._content = json.dumps({"emails": [
+            {"subject": "[co handoff] done ho-12345678", "text": "reply"},
+            {"subject": "Introduction", "text": transport.MARKER},
+        ]}).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    assert len(transport.fetch()) == 2
+    assert "subject_contains" not in queries[-1]
+    assert transport.fetch(replies_only=True)[0]["message"] == "reply"
+    assert queries[-1]["subject_contains"] == "[co handoff]"
+    replies.received("ho-12345678")
+    assert len(queries) == 3 and queries[-1]["subject_contains"] == "[co handoff]"

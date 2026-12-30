@@ -241,10 +241,13 @@ class MailReadError(requests.ConnectionError):
     """The email source failed before the agent inbox could be read."""
 
 
-def fetch(last: int = 200, *, agent_only: bool = False) -> list[dict]:
+def fetch(last: int = 200, *, agent_only: bool = False, replies_only: bool = False) -> list[dict]:
     """Recent mail and inbox messages that carry a handoff, newest first, in the mail's shape."""
     try:
-        mail = [] if agent_only else _read_mail(last)
+        # Replies have a fixed subject prefix. First introductions can have any subject.
+        mail = []
+        if not agent_only:
+            mail = _read_mail(last, replies_only=True) if replies_only else _read_mail(last)
     except requests.RequestException as error:
         raise MailReadError("Could not read handoff email.", response=error.response,
                             request=error.request) from error
@@ -274,9 +277,9 @@ def _send_mail(to: str, subject: str, body: str, idempotency_key: str) -> dict:
     return send_email(to, subject, body, idempotency_key=idempotency_key)
 
 
-def _read_mail(last: int) -> list[dict]:
-    from ..useful_tools.get_emails import get_emails
-    return get_emails(last=last)
+def _read_mail(last: int, *, replies_only: bool = False) -> list[dict]:
+    from ..useful_tools.get_emails import _get_emails
+    return _get_emails(last, subject_hint=SUBJECT_PREFIX.strip() if replies_only else None)
 
 
 def _post_message(agent: str, body: str) -> dict:

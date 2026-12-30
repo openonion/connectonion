@@ -45,6 +45,12 @@ def get_emails(
             - timestamp: ISO format timestamp
             - read: Boolean read status
     """
+    return _get_emails(last, unread, offset, address)
+
+
+def _get_emails(last: int, unread: bool = False, offset: int = 0, address: str = None,
+                *, subject_hint: str | None = None) -> List[Dict]:
+    """An older mail service can ignore the hint. Callers still check the returned messages."""
     if (
         isinstance(last, bool)
         or not isinstance(last, int)
@@ -73,6 +79,8 @@ def get_emails(
         "offset": offset,
         "unread_only": unread
     }
+    if subject_hint:
+        params["subject_contains"] = subject_hint
     if address:
         params["address"] = address
 

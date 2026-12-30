@@ -662,7 +662,7 @@ def handle_status(handoff_id: str, wait: bool = False, verbose: bool = False, ti
     load_api_key()
     if wait:
         _wait_for_news(handoff_id, timeout=timeout)
-    mails = transport.fetch()   # one read, so what is shown is exactly what is remembered as shown
+    mails = transport.fetch(replies_only=True)   # one read, so what is shown is exactly what is remembered as shown
     # Both exist when you handed something to yourself: one Next line, the sender's.
     if accepted.exists():
         _recipient_status(json.loads(accepted.read_text(encoding="utf-8")), mails, quiet=sent.exists())
