@@ -472,6 +472,12 @@ def run_atomic_upgrade(
     # Phase 1: Stage into an isolated UV_TOOL_DIR and verify import + CLI before touching live `co`.
     try:
         _install_upgrade(uv, target, live_tools, live_bin, base_env, run)
+    except KeyboardInterrupt:
+        write_upgrade_state({
+            "outcome": "failed", "current": installed, "target": target,
+            "error": "Upgrade interrupted. Check co --version before retrying.", "at": _now_iso(),
+        }, home_dir)
+        raise
     except (OSError, RemError, subprocess.SubprocessError) as error:
         return write_upgrade_state({
             "outcome": "failed", "current": installed, "target": target,
@@ -531,7 +537,7 @@ def _install_upgrade(uv, target, live_tools, live_bin, base_env, run) -> None:
             check_live = run([str(live_co), "--version"], capture_output=True, text=True, env=live_env, timeout=60)
             if check_live.returncode != 0:
                 raise RemError((check_live.stderr or "post-swap co --version check failed").strip())
-        except Exception as error:
+        except (Exception, KeyboardInterrupt) as error:
             if had_backup and backup_pkg.is_dir():
                 if live_pkg.exists():
                     shutil.rmtree(live_pkg, ignore_errors=True)
@@ -539,6 +545,8 @@ def _install_upgrade(uv, target, live_tools, live_bin, base_env, run) -> None:
                 live_co.unlink(missing_ok=True)
                 if backup_co.is_file() or backup_co.is_symlink():
                     shutil.copy2(backup_co, live_co, follow_symlinks=False)
+            if isinstance(error, KeyboardInterrupt):
+                raise
             if had_backup:
                 raise RemError(f"Swap failed and rolled back: {error}") from error
             raise RemError(f"Swap failed: {error}") from error

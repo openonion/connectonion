@@ -352,3 +352,40 @@ def test_an_upgrade_finds_extras_in_a_windows_environment(tmp_path):
 def test_an_upgrade_adds_no_extra_nobody_installed(tmp_path):
     assert auto_upgrade._carried_extras(tmp_path) == []
     assert auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8", extras=[])[-1] == "connectonion==1.9.8"
+
+
+def test_interrupt_during_live_install_restores_co_before_propagating(tmp_path, monkeypatch):
+    tools, binaries = tmp_path / "tools", tmp_path / "bin"
+    package = tools / "connectonion"
+    package.mkdir(parents=True)
+    binaries.mkdir()
+    old = package / "version"
+    old.write_text("1.9.9a12")
+    entry = auto_upgrade._bin_co(binaries)
+    entry.write_text("original launcher")
+    monkeypatch.setattr(auto_upgrade, "detect_install_method", lambda: {
+        "supported": True, "uv_tool_dir": tools, "uv_bin_dir": binaries,
+    })
+    monkeypatch.setattr(auto_upgrade, "current_version", lambda: "1.9.9a12")
+    monkeypatch.setattr(auto_upgrade, "find_uv", lambda: "uv")
+    monkeypatch.setattr(auto_upgrade, "rem_turn_active", lambda root: False)
+
+    def interrupt(cmd, env, **kwargs):
+        if env["UV_TOOL_DIR"] == str(tools):
+            entry.unlink()
+            old.unlink()
+            raise KeyboardInterrupt
+        return CompletedProcess(cmd, 0, "", "")
+
+    with pytest.raises(KeyboardInterrupt):
+        auto_upgrade.run_atomic_upgrade(
+            home=tmp_path, run=interrupt, prewarm=False,
+            fetch=lambda url: {"releases": {"1.9.9a13": [{"yanked": False}]}},
+        )
+    assert entry.read_text() == "original launcher"
+    assert old.read_text() == "1.9.9a12"
+    state = auto_upgrade.read_upgrade_state(tmp_path)
+    assert state["outcome"] == "failed"
+    assert state["current"] == "1.9.9a12"
+    assert state["target"] == "1.9.9a13"
+    assert "interrupt" in state["error"].lower()
