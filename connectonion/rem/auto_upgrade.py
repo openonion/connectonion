@@ -236,13 +236,17 @@ def rem_turn_active(root: Path | None) -> bool:
 BUSY_WAIT_SECONDS = 12 * 60 * 60
 
 
-def _wait_for_idle_notebook(root: Path) -> bool:
-    deadline = time.monotonic() + BUSY_WAIT_SECONDS
-    while rem_turn_active(root):
-        if time.monotonic() >= deadline:
-            return False
+def _wait_for_idle_notebook(root: Path, *, until: float | None = None) -> bool:
+    # A monotonic clock can pause during sleep. Check both clocks even if
+    # the notebook has become idle while this machine was asleep.
+    if until is None:
+        until = time.time() + BUSY_WAIT_SECONDS
+    deadline = time.monotonic() + min(BUSY_WAIT_SECONDS, until - time.time())
+    while time.monotonic() < deadline and time.time() < until:
+        if not rem_turn_active(root):
+            return True
         time.sleep(5)
-    return True
+    return False
 
 
 def _prewarm_installed_reader(root: Path, directory: Path | None) -> str:
@@ -376,6 +380,7 @@ def run_atomic_upgrade(
     run=subprocess.run,
     fetch=None,
     scheduled: bool = False,
+    _retry_until: float | None = None,
 ) -> dict[str, Any]:
     """Check and atomically upgrade a uv-tool ConnectOnion install, preserving the old binary on any failure."""
     home_dir = _home_dir(home)
@@ -440,7 +445,7 @@ def run_atomic_upgrade(
             return write_upgrade_state({"outcome": "up_to_date", "current": installed, "target": target, "at": _now_iso()}, home_dir)
 
     if rem_turn_active(rem_root):
-        waits = scheduled and not dry_run
+        waits = scheduled and not dry_run and _retry_until is None
         busy = {
             "outcome": "waiting_for_rem" if waits else "deferred_busy",
             "current": installed,
@@ -449,17 +454,31 @@ def run_atomic_upgrade(
                        "A REM maintenance turn is currently running; upgrade deferred until idle."),
             "at": _now_iso(),
         }
+        if waits:
+            previous = read_upgrade_state(home_dir)
+            now = time.time()
+            until = previous.get("wait_until")
+            if (previous.get("outcome") != "waiting_for_rem"
+                    or previous.get("root") != str(rem_root.resolve())
+                    or not isinstance(until, (float, int)) or not now < until <= now + BUSY_WAIT_SECONDS):
+                until = now + BUSY_WAIT_SECONDS
+            busy.update(wait_until=until, root=str(rem_root.resolve()))
         write_upgrade_state(busy, home_dir)
         if not waits:
             return busy
-        if _wait_for_idle_notebook(rem_root):
+        if _wait_for_idle_notebook(rem_root, until=until):
             # Hours may have passed: the install, the choice of release and the newest one are all read again.
-            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True)
+            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True,
+                                      _retry_until=until)
         return write_upgrade_state({**busy, "outcome": "deferred_busy", "at": _now_iso(),
                                     "reason": "REM maintenance turns ran for 12 hours; the next daily check tries again."}, home_dir)
 
     if dry_run:
         return {"outcome": "dry_run", "from": installed, "to": target, "channel": config["channel"], "at": _now_iso()}
+
+    if _retry_until is not None and time.time() >= _retry_until:
+        return write_upgrade_state({"outcome": "deferred_busy", "current": installed, "target": target,
+                                    "reason": "The retry window ended during the update check.", "at": _now_iso()}, home_dir)
 
     if scheduled and not read_upgrade_config(home_dir)["enabled"]:
         return {"outcome": "disabled", "current": installed, "at": _now_iso()}
