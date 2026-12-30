@@ -177,8 +177,11 @@ def handle_call(args) -> int:
     try:
         remote = connect(address, **kwargs)
         result = remote.call("bash", command=command, timeout=timeout)
+    except TimeoutError as error:
+        detail = str(error) or "connection timed out"
+        return _refused(f"{detail}. Check co host --status on the remote machine before retrying.", signer)
     except Exception as e:
-        return _refused(f"connection failed: {e}", signer)
+        return _refused(f"connection failed: {str(e) or type(e).__name__}", signer)
 
     if not result.ok:
         return _refused(result.error or "remote call failed", signer)

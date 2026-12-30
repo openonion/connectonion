@@ -146,7 +146,11 @@ class Feishu:
             return problems
         problems.extend(self.listen_requirements())
         try:
-            info = self.bot_info()
+            try:
+                info = self.bot_info()
+            except requests.ConnectionError:
+                # A check only looks up the bot. Never repeat a message send.
+                info = self.bot_info()
         except Exception as exc:  # the API's own words are the diagnosis
             problems.append(f"Could not reach {self.base} with these credentials: {exc}")
             return problems

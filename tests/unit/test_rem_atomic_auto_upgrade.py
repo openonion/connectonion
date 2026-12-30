@@ -352,3 +352,67 @@ def test_an_upgrade_finds_extras_in_a_windows_environment(tmp_path):
 def test_an_upgrade_adds_no_extra_nobody_installed(tmp_path):
     assert auto_upgrade._carried_extras(tmp_path) == []
     assert auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8", extras=[])[-1] == "connectonion==1.9.8"
+
+
+@pytest.mark.parametrize("change, expected", [
+    ("idle", "up_to_date"), ("available", "upgraded"), ("disable", "disabled"), ("pin", "pinned"), ("busy", "deferred_busy"),
+    ("suspend", "deferred_busy"), ("early_suspend", "deferred_busy"), ("early_pin", "pinned"),
+    ("early_channel", "skipped"), ("early_install", "skipped"),
+])
+def test_scheduled_retry_after_long_turn(tmp_path, monkeypatch, change, expected):
+    from types import SimpleNamespace
+
+    elapsed = 0
+    checks = []
+    installs = []
+
+    def sleep(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        if (elapsed > 900 and change in ("disable", "pin")) or (elapsed == 5 and change in ("early_pin", "early_channel")):
+            config = auto_upgrade.read_upgrade_config(tmp_path)
+            if change == "disable":
+                config["enabled"] = False
+            elif change == "early_channel":
+                config.update(channel="stable")
+            else:
+                config.update(channel="pinned", pinned_version="1.9.9a12")
+            auto_upgrade.write_upgrade_config(config, home=tmp_path)
+        assert elapsed <= 13 * 3600
+
+    def fetch(url):
+        checks.append(elapsed)
+        # The newer release is withdrawn while waiting. Do not install a stale target.
+        version = "1.9.9a13" if len(checks) == 1 or change == "available" else "1.9.9a12"
+        return {"releases": {version: [{"yanked": False}]}}
+
+    def wall_clock():
+        slept = (change == "suspend" and elapsed > 900) or (change == "early_suspend" and elapsed > 0)
+        return elapsed + (86400 if slept else 0)
+
+    monkeypatch.setattr(auto_upgrade, "time", SimpleNamespace(monotonic=lambda: elapsed, time=wall_clock, sleep=sleep))
+    monkeypatch.setattr(auto_upgrade, "current_version", lambda: "1.9.9a14" if change == "early_install" and elapsed else "1.9.9a12")
+    monkeypatch.setattr(auto_upgrade, "detect_install_method", lambda: {
+        "supported": True, "uv_tool_dir": tmp_path / "tools", "uv_bin_dir": tmp_path / "bin",
+    })
+    monkeypatch.setattr(auto_upgrade, "find_uv", lambda: "fake-uv")
+    monkeypatch.setattr(auto_upgrade, "_install_upgrade", lambda uv, target, *args: installs.append(target))
+
+    def active(root):
+        if change in ("early_pin", "early_channel", "early_install"):
+            return elapsed == 0
+        return change == "busy" or wall_clock() < 29700
+
+    monkeypatch.setattr(auto_upgrade, "rem_turn_active", active)
+    result = auto_upgrade.run_atomic_upgrade(
+        home=tmp_path, scheduled=True, prewarm=False, fetch=fetch, run=lambda *a, **kw: pytest.fail("unexpected install"),
+    )
+    assert result["outcome"] == expected
+    assert installs == (["1.9.9a13"] if change == "available" else [])
+    assert len(checks) == (2 if change in ("idle", "available") else 1)
+    if change in ("idle", "available"):
+        assert 29700 <= elapsed <= 30000
+    if change == "busy":
+        assert elapsed == 12 * 3600
+    if change == "suspend":
+        assert elapsed == 1200

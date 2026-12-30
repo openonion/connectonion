@@ -358,7 +358,8 @@ never tool calls or their output.
 
 `--session <thread id | session id | path>` picks any session;
 `--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
-`--from-file notes.md` sends a notes file as the one message instead.
+`--from-file notes.md` sends a notes file as the one message instead. No code goes
+with notes; in a git repository, send says so and names the ways to send it.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
@@ -510,3 +511,12 @@ the whole brief on stdin.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
   an acceptance, question or answer arrives; the Host also prints them.
+
+## Interrupted connections
+
+After you accept a handoff, `co handoff show <id>` reads the saved brief offline.
+Use `co handoff status <id>` to check for new replies.
+
+The CLI retries a disconnected page or agent inbox read once. If delivery is uncertain,
+check `co handoff status <id>` before sending again. After acceptance, use the
+`co handoff done` command printed by `accept` to avoid fetching the link a second time.

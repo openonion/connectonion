@@ -244,6 +244,15 @@ def _refresh_error(record: ProviderCredentials, response) -> None:
 REFRESH_WAIT_SECONDS = 120
 
 
+def _post_refresh(post, *args, **kwargs):
+    # A failed handshake sent no token. A read/write error may mean the
+    # provider already rotated it, so never replay that request.
+    try:
+        return post(*args, **kwargs)
+    except httpx.ConnectError:
+        return post(*args, **kwargs)
+
+
 def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: str,
                         post=None) -> str:
     """Serialize the network refresh and atomic save; process overrides stay in memory."""
@@ -273,9 +282,10 @@ def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: s
                     if latest.provider == "microsoft" and latest.get("MAIL_READER"):
                         # Exactly the reader's scopes, not every scope ever approved (oo-api#313).
                         body["profile"] = "read-only"
-                    response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
-                                    headers={"Authorization": f"Bearer {api_key}"},
-                                    json=body, timeout=15.0)
+                    response = _post_refresh(
+                        post, f"{backend}/api/v1/oauth/{record.provider}/refresh",
+                        headers={"Authorization": f"Bearer {api_key}"}, json=body, timeout=15.0,
+                    )
                     if response.status_code != 200:
                         _refresh_error(record, response)
                     data = response.json()

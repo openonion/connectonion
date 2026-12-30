@@ -244,7 +244,8 @@ class TestErrors:
         monkeypatch.setattr(tool, "require_ambient_api_key", lambda: "key")
         # A nested folder is looked up on Graph during setup.
         monkeypatch.setattr(Outlook, "_resolved", lambda self: [("Clients", self._box().resolve("Inbox/Clients"))])
-        outages = [httpx.ConnectError("no network"), httpx.ConnectError("no network")]
+        # Two failed refresh rounds, each including the pre-transmission retry.
+        outages = [httpx.ConnectError("no network") for _ in range(4)]
 
         def post(url, **kwargs):
             if outages:

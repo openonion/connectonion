@@ -315,3 +315,23 @@ print(json.dumps({'path': str(r.path), 'latest': r.get('REFRESH_TOKEN') == 'late
     result = subprocess.run([sys.executable, "-c", code, str(selected)], env=child_environment,
                             capture_output=True, text=True, check=True, timeout=15)
     assert json.loads(result.stdout) == {"path": str(selected), "latest": True}
+
+
+@pytest.mark.parametrize("failure, attempts", [(httpx.ConnectError, 2), (httpx.ReadTimeout, 1)])
+def test_refresh_retries_only_before_transmission(selected, failure, attempts):
+    save_authorization("google", selected, grant("google"))
+    record = resolve_provider_credentials("google")
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise failure("connection interrupted")
+        return httpx.Response(200, json=grant("google", access_token="fresh"))
+
+    if attempts == 2:
+        assert refresh_credentials(record, backend="https://broker.invalid", api_key="synthetic", post=post) == "fresh"
+    else:
+        with pytest.raises(ProviderCredentialError, match="Cannot reach"):
+            refresh_credentials(record, backend="https://broker.invalid", api_key="synthetic", post=post)
+    assert len(calls) == attempts

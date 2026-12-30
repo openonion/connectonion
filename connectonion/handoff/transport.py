@@ -316,11 +316,20 @@ def open_page(drop_id: str, key: bytes | None) -> dict | None:
     return sealing.unlock(key, view["page"], f"{drop_id}:page")
 
 
+def _read_with_retry(url: str, *, timeout: float, **kwargs):
+    """Retry a disconnected read once. Never replay a send or acceptance."""
+    import requests
+
+    try:
+        return requests.get(url, timeout=timeout, **kwargs)
+    except requests.ConnectionError:
+        return requests.get(url, timeout=timeout, **kwargs)
+
+
 def _view(drop_id: str) -> dict | None:
     """The drop's public view (oo-api: the page, sealed or not, and never the held part); None once it is gone."""
-    import requests
     from ..backend import backend_url
-    response = requests.get(f"{backend_url()}/api/v1/drops/{drop_id}/view", timeout=30)
+    response = _read_with_retry(f"{backend_url()}/api/v1/drops/{drop_id}/view", timeout=30)
     if response.status_code == 404:
         return None
     response.raise_for_status()
@@ -501,12 +510,11 @@ def _get_drop(drop_id: str, key: str) -> str | None:
 
 def _read_messages() -> list[dict]:
     """This agent's inbox, as mail-shaped dicts. A backend without the inbox yet (404) has none."""
-    import requests
     from ..backend import backend_url
     from ..credentials import require_ambient_api_key
     headers, rows = {"Authorization": f"Bearer {require_ambient_api_key()}"}, []
     while True:   # the backend pages oldest first, so read to the end for the newest
-        response = requests.get(f"{backend_url()}/api/v1/messages", headers=headers, timeout=30,
+        response = _read_with_retry(f"{backend_url()}/api/v1/messages", headers=headers, timeout=30,
                                 params={"after": rows[-1]["id"] if rows else 0, "limit": PAGE})
         if response.status_code == 404:
             return []

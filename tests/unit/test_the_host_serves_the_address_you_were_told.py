@@ -176,3 +176,35 @@ class TestHostActuallyUsesIt:
         assert seen.get("address") == machine_keys["address"], (
             "host() served an address the operator was never told"
         )
+
+
+@pytest.mark.parametrize("own_key", [False, True])
+def test_reader_token_follows_the_served_key(machine, monkeypatch, own_key):
+    from urllib.parse import urlsplit
+    from connectonion import Agent
+    from connectonion.network.host import server
+    from connectonion.rem import live_host
+    from tests.unit.test_rem_live_reader import call
+
+    keys, project = machine
+    monkeypatch.chdir(project)
+    if own_key:
+        address.save(address.generate(), project / ".co")
+    routes = {}
+    monkeypatch.setattr(server, "asgi_create_app", lambda **kw: routes.update(kw["route_handlers"]))
+    monkeypatch.setattr(server.uvicorn, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(server, "_print_host_banner", lambda **kw: None)
+    server.host(Agent("t", tools=[], model="co/gemini-2.5-flash", api_key="test-key"),
+                relay_url=None, rem_root=project)
+    monkeypatch.chdir(project.parent)
+    monkeypatch.setattr(live_host, "answers", lambda port, addr: addr == routes["identity"]["address"])
+    if own_key:
+        assert live_host.local_reader(keys["address"]) is None
+        token = live_host.reader_token(Path.home() / ".co")
+        query = b"token=" + token.encode()
+    else:
+        url, error = live_host.ensure_local(keys["address"])
+        assert not error
+        query = urlsplit(url).query.encode()
+    assert call(routes, "GET", "/rem", query=query)[0] == (401 if own_key else 303)
+    assert call(routes, "GET", "/rem", query=b"token=wrong")[0] == 401

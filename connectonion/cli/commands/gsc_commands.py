@@ -62,8 +62,8 @@ def performance(
     start: str = typer.Option(..., "--start", help="First day, YYYY-MM-DD, Pacific time."),
     end: str = typer.Option(..., "--end", help="Last day inclusive, YYYY-MM-DD, Pacific time."),
     by: str = typer.Option("query", "--by", help="Comma-separated query,page,date,country,device."),
-    limit: int = typer.Option(25, "--limit", min=1, max=25000),
-    offset: int = typer.Option(0, "--offset", min=0),
+    limit: int = typer.Option(25, "--limit", min=1, max=25000, help="Maximum number of rows to return."),
+    offset: int = typer.Option(0, "--offset", min=0, help="Rows to skip before the first result."),
 ) -> None:
     """Read-only. Report clicks, impressions, CTR and average position for web search."""
     _property(site)

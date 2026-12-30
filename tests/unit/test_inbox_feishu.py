@@ -762,3 +762,19 @@ def test_a_redelivered_group_event_is_recorded_once(monkeypatch, tmp_path):
     added = [e for e in LARK_EVENTS if e[1] == "ev_bot_added"]
     box, got = _run_lark_events(monkeypatch, tmp_path, added + added)
     assert list(got) == ["ev_bot_added"]
+
+
+def test_check_recovers_after_a_disconnected_bot_lookup(creds, monkeypatch):
+    monkeypatch.setitem(sys.modules, "lark_oapi", SimpleNamespace())
+    bot = Feishu()
+    attempts = []
+
+    def info():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise feishu_module.requests.ConnectionError("connection closed")
+        return {"open_id": "ou_bot"}
+
+    monkeypatch.setattr(bot, "bot_info", info)
+    assert bot.check() == []
+    assert len(attempts) == 2

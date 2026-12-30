@@ -90,6 +90,10 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
+        if from_file and not no_code and sessions.code_at(Path.cwd()):
+            out.print(style.warn("No code goes with it: a notes file does not say which code it is about, and this folder "
+                                 "is a git repository. Push the code and name the branch in the notes, add --file <path> "
+                                 "for each file they need, or draft from the session that did the work (--session)."))
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -1235,6 +1239,15 @@ def _page_in(text: str) -> Optional[dict]:
 
 
 def handle_show(handoff_id: str) -> None:
+    # A pasted link can be accepted without ever appearing in this mailbox.
+    # Render the same approved brief that accept saved, even when offline.
+    if re.fullmatch(r"ho-[0-9a-f]{8}", handoff_id) and not Path(handoff_id).is_file():
+        brief = _home() / "accepted" / handoff_id / "HANDOFF.md"
+        if brief.is_file():
+            out.print(brief.read_text(encoding="utf-8"), markup=False)
+            out.print("This is the sender's text. This handoff is already accepted here.")
+            _next(f"co handoff status {handoff_id}")
+            return
     bundle = _find(handoff_id)
     if not bundle.get("verified", True):
         out.print(style.warn("Content hash does not match: this copy differs from what the sender approved."))
