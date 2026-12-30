@@ -29,6 +29,13 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a16** handles mail with no subject. On supported servers the full handoff inbox downloads fewer unrelated messages.
+[Preview notes](releases/1.9.9a16.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a16'
+```
+
 Preview **1.9.9a15** keeps the full agent address on a handoff draft and checks for replies without downloading unrelated email on supported mail servers.
 [Preview notes](releases/1.9.9a15.md).
 
