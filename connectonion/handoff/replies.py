@@ -324,7 +324,7 @@ def _human(kind: str, block: dict) -> str:
 def received(handoff_id: str, mails: list[dict] = None) -> list[dict]:
     """Reply blocks about this handoff in this agent's mailbox, oldest first."""
     found = []
-    for mail in reversed(transport.fetch() if mails is None else mails):   # fetch is newest first
+    for mail in reversed(transport.fetch(replies_only=True) if mails is None else mails):   # fetch is newest first
         block = _decode(mail.get("message", ""))
         if block and block.get("id") == handoff_id and block.get("kind") in KINDS and _from_who_it_says(block, mail):
             found.append(block)
