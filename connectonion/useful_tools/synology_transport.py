@@ -10,7 +10,7 @@ from typing import Callable
 
 import httpx
 
-from .synology_connection import failure, tls_context
+from .synology_connection import failure, is_loopback, tls_context
 from .synology_profiles import ProfileError, validate_settings
 
 DEFAULT_TIMEOUT = 60
@@ -110,7 +110,7 @@ class SynologyTransport:
         # The session travels as _sid. A cookie kept from one reply could outlive it.
         cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
         client = httpx.Client(base_url=self.url, verify=verification, cookies=cookies,
-                              follow_redirects=False, transport=self._transport)
+                              follow_redirects=False, transport=self._transport, trust_env=not is_loopback(self.url))
         self._shared = (self._transport, client)
         return client
 

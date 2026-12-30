@@ -72,7 +72,11 @@ def ask(url, ca=None, **kwargs):
 
 
 @pytest.mark.parametrize('trusted', ['nas.pem', 'ca.pem'])
-def test_the_named_certificate_is_accepted_whether_it_is_the_ca_or_the_nas_itself(tmp_path, serve, trusted):
+def test_the_named_certificate_is_accepted_whether_it_is_the_ca_or_the_nas_itself(tmp_path, serve, trusted, monkeypatch):
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
     certificate, key, _ = certificates(tmp_path, 'localhost')
     port = serve(certificate, key)
     assert ask(f'https://localhost:{port}', tmp_path / trusted)['success'] is True
@@ -198,3 +202,11 @@ def test_only_a_typed_timeout_is_a_limit_for_the_whole_transfer(monkeypatch, fla
     monkeypatch.setattr('connectonion.useful_tools.synology.Synology', made)
     CliRunner().invoke(app, ['syno', 'ls', '/home', '--json', *flags])
     assert made.call_args.kwargs['timeout'] == given
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]", "localhost.", "127.0.0.2"])
+def test_only_loopback_endpoints_bypass_proxy(host):
+    from connectonion.useful_tools.synology_connection import is_loopback
+
+    assert is_loopback(f"https://{host}:5001")
+    assert not is_loopback("https://localhost.example.com")
+    assert not is_loopback("https://192.168.1.5")

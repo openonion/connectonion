@@ -24,6 +24,17 @@ LOCAL_NETWORK_HELP = (
     'Local Network, allow the app that runs co (your terminal, or {binary}), then run the command again.')
 
 
+def is_loopback(url: str) -> bool:
+    """Only direct local endpoints bypass the environment proxy, without resolving DNS."""
+    host = urlsplit(url).hostname
+    if host in ("localhost", "localhost."):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def tls_context(ca_cert: str | None) -> ssl.SSLContext | bool:
     """Trust exactly the certificate the user named, the same way on every Python.
 
