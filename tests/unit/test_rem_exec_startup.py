@@ -175,7 +175,10 @@ def test_exec_stalled_startup_has_a_failed_receipt_and_restores_alarm(tmp_path, 
     import signal
     previous = signal.getsignal(signal.SIGALRM)
     def stalled(root):
-        signal.pause()
+        # Any handled signal can wake pause(). Stay stalled until the startup
+        # alarm raises, even if another child finishes during this test.
+        while True:
+            signal.pause()
     monkeypatch.setattr(codex_exec, 'STARTUP_TIMEOUT_S', 0.05)
     monkeypatch.setattr(codex_exec, 'read_config', stalled)
     with pytest.raises(TimeoutError, match='could not start within 0.05 seconds'):
