@@ -400,10 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a13
+## Current Version: 1.9.9a14
 
-Preview 1.9.9a13 covers handoff, connection failures, subscription refresh, Gmail reply drafts and REM. Stable stays on 1.9.8. See the [preview notes](docs/releases/1.9.9a13.md).
+Preview 1.9.9a14 covers direct handoff messages, account reads and remote command deadlines. Stable stays on 1.9.8. See the [preview notes](docs/releases/1.9.9a14.md).
 
+- 1.9.9a14 (account reads #4837, remote command deadlines #4838 and direct handoff messages #4839).
 - 1.9.9a13 (REM #4788, #4789 and #4821, subscription refresh #4768, handoff #4771 and Gmail #4761).
 
 ---

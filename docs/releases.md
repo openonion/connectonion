@@ -29,6 +29,14 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a14** adds `co handoff inbox --agent-only` for direct messages.
+It also fixes remote command timeouts and recovers account balances after a dropped connection.
+[Preview notes](releases/1.9.9a14.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a14'
+```
+
 Preview **1.9.9a13** retries interrupted handoff reads and continues a subscription refresh when one publisher fails.
 It also fixes REM reader access, Windows page paths, deferred upgrades and Gmail reply drafts.
 [Preview notes](releases/1.9.9a13.md).
