@@ -1559,3 +1559,48 @@ def test_a_codex_session_drafts_without_falling_back_to_another_agent(monkeypatc
     talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
     top = bundles.draft(talk, "接着做", agent="codex")
     assert asked == [] and top.headline
+
+
+def test_agent_only_reaches_messages_without_opening_email(project, monkeypatch):
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+    monkeypatch.setattr(transport, "_read_mail", lambda _: pytest.fail("mail is offline"))
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+    result = _invoke("handoff", "inbox", "--agent-only")
+    assert result.exit_code == 0, result.output
+    assert "No agent messages" in result.output and "email" in result.output
+    assert "No handoffs yet" not in result.output
+
+
+def test_mail_failure_names_the_other_route_without_claiming_an_empty_inbox(project, monkeypatch):
+    import requests
+
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+
+    def offline(last):
+        raise requests.ConnectionError("private-mail-detail")
+
+    monkeypatch.setattr(transport, "_read_mail", offline)
+    result = _invoke("handoff", "inbox")
+    assert result.exit_code == 1 and "co handoff inbox --agent-only" in result.output
+    assert "No handoffs" not in result.output and "private-mail-detail" not in result.output
+
+
+@pytest.mark.parametrize("source, flags", [("mail", []), ("agent", []), ("agent", ["--agent-only"])])
+def test_inbox_http_errors_do_not_print_private_details(project, monkeypatch, source, flags):
+    import requests
+
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+
+    def fail(*args):
+        raise requests.HTTPError("private-inbox-detail")
+
+    monkeypatch.setattr(transport, "_read_mail", fail if source == "mail" else lambda _: [])
+    monkeypatch.setattr(transport, "_read_messages", fail)
+    result = _invoke("handoff", "inbox", *flags)
+    assert result.exit_code == 1 and "Could not" in result.output
+    assert "private-inbox-detail" not in result.output and "No handoffs" not in result.output
+    if source == "agent":
+        assert "without email" not in result.output
+        assert "co handoff inbox" in result.output
+    else:
+        assert "co handoff inbox --agent-only" in result.output

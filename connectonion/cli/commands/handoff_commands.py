@@ -1144,12 +1144,13 @@ def handle_contact(name: str, address: str) -> None:
 
 # ---- recipient: inbox, show, open ----
 
-def _incoming() -> list[tuple[dict, dict]]:
+def _incoming(*, agent_only: bool = False) -> list[tuple[dict, dict]]:
     from .project_cmd_lib import load_api_key
     if not load_api_key():
         _fail("Not signed in, so the agent mailbox cannot be read.", "co auth")
     found, ids = [], set()
-    for mail in transport.fetch():   # a handoff to a contact arrives twice: mailed, and in the agent inbox
+    messages = transport.fetch(agent_only=True) if agent_only else transport.fetch()
+    for mail in messages:   # a handoff to a contact can arrive twice
         bundle = bundles.from_mail(mail.get("message", "")) or _from_page_in(mail.get("message", ""))
         if bundle and bundle["id"] not in ids:
             ids.add(bundle["id"])
@@ -1180,9 +1181,34 @@ def _sender(bundle: dict) -> str:
     return f"{names[0]} ({address})" if names else address
 
 
-def handle_inbox() -> None:
-    found = _incoming()
+def handle_inbox(*, agent_only: bool = False) -> None:
+    import requests
+    from threading import Timer
+
+    # A large mailbox can keep streaming long after the socket timeout.
+    hint = Timer(8, lambda: typer.echo(
+        "Still checking both sources. To skip email, run co handoff inbox --agent-only.", err=True))
+    if not agent_only:
+        hint.start()
+    try:
+        found = _incoming(agent_only=agent_only)
+    except requests.RequestException as error:
+        if error.response is not None and error.response.status_code in (401, 403):
+            _fail("Could not access the handoff inbox. Check your account.", "co auth")
+        if isinstance(error, transport.MailReadError):
+            _fail("Could not read email. To check agent messages without email, run the command below.",
+                  "co handoff inbox --agent-only")
+        _fail("Could not finish reading handoffs. Check your connection.",
+              "co handoff inbox --agent-only" if agent_only else "co handoff inbox")
+    finally:
+        hint.cancel()
     mailbox = os.getenv("AGENT_EMAIL", "your agent mailbox")
+    if agent_only:
+        out.print("Agent messages only. Skipped email, including first contact by mail.")
+        if not found:
+            out.print("No agent messages with handoffs.")
+            _next("co handoff inbox")
+            return
     if not found:
         out.print(f"No handoffs yet. Senders reach you at {mailbox}: give them that address "
                   "(it works even if co email addresses lists none).")
@@ -1458,10 +1484,12 @@ def make_handoff_app(factory) -> typer.Typer:
         """Save who a name means, so co handoff send <name> knows where to deliver. Writes ~/.co/handoff/contacts.json."""
         handle_contact(name, address)
 
-    @app.command("inbox", epilog="Example:  co handoff inbox")
-    def inbox():
-        """List handoffs sent to your agent mailbox. Read-only; nothing runs until you open one."""
-        handle_inbox()
+    @app.command("inbox", epilog="Example:  co handoff inbox  |  co handoff inbox --agent-only")
+    def inbox(
+        agent_only: bool = typer.Option(False, "--agent-only", help="Skip email. A first handoff may arrive only by email."),
+    ):
+        """List handoffs from agent messages and email. Writes briefs locally. Nothing runs until you open one."""
+        handle_inbox(agent_only=agent_only)
 
     @app.command("show", epilog="Example:  co handoff show ho-1a2b3c4d")
     def show(
