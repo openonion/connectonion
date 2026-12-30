@@ -37,3 +37,9 @@ REM now checks the Host and the open reader on the loopback interface directly. 
 We tried a different question for the full inbox. Which messages on the same page could contain a handoff? The service can check for the reply subject, the bundle marker or the viewer URL in either body. The CLI checks the messages it gets back and reads the direct inbox as before.
 
 We compared both paths on one page in memory. The handoffs and their order matched. The smaller response depends on the server supporting the check. Older servers still send the whole page.
+
+## When the connection closes halfway through
+
+A full inbox read failed after about twelve seconds. Repeating the command worked, but took more than a minute. At the point of failure, the CLI had no complete page and had saved no briefs. It could safely request that page once more.
+
+We put the retry around the mail read. The tests break the connection, cut a response short and simulate a timeout. They also keep the connection down to check that the CLI stops after the second attempt. A refusal from the service still reaches the user immediately. The [1.9.9a16 preview](../releases/1.9.9a16.md) leaves sending and accepting outside this retry.
