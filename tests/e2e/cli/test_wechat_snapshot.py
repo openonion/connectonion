@@ -117,3 +117,27 @@ def test_account_must_not_cross_hard_link(source):
     except OSError:
         pytest.skip("hard links unavailable")
     assert "link" in use(source, "search", "隔离", code=2).lower()
+
+
+@pytest.mark.parametrize("root", [r"\/server/share/copy", r"/\server/share/copy", r"\\?\C:\copy",
+                                  r"\\server\share\copy", "//server/share/copy", r"C:\授权 副本"])
+def test_windows_drive_probe_only_for_local_drive_syntax(monkeypatch, root):
+    """Use Windows path parsing on every OS, never call a real drive or network API."""
+    import ctypes
+    from pathlib import PureWindowsPath
+    from types import SimpleNamespace
+    from connectonion.useful_tools import wechat_snapshot as snapshot
+
+    probes = []
+
+    def mapped_drive(anchor):
+        probes.append(anchor)
+        return 4  # DRIVE_REMOTE
+
+    monkeypatch.setattr(snapshot, "Path", PureWindowsPath)
+    monkeypatch.setattr(snapshot, "os", SimpleNamespace(name="nt"))
+    kernel = SimpleNamespace(GetDriveTypeW=mapped_drive)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel), raising=False)
+    with pytest.raises(snapshot.SnapshotError, match="local"):
+        snapshot.query(root, "测试 A", "doctor")
+    assert probes == (["C:\\"] if root.startswith("C:") else [])

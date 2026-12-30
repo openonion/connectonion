@@ -35,7 +35,10 @@ def _storage(root, account):
     if not _segment(account):
         raise SnapshotError("choose one account directory name")
     path = Path(root)
-    if (not path.is_absolute() or root.startswith(("//", "\\\\")) or
+    # Windows normalizes mixed separators into UNC paths. Reject them before
+    # even asking the OS for a drive type, which can touch a remote share.
+    if (not path.is_absolute() or root.startswith("//") or
+            (path.drive and not re.fullmatch("[A-Za-z]:", path.drive)) or
             not all(_segment(p) for p in path.parts[1:])):
         raise SnapshotError("choose an absolute local directory without traversal")
     if os.name == "nt":
