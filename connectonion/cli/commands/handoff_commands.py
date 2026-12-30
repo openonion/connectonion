@@ -106,9 +106,14 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
     if no_code:
         bundle = _without_code(bundle)
     if edit:
+        original_id = bundle["id"]
         bundle = _edit(bundle)
+        if bundle.get("id") != original_id:
+            _fail("Editing cannot change a draft's id.", "Preview a new draft instead.")
     if bundle["to"] != to or bundle.get("to_agent") != target:
         _fail("Editing cannot change a draft's recipient.", "Preview a new draft for that recipient.")
+    if no_code:
+        (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
     path = _save_draft(bundle)
     texts = {f["name"]: attached.text_of(f) for f in _draft_files(bundle) if Path(f["path"]).exists()}
     hits = bundles.find_credentials({**bundle, "code_patches": [
@@ -278,7 +283,6 @@ def _draft_files(bundle: dict) -> list[dict]:
 
 def _without_code(bundle: dict) -> dict:
     """The draft with nothing about code: no patches, and no repository the recipient was not meant to hear of (#2524)."""
-    (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
     return bundles.seal(dict(bundle, code=[]))
 
 
