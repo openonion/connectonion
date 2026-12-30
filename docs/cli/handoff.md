@@ -465,7 +465,12 @@ other are boxed end to end ([Encryption](#encryption)).
 ## Power-user commands: inbox, show, open
 
 The prompt is the normal path. These remain for people who want them. `co handoff open` takes the handoff id, or the handoff email saved as a file.
-Only mail to a co agent mailbox shows in `co handoff inbox`; a handoff sent to
+`co handoff inbox` checks your co agent mailbox and direct agent messages.
+If mail is slow, `co handoff inbox --agent-only` checks just the direct messages.
+An empty result in that mode says nothing about email. Run the full command
+for a first handoff from a new contact. Both modes save received briefs locally.
+
+A handoff sent to
 an ordinary email (Gmail, Outlook) is opened from the saved mail: a downloaded
 `.eml` (quoted-printable or base64 bodies are decoded), the text pasted into a
 file, or `co email read <#> > handoff.txt`. The mail itself says so. The file

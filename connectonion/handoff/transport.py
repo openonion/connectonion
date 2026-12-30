@@ -19,6 +19,8 @@ import json
 import os
 import re
 
+import requests
+
 from ..address import agent_email
 from ..environment import global_config_dir
 from . import sealing
@@ -226,9 +228,18 @@ def _own_tool(channel: str):
     return Outlook()
 
 
-def fetch(last: int = 200) -> list[dict]:
+class MailReadError(requests.ConnectionError):
+    """The email source failed before the agent inbox could be read."""
+
+
+def fetch(last: int = 200, *, agent_only: bool = False) -> list[dict]:
     """Recent mail and inbox messages that carry a handoff, newest first, in the mail's shape."""
-    found = [m for m in _read_mail(last) + _read_messages()
+    try:
+        mail = [] if agent_only else _read_mail(last)
+    except requests.RequestException as error:
+        raise MailReadError("Could not read handoff email.", response=error.response,
+                            request=error.request) from error
+    found = [m for m in mail + _read_messages()
              if m.get("subject", "").startswith(SUBJECT_PREFIX) or MARKER in m.get("message", "")
              or LINK.search(m.get("message", ""))]
     return sorted(found, key=lambda m: str(m.get("timestamp", "")), reverse=True)
