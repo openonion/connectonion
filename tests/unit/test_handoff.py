@@ -1604,3 +1604,52 @@ def test_inbox_http_errors_do_not_print_private_details(project, monkeypatch, so
         assert "co handoff inbox" in result.output
     else:
         assert "co handoff inbox --agent-only" in result.output
+
+
+def test_full_agent_address_finds_sealed_contact_under_another_mailbox(project, model, mailbox, monkeypatch):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    other = agent[:12] + "ef" * 27
+    destination = transport.mail_address(agent)
+    transport._save({
+        "first": {"agent": other, "mail": destination, "inbox": True, "sealed": True},
+        "second": {"agent": agent, "mail": "other@example.com", "inbox": True, "sealed": True},
+    })
+    posted = []
+
+    def post(address, content, sealed):
+        posted.append((address, sealed))
+        return {"success": True}
+
+    monkeypatch.setattr(transport, "_post", post)
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--yes")
+    assert result.exit_code == 0, result.output
+    assert posted == [(agent, True)]
+    assert [m["to"] for m in mailbox] == [destination]
+
+
+def test_full_agent_draft_refuses_same_mailbox_different_agent(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    result = _invoke("handoff", "send", agent[:12] + "ef" * 27, "--draft", draft, "--yes")
+    assert result.exit_code == 1 and mailbox == []
+
+
+def test_mailbox_draft_cannot_add_an_agent_target(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", transport.mail_address(agent), "task").output)
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--yes")
+    assert result.exit_code == 1 and mailbox == []
+
+
+def test_full_address_wins_over_a_matching_contact_name(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    transport.add_contact(agent, "other@example.com")
+    result = _invoke("handoff", "send", agent, "task")
+    assert result.exit_code == 0
+    assert f"Agent: {agent}" in result.output
+    assert transport.resolve(agent) == transport.mail_address(agent)

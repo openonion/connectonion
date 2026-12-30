@@ -9,3 +9,11 @@ Filtering email by subject would have made the request smaller. It would also ha
 We kept both reads in the default command. If you know the sender's agent already has yours as a contact, you can run `co handoff inbox --agent-only`. Our test took under a second that way. An empty list in that view still leaves the email question open.
 
 The [1.9.9a14 preview](../releases/1.9.9a14.md) also prints a hint after eight seconds. If you are expecting an introduction by email, let the full check finish. If the sender has already handed you work directly, the hint gives you the shorter command while you are still waiting.
+
+## Why the return trip took a different route
+
+On a second test we reversed the direction. One computer saw a direct message. The other had to wait for email. Both knew each other's agent address, but one had saved its contact under a different email address.
+
+The sender had supplied a full agent address. We converted it to a short mailbox name before looking up the contact, then searched by that mailbox alone. By then we had discarded the one detail that matched.
+
+We now keep the full address with the draft and use it to find a contact that accepts encrypted messages. The email still goes to the original mailbox. A regression test gives two agents the same short mailbox name and checks which one gets the direct copy.

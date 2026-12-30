@@ -132,6 +132,8 @@ def resolve(who: str) -> str | None:
     """Recipient mailbox for a name, email or 0x address; None for an unknown name.
 
     Names come first: a peer met through its agent mailbox is named `0x` + 10 hex, like the mailbox."""
+    if re.fullmatch(r"0x[0-9a-fA-F]{64}", who):
+        return mail_address(who)
     entry = contacts().get(who.lower())
     if entry:
         return entry["mail"]
@@ -189,7 +191,8 @@ def channel_for(via: str) -> str:
     return via if via != "auto" else (own_mailbox() or ("agent", ""))[0]
 
 
-def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto") -> dict:
+def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto",
+              *, to_agent: str | None = None) -> dict:
     """A new handoff: the person's mail through `via`, and a copy in their agent's inbox when they are a contact.
 
     "mcp" mails nothing: the coding agent sends `mail` with its own mail tool, from the person's mailbox.
@@ -197,7 +200,13 @@ def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto") -> d
 
     The inbox copy carries the code and its key, so it goes only to a contact that opens boxes, boxed;
     one met before boxes has the mail, whose link installs a co that reads it."""
-    contact = _inbox_contact(to)
+    # A known agent can be listed under a personal email. Its short mailbox
+    # alone cannot distinguish two addresses with the same first ten digits.
+    if to_agent:
+        contact = next((e for e in contacts().values() if e.get("agent") == to_agent
+                        and e.get("inbox") and e.get("sealed")), None)
+    else:
+        contact = _inbox_contact(to)
     agent = contact["agent"] if contact and contact.get("sealed") else None
     if agent:   # the subject prefix and hidden bundle are how co handoff inbox finds it there
         posted = _post(agent, {"subject": SUBJECT_PREFIX + mail["subject"], "message": mail.get("inbox_html", mail["html"]),

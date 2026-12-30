@@ -470,6 +470,11 @@ If mail is slow, `co handoff inbox --agent-only` checks just the direct messages
 An empty result in that mode says nothing about email. Run the full command
 for a first handoff from a new contact. Both modes save received briefs locally.
 
+When you send to a full agent address, co checks that exact address for a
+contact that can open encrypted inbox messages. The contact can have another
+email address on file. To send a saved draft, use the same full address you
+used for its preview.
+
 A handoff sent to
 an ordinary email (Gmail, Outlook) is opened from the saved mail: a downloaded
 `.eml` (quoted-printable or base64 bodies are decoded), the text pasted into a
