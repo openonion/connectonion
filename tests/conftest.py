@@ -42,6 +42,7 @@ import tempfile
 import shutil
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -67,10 +68,14 @@ from tests.real_home_guard import (  # noqa: E402,F401  (pytest finds hooks by n
 
 from tests.host_leak_guard import HostLeakGuard  # noqa: E402
 
-from connectonion import Agent
-from connectonion.core.llm import LLMResponse
-from connectonion.core.usage import TokenUsage
-from tests.utils.mock_helpers import MockLLM
+# Import precedes fixtures and marker selection. Give the SDK an empty
+# settings directory until a selected real_api test asks for its own.
+with tempfile.TemporaryDirectory() as _empty_config, patch.dict(os.environ, AGENT_CONFIG_PATH=_empty_config):
+    from connectonion import Agent
+    from connectonion.core.llm import LLMResponse
+    from connectonion.core.usage import TokenUsage
+    from tests.utils.mock_helpers import MockLLM
+
 
 
 @pytest.fixture
@@ -129,18 +134,22 @@ def _no_real_background_host(monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolate_selected_environment(request, monkeypatch):
     """Auth/refresh and CLI selection cannot leak process state to another test."""
-    if request.node.get_closest_marker("real_api"):
-        yield
-        return
-    from unittest.mock import patch
     from connectonion import environment
+    if request.node.get_closest_marker("real_api"):
+        with patch.dict(os.environ), patch.dict(environment._loaded), patch.dict(environment._sources):
+            environment.load_environment()
+            if _needs_environment_api_key(request.node) and not any(os.getenv(key) for key in (
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENONION_API_KEY",
+            )):
+                pytest.skip("API keys not found. Copy tests/.env.example to tests/.env and add your keys.")
+            yield
+        return
     from_files = environment._loaded
     monkeypatch.setattr(environment, "_loaded", {})
     monkeypatch.setattr(environment, "_sources", {})
     monkeypatch.setattr(environment, "_selected", None)
     with patch.dict(os.environ):
-        # `import connectonion` read the operator's ~/.co/keys.env (#2890). No test
-        # sees those values; each gets the key CI sets, so both runs are the same.
+        # Also clear settings loaded later by other test modules.
         for key, value in from_files.items():
             if os.environ.get(key) == value:
                 del os.environ[key]
@@ -552,7 +561,7 @@ def _needs_environment_api_key(item):
 
 
 def pytest_collection_modifyitems(config, items):
-    """Auto-mark tests by folder and skip real_api if keys are missing."""
+    """Auto-mark tests by folder. Credentials are checked at setup after deselection."""
 
     # Auto-mark tests based on folder path
     for item in items:
@@ -566,23 +575,6 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.e2e)
         if "real_api" in parts:
             item.add_marker(pytest.mark.real_api)
-
-    # Check for API keys
-    has_openai = bool(os.getenv("OPENAI_API_KEY"))
-    has_anthropic = bool(os.getenv("ANTHROPIC_API_KEY"))
-    has_google = bool(os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY"))
-    has_openonion = bool(os.getenv("OPENONION_API_KEY"))
-
-    has_any_key = has_openai or has_anthropic or has_google or has_openonion
-
-    if not has_any_key:
-        skip_marker = pytest.mark.skip(
-            reason="API keys not found. Copy tests/.env.example to tests/.env and add your keys."
-        )
-        for item in items:
-            if _needs_environment_api_key(item):
-                item.add_marker(skip_marker)
-
 
 @pytest.fixture(autouse=True)
 def _forget_seen_signatures():
