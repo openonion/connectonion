@@ -283,7 +283,11 @@ def _read_mail(last: int, *, replies_only: bool = False) -> list[dict]:
         return _get_emails(last, subject_hint=SUBJECT_PREFIX.strip())
     # Older servers ignore this hint and return the same page in full.
     # Keep fetch() as the authority on which rows contain handoffs.
-    return _get_emails(last, handoff_candidates=True)
+    try:
+        return _get_emails(last, handoff_candidates=True)
+    except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+        # No briefs have been saved yet. Retry just the interrupted GET once.
+        return _get_emails(last, handoff_candidates=True)
 
 
 def _post_message(agent: str, body: str) -> dict:

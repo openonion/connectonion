@@ -1736,3 +1736,33 @@ def test_candidate_page_rechecks_matches_and_keeps_direct_messages(project, monk
 
     monkeypatch.setattr(requests, "get", read)
     assert [row["id"] for row in transport.fetch()] == ["agent", "intro", "legacy"]
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "timeout", "partial", "refused", "persistent"])
+def test_inbox_retries_an_interrupted_mail_read_at_most_once(project, monkeypatch, failure):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    reads = []
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+
+    def get(last, **options):
+        reads.append((last, options))
+        if failure == "refused":
+            raise requests.HTTPError("Forbidden")
+        if failure == "persistent" or len(reads) == 1:
+            if failure == "timeout":
+                raise requests.ReadTimeout()
+            if failure == "partial":
+                raise requests.exceptions.ChunkedEncodingError()
+            raise requests.ConnectionError()
+        return [{"subject": None, "message": transport.MARKER}]
+
+    monkeypatch.setattr(mod, "_get_emails", get)
+    if failure in ("refused", "persistent"):
+        with pytest.raises(transport.MailReadError):
+            transport.fetch()
+    else:
+        assert transport.fetch()[0]["message"] == transport.MARKER
+    assert reads == [(200, {"handoff_candidates": True})] * (1 if failure == "refused" else 2)
