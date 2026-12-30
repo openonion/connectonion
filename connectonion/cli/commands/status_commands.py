@@ -13,8 +13,10 @@ import math
 import os
 from pathlib import Path
 from typing import Mapping
+from urllib.parse import urlsplit
 
 import requests
+import typer
 from dotenv import dotenv_values
 from rich.markup import escape
 from rich.table import Table
@@ -536,7 +538,8 @@ def handle_status(reveal: bool = False) -> bool:
         console.print(style.error("Invalid account response. No balance shown. Try co status again later."))
         return False
     except requests.RequestException:
-        console.print(style.error("Account details unavailable. Check the connection and run co status again."))
+        host = urlsplit(backend_url()).hostname or "the account service"
+        typer.echo(f"No answer from {host}. Check your connection and run co status again.", err=True)
         return False
 
     email_info = user.get("email") or {}
