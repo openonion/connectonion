@@ -458,6 +458,9 @@ jobs:
       - name: REM reader opens its private snapshot on Windows
         run: python scripts/check_rem_reader_snapshot.py
 
+      - name: Read an offline WeChat export with the installed wheel
+        run: python -I scripts/check_wechat_snapshot.py
+
       - name: First run OFFLINE is graceful — no traceback, scaffold still created
         env:
           # A dead proxy makes every backend call fail fast, deterministically —
@@ -755,6 +758,9 @@ jobs:
           python -m pip install --upgrade pip build
           python -m build --wheel
           python -m pip install dist/*.whl
+
+      - name: Read an offline WeChat export with the installed wheel
+        run: python -I scripts/check_wechat_snapshot.py
 
       - name: CLI and bundled browser are runnable
         env:

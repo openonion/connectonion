@@ -5,7 +5,7 @@ LLM-Note:
   Data flow: co wechat (bare) → first run sets up what is missing (Full Disk Access, keys via `key capture`) → numbered recent chats | read N|name, search WORDS → engine.history: every message database plus WeChat's own index, then what is missing | key capture → one consent, a re-signed copy under lldb captures each database's key by salt → ~/.co/wechat/keys.json (0600) | tables → each db's tables + counts | decrypt / export → raw copies
   State/Effects: read-only except `key set` (upserts one line in ~/.co/keys.env) and `decrypt` (writes plaintext SQLite copies to --out) | the container probe is deadline-bounded (useful_tools/bounded_fs), so a TCC prompt or a wedged folder cannot hang a non-interactive run | never writes to WeChat's files or network
   Integration: cli/main.py registers wechat_app under the name "wechat" | design + staged plan in docs/wechat-read.md | relates to #1215 (live read/send); REM admission of the export is the next step
-  Errors: macOS-only — exit 2 off macOS | exit 2 when a read command lacks container access or the key, each with the exact next step | WrongKeyError per database is reported and skipped | `key set` exit 2 on a malformed key
+  Errors: native access macOS-only, explicit offline exports on Windows (#4843) | exit 2 when a read command lacks container access or the key, each with the exact next step | WrongKeyError per database is reported and skipped | `key set` exit 2 on a malformed key
 """
 
 import os
@@ -35,7 +35,7 @@ wechat_app = typer.Typer(
     help="Read your own WeChat for Mac chats on this Mac (read-only). Run co wechat on its own: the first time it "
          "sets up what is missing, then it lists your recent chats. It ends with a coverage line: how many chat "
          "databases it found, how many a key opens, and any it cannot read with the fix (co wechat key capture). "
-         "macOS only. Nothing is sent.",
+         "On Windows use --snapshot ROOT --account NAME for offline exports. Nothing is sent.",
     no_args_is_help=False,
     invoke_without_command=True,
     epilog="Example:  co wechat  |  co wechat read 1  |  co wechat search 合同",
@@ -119,8 +119,10 @@ def _container_status(timeout: float = 3.0) -> tuple[str, Path | None]:
 
 
 @wechat_app.command("doctor", cls=verbatim("co wechat doctor"))
-def doctor():
+def doctor(ctx: typer.Context):
     """Check whether WeChat chats can be read: macOS, access to the WeChat data folder, and saved keys. Read-only; exits 2 if something is missing."""
+    if _offline(ctx, "doctor"):
+        return
     _require_macos()
     from ...useful_tools import wechat as engine
     console.print("[bold]co wechat doctor[/bold]\n")
@@ -509,10 +511,45 @@ def _contacts(db_storage: Path) -> dict:
     return engine.names(conn) if conn else {}
 
 
+def _snapshot_error(message):
+    typer.echo(f"WeChat snapshot: {message}", err=True)
+    raise typer.Exit(2)
+
+
+def _offline(ctx, command, limit=20, words=""):
+    source = ctx.meta.get("wechat_snapshot")
+    if source is None:
+        if platform.system() == "Windows":
+            _snapshot_error("use co wechat --snapshot ROOT --account NAME with an offline export")
+        return None
+    from ...useful_tools.wechat_snapshot import SnapshotError, query
+    try:
+        rows = query(*source, command, limit, words)
+    except SnapshotError as exc:
+        _snapshot_error(str(exc))
+    if command == "contacts":
+        return rows
+    for line in rows:
+        typer.echo(" ".join("".join(c if c.isprintable() else " " for c in line).split()))
+    if not rows:
+        typer.echo("No matching rows in this offline snapshot.")
+        if command == "read":
+            raise typer.Exit(1)
+    return True
+
+
 @wechat_app.callback(invoke_without_command=True)
-def recent(ctx: typer.Context, limit: int = typer.Option(20, "--limit", help="How many chats to list")):
-    """Your recent WeChat chats, numbered, newest first. The first run sets up access and keys. Read-only."""
-    if ctx.invoked_subcommand is not None:
+def recent(ctx: typer.Context, limit: int = typer.Option(20, "--limit", help="How many chats to list"),
+           snapshot: str = typer.Option(None, "--snapshot", help="Absolute offline export root"),
+           account: str = typer.Option(None, "--account", help="One account folder under the export root")):
+    """Your recent WeChat chats, numbered, newest first. Read-only."""
+    if snapshot is not None or account is not None:
+        if not snapshot or not account:
+            _snapshot_error("provide both --snapshot ROOT and --account NAME")
+        if ctx.invoked_subcommand not in (None, "doctor", "read", "contacts", "search"):
+            _snapshot_error("only recent chats, doctor, read, search and contacts are available offline")
+        ctx.meta["wechat_snapshot"] = (snapshot, account)
+    if ctx.invoked_subcommand is not None or _offline(ctx, "recent", limit):
         return
     import json
     import sys
@@ -582,9 +619,11 @@ def _say_what_is_missing(skipped: list, known: dict) -> None:
 
 
 @wechat_app.command("read", cls=verbatim("co wechat read"))
-def read(who: str = typer.Argument(..., help="A number from co wechat, or a name"),
+def read(ctx: typer.Context, who: str = typer.Argument(..., help="A number from co wechat, or a name"),
          limit: int = typer.Option(30, "--limit", help="How many recent messages")):
     """Show one chat's recent messages, oldest first. Read-only."""
+    if _offline(ctx, "read", limit, who):
+        return
     from rich.markup import escape
     from ...useful_tools import wechat as engine
     db_storage = _setup(interactive=False)
@@ -618,9 +657,11 @@ def _around(text: str, needle: str, width: int = 90) -> str:
 
 
 @wechat_app.command("search", cls=verbatim("co wechat search"))
-def search(words: str = typer.Argument(..., help="Text to look for in messages"),
+def search(ctx: typer.Context, words: str = typer.Argument(..., help="Text to look for in messages"),
            limit: int = typer.Option(20, "--limit", help="How many results")):
     """Find messages that contain the words, across all your chats, newest first. Read-only."""
+    if _offline(ctx, "search", limit, words):
+        return
     from rich.markup import escape
     from ...useful_tools import wechat as engine
     db_storage = _setup(interactive=False)
@@ -639,19 +680,21 @@ def search(words: str = typer.Argument(..., help="Text to look for in messages")
 
 
 @wechat_app.command("contacts", cls=verbatim("co wechat contacts"))
-def contacts(friends: bool = typer.Option(False, "--friends", help="List friends only"),
+def contacts(ctx: typer.Context, friends: bool = typer.Option(False, "--friends", help="List friends only"),
              search: str = typer.Option("", "--search", help="Names, remarks, aliases or ids that contain this"),
              limit: int = typer.Option(50, "--limit", help="How many to list"),
              as_json: bool = typer.Option(False, "--json", help="One JSON object")):
     """Count your WeChat contacts (friends, groups, accounts) and find one. Read-only."""
     import json
-    from ...useful_tools import wechat as engine
-    db_storage = _ready()
-    conn = _open(db_storage / "contact" / "contact.db")
-    if conn is None:
-        console.print("[yellow]contact.db has no saved key.[/yellow] Run:  co wechat key capture")
-        raise typer.Exit(2)
-    rows = engine.contacts(conn, engine.owner_username(db_storage))
+    rows = _offline(ctx, "contacts", limit)
+    if rows is None:
+        from ...useful_tools import wechat as engine
+        db_storage = _ready()
+        conn = _open(db_storage / "contact" / "contact.db")
+        if conn is None:
+            console.print("[yellow]contact.db has no saved key.[/yellow] Run:  co wechat key capture")
+            raise typer.Exit(2)
+        rows = engine.contacts(conn, engine.owner_username(db_storage))
     counts = {kind: sum(1 for row in rows if row["kind"] == kind) for kind in ("friend", "group", "account", "other")}
     needle = search.casefold()
     listed = [row for row in rows if (not friends or row["kind"] == "friend") and (not needle or any(

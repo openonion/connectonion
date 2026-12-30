@@ -9,6 +9,50 @@ the key, which is a consented manual step, and (b) WeChat 4.1.15's exact table
 schema, which `co wechat chats` is built to reveal. Tracks #3146; live
 reading/sending is #1215.
 
+## Windows offline exports (#4843)
+
+Use a **private, closed copy you own**. This reader expects the plaintext
+SQLite layout below. It cannot read a running client, encrypted databases,
+a phone backup or an arbitrary WeChat export. Compatibility with a particular
+Windows client version has not been established. The examples use synthetic data.
+
+```powershell
+$source = @('--snapshot', 'C:\Chat Export', '--account', '测试 A')
+co wechat @source doctor
+co wechat @source
+co wechat @source contacts --friends --json
+co wechat @source read 1
+co wechat @source search 合同
+```
+
+Both options go before the subcommand. Choose the exact account folder under
+the absolute local root each time. Keep the directory private and unchanged
+during the entire read. No account guessing, key setup, sending or write-back.
+The Mac reader remains the default on macOS when both options are omitted.
+
+Under `C:\Chat Export\测试 A\db_storage` the supported tables are:
+
+| File | Required schema |
+| --- | --- |
+| `contact/contact.db` | `contact(username, remark, nick_name)`, optional `alias`, `local_type` for friend classification |
+| `session/session.db` | `SessionTable(username, summary, is_hidden, sort_timestamp)` |
+| `message/message_N.db` | `Name2Id(user_name)` with rowid and per-chat `Msg_<md5 of username>` tables containing `local_id, local_type, create_time, real_sender_id, message_content, WCDB_CT_message_content` |
+
+Use normal tables in standalone rollback-journal SQLite files. Links, junctions,
+WAL files and journal sidecars are rejected. Run `doctor` to scan all present
+numbered message shards (1–256 files). It cannot tell whether the original
+exporter omitted a shard. Missing required files, unreadable shards and empty
+message databases exit 2. Pick a fresh, complete copy if the export is locked.
+The reader checks each requested data set before printing its results.
+
+Chat numbers follow the exported session order. Duplicate names require a
+username. History merges the newest N messages and prints them oldest first.
+Search prints newest matches first. Timestamps use UTC from Unix seconds or
+milliseconds. The reader supports UTF-8 and Zstandard text, with a 4 MiB
+decompression limit. Media have placeholders. There is no attachment or
+full-text index recovery. Use a limit from 1 to 1000. Keep terminal output
+and JSON private.
+
 ## Goal
 
 `co wechat` lets the owner read **their own** WeChat for Mac history on their own

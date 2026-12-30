@@ -7,11 +7,16 @@ a terminal. A test holds every page to its command's real options.
 ## co wechat
 
 ```
-co wechat — read your own WeChat for Mac chats on this Mac. Read-only; nothing is sent.
+co wechat — read your own WeChat chats from a Mac or an offline export. Read-only; nothing is sent.
 
-Run co wechat on its own: the first time it sets up what is missing (access to
+On Mac, run co wechat on its own: the first time it sets up what is missing (access to
 the WeChat folder, the database keys), then it lists your recent chats, numbered.
-macOS only.
+
+Windows: choose a closed plaintext SQLite export you own. No live client access.
+Put both options before the command. ROOT is an absolute local folder containing
+NAME/db_storage. Use doctor to check the export. See docs/wechat-read.md.
+Example:  co wechat --snapshot "C:\Chat Export" --account Alice doctor
+          co wechat --snapshot "C:\Chat Export" --account Alice read 1
 
 Usage:    co wechat [--limit N]
           co wechat COMMAND
@@ -30,8 +35,8 @@ Raw access
   decrypt       Plaintext SQLite copies of every database, into a folder.
   export        One table as JSON or Markdown.
 
-Effects:  Read-only. The first run may ask for folder access and run co wechat key capture.
-Coverage: the list ends with one line saying how many chat databases exist and how many
+Effects:  Read-only. On Mac the first run may ask for folder access and run co wechat key capture.
+Coverage: on Mac the list ends with one line saying how many chat databases exist and how many
           a key opens; a database with no key (e.g. history migrated after the last
           capture) is named there, never skipped silently, with its fix.
 Next:     co wechat read 1, or co wechat key capture when the coverage line names a missing key
@@ -45,6 +50,8 @@ Check whether WeChat chats can be read on this Mac: macOS, access to the WeChat
 data folder, and saved database keys. Read-only; exits 2 if something is missing
 and names the step that fixes it.
 
+Offline:  co wechat --snapshot ROOT --account NAME doctor
+          Reads only that exported copy, including on Windows.
 Usage:    co wechat doctor
 Example:  co wechat doctor
 Effects:  Read-only.
@@ -57,11 +64,13 @@ Back:     co wechat --help
 ```
 Show one chat's recent messages, oldest first. Read-only.
 
+Offline:  co wechat --snapshot ROOT --account NAME read 1
+          Reads only that exported copy, including on Windows.
 Usage:    co wechat read WHO [--limit N]
 Example:  co wechat read 1  |  co wechat read 妈妈 --limit 50
           WHO       a number from the last co wechat list (for 15 minutes), or a name
           --limit   how many recent messages (default 30)
-Effects:  Read-only. Reads the chat from every message database on this Mac that has
+Effects:  Read-only. On Mac without a snapshot, reads the chat from every message database on this Mac that has
           one of its messages, history migrated from the phone included.
 Coverage: when a database has no key, its text comes from WeChat's own search index.
           The last lines say so, or say what is missing. The fix is co wechat key capture.
@@ -75,11 +84,13 @@ Back:     co wechat --help
 Find messages that contain your words, across all your chats, newest first. Read-only.
 It looks at what people wrote, quoted replies included, and at link and file names.
 
+Offline:  co wechat --snapshot ROOT --account NAME search 合同
+          Reads only that exported copy, including on Windows.
 Usage:    co wechat search WORDS [--limit N]
 Example:  co wechat search 合同  |  co wechat search invoice --limit 50
           WORDS     the text to look for
           --limit   how many results (default 20); it says how many there are in all
-Effects:  Read-only. Searches the whole history on this Mac, however old. Chats still
+Effects:  Read-only. Without a snapshot, searches the whole history on this Mac, however old. Chats still
           only on your phone are not here until you migrate them to the Mac.
 Coverage: when a database has no key, its text comes from WeChat's own search index.
           The last lines say so, or say what is missing. The fix is co wechat key capture.
@@ -93,6 +104,8 @@ Back:     co wechat --help
 Count your WeChat contacts and find one. Friends are the people you added; groups,
 official accounts and people you only share a group with are counted apart. Read-only.
 
+Offline:  co wechat --snapshot ROOT --account NAME contacts
+          Reads only that exported copy, including on Windows.
 Usage:    co wechat contacts [--friends] [--search TEXT] [--limit N] [--json]
 Example:  co wechat contacts  |  co wechat contacts --friends --search Mia  |  co wechat contacts --json
           --friends  list friends only (by default it prints the counts)
