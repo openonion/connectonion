@@ -2,13 +2,14 @@
 Purpose: Display redacted credential diagnostics, canonical account status
 LLM-Note:
   Dependencies: imports from [os, requests, pathlib, dotenv.dotenv_values, cli.style, command_tips.print_tip, rich.table, rich.text, credentials.account_in_token, project_identity, project_root, address] | imported by [cli/main.py via handle_status()] | calls the configured backend /api/v1/auth | tested by [tests/e2e/cli/test_cli_status.py]
-  Data flow: receives reveal=False by default → inspects supported provider variable names in process env and the selected env file (global by default) without loading values → compares OpenOnion sources by public account claim while keeping token values redacted → if reveal=True, displays full values in a separate warning-marked table → load_api_key() performs guarded resolution/recovery → project_identity() selects global identity or an explicitly selected project → creates and signs a fresh auth message → POST to /api/v1/auth → displays the account
+  Data flow: receives reveal=False by default → inspects supported provider variable names in process env and the selected env file (global by default) without loading values → compares OpenOnion sources by public account claim while keeping token values redacted → if reveal=True, displays full values in a separate warning-marked table → load_api_key() performs guarded resolution/recovery → project_identity() selects global identity or an explicitly selected project → creates and signs a fresh auth message → POST to /api/v1/auth → on disconnect only, GET the matching profile once → displays the account
   State/Effects: discovery is non-mutating and makes no network call | account resolution may re-authenticate and repair a stored token only when the guarded CLI policy finds a different account | then makes the account request | default output contains no secret material; explicit --reveal writes full values to the terminal
   Integration: exposes handle_status(reveal=False) for CLI | credential discovery supports every provider in core/llm.py | OpenOnion auth still uses load_api_key() priority | source paths are privacy-safe (<project>/.env and ~/.co/keys.env)
   Performance: network call to backend (1-2s) | signature generation is fast (<10ms) | file I/O for .env files
   Errors: credential parse/read failures are treated as no discovered keys | account status fails gracefully if OPENONION_API_KEY or identity keys are missing | backend errors do not expose credential values; only explicit --reveal prints them
 """
 
+import math
 import os
 from pathlib import Path
 from typing import Mapping
@@ -413,7 +414,54 @@ def _show_credentials(reveal: bool = False) -> None:
     console.print(revealed_table)
 
 
-def handle_status(reveal: bool = False):
+def _fetch_account(api_key: str, public_key: str, message: str, signature: str) -> tuple[dict, bool]:
+    """Read the account. A dropped login may have reached the server, so never repeat it."""
+    root = backend_url()
+    partial = False
+    try:
+        response = requests.post(
+            f"{root}/api/v1/auth",
+            json={"public_key": public_key, "signature": signature, "message": message},
+            timeout=15,
+        )
+    except (requests.ConnectionError, requests.Timeout):
+        claim = account_in_token(api_key)
+        if not claim or claim.casefold() != public_key.casefold():
+            raise
+        partial = True
+        response = requests.get(
+            f"{root}/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=10,
+            allow_redirects=False,
+        )
+
+    if response.status_code != 200:
+        raise requests.HTTPError(response=response)
+
+    try:
+        data = response.json()
+    except ValueError:
+        raise ValueError("Invalid account response") from None
+    if not isinstance(data, dict):
+        raise ValueError("Invalid account response")
+    user = data if partial else data.get("user")
+    if not isinstance(user, dict):
+        raise ValueError("Invalid account details")
+    key = user.get("public_key")
+    if (partial or "public_key" in user) and (not isinstance(key, str) or key.casefold() != public_key.casefold()):
+        raise ValueError("Unexpected profile")
+    email = user.get("email")
+    if email is not None and (not isinstance(email, dict) or not isinstance(email.get("address", ""), str)):
+        raise ValueError("Invalid email")
+    for field in ("balance_usd", "credits_usd", "total_cost_usd"):
+        value = user.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError("Invalid account amounts")
+    return user, partial
+
+
+def handle_status(reveal: bool = False) -> bool:
     """Check canonical account status after redacted local diagnostics.
 
     Credential discovery itself is read-only. The subsequent account phase uses
@@ -439,7 +487,7 @@ def handle_status(reveal: bool = False):
     if not api_key:
         console.print("\n" + style.error("No API key found") + ": authenticate with OpenOnion to see the account.")
         print_tip("Next: co auth")
-        return
+        return False
 
     import time
 
@@ -451,7 +499,7 @@ def handle_status(reveal: bool = False):
     if not addr_data:
         console.print("\n" + style.error("No keys found") + ": this machine has no agent identity yet.")
         print_tip("Next: co auth")
-        return
+        return False
 
     # This key predates the SLIP-0010 switch, so the phrase saved beside it now
     # derives a different address. The key itself is fine and stays in use — the
@@ -477,31 +525,27 @@ def handle_status(reveal: bool = False):
     message = f"ConnectOnion-Auth-{public_key}-{timestamp}"
     signature = address.sign(addr_data, message.encode()).hex()
 
-    # Call auth endpoint to get fresh user data
-    response = requests.post(
-        f"{backend_url()}/api/v1/auth",
-        json={
-            "public_key": public_key,
-            "signature": signature,
-            "message": message
-        },
-        timeout=15,
-    )
+    try:
+        user, partial = _fetch_account(api_key, public_key, message, signature)
+    except requests.HTTPError as error:
+        code = error.response.status_code
+        action = "Run co auth." if code in (401, 403) else "Try co status again later."
+        console.print(style.error(f"Account service returned HTTP {code}. {action}"))
+        return False
+    except (ValueError, OverflowError):
+        console.print(style.error("Invalid account response. No balance shown. Try co status again later."))
+        return False
+    except requests.RequestException:
+        console.print(style.error("Account details unavailable. Check the connection and run co status again."))
+        return False
 
-    if response.status_code != 200:
-        console.print("\n" + style.error(f"Error {response.status_code}") + " from the account service:")
-        console.print(style.warn(response.text))
-        print_tip("Next: co doctor")
-        return
-
-    data = response.json()
-    user = data.get("user", {})
     email_info = user.get("email") or {}
-
     # Compute short address from full address (first 6 chars + ... + last 4 chars)
     short_address = f"{public_key[:6]}...{public_key[-4:]}"
 
-    email = email_info.get('address') or os.getenv('AGENT_EMAIL', 'Not configured')
+    email = "unavailable (profile only)" if partial else (
+        email_info.get("address") or os.getenv("AGENT_EMAIL", "Not configured")
+    )
     # A header line and one line per item (#2008), where a cyan panel titled
     # "📊 Account Status" used to be: the standard has no emoji titles.
     console.print("\n" + style.heading("Account"))
@@ -536,3 +580,4 @@ def handle_status(reveal: bool = False):
     if tips_enabled():
         console.print()
         print_tip(f"Next: {rotating_tip('status', STATUS_TIPS)}")
+    return True

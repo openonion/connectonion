@@ -805,6 +805,11 @@ Agents on your servers: co server ls
 - Verify authentication
 - See account details
 
+If the account connection drops, `co status` tries one read with the token for
+the same identity. That profile shows the balance and marks email as unavailable.
+If the account service rejects the request or the lookup fails, the command exits
+with code 1. Check your connection and run `co status` again.
+
 **At a zero balance** `co status` ends with the free ways to keep going:
 
 ```
