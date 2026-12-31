@@ -892,6 +892,11 @@ class TestOutlookSendOperations:
 class TestOutlookReply:
     """Test reply operations with mocked API."""
 
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
+
     @patch('connectonion.useful_tools.outlook.httpx')
     def test_reply_scheduled(self, mock_httpx):
         """A scheduled reply is a reply draft that carries the deferred-send
@@ -1030,6 +1035,11 @@ class TestOutlookReply:
 
 class TestOutlookReplyAttachments:
     """Replying with files attached, without giving up Graph's threading."""
+
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
 
     @pytest.fixture(autouse=True)
     def _connected(self, monkeypatch):
@@ -1193,6 +1203,11 @@ class TestOutlookReplyAttachments:
 
 class TestOutlookReplyPositionalCompatibility:
     """reply()'s third positional argument is send_at, as it always was."""
+
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
 
     @pytest.fixture(autouse=True)
     def _connected(self, monkeypatch):
@@ -1895,6 +1910,11 @@ def test_a_search_with_a_quoted_phrase_reaches_graph_escaped():
 
 class TestOutlookDraft:
     """draft=True leaves a message in Drafts for the owner to finish; nothing is sent (#2729)."""
+
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
 
     ENV = {
         "MICROSOFT_EMAIL": "owner@example.com",
