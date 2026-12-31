@@ -22,6 +22,8 @@ def calls(monkeypatch):
 
     def respond(method, url, **kwargs):
         captured.append((method, url, kwargs))
+        if url.endswith(":batchUpdate") and "replaceAllText" in str(kwargs.get("json")):
+            return httpx.Response(200, json={"replies": [{"replaceAllText": {"occurrencesChanged": 1}}]})
         return httpx.Response(200, json={"provider_field": {"unchanged": True}, "nextPageToken": "next"})
 
     monkeypatch.setattr(httpx, "request", respond)
@@ -78,6 +80,7 @@ def test_read_endpoints_preserve_provider_json(args, method, url, calls):
 WRITES = [
     (["gdocs", "create", "Report"], "POST"),
     (["gdocs", "append", "doc", "--input-file", "-"], "POST"),
+    (["gdocs", "replace", "doc", "Old", "New"], "POST"),
     (["gslides", "create", "Report"], "POST"),
     (["gslides", "replace", "slides", "Old", "New"], "POST"),
     (["gforms", "create", "Survey"], "POST"),
@@ -264,3 +267,35 @@ def test_selected_env_supplies_connector_secret(tmp_path):
     selected.write_text("NOTION_TOKEN=selected-token\n")
     environment.select_env_file(selected)
     assert api.key("NOTION_TOKEN") == "selected-token"
+
+
+@pytest.mark.parametrize("command, kind", [("gdocs", "document"), ("gslides", "presentation")])
+@pytest.mark.parametrize("found, exit_code", [({"occurrencesChanged": 2}, 0), ({}, 1)])
+def test_a_replace_that_matched_nothing_is_not_a_success(command, kind, found, exit_code, calls, monkeypatch):
+    # Google answers 200 either way, and leaves the count out when it is zero.
+    answer = {"replies": [{"replaceAllText": found}]}
+    monkeypatch.setattr(httpx, "request", lambda *args, **kwargs: httpx.Response(200, json=answer))
+    result = runner.invoke(app, [command, "replace", "file-1", "{{NAME}}", "Alice", "--yes"])
+    assert result.exit_code == exit_code, result.output
+    if found:
+        assert json.loads(result.stdout) == answer
+    else:
+        said = str(result.exception)
+        assert f"not in the {kind}" in said and f"co {command} read file-1" in said
+        assert not result.stdout
+
+
+@pytest.mark.parametrize("command", ["gdocs", "gslides"])
+@pytest.mark.parametrize("answer", [{}, {"replies": []}, {"replies": [{}]}, {"replies": [None]}])
+def test_replace_requires_confirmation_before_reporting_success(command, answer, calls, monkeypatch):
+    def respond(*args, **kwargs):
+        calls.append(kwargs)
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(httpx, "request", respond)
+    result = runner.invoke(app, [command, "replace", "file-1", "old", "new", "--yes"])
+    assert result.exit_code == 1
+    assert "could not confirm" in str(result.exception)
+    assert f"co {command} read file-1" in str(result.exception)
+    assert not result.stdout
+    assert len(calls) == 1
