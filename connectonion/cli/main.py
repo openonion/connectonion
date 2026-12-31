@@ -1582,7 +1582,8 @@ def server_invoice(
 # open, so the command list says so wherever `co --help` is read.
 schedule_app = _typer_app(
     help="This agent's own recurring work, from .co/schedule.yaml: see it, check it, run an entry now, "
-         "pause or resume one. Bare 'co schedule' lists entries. Reads and writes .co/schedule-state.json only; "
+         "pause or resume one. Bare 'co schedule' lists entries; 'co schedule machine' lists everything "
+         "that runs by itself on this computer. Reads and writes .co/schedule-state.json only; "
          "never edits schedule.yaml.",
     epilog='Example:  co schedule run "morning report"  |  '
            "Workflow:  co schedule check  →  co schedule  →  co schedule run <name>  |  "
@@ -1608,6 +1609,19 @@ def schedule_list(json_output: bool = typer.Option(False, "--json", help="Entrie
     """List each entry: cadence, next run, last run and status, reason, session, paused. Read-only."""
     from .commands.schedule_commands import handle_list
     handle_list(json_output)
+
+
+@schedule_app.command("machine", epilog="Example:  co schedule machine  |  co schedule machine --grep backup  |  "
+                                        "co schedule machine --json  |  Back: co schedule --help")
+def schedule_machine(grep: str = typer.Option("", "--grep", metavar="TEXT", help="Only jobs with this text in their name, folder, command or prompt"),
+                     json_output: bool = typer.Option(False, "--json", help="The same jobs as JSON")):
+    """List everything set to run by itself on this computer, with its last activity and the command that stops it. Read-only.
+
+    Covers launchd or systemd, crontab, Codex automations, and the schedule.yaml
+    of each agent co keeps running. Jobs co did not start are listed apart.
+    """
+    from .commands.schedule_machine import handle_machine
+    handle_machine(grep, json_output)
 
 
 @schedule_app.command("check", epilog="Example:  co schedule check  |  Back: co schedule --help")
