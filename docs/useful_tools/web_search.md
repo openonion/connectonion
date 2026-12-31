@@ -31,8 +31,8 @@ choice you made is never silently changed.
 ## web_fetch(url, prompt="", max_chars=20000)
 
 Returns the page as Markdown: headings, lists, code blocks and absolute links,
-without navigation, scripts or forms. With `prompt`, a small model
-(`co/gemini-3.8-flash`) reads the page and returns only its answer. That's
+without navigation, scripts or forms. With `prompt`, the default model
+(`co/gemini-3.6-flash`) reads the page and returns only its answer. That's
 cheaper for your main model when you need one fact from a long page.
 
 What it refuses, and why:

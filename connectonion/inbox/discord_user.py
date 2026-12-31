@@ -33,6 +33,7 @@ from typing import Iterable, Optional
 
 import httpx
 
+from ..environment import setting
 from .discord import FATAL_CLOSES, Discord
 from .store import Inbox, default_home, iso_utc
 
@@ -74,7 +75,7 @@ USER_FATAL_CLOSES = {
 
 def account():
     """The Discord provider: your own account when one is linked, else the bot."""
-    if _read(default_home("discord") / SESSION_FILE).get("token") or os.environ.get("DISCORD_USER_TOKEN"):
+    if _read(default_home("discord") / SESSION_FILE).get("token") or setting("DISCORD_USER_TOKEN"):
         return DiscordUser()
     return Discord()
 
@@ -88,7 +89,7 @@ class DiscordUser(Discord):
         super().__init__()
         self.box = box or Inbox("discord")
         session = _read(self.box.root / SESSION_FILE)
-        self.token = session.get("token") or os.environ.get("DISCORD_USER_TOKEN", "")
+        self.token = session.get("token") or setting("DISCORD_USER_TOKEN") or ""
         self.source = "co discord link" if session.get("token") else "DISCORD_USER_TOKEN"
         self._me_id = session.get("user_id")
         self._me_name = session.get("username")

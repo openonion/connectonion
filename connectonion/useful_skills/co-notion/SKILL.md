@@ -1,6 +1,6 @@
 ---
 name: co-notion
-description: Read the user's Notion through `co notion` — list what is shared, find a page by its title, read a page, query a database by its real columns, answer from Notion with the page as the source, and write only what the user asked (create a page, append, add or update a database row) after a preview. Use when the user mentions Notion, a notion.so link, a Notion database or "my notes/tasks in Notion".
+description: Read the user's Notion through `co notion` — list what is shared, find a page by its title, read a page, query a database by its real columns, answer from Notion with the page as the source, and write only what the user asked (create a page, append, replace a passage, add or update a database row) after a preview. Use when the user mentions Notion, a notion.so link, a Notion database or "my notes/tasks in Notion".
 ---
 
 # co notion
@@ -40,16 +40,24 @@ it everything under it.
 | know a database's fields and allowed values | `co notion columns <database>` |
 | write notes / a summary as a new page | `co notion create <parent page> "<title>" --text -` |
 | add to the end of an existing page | `co notion append <page> -` |
+| correct a sentence, date or name in a page's text | `co notion replace <page> --old "…" --new "…"` |
 | add a task / lead / entry to a database | `co notion add <database> "<title>" --set …` |
+| see what people said about a page | `co notion comments <page>` (one block: its `#block` link) |
+| comment, or answer a comment | `co notion comment <page> "…"`, with `--reply <thread>` |
+| assign someone, or link a page to a record | `co notion update <record> --add "Owner=<name>"` / `--add "Project=<link>"` |
 | change a status, date, tag or field | `co notion update <record> --set / --clear / --add / --remove` |
+| remove a page or a database row | `co notion trash <page>`; `co notion restore <id>` undoes it |
 
 `<database>` and a page can be a row number from the last list (`pages`,
 `search` or `db`), a link or an id. Numbers always mean the **last** list
 shown and expire after 15 minutes; with several lists in play, use the id
 (`--ids`) or `--listing`. Under `--json` no numbers are saved: use ids.
 
-There is no command to delete, to edit or remove existing text, to change a
-database's columns, or to set people, relations or files. Say so; do not try
+Trash only what the user named, and show them the preview first: it counts the
+pages inside. A page at the top of the workspace comes back only in the Notion app.
+
+There is no command to delete one block or a database, to delete for good, to rewrite a
+whole page, to change a database's columns, to set files, or to resolve a comment. Say so; do not try
 another way.
 
 ## Find the real target and its fields first

@@ -610,6 +610,22 @@ class Inbox:
                 found = Message.from_dict(record)
         return found
 
+    def ids_ending(self, given: str, *, received: bool = True, sent: bool = False) -> dict:
+        """The messages `given` can mean, id → record: the one with exactly that
+        id, else every one whose id ends with it.
+
+        At least four characters, and none of them a dot. A dot is how a whole
+        Telegram id looks: 123.55 is a message in chat 123, and must never
+        find -123.55, which is a message in somebody else's group."""
+        records = [*(self._records(self.received) if received else []),
+                   *(r for r in (self._records(self.sent) if sent else []) if r.get("ok"))]
+        known = {str(record["id"]): record for record in records if record.get("id")}
+        if given in known:
+            return {given: known[given]}
+        if len(given) < 4 or "." in given:
+            return {}
+        return {full: record for full, record in known.items() if full.endswith(given)}
+
     # ---- the tool's own log --------------------------------------------------
 
     def log(self, line: str) -> None:
@@ -931,9 +947,16 @@ class Inbox:
         env_file = explicit_env_file()
         if env_file is not None:
             argv += ["--env-file", str(env_file)]
+        # And `co outlook --account`, which only this process has read.
+        account = []
+        if self.provider == "outlook":
+            from ..microsoft_accounts import is_stored
+            from ..provider_credentials import resolve_provider_credentials
+            path = resolve_provider_credentials("microsoft").path
+            account = ["--account", path.stem] if is_stored(path) else []
         # With the flags the operator last started it with: a replacement that
         # came back without --raw stopped the raw archive silently (#1882).
-        argv += [self.provider, "listen", *self.listener_flags()]
+        argv += [self.provider, *account, "listen", *self.listener_flags()]
         # UTF-8 into the log: on Windows the child's stdout would otherwise be
         # the ANSI code page, and the 👀/✍️ lines read back as "�o?�,?".
         env = dict(os.environ, CO_INBOX_HOME=str(self.root.parent), PYTHONIOENCODING="utf-8")

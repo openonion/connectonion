@@ -1336,7 +1336,7 @@ def test_the_first_run_ends_by_drawing_decisions_and_principles_from_its_pages(t
         raise RunFailed("model denied access", {"input_tokens": 1})
     monkeypatch.setattr("connectonion.rem.runner.run_stage", refuse)
     failed = rem_commands._first_abstract(tmp_path, {}, said.append, wrote)
-    assert failed["outcome"] == "failed" and "co rem abstract" in said[-1]
+    assert failed["outcome"] == "failed" and "co rem catchup --only abstract" in said[-1]
 
 
 def test_people_whose_backfill_found_older_mail_are_deepened_on_the_parts_before_the_window(tmp_path, monkeypatch):

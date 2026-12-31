@@ -101,7 +101,7 @@ def scopes(monkeypatch, provider_scopes):
     (["excel", "update", "f", "Sheet1", "A1", "--input-file", "-", "--yes"], {"Files.Read.All"},
      "needs file write access (Files.ReadWrite) even to read"),
     (["excel", "sheets", "f"], {"Files.Read.All"}, "grants files read-only"),
-    (["teams-meeting", "transcripts", "m1"], {"OnlineMeetings.Read"}, "needs an administrator's consent"),
+    (["teams-meeting", "transcripts", "m1"], {"OnlineMeetings.Read"}, "Next: co auth microsoft --transcripts"),
     (["todo", "lists"], {"Mail.Read"}, "does not include To Do"),
 ])
 def test_a_scope_co_cannot_or_did_not_ask_for_stops_before_the_request(args, granted, said, calls, monkeypatch):
@@ -169,6 +169,7 @@ def test_a_reddit_post_reddit_refused_is_an_error_not_a_success(monkeypatch, set
 @pytest.mark.parametrize("args,target", [
     (["todo", "complete", "list-1", "task-9"], {"list": "list-1", "task": "task-9"}),
     (["trello", "move", "card-3", "list-2"], {"card": "card-3"}),
+    (["trello", "comment", "card-3", "Sent"], {"card": "card-3"}),
     (["zendesk", "reply", "42", "--input-file", "-", "--public"], {"ticket": "42", "public": True}),
     (["gtasks", "complete", "t1", "--list", "L"], {"list": "L", "task": "t1"}),
     (["todoist", "complete", "7"], {"task": "7"}),

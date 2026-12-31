@@ -65,8 +65,9 @@ PLACE = {"results": [{"name": "Wellington", "latitude": -41.28664, "longitude": 
 
 def seed_weather(root, weather, moment=FROZEN):
     """Save the invented forecast through the night's own code, with Open-Meteo replaced."""
-    real, weather.get_json = weather.get_json, lambda url, params: PLACE if url == weather.PLACES else FORECAST
+    from connectonion.forecast import fetch, open_meteo
+    real, fetch.get_json = fetch.get_json, lambda url, params: PLACE if url == open_meteo.PLACES else FORECAST
     try:
-        return weather.save(root, moment, {"weather": {"place": "Wellington"}, "schedule": {"timezone": "UTC"}})
+        return weather.save(root, moment, {"weather": {"place": "Wellington", "provider": "open-meteo"}, "schedule": {"timezone": "UTC"}})
     finally:
-        weather.get_json = real
+        fetch.get_json = real

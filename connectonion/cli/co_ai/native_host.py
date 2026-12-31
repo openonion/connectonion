@@ -7,7 +7,7 @@
     model: claude-code/<model>    native Claude Code on that model (codex/<model> too)
     model: antigravity            native Antigravity (agy), the Google account you are signed into
     model: antigravity/<model>    native Antigravity on that model (`agy models`)
-    model: co/gemini-4-hydrogen   the co-ai agent on that model (the default)
+    model: co/gemini-3.6-flash   the co-ai agent on that model (the default)
 
 A `restricted:` block beside `model: claude-code/<model>` makes that Claude Code
 safe to serve to outside callers: only the tools and skills it lists, the
@@ -116,6 +116,8 @@ class _NativeHostAgent(Agent):
         from ...rem.bot_files import capture
         from ...rem.files import RemError
         files = []
+        if self.provider != 'codex' and hasattr(self.io, 'set_bot_phase'):
+            self.io.set_bot_phase('working')  # Only Codex reports its own start.
         result = self.execute_tool(self.tool, {
             'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })

@@ -20,12 +20,12 @@ from .files import RemError, maintenance_lock, safe_path
 from .notebook_db import APPLICATION_ID, META, NAME, VERSION, holds, path
 
 MARKER = ".tasks-sqlite"
-SCHEMA = META + """;
-CREATE TABLE tasks (
+TASKS = """CREATE TABLE tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('open', 'done', 'ignored')),
+    status TEXT NOT NULL CHECK(status IN ('idea', 'open', 'doing', 'done', 'ignored')),
     projection TEXT NOT NULL CHECK(json_valid(projection))
-);
+)"""
+SCHEMA = META + ";\n" + TASKS + """;
 CREATE TABLE task_events (
     id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks(id),
     at TEXT NOT NULL, who TEXT NOT NULL, verb TEXT NOT NULL, line TEXT NOT NULL
@@ -96,7 +96,7 @@ def _how_to_restore(root):
     if _has_copies(root):
         lines.append("Or rebuild it from the read-only copies in markdown/tasks, which are usually the most recent: "
                      "`co rem task migrate --sqlite` shows how many tasks come back, and --write does it. "
-                     "Mail REM saved since 1.9.9 is only in the original and in backups.")
+                     "Mail REM saved since 1.9.9 and project updates are only in the original and in backups.")
     elif not saved:
         lines.append(f"With no backup, delete {MARKER} in that folder to start again from the old files.")
     return "\n".join(lines)
@@ -132,6 +132,18 @@ def _initialize(db, origin):
     db.execute("INSERT INTO meta VALUES ('origin', ?)", (origin,))
 
 
+def widen(db):
+    """Let a notebook made before project updates hold the states `idea` and `doing`.
+    SQLite cannot change a CHECK, so the table is copied. Call it in a write transaction with foreign keys off."""
+    if "'doing'" in db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()[0]:
+        return
+    db.execute(TASKS.replace("TABLE tasks", "TABLE wider_tasks", 1))
+    db.execute("INSERT INTO wider_tasks SELECT id, title, status, projection FROM tasks")
+    db.execute("DROP TABLE tasks")
+    db.execute("ALTER TABLE wider_tasks RENAME TO tasks")
+    _check(db)
+
+
 def _origin(db):
     return db.execute("SELECT value FROM meta WHERE key='origin'").fetchone()[0]
 
@@ -158,7 +170,8 @@ def find(root: Path, task_id: str) -> dict | None:
     with _open(path(root)) as db:
         db.execute("BEGIN")
         row = db.execute("SELECT projection FROM tasks WHERE id=?", (task_id,)).fetchone()
-        return _task(db, task_id, row[0]) if row else None
+        task = _task(db, task_id, row[0]) if row else None
+    return task_records._with_policy_receipts(root, [task])[0] if task else None
 
 
 def read(root: Path, task_id: str) -> dict:
@@ -168,21 +181,27 @@ def read(root: Path, task_id: str) -> dict:
     return task
 
 
-def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
-    """Load tasks and their two independent child collections in one snapshot."""
+def listing(root: Path, *, source_prefix: str = "", project: str | None = None) -> list[dict]:
+    """Load tasks and their two independent child collections in one snapshot.
+    `project` keeps the tasks of one project, or of any project when it is ""."""
     with _open(path(root)) as db:
         db.execute("BEGIN")
-        query = "SELECT id, projection FROM tasks"
+        query, chosen = "SELECT id, projection FROM tasks", ()
         if source_prefix:
-            query += " WHERE instr(json_extract(projection, '$.source[0]'), ?) = 1"
-        rows = db.execute(query + " ORDER BY id", (source_prefix,) if source_prefix else ())
+            query, chosen = query + " WHERE instr(json_extract(projection, '$.source[0]'), ?) = 1", (source_prefix,)
+        elif project:
+            query, chosen = query + " WHERE json_extract(projection, '$.project') = ?", (project,)
+        elif project is not None:
+            query += " WHERE json_extract(projection, '$.project') IS NOT NULL"
+        rows = db.execute(query + " ORDER BY id", chosen)
         tasks = {key: {"id": key, **json.loads(data), "context": [], "history": []}
                  for key, data in rows}
         if not tasks:
             return []
         # A single JSON parameter avoids the SQLite variable limit for large selections.
-        where = " WHERE task IN (SELECT value FROM json_each(?))" if source_prefix else ""
-        params = (_json(list(tasks)),) if source_prefix else ()
+        some = source_prefix or project is not None
+        where = " WHERE task IN (SELECT value FROM json_each(?))" if some else ""
+        params = (_json(list(tasks)),) if some else ()
         contexts = "SELECT task, data FROM task_contexts" + where + " ORDER BY task, position"
         for key, data in db.execute(contexts, params):
             if key not in tasks:
@@ -194,7 +213,7 @@ def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
             tasks[key]["history"].append(task_records._parse_line(line))
         for task in tasks.values():
             task["history"].sort(key=task_records._order)
-        return list(tasks.values())
+    return task_records._with_policy_receipts(root, list(tasks.values()))
 
 
 def _ensure_task(db, task_id):

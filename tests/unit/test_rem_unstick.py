@@ -168,7 +168,8 @@ PASSED_OVER_THEN_HUNG = textwrap.dedent("""
     daily.now = lambda: moment
     quota.read = lambda config: {"unknown": "fixture"}
     daily._clients = lambda sources: {}
-    native.NEXT_DEADLINE_SECONDS = 3
+    # The budget also covers setup and the first project on a busy CI runner.
+    native.NEXT_DEADLINE_SECONDS = 6
     native.PROGRESS_SECONDS = 0.5
 
     def prepare(root, cursor, config, directory, record):

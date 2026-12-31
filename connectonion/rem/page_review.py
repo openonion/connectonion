@@ -1012,7 +1012,7 @@ def verify_contacts(root: Path, record: str, text: str, items: list[dict], origi
     from a notice she forwarded, "call Fenwick 0405…" on Corin's from a Luma host
     copy, and Luma relays as two people's Email (contacts audit P1, P2, E1, E2).
     An Email is one the page already carried (the map's, or the user's own
-    `co rem stub`), or one the person is named at in a From, To or Cc; a relay
+    `co rem investigate person NAME --email`), or one the person is named at in a From, To or Cc; a relay
     never is. A Phone needs a mail the person sent (or a
     relay message under their name) with the number and nobody else named to
     call beside it. A missing value is Unknown; a wrong one is worse.
@@ -2339,6 +2339,11 @@ Keep privacy marks on corrections. Omit the title, unchanged lines and metadata.
 PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
 
 SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
+_SUPERSEDED_FACT = re.compile(r'^- Superseded: ([^—]+?) — (.+?) ((?:\[W?\d+\])+)\.?((?: \[#?(?:personal|sensitive|private)\])*)$')
+_FACT_FIELD = re.compile(r'^-\s+([^:]+):\s*')
+# The map fills these from the few headers it saw. The first investigation reads the mail itself and
+# writes the page whole, so its own cited value stands in for the map's, with no Superseded line (#4071).
+MAPPED_FACTS = ('first contact', 'company')
 # The program writes a project's Last activity from the newest dated source (#2952), so a
 # quote round that cites a newer message moves it; that is not a dropped claim (#3742).
 COMPUTED_FACT = re.compile(r'^- Last activity:', re.M)
@@ -2356,12 +2361,21 @@ def _body_rows(text):
 
 def retention_errors(before, after):
     """Name dropped cited lines and privacy downgrades, including lead and History."""
+    from .merge import mapped_only
     rows = collections.defaultdict(list)
     retired = collections.defaultdict(list)
+    retired_fact_fields = collections.defaultdict(list)
+    cited_fact_fields = collections.defaultdict(list)
     for section, line in _body_rows(after):
         rows[_line_key(line)].append(line)
-        if match := SUPERSEDED.fullmatch(line.strip()):
+        stripped = line.strip()
+        if match := SUPERSEDED.fullmatch(stripped):
             retired[section, _line_key(match[1])].append(line)
+        if section == 'Facts':
+            if fmatch := _SUPERSEDED_FACT.fullmatch(stripped):
+                retired_fact_fields[_line_key(fmatch[1])].append(line)
+            elif (field_match := _FACT_FIELD.match(stripped)) and CITATION.search(stripped):
+                cited_fact_fields[_line_key(field_match[1])].append(line)
     errors = []
     if (PRIVACY_LABELS.keys() & page_tags(before)) - set(page_tags(after)):
         errors.append("Preserve the page privacy tags")
@@ -2381,6 +2395,13 @@ def retention_errors(before, after):
             kept = [row for row in kept if CITATION.search(row)]
         if not kept:
             kept = retired.get((section, key), [])
+        if not kept and section == 'Facts' and (field_match := _FACT_FIELD.match(line.strip())):
+            field_key = _line_key(field_match[1])
+            if field_key in cited_fact_fields:
+                kept = retired_fact_fields.get(field_key, [])
+                # The explanation and the corrected value can be shown separately.
+                if kept or (field_key in MAPPED_FACTS and mapped_only(before)):
+                    kept = kept + cited_fact_fields[field_key]
         if not kept:
             errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
         elif any(marks - privacy_marks(row) for row in kept):

@@ -11,6 +11,7 @@ LLM-Note:
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -112,11 +113,11 @@ def _print_listing(outlook, emails: list, title: str, mailbox=None):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(outlook._format_dicts(emails), markup=False, highlight=False)
+        console.print(outlook._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co outlook read 1 --listing {token}{suffix}")
         return
 
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
     table.add_column("From", max_width=28, no_wrap=True)
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
@@ -125,7 +126,7 @@ def _print_listing(outlook, emails: list, title: str, mailbox=None):
     for i, email in enumerate(emails, 1):
         unread_mark = "[bold green]●[/bold green] " if email["unread"] else ""
         sender = email.get("from_name") or email["from"]
-        table.add_row(str(i), sender, f"{unread_mark}{email['subject']}", _when(email["date"]))
+        table.add_row(str(i), escape(sender), f"{unread_mark}{escape(email['subject'] or '')}", _when(email["date"]))
 
     console.print()
     console.print(table)
@@ -137,7 +138,7 @@ def _parse_send_at(at: str, command: str = "co outlook send") -> str:
     from datetime import datetime, timedelta, timezone
 
     def bad():
-        console.print(f"\n❌ [bold red]Invalid --at value:[/bold red] {at}")
+        console.print(f"\n❌ [bold red]Invalid --at value:[/bold red] {escape(at)}")
         console.print("   Use [bold]+30m[/bold], [bold]+2h[/bold], or UTC ISO like [bold]2026-07-06T15:30:00Z[/bold]\n")
         print_tip(f"Next: {command} --help")
         raise typer.Exit(1)
@@ -167,10 +168,10 @@ def _check_attachments(attachments: list):
     paths = [Path(p).expanduser() for p in attachments]
     for given, path in zip(attachments, paths):
         if not path.is_file():
-            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {given}\n")
+            console.print(f"\n❌ [bold red]Attachment not found:[/bold red] {escape(given)}\n")
             raise typer.Exit(1)
     if sum(p.stat().st_size for p in paths) > OUTLOOK_ATTACHMENT_LIMIT:
-        console.print("\n❌ [bold red]Attachments exceed Outlook's 3MB send limit.[/bold red]\n")
+        console.print("\n❌ [bold red]Attachments exceed Outlook's 25MB send limit.[/bold red]\n")
         raise typer.Exit(1)
 
 
@@ -192,17 +193,17 @@ def handle_outlook_send(to: str, subject: str, message: str, cc: str = None, bcc
     if draft:
         _print_draft(result)
     elif send_at:
-        console.print(f"\n[green]✓ Scheduled[/green] for [bold]{send_at}[/bold] to [cyan]{to}[/cyan]")
+        console.print(f"\n[green]✓ Scheduled[/green] for [bold]{send_at}[/bold] to [cyan]{escape(to)}[/cyan]")
     else:
-        console.print(f"\n[green]✓ Sent[/green] to [cyan]{to}[/cyan]")
+        console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
     console.print(f"  From: {resolve_provider_credentials('microsoft').get('EMAIL') or ''}")
     if cc:
-        console.print(f"  Cc: {cc}")
+        console.print(f"  Cc: {escape(cc)}")
     if bcc:
-        console.print(f"  Bcc: {bcc}")
+        console.print(f"  Bcc: {escape(bcc)}")
     if attachments:
         names = ", ".join(Path(p).name for p in attachments)
-        console.print(f"  Attached: {names}")
+        console.print(f"  Attached: {escape(names)}")
     _after_send(send_at, draft)
 
 
@@ -273,13 +274,13 @@ def handle_outlook_inbox(last: int | None = 10, unread: bool = False,
         # window does not fit, without paging through all of it first.
         limit = NUMBERED_ROWS + 1 if last is None and not json_output else last
         emails = _folder_messages(outlook, mailbox, path, since, until, unread, limit)
-    elif since:
+    elif since or until:
         # No -n is the whole window (#4048); -n still caps it.
         try:
-            emails = (window_listing(outlook, since, until, last) if json_output
-                      else numbered_window(outlook, since, until, last))
+            listing = window_listing if json_output else numbered_window
+            emails = listing(outlook, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
-            console.print(f"[red]{error}[/red]")
+            console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None
     else:
         emails = outlook.list_inbox(last=10 if last is None else last, unread=unread)
@@ -364,8 +365,8 @@ def _resolve_email_id(outlook, email_id: str, expect: str = "inbox", listing: st
 
 @microsoft_errors("co outlook inbox")
 def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str | None = None,
-                        mailbox: str | None = None, json_output: bool = False):
-    """Show one Outlook message; mark it read only with explicit opt-in."""
+                        mailbox: str | None = None, json_output: bool = False, thread: bool = False):
+    """Show one Outlook message, or its whole conversation; mark it read only with explicit opt-in."""
     if mark_read and (mailbox is not None or json_output):
         raise ValueError("--mailbox and --json are read-only. Omit --mark-read.")
     outlook = _outlook()
@@ -375,21 +376,27 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
         raise typer.Exit(1)
 
     if json_output:
-        print(json.dumps(outlook.get_message(resolved, mailbox=mailbox), ensure_ascii=False))
+        fetch = outlook.list_thread if thread else outlook.get_message
+        print(json.dumps(fetch(resolved, mailbox=mailbox), ensure_ascii=False))
         return
-    body = outlook.get_email_body(resolved, mailbox=mailbox) if mailbox else outlook.get_email_body(resolved)
-    header, _, content = body.partition("\n--- Email Body ---\n")
-    console.print()
-    console.print(Panel.fit(header.replace("From:", "[cyan]From:[/cyan]")
-                            .replace("To:", "[cyan]To:[/cyan]", 1)
-                            .replace("Subject:", "[cyan]Subject:[/cyan]")
-                            .replace("Date:", "[cyan]Date:[/cyan]"),
-                            title=f"✉️  Email {email_id}", border_style="cyan"))
-    console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    if thread:
+        body = outlook.get_email_thread(resolved, mailbox=mailbox)
+        files = "\nAttachments: " in body
+        console.print(body, markup=False, highlight=False, soft_wrap=True)
+    else:
+        body = outlook.get_email_body(resolved, mailbox=mailbox, attachments=True)
+        header, _, content = body.partition("\n--- Email Body ---\n")
+        files = "\nAttachments: " in header
+        console.print()
+        console.print(Panel.fit(re.sub(r"(?m)^(From|To|Cc|Subject|Date|Attachments):", r"[cyan]\1:[/cyan]", escape(header)),
+                                title=f"✉️  Email {email_id}", border_style="cyan"))
+        console.print()
+        console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
 
+    # In a conversation the files belong to one email of it, named by the ID above it.
+    source = "<message-id>" if thread else _ref(email_id, listing)
     if mailbox:
-        print_tip(f"Next: co outlook download {_ref(email_id, listing)} --mailbox {mailbox}")
+        print_tip(f"Next: co outlook download {source} --mailbox {mailbox}")
         return
     marked = "Unread state unchanged. "
     # The scope comes from the same selected record as the token — a per-field
@@ -402,7 +409,31 @@ def handle_outlook_read(email_id: str, mark_read: bool = False, *, listing: str 
         marked = "Marked read. "
     elif mark_read:
         marked = "Not marked read: run co auth microsoft to grant Mail.ReadWrite. "
-    print_tip(f"\n[dim]{marked}Reply with:[/dim] [bold]co outlook reply {_ref(email_id, listing)} <message>[/bold]\n")
+    save = f"[dim]Save the attachments with:[/dim] [bold]co outlook download {source}[/bold]\n" if files else ""
+    print_tip(f"\n{save}[dim]{marked}Reply with:[/dim] [bold]co outlook reply {_ref(email_id, listing)} <message>[/bold]\n")
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_attachments(email_id: str, *, listing: str | None = None, mailbox: str | None = None,
+                               json_output: bool = False):
+    """List what is attached to an email, the pictures inside its text included, without downloading it."""
+    from .gdrive_commands import _size
+    outlook = _outlook()
+    resolved = _resolve_email_id(outlook, email_id, listing=listing, mailbox=mailbox)
+    rows = outlook.list_attachments(resolved, mailbox=mailbox)
+    if json_output:
+        print(json.dumps(rows, ensure_ascii=False))
+        return
+    ref = _ref(email_id, listing) + (f" --mailbox {mailbox}" if mailbox else "")
+    if not rows:
+        console.print("[yellow]No attachments on that email.[/yellow]")
+        print_tip(f"Next: co outlook read {ref}")
+        return
+    for row in rows:
+        console.print(f"{row['filename']}  {_size(row['size'])}  {row['mime_type']}"
+                      + ("  (inside the text)" if row["inline"] else ""), markup=False, highlight=False, soft_wrap=True)
+    only_inline = " --include-inline" if all(row["inline"] for row in rows) else ""
+    print_tip(f"Next: co outlook download {ref}{only_inline}")
 
 
 @microsoft_errors("co outlook inbox")
@@ -426,8 +457,76 @@ def handle_outlook_download(email_id: str, out_dir: str = ".", include_inline: b
 
     console.print()
     for path in saved:
-        console.print(f"[green]✓[/green] {path}")
+        console.print(f"[green]✓[/green] {escape(str(path))}")
     print_tip(f"Next: co outlook read {_ref(email_id, listing)}{suffix}")
+
+
+def _changing(email_id: str, listing: str | None) -> tuple:
+    """The owner's own mailbox, with permission to change it, and the message a row number or ID means."""
+    outlook = _outlook(required_scope="Mail.ReadWrite")
+    return outlook, _resolve_email_id(outlook, email_id, listing=listing)
+
+
+def _say_done(result: str) -> None:
+    # soft_wrap: a message ID broken across lines can no longer be copied.
+    console.print(f"[green]✓[/green] {escape(result)}", highlight=False, soft_wrap=True)
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_mark(email_id: str, read: bool, *, listing: str | None = None):
+    """Mark an email read or unread."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_done(outlook.mark_read(resolved) if read else outlook.mark_unread(resolved))
+    print_tip("Next: co outlook inbox --unread")
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_archive(email_id: str, *, listing: str | None = None):
+    """Move an email to the Archive folder."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_moved_away(outlook.archive_email(resolved))
+
+
+@microsoft_errors("co outlook inbox")
+def handle_outlook_trash(email_id: str, *, listing: str | None = None):
+    """Move an email to Deleted Items."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_moved_away(outlook.trash_email(resolved))
+
+
+def _say_moved_away(result: str) -> None:
+    """The confirmation, then the way back: it ends with the email's ID, which the move may have changed."""
+    _say_done(result)
+    print_tip(f"Next: co outlook move {result.split()[-1]} --to inbox   (brings it back)")
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_move(email_id: str, folder: str, *, listing: str | None = None):
+    """Move an email to a folder."""
+    outlook, resolved = _changing(email_id, listing)
+    _say_done(outlook.move_email(resolved, folder))
+    print_tip(f'Next: co outlook inbox --folder "{folder}"')
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_create(path: str):
+    """Create a mail folder."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").create_folder(path))
+    print_tip(f'Next: co outlook move <message-id> --to "{path}"')
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_rename(path: str, new_name: str):
+    """Rename a mail folder."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").rename_folder(path, new_name))
+    print_tip("Next: co outlook folders")
+
+
+@microsoft_errors("co outlook folders")
+def handle_outlook_folder_delete(path: str):
+    """Move a mail folder, with its mail, to Deleted Items."""
+    _say_done(_outlook(required_scope="Mail.ReadWrite").delete_folder(path))
+    print_tip("Next: co outlook folders")
 
 
 @microsoft_errors("co outlook sent")
@@ -464,12 +563,12 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
     if not draft:
         _mark_listened_done(resolved)
     if cc:
-        console.print(f"  Cc: {cc}")
+        console.print(f"  Cc: {escape(cc)}")
     if bcc:
-        console.print(f"  Bcc: {bcc}")
+        console.print(f"  Bcc: {escape(bcc)}")
     if attachments:
         names = ", ".join(Path(p).name for p in attachments)
-        console.print(f"  Attached: {names}")
+        console.print(f"  Attached: {escape(names)}")
     _after_send(send_at, draft)
 
 
@@ -494,19 +593,25 @@ def handle_outlook_sent(last: int = 10):
     """List recently sent Outlook emails."""
     outlook = _outlook()
     console.print(f"\n📤 [bold cyan]Outlook sent[/bold cyan] [dim]({resolve_provider_credentials('microsoft').get('EMAIL') or ''})[/dim]\n")
-    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False)
+    console.print(outlook.get_sent_emails(max_results=last), markup=False, highlight=False, soft_wrap=True)
     print_tip("Next: co outlook inbox")
 
 
 @microsoft_errors("co outlook inbox")
-def handle_outlook_search(query: str, last: int = 10):
+def handle_outlook_search(query: str, last: int = 10, *, json_output: bool = False,
+                          folder: str | None = None, unread: bool = False):
     """Search Outlook emails and list matches with the same numbering contract as the inbox."""
     outlook = _outlook()
-    emails = outlook.list_search(query, max_results=last)
+    emails = outlook.list_search(query, max_results=last, folder=folder, unread=unread)
+    if json_output:
+        print_json_listing(emails)
+        return
     if not emails:
         # Still a listing: its token resolves no row, rather than an older one.
         _save_listing(outlook, [])
-        console.print(f"\n[cyan]Search:[/cyan] no emails matching [bold]{query}[/bold]\n")
+        scope = "unread " if unread else ""
+        place = f" in {escape(folder)}" if folder else ""
+        console.print(f"\n[cyan]Search:[/cyan] no {scope}emails matching [bold]{escape(query)}[/bold]{place}\n")
         print_tip("Next: co outlook inbox -n 25")
         return
     _print_listing(outlook, emails, f"🔎 Outlook — {query}")
@@ -522,12 +627,12 @@ def _print_contacts(contacts: list, title: str):
         print_tip('Next: co outlook send <email from this listing> "<subject>" "<message>"')
         return
 
-    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
     table.add_column("Name", max_width=36, no_wrap=True)
     table.add_column("Email", max_width=48, no_wrap=True)
     for index, contact in enumerate(contacts, 1):
-        table.add_row(str(index), contact["name"], contact["email"])
+        table.add_row(str(index), escape(contact["name"] or ""), escape(contact["email"]))
     console.print()
     console.print(table)
     print_tip('Next: co outlook send <email from this listing> "<subject>" "<message>"')
@@ -540,7 +645,7 @@ def handle_outlook_contact_add(name: str, email: str):
     contact = outlook.add_contact(name, email)
     console.print(
         f"\n[green]✓ Saved contact[/green] "
-        f"[bold]{contact['name']}[/bold] <[cyan]{contact['email']}[/cyan]>\n"
+        f"[bold]{escape(contact['name'] or '')}[/bold] <[cyan]{escape(contact['email'])}[/cyan]>\n"
     )
     print_tip("Next: co outlook contact list")
 
@@ -565,7 +670,7 @@ def handle_outlook_contact_search(query: str, last: int = 25):
     if not contacts:
         console.print(
             f"\n[cyan]Contact search:[/cyan] no contacts matching "
-            f"[bold]{query}[/bold]"
+            f"[bold]{escape(query)}[/bold]"
         )
         print_tip("Next: co outlook contact list -n 100")
         return
@@ -593,7 +698,7 @@ def handle_outlook_scheduled():
         # and the same next-step tip as the terminal table.
         for email in scheduled:
             console.print(f"{email['send_at']}  {email['to']}  {email['subject']}  {email['id']}",
-                          markup=False, highlight=False)
+                          markup=False, highlight=False, soft_wrap=True)
         print_tip("Cancel one with: co outlook cancel <#>")
         return
 
@@ -604,7 +709,7 @@ def handle_outlook_scheduled():
     table.add_column("Sends at")
 
     for i, email in enumerate(scheduled, 1):
-        table.add_row(str(i), email["to"], email["subject"], _when(email["send_at"]))
+        table.add_row(str(i), escape(email["to"]), escape(email["subject"] or ""), _when(email["send_at"]))
 
     console.print()
     console.print(table)
@@ -635,7 +740,7 @@ def handle_outlook_drafts(last: int = 25):
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Saved")
     for i, draft in enumerate(drafts, 1):
-        table.add_row(str(i), draft["to"] or "(no recipient)",
+        table.add_row(str(i), escape(draft["to"] or "(no recipient)"),
                       f"[link={draft['link']}]{escape(draft['subject'] or '(no subject)')}[/link]",
                       _when(draft["saved_at"]))
     console.print()

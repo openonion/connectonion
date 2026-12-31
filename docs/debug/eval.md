@@ -132,7 +132,7 @@ from connectonion import Agent
 agent = Agent(
     name="my_agent",
     tools=[...],
-    model="co/gemini-4-hydrogen"
+    model="co/gemini-3.6-flash"
 )
 
 if __name__ == "__main__":
@@ -171,6 +171,10 @@ Running: wikipedia_lookup
 
 ✓ 1 passed
 ```
+
+An eval that could not run (no agent, agent file not found, no turns) is shown as
+`✗ not run`, whatever its file says from an earlier run. `co eval` exits 0 only when
+something passed, nothing failed and every eval ran.
 
 ## Best Practices
 

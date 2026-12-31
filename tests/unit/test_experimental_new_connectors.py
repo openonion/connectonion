@@ -44,7 +44,7 @@ def calls(monkeypatch):
     (["meet", "transcripts", "abc"], "https://meet.googleapis.com/v2/conferenceRecords/abc/transcripts"),
     (["teams-meeting", "transcripts", "m1"], "https://graph.microsoft.com/v1.0/me/onlineMeetings/m1/transcripts"),
     (["maps", "place", "Marina Bay Sands"], "https://places.googleapis.com/v1/places:searchText"),
-    (["maps", "route", "A", "B", "--mode", "transit"], "https://routes.googleapis.com/directions/v2:computeRoutes"),
+    (["maps", "route", "A", "B", "--mode", "walk"], "https://routes.googleapis.com/directions/v2:computeRoutes"),
     (["hostaway", "reservations", "--from", "2027-01-01"], "https://api.hostaway.com/v1/reservations"),
     (["guesty", "listings"], "https://open-api.guesty.com/v1/listings"),
     (["xero", "pnl", "2026-07-01", "2026-12-31"], "https://api.xero.com/api.xro/2.0/Reports/ProfitAndLoss"),
@@ -88,6 +88,37 @@ def test_linkedin_posts_as_the_token_member(calls):
     assert runner.invoke(app, ["linkedin", "post", "hello", "--yes"]).exit_code == 0
     assert calls[-1][2]["json"]["author"] == "urn:li:person:member"
     assert calls[-1][2]["headers"]["X-Restli-Protocol-Version"] == "2.0.0"
+
+
+def test_linkedin_asks_for_a_version_it_has_not_retired(calls):
+    """202511 was pinned here and LinkedIn retired it on 2026-11-16, so every post was refused."""
+    runner.invoke(app, ["linkedin", "post", "hello", "--yes"])
+    assert calls[-1][2]["headers"]["LinkedIn-Version"] >= "202611"
+
+
+@pytest.mark.parametrize("typed,sent", [
+    ("Shipped (finally)", r"Shipped \(finally\)"),
+    ("co_ai * 2 [beta] <a@b>", r"co\_ai \* 2 \[beta\] \<a\@b\>"),
+    ("New: #agents and issue#5", r"New: #agents and issue\#5"),
+    ("C:\\tmp", r"C:\\tmp"),
+    ("普通文字 #智能体", "普通文字 #智能体"),
+])
+def test_linkedin_publishes_punctuation_as_typed(typed, sent, calls):
+    preview = json.loads(runner.invoke(app, ["linkedin", "post", typed]).stdout)
+    assert preview["body"]["commentary"] == typed
+    assert runner.invoke(app, ["linkedin", "post", typed, "--yes"]).exit_code == 0
+    assert calls[-1][2]["json"]["commentary"] == sent
+
+
+def test_linkedin_prints_the_new_posts_id(calls, monkeypatch):
+    def respond(method, url, **kwargs):
+        if method == "GET":
+            return httpx.Response(200, json=ANSWER)
+        return httpx.Response(201, headers={"x-restli-id": "urn:li:share:7"})
+
+    monkeypatch.setattr(httpx, "request", respond)
+    result = runner.invoke(app, ["linkedin", "post", "hello", "--yes"])
+    assert json.loads(result.stdout) == {"status": 201, "id": "urn:li:share:7"}
 
 
 def test_reddit_post_needs_exactly_one_of_text_or_url(calls):

@@ -22,6 +22,9 @@ starts owed tasks after drafting and records each in `.state/approvals.json`
 with `by: rem`, so Today says "REM started this" and offers Stop and Undo. Undo
 stops the task, removes its folder, worktree and branch, and records
 `cancelled`: the night never starts it again, while morning approval still can.
+A task REM started that failed or ran out of time gets one more try in the next
+round (#4165). It is told why the first one ended and where its files are, in
+`.state/tasks/history/`. After a second failure it waits for the owner.
 With `tasks.auto: false` only morning approval starts them (the Host runs
 `co rem task run ID`). A task runs with full access, as the owner's own Codex
 runs do: it can read the web and use his accounts to do the job, and its prompt
@@ -238,3 +241,10 @@ A WeChat batch can use the remaining space for the oldest messages from the next
 contact. Each contact retains a separate cursor. The WeChat count measures newly
 saved message IDs. Session summaries count coding sessions, while WeChat updates
 appear on the corresponding people pages.
+
+In catchup JSON, `wechat_summaries` lists distinct people pages with changed
+claims citing the current batch. A page with an unchanged draft adds nothing
+to that list. When an update to a cited direct contact reaches the repair
+limit, REM can spend one additional writer turn on History alone. It checks
+the new claims against that chat and leaves the prior page intact if review
+fails. Check `parked` for a held page and its `recovery` command when available.

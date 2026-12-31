@@ -179,6 +179,11 @@ class TestSchedulingIsOneDiscoverableFeature:
 class TestReplyCarriesCcAndBcc:
     """#1247: a threaded reply can copy a third person."""
 
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
+
     def _replied(self, mock_request, **kwargs):
         from connectonion.useful_tools.outlook import Outlook
         with patch.dict(os.environ, VALID, clear=False):

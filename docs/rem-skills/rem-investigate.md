@@ -197,8 +197,8 @@ first source and patching with the rest loses that.
   does) and never a title. A mailbox provider names no employer — pages had
   "Company: Gmail".
 - **Org pages.** Institutional detail lives on the org page so it is written
-  once; two people from one domain with no page is what `co rem scan orgs` /
-  `co rem stub org` are for.
+  once; two people from one domain with no page is what `co rem map orgs --scan` /
+  `co rem investigate org NAME --domain DOMAIN` are for.
 - **Attachments are where the terms are.** The mail says "please see
   attached"; the attachment says 7.5% of Net Booking Revenue. An unreadable file
   is a known gap, not an absence.
@@ -211,7 +211,7 @@ first source and patching with the rest loses that.
 ## What to produce
 
 - The person template's headings and `Contact` labels are read back by the
-  roster behind `co rem list people --aliases`; a renamed section is invisible
+  roster behind `co rem search --in people --aliases`; a renamed section is invisible
   and the next batch meets the person as a stranger again.
 - **`Open threads` mandatory.** From a real investigation: "the contract is still
   in draft, the listings are already co-hosted, and reported income is A$0

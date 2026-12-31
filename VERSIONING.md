@@ -400,7 +400,20 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a8
+## Current Version: 1.9.9a10
+
+Preview 1.9.9a10 retries a refused WeChat update once with a narrower request and counts pages with new citations separately from messages collected. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a10.md).
+
+- 1.9.9a10 (REM automatic WeChat history recovery and citation numbering #4138).
+
+## Previous preview: 1.9.9a9
+
+Preview 1.9.9a9 uses one verified WTF Browser app on macOS. Stable stays 1.9.8.
+See the [preview notes](docs/releases/1.9.9a9.md).
+
+- 1.9.9a9 (Shared macOS WTF Browser installation and launch path in status).
+
+## Previous preview: 1.9.9a8
 
 Preview 1.9.9a8 selects the newest compatible WTF Browser from the signed catalogue. A fresh download gets its own time and macOS updates both installed copies. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a8.md).
 
@@ -3463,6 +3476,9 @@ When releasing a new version:
 - [ ] Build package: `python -m build`
 - [ ] Validate both current-version artifacts: `python -m twine check dist/connectonion-X.Y.Z.tar.gz dist/connectonion-X.Y.Z-py3-none-any.whl`
 - [ ] Check what you built: `pytest tests/e2e/test_the_wheel_works_when_installed.py -m slow`
+- [ ] Try the release's end-to-end run on your branch without publishing: start
+      **Release end to end** from the Actions tab. `release.yml` runs the same file on the
+      wheel it is about to upload, and publishes nothing unless every job of it passes.
 - [ ] Review and merge the exact version commit, then create and push its immutable
       `vX.Y.Z` tag. Do not upload from a workstation in the normal release path.
 - [ ] Let `.github/workflows/release.yml` prove the commit, build once,

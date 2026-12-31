@@ -185,14 +185,18 @@ def night_changes(root: Path) -> dict | None:
     # A project the night thinks is public waits for his choice: said here once, until he chooses on its page.
     waiting = [{'page': node_id + '.md', 'suggested_public': True} for node_id, node in sorted(nodes.index(root)['nodes'].items())
                if node['kind'] == 'project' and node.get('public_suggested') and not node.get('public')]
+    # What the night learned from the owner's own answers to his agents (rem/answers.py): it answers for him now.
+    from .answers import learned_lately
+    rules = learned_lately(root)
     if not isinstance(report, dict) or not report.get('policies'):
-        return {'at': '', 'policies': [], 'projects': waiting} if waiting else None
+        return ({'at': '', 'policies': [], 'projects': waiting, **({'rules': rules} if rules else {})}
+                if waiting or rules else None)
     import re
     from .policy import _name
     keys = ('flows_by_itself', 'discussed', 'waits_for_you', 'waits_for_others')
     # The night's line names the other approver by node id; the owner reads the name on that node's page.
     named = lambda item: re.sub(r'\(((?:%s)/[^)\s]+)\)' % '|'.join(SHOWN), lambda found: f'({_name(root, found.group(1))})', str(item))
-    return {'at': report.get('at', ''), 'projects': waiting, 'policies': [
+    return {'at': report.get('at', ''), 'projects': waiting, **({'rules': rules} if rules else {}), 'policies': [
         {'page': row['node'] + '.md', **{key: [named(item) for item in row.get(key, [])] for key in keys}}
         for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN
         # A counterpart whose file changed only in its body has nothing to say here: a name over no line read as a fault.

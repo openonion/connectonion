@@ -14,6 +14,17 @@ exits `1` and no browser open exits `3`, so `co browser ... && next_step` stops
 where it should — but a click that landed on the wrong element still exits `0`,
 and only the page (a screenshot, `get_text`) can tell you that.
 
+**It costs money while it is open.** The default is the WTF Browser: $0.005 per
+15 minutes until June 1, 2027, then $0.025, from the user's ConnectOnion
+balance. So:
+
+- When a command prints the price, tell the user, unless they already know.
+- Run `co browser close` when the work is done and `co browser tab ls` shows no
+  other agent's tab. A browser left open for a day costs $0.48.
+- A site that does not refuse automation needs no WTF Browser:
+  `co browser --engine system -t <tab> <function>` is free. So is every site the user
+  signed in to before the default changed, because those logins are there.
+
 ## Step 1: Identity — who are you?
 
 The daemon attributes every tab to a caller and uses that identity to stop two
@@ -252,7 +263,12 @@ is not.
 ## Logging in
 
 The default is a **visible** window — exactly what you want for a first login.
-Never automate credentials: open the login page, tell the user, then check with
+Never type a password yourself and never ask the user for one. On a Mac, if
+`co vault find <site>` lists the login, open the sign-in page and run
+`co vault fill <name> -t <tab> --for "<why>"`: the user says yes on their phone,
+and co types it in (experimental). A no is final: don't look for another way in.
+
+Otherwise open the login page, tell the user, then check with
 short waits — one short check per tool call, not one long blocking loop (a long
 loop hits the tool timeout, and every poll refreshes your claim on the tab,
 locking other agents out for its whole duration):
