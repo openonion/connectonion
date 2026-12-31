@@ -131,7 +131,7 @@ POSIX systems additionally enforce `0700` directories and `0600` files.
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
 | `--port` | `-p` | `8000` | Port for web server |
-| `--model` | `-m` | `co/gemini-3.8-flash` | LLM model to use |
+| `--model` | `-m` | `co/gemini-3.6-flash` | LLM model to use |
 | `--max-iterations` | `-i` | `100` | Max tool iterations per turn |
 | `--full-access` | | off | Skip routine tool approvals for a bounded user-driven turn budget |
 | `--full-access-turns` | | `100` | User-driven turns before Full access expires to Auto; must be positive |
