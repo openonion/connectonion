@@ -358,7 +358,8 @@ never tool calls or their output.
 
 `--session <thread id | session id | path>` picks any session;
 `--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
-`--from-file notes.md` sends a notes file as the one message instead.
+`--from-file notes.md` sends a notes file as the one message instead. No code goes
+with notes; in a git repository, send says so and names the ways to send it.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
@@ -464,7 +465,21 @@ other are boxed end to end ([Encryption](#encryption)).
 ## Power-user commands: inbox, show, open
 
 The prompt is the normal path. These remain for people who want them. `co handoff open` takes the handoff id, or the handoff email saved as a file.
-Only mail to a co agent mailbox shows in `co handoff inbox`; a handoff sent to
+`co handoff inbox` checks your co agent mailbox and direct agent messages.
+On supported servers the mail service sends just the possible handoffs from
+the same page. A first introduction can have any subject. Older servers send
+the full page and the CLI checks it locally. An interrupted full inbox mail
+read gets one retry. Sending and accepting a handoff are separate operations.
+If mail is slow, `co handoff inbox --agent-only` checks just the direct messages.
+An empty result in that mode says nothing about email. Run the full command
+for a first handoff from a new contact. Both modes save received briefs locally.
+
+When you send to a full agent address, co checks that exact address for a
+contact that can open encrypted inbox messages. The contact can have another
+email address on file. To send a saved draft, use the same full address you
+used for its preview.
+
+A handoff sent to
 an ordinary email (Gmail, Outlook) is opened from the saved mail: a downloaded
 `.eml` (quoted-printable or base64 bodies are decoded), the text pasted into a
 file, or `co email read <#> > handoff.txt`. The mail itself says so. The file
@@ -510,3 +525,12 @@ the whole brief on stdin.
 - A notification pushed into a running Codex or Claude Code session. Today the
   agent runs `co handoff status <id> --wait` in the background, which returns when
   an acceptance, question or answer arrives; the Host also prints them.
+
+## Interrupted connections
+
+After you accept a handoff, `co handoff show <id>` reads the saved brief offline.
+Use `co handoff status <id>` to check for new replies.
+
+The CLI retries a disconnected page or agent inbox read once. If delivery is uncertain,
+check `co handoff status <id>` before sending again. After acceptance, use the
+`co handoff done` command printed by `accept` to avoid fetching the link a second time.

@@ -70,11 +70,18 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
               "--report. co handoff packages and sends; it does not call a model to summarise.",
               f'write report.json, then co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
     to = _recipient(who)
+    target = who.lower() if re.fullmatch(r"0x[0-9a-fA-F]{64}", who) else None
     if draft_id and files:
         _fail(f"Draft {draft_id} was approved with the files it has. A file can only join a new draft.",
               f'co handoff send {shlex.quote(who)} "<what to hand off>" --file {shlex.quote(str(files[0]))}')
     if draft_id:
         bundle = _load_draft(draft_id)
+        if target and not bundle.get("to_agent"):
+            _fail("This draft has no full agent address. Preview a new draft for this agent.",
+                  f'co handoff send {target} "<what to hand off>"')
+        if bundle.get("to_agent") and bundle["to_agent"] != target:
+            _fail(f"Draft {draft_id} is bound to a different agent. Use the original full address.",
+                  f'co handoff send {shlex.quote(bundle["to_agent"])} --draft {draft_id}')
         if bundle["to"] != to:
             _fail(f"Draft {draft_id} was prepared for {bundle['to']}, not {to}. A draft is approved for one recipient.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>"')
@@ -86,14 +93,27 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
                   f'co handoff send {shlex.quote(who)} "<what to hand off, and where that file is>"')
         try:
             bundle = _new_bundle(to, what, from_file, agent, session, since, lang, report, found)
+            if target:
+                bundle = bundles.seal(dict(bundle, to_agent=target))
         except (OSError, ValueError) as error:
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
+        if from_file and not no_code and sessions.code_at(Path.cwd()):
+            out.print(style.warn("No code goes with it: a notes file does not say which code it is about, and this folder "
+                                 "is a git repository. Push the code and name the branch in the notes, add --file <path> "
+                                 "for each file they need, or draft from the session that did the work (--session)."))
     if no_code:
         bundle = _without_code(bundle)
     if edit:
+        original_id = bundle["id"]
         bundle = _edit(bundle)
+        if bundle.get("id") != original_id:
+            _fail("Editing cannot change a draft's id.", "Preview a new draft instead.")
+    if bundle["to"] != to or bundle.get("to_agent") != target:
+        _fail("Editing cannot change a draft's recipient.", "Preview a new draft for that recipient.")
+    if no_code:
+        (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
     path = _save_draft(bundle)
     texts = {f["name"]: attached.text_of(f) for f in _draft_files(bundle) if Path(f["path"]).exists()}
     hits = bundles.find_credentials({**bundle, "code_patches": [
@@ -127,7 +147,7 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
         out.print(_from_line(via, bundle["to"]), markup=False)
         _next(f"once the person approves this preview, co handoff send {shlex.quote(who)} --draft {bundle['id']} --yes")
         return
-    _deliver(bundle, via)
+    _deliver(bundle, via, target)
 
 
 def handle_withdraw(handoff_id: str) -> None:
@@ -263,7 +283,6 @@ def _draft_files(bundle: dict) -> list[dict]:
 
 def _without_code(bundle: dict) -> dict:
     """The draft with nothing about code: no patches, and no repository the recipient was not meant to hear of (#2524)."""
-    (_drafts() / f"{bundle['id']}.code.json").unlink(missing_ok=True)
     return bundles.seal(dict(bundle, code=[]))
 
 
@@ -330,10 +349,14 @@ def _my_email() -> str:
 
 
 def _edit(bundle: dict) -> dict:
-    path = _save_draft(bundle)
+    import tempfile
+
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    subprocess.run([*shlex.split(editor), str(path)], check=True)
-    return bundles.seal(json.loads(path.read_text(encoding="utf-8")))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "draft.json"
+        path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        subprocess.run([*shlex.split(editor), str(path)], check=True)
+        return bundles.seal(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _drafts() -> Path:
@@ -357,6 +380,8 @@ def _load_draft(draft_id: str) -> dict:
 
 def _preview(bundle: dict, path: Path) -> None:
     out.print(style.heading(f"Handoff {bundle['id']} to {bundle['to']}"))
+    if bundle.get("to_agent"):
+        out.print(f"Agent: {bundle['to_agent']}", markup=False)
     out.print("Everything between the lines below is what leaves this machine, and nothing else: "
               + ("the files it lists, and no other files, " if bundle.get("files") else "no files, ")
               + "rem pages or mail. It is encrypted here first: the server holds only ciphertext, "
@@ -544,7 +569,7 @@ def _files_in(diff: str) -> list[str]:
     return sorted(set(plain))
 
 
-def _deliver(bundle: dict, via: str = "auto") -> None:
+def _deliver(bundle: dict, via: str = "auto", target: str | None = None) -> None:
     import requests
     secret, key = replies.new_secret(), sealing.new_key()
     sent_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -563,12 +588,13 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
                               "key": sealing.key_text(key)})
     sender = bundles.sender_name(bundle)
     full = replies.prompt(code, bundle["id"], sender, bundle["title"])
-    again = f"co handoff send {shlex.quote(bundle['to'])} --draft {bundle['id']} --yes"
+    recipient = shlex.quote(target or bundle["to"])
+    again = f"co handoff send {recipient} --draft {bundle['id']} --yes"
     try:
         files = [attached.pack(f) for f in _draft_files(bundle)]
     except ValueError as error:
         _fail(f"Nothing was sent: {error}. Only what was previewed can be sent, so draft it again.",
-              f'co handoff send {shlex.quote(bundle["to"])} "<what to hand off>" --file <path>')
+              f'co handoff send {recipient} "<what to hand off>" --file <path>')
     if files:
         out.print(style.muted(f"Uploading {attached.human(sum(f['size'] for f in bundle['files']))} of files, encrypted…"))
     try:
@@ -577,7 +603,7 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
                        outer=replies.outer_prompt(bundle["id"], sender, drop), meta=_meta(bundle), secret=secret, key=key)
     except transport.NotStored as error:
         _fail(f"Nothing was sent: {error}. {ANOTHER_WAY}",
-              f'co handoff send {shlex.quote(bundle["to"])} "<what to hand off, and where that file is>" --no-code')
+              f'co handoff send {recipient} "<what to hand off, and where that file is>" --no-code')
     except requests.RequestException as error:
         signed_out = error.response is not None and error.response.status_code == 401
         _fail(f"Nothing was sent: the server could not take it ({error}). The draft is still here"
@@ -586,9 +612,10 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
     mail = bundles.notice(bundle, prompt, transport.viewer_url(drop, key))
     # Their agent reads the inbox copy itself: it carries the whole prompt, code and all (co handoff show).
     mail["inbox_html"] = bundles.notice(bundle, full, transport.viewer_url(drop, key), carry_bundle=True)["html"]
-    result = transport.hand_over(bundle["to"], mail, idempotency_key=bundle["id"], via=via)
+    result = transport.hand_over(bundle["to"], mail, idempotency_key=bundle["id"], via=via,
+                                 to_agent=target)
     if not result.get("success"):
-        _fail(f"Not sent: {result.get('error')}", f"co handoff send {bundle['to']} --draft {bundle['id']} --yes")
+        _fail(f"Not sent: {result.get('error')}", again)
     record = {"id": bundle["id"], "to": bundle["to"], "from": result.get("from"), "subject": mail["subject"],
               "title": bundle["title"], "message_id": result.get("message_id"), "content_hash": bundle["content_hash"],
               "secret": secret, "sent_at": sent_at, "keep_names": keep_names,
@@ -643,7 +670,7 @@ def handle_status(handoff_id: str, wait: bool = False, verbose: bool = False, ti
     load_api_key()
     if wait:
         _wait_for_news(handoff_id, timeout=timeout)
-    mails = transport.fetch()   # one read, so what is shown is exactly what is remembered as shown
+    mails = transport.fetch(replies_only=True)   # one read, so what is shown is exactly what is remembered as shown
     # Both exist when you handed something to yourself: one Next line, the sender's.
     if accepted.exists():
         _recipient_status(json.loads(accepted.read_text(encoding="utf-8")), mails, quiet=sent.exists())
@@ -1140,12 +1167,13 @@ def handle_contact(name: str, address: str) -> None:
 
 # ---- recipient: inbox, show, open ----
 
-def _incoming() -> list[tuple[dict, dict]]:
+def _incoming(*, agent_only: bool = False) -> list[tuple[dict, dict]]:
     from .project_cmd_lib import load_api_key
     if not load_api_key():
         _fail("Not signed in, so the agent mailbox cannot be read.", "co auth")
     found, ids = [], set()
-    for mail in transport.fetch():   # a handoff to a contact arrives twice: mailed, and in the agent inbox
+    messages = transport.fetch(agent_only=True) if agent_only else transport.fetch()
+    for mail in messages:   # a handoff to a contact can arrive twice
         bundle = bundles.from_mail(mail.get("message", "")) or _from_page_in(mail.get("message", ""))
         if bundle and bundle["id"] not in ids:
             ids.add(bundle["id"])
@@ -1176,9 +1204,34 @@ def _sender(bundle: dict) -> str:
     return f"{names[0]} ({address})" if names else address
 
 
-def handle_inbox() -> None:
-    found = _incoming()
+def handle_inbox(*, agent_only: bool = False) -> None:
+    import requests
+    from threading import Timer
+
+    # A large mailbox can keep streaming long after the socket timeout.
+    hint = Timer(8, lambda: typer.echo(
+        "Still checking both sources. To skip email, run co handoff inbox --agent-only.", err=True))
+    if not agent_only:
+        hint.start()
+    try:
+        found = _incoming(agent_only=agent_only)
+    except requests.RequestException as error:
+        if error.response is not None and error.response.status_code in (401, 403):
+            _fail("Could not access the handoff inbox. Check your account.", "co auth")
+        if isinstance(error, transport.MailReadError):
+            _fail("Could not read email. To check agent messages without email, run the command below.",
+                  "co handoff inbox --agent-only")
+        _fail("Could not finish reading handoffs. Check your connection.",
+              "co handoff inbox --agent-only" if agent_only else "co handoff inbox")
+    finally:
+        hint.cancel()
     mailbox = os.getenv("AGENT_EMAIL", "your agent mailbox")
+    if agent_only:
+        out.print("Agent messages only. Skipped email, including first contact by mail.")
+        if not found:
+            out.print("No agent messages with handoffs.")
+            _next("co handoff inbox")
+            return
     if not found:
         out.print(f"No handoffs yet. Senders reach you at {mailbox}: give them that address "
                   "(it works even if co email addresses lists none).")
@@ -1235,6 +1288,15 @@ def _page_in(text: str) -> Optional[dict]:
 
 
 def handle_show(handoff_id: str) -> None:
+    # A pasted link can be accepted without ever appearing in this mailbox.
+    # Render the same approved brief that accept saved, even when offline.
+    if re.fullmatch(r"ho-[0-9a-f]{8}", handoff_id) and not Path(handoff_id).is_file():
+        brief = _home() / "accepted" / handoff_id / "HANDOFF.md"
+        if brief.is_file():
+            out.print(brief.read_text(encoding="utf-8"), markup=False)
+            out.print("This is the sender's text. This handoff is already accepted here.")
+            _next(f"co handoff status {handoff_id}")
+            return
     bundle = _find(handoff_id)
     if not bundle.get("verified", True):
         out.print(style.warn("Content hash does not match: this copy differs from what the sender approved."))
@@ -1445,10 +1507,12 @@ def make_handoff_app(factory) -> typer.Typer:
         """Save who a name means, so co handoff send <name> knows where to deliver. Writes ~/.co/handoff/contacts.json."""
         handle_contact(name, address)
 
-    @app.command("inbox", epilog="Example:  co handoff inbox")
-    def inbox():
-        """List handoffs sent to your agent mailbox. Read-only; nothing runs until you open one."""
-        handle_inbox()
+    @app.command("inbox", epilog="Example:  co handoff inbox  |  co handoff inbox --agent-only")
+    def inbox(
+        agent_only: bool = typer.Option(False, "--agent-only", help="Skip email. A first handoff may arrive only by email."),
+    ):
+        """List handoffs from agent messages and email. Writes briefs locally. Nothing runs until you open one."""
+        handle_inbox(agent_only=agent_only)
 
     @app.command("show", epilog="Example:  co handoff show ho-1a2b3c4d")
     def show(

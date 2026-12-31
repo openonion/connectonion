@@ -16,6 +16,7 @@ SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _check(monkeypatch, capsys, problem):
+    monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setenv("FORCE_COLOR", "1")
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setattr(listen_commands, "console", listen_commands.style.console())   # read at construction

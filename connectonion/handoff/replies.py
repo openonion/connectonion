@@ -230,7 +230,11 @@ _CHANGED = "this code is cut off or has a typo; copy it again, character for cha
 # 1.9.9a10 keeps the handoff transport unchanged.
 # 1.9.9a11: a handoff may carry files in parts, which an older version cannot read.
 # 1.9.9a12: co handoff open fetches the files; an older one leaves them behind (#4729).
-MIN_VERSION = "1.9.9a12"
+# 1.9.9a13: accepted links can be read locally even when the mailbox is offline.
+# 1.9.9a14: recipients can list direct messages without waiting for email.
+# 1.9.9a15: full-address handoffs and targeted status queries.
+# 1.9.9a16: first handoffs can arrive without a subject.
+MIN_VERSION = "1.9.9a16"
 # From the floor's own tag, so what runs is the script that was released, not whatever main has now.
 INSTALLER = f"https://raw.githubusercontent.com/openonion/connectonion/v{MIN_VERSION}/install.sh"
 
@@ -322,7 +326,7 @@ def _human(kind: str, block: dict) -> str:
 def received(handoff_id: str, mails: list[dict] = None) -> list[dict]:
     """Reply blocks about this handoff in this agent's mailbox, oldest first."""
     found = []
-    for mail in reversed(transport.fetch() if mails is None else mails):   # fetch is newest first
+    for mail in reversed(transport.fetch(replies_only=True) if mails is None else mails):   # fetch is newest first
         block = _decode(mail.get("message", ""))
         if block and block.get("id") == handoff_id and block.get("kind") in KINDS and _from_who_it_says(block, mail):
             found.append(block)

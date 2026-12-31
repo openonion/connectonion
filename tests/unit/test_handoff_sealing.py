@@ -160,6 +160,8 @@ def test_a_later_handoff_to_the_contact_reaches_their_inbox_boxed(world):
     world["be"](RECIPIENT)
     listed = _invoke("handoff", "inbox").output
     assert "ho-2b3c4d5e" in listed and "Rotate the signing key" in listed
+    direct = _invoke("handoff", "inbox", "--agent-only")
+    assert direct.exit_code == 0 and "Rotate the signing key" in direct.output
 
 
 def test_another_agent_accepting_a_handoff_sent_to_one_agents_mailbox_does_not_take_its_name(world):

@@ -264,3 +264,9 @@ without changing the rollback rule or CLI.
 - [co setup](setup.md) — set up `~/.co/` identity and skill library
 - [co skills](skills.md) — discover and import skills you've written yourself
 - [Multi-Agent Networking](../network/README.md) — the broader relay/host/connect picture
+
+## When a refresh fails
+
+`co sub` continues with the next publisher if a connection fails or a publisher record is refused.
+It exits with status 1 after the batch if any of these checks failed. A connection error leaves
+the subscription in place. Run `co sub sync <alias>` to retry that publisher.

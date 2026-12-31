@@ -1,0 +1,9 @@
+version: v1.9.9a13
+images:
+  - file: offline.png
+    alt: "co sub reports the first failed connection and tries the next publisher"
+    caption: "Both subscriptions remain configured after a network failure."
+    scenario: "Run co sub in a disposable home with two synthetic publishers and an unreachable local proxy"
+    viewport: "1040px wide, dark terminal"
+    commit: 286f36aa4
+    source_run: "Local CLI capture with two synthetic subscription records, 2026-12-30"

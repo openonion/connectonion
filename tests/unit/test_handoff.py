@@ -3,6 +3,7 @@ the credential scan, and the recipient's inbox/show/open over a faked mailbox.""
 
 import json
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -127,7 +128,7 @@ def mailbox(monkeypatch):
     monkeypatch.setattr(transport, "drop", drop)
     monkeypatch.setattr(transport, "open_page", lambda drop_id, key: pages[drop_id])
     monkeypatch.setattr(transport, "pickup", lambda code: {"bundle": pages[code["drop"]]["bundle"], "code": [], "context": ""})
-    monkeypatch.setattr(transport, "fetch", lambda last=200: [
+    monkeypatch.setattr(transport, "fetch", lambda last=200, *, replies_only=False: [
         m for m in reversed(mails) if m["subject"].startswith(transport.SUBJECT_PREFIX) or transport.MARKER in m["message"]
         or transport.LINK.search(m["message"])])
     monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "token")
@@ -210,6 +211,21 @@ def test_from_file_drafts_without_a_session(project, model, mailbox, tmp_path):
     assert result.exit_code == 0, result.output
     assert "We rejected B because of XSS." in result.output
     assert model == []
+
+
+def test_notes_written_in_a_repository_say_the_code_stays_behind(project, model, mailbox, tmp_path):
+    """The recipient got the notes and a CSV, and had to write back to ask for the code."""
+    notes = tmp_path / "notes.md"
+    notes.write_text("Finish total() in this repository.", encoding="utf-8")
+    send = ("handoff", "send", SELF, "--from-file", str(notes))
+    warning = "No code goes with it: a notes file"
+    assert warning not in _invoke(*send).output   # not a repository
+
+    git = ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com"]
+    subprocess.run([*git, "init", "-q"], cwd=project, check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "Start"], cwd=project, check=True)
+    assert warning in _invoke(*send).output
+    assert warning not in _invoke(*send, "--no-code").output
 
 
 def test_no_session_names_the_from_file_fallback(project, model, mailbox):
@@ -625,7 +641,7 @@ def _fake_open(monkeypatch) -> list:
 
     monkeypatch.setattr(opener, "start", fake_start)
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(transport, "fetch", lambda last=200: [])   # not in the recipient's agent mailbox
+    monkeypatch.setattr(transport, "fetch", lambda last=200, *, replies_only=False: [])   # not in the recipient's agent mailbox
     return seeds
 
 
@@ -1543,3 +1559,210 @@ def test_a_codex_session_drafts_without_falling_back_to_another_agent(monkeypatc
     talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
     top = bundles.draft(talk, "接着做", agent="codex")
     assert asked == [] and top.headline
+
+
+def test_agent_only_reaches_messages_without_opening_email(project, monkeypatch):
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+    monkeypatch.setattr(transport, "_read_mail", lambda _: pytest.fail("mail is offline"))
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+    result = _invoke("handoff", "inbox", "--agent-only")
+    assert result.exit_code == 0, result.output
+    assert "No agent messages" in result.output and "email" in result.output
+    assert "No handoffs yet" not in result.output
+
+
+def test_mail_failure_names_the_other_route_without_claiming_an_empty_inbox(project, monkeypatch):
+    import requests
+
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+
+    def offline(last):
+        raise requests.ConnectionError("private-mail-detail")
+
+    monkeypatch.setattr(transport, "_read_mail", offline)
+    result = _invoke("handoff", "inbox")
+    assert result.exit_code == 1 and "co handoff inbox --agent-only" in result.output
+    assert "No handoffs" not in result.output and "private-mail-detail" not in result.output
+
+
+@pytest.mark.parametrize("source, flags", [("mail", []), ("agent", []), ("agent", ["--agent-only"])])
+def test_inbox_http_errors_do_not_print_private_details(project, monkeypatch, source, flags):
+    import requests
+
+    monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "test")
+
+    def fail(*args):
+        raise requests.HTTPError("private-inbox-detail")
+
+    monkeypatch.setattr(transport, "_read_mail", fail if source == "mail" else lambda _: [])
+    monkeypatch.setattr(transport, "_read_messages", fail)
+    result = _invoke("handoff", "inbox", *flags)
+    assert result.exit_code == 1 and "Could not" in result.output
+    assert "private-inbox-detail" not in result.output and "No handoffs" not in result.output
+    if source == "agent":
+        assert "without email" not in result.output
+        assert "co handoff inbox" in result.output
+    else:
+        assert "co handoff inbox --agent-only" in result.output
+
+
+def test_full_agent_address_finds_sealed_contact_under_another_mailbox(project, model, mailbox, monkeypatch):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    other = agent[:12] + "ef" * 27
+    destination = transport.mail_address(agent)
+    transport._save({
+        "first": {"agent": other, "mail": destination, "inbox": True, "sealed": True},
+        "second": {"agent": agent, "mail": "other@example.com", "inbox": True, "sealed": True},
+    })
+    posted = []
+
+    def post(address, content, sealed):
+        posted.append((address, sealed))
+        return {"success": True}
+
+    monkeypatch.setattr(transport, "_post", post)
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--yes")
+    assert result.exit_code == 0, result.output
+    assert posted == [(agent, True)]
+    assert [m["to"] for m in mailbox] == [destination]
+
+
+def test_full_agent_draft_refuses_same_mailbox_different_agent(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    result = _invoke("handoff", "send", agent[:12] + "ef" * 27, "--draft", draft, "--yes")
+    assert result.exit_code == 1 and mailbox == []
+
+
+def test_mailbox_draft_cannot_add_an_agent_target(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", transport.mail_address(agent), "task").output)
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--yes")
+    assert result.exit_code == 1 and mailbox == []
+
+
+def test_full_address_wins_over_a_matching_contact_name(project, model, mailbox):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    transport.add_contact(agent, "other@example.com")
+    result = _invoke("handoff", "send", agent, "task")
+    assert result.exit_code == 0
+    assert f"Agent: {agent}" in result.output
+    assert transport.resolve(agent) == transport.mail_address(agent)
+
+
+def test_reply_checks_use_subject_but_introductions_use_candidates(project, monkeypatch):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    monkeypatch.setattr(mod, "require_ambient_api_key", lambda: "test")
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+    queries = []
+
+    def get(url, params, **kwargs):
+        queries.append(params)
+        response = requests.Response()
+        response.status_code = 200
+        # Older servers ignore subject_contains and return the normal page.
+        response._content = json.dumps({"emails": [
+            {"subject": "[co handoff] done ho-12345678", "text": "reply"},
+            {"subject": "Introduction", "text": transport.MARKER},
+        ]}).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    assert len(transport.fetch()) == 2
+    assert "subject_contains" not in queries[-1]
+    assert queries[-1]["handoff_candidates"] is True
+    assert transport.fetch(replies_only=True)[0]["message"] == "reply"
+    assert queries[-1]["subject_contains"] == "[co handoff]"
+    assert "handoff_candidates" not in queries[-1]
+    replies.received("ho-12345678")
+    assert len(queries) == 3 and queries[-1]["subject_contains"] == "[co handoff]"
+    mod.get_emails()
+    assert "handoff_candidates" not in queries[-1]
+    assert "subject_contains" not in queries[-1]
+
+
+def test_rejected_edit_leaves_original_draft_intact(project, model, mailbox, monkeypatch):
+    write_codex_session(project)
+    agent = "0x" + "cd" * 32
+    draft = _draft_id(_invoke("handoff", "send", agent, "task").output)
+    path = Path.home() / ".co/handoff/drafts" / f"{draft}.json"
+    original = path.read_bytes()
+    patches = path.with_suffix(".code.json")
+    patches.write_bytes(b'[{"changes": "example"}]')
+    editor = project / "editor.py"
+    editor.write_text(
+        "import json, pathlib, sys\n"
+        "p = pathlib.Path(sys.argv[1])\n"
+        "p.write_text(json.dumps(dict(json.loads(p.read_text()), to='other@example.com')))\n"
+    )
+    import shlex
+    monkeypatch.setenv("VISUAL", shlex.join([sys.executable, str(editor)]))
+    result = _invoke("handoff", "send", agent, "--draft", draft, "--no-code", "--edit", "--yes")
+    assert result.exit_code == 1 and "Editing cannot change" in result.output
+    assert not mailbox and path.read_bytes() == original
+    assert patches.read_bytes() == b'[{"changes": "example"}]'
+
+
+def test_candidate_page_rechecks_matches_and_keeps_direct_messages(project, monkeypatch):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    monkeypatch.setattr(mod, "require_ambient_api_key", lambda: "test")
+    link = transport.VIEWER + "b" * 32
+    direct = {"id": "agent", "subject": transport.SUBJECT_PREFIX + "reply", "timestamp": "3"}
+    monkeypatch.setattr(transport, "_read_messages", lambda: [direct])
+
+    def read(url, params, **kwargs):
+        assert params["handoff_candidates"] and params["limit"] == 200
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({
+            "handoff_candidates_applied": True, "scanned_count": 200,
+            "emails": [
+                {"id": "intro", "subject": None, "text": link, "received_at": "2"},
+                {"id": "legacy", "subject": "", "html": transport.MARKER, "received_at": "1"},
+                {"id": "unrelated", "subject": "Example", "text": transport.VIEWER},
+            ],
+        }).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", read)
+    assert [row["id"] for row in transport.fetch()] == ["agent", "intro", "legacy"]
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "timeout", "partial", "refused", "persistent"])
+def test_inbox_retries_an_interrupted_mail_read_at_most_once(project, monkeypatch, failure):
+    import requests
+    import connectonion.useful_tools.get_emails  # noqa: F401
+
+    mod = sys.modules["connectonion.useful_tools.get_emails"]
+    reads = []
+    monkeypatch.setattr(transport, "_read_messages", lambda: [])
+
+    def get(last, **options):
+        reads.append((last, options))
+        if failure == "refused":
+            raise requests.HTTPError("Forbidden")
+        if failure == "persistent" or len(reads) == 1:
+            if failure == "timeout":
+                raise requests.ReadTimeout()
+            if failure == "partial":
+                raise requests.exceptions.ChunkedEncodingError()
+            raise requests.ConnectionError()
+        return [{"subject": None, "message": transport.MARKER}]
+
+    monkeypatch.setattr(mod, "_get_emails", get)
+    if failure in ("refused", "persistent"):
+        with pytest.raises(transport.MailReadError):
+            transport.fetch()
+    else:
+        assert transport.fetch()[0]["message"] == transport.MARKER
+    assert reads == [(200, {"handoff_candidates": True})] * (1 if failure == "refused" else 2)

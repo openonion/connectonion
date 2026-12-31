@@ -108,7 +108,7 @@ class TestCoCommands:
 
     def test_a_terminal_sees_the_same_lines_with_each_command_coloured(self, output):
         # A person reading it wants the command column to stand out (#1997).
-        env = {"FORCE_COLOR": "1", "NO_COLOR": None, "TTY_COMPATIBLE": None}
+        env = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "NO_COLOR": None, "TTY_COMPATIBLE": None}
         shown = runner.invoke(cli_main.app, ["commands"], env=env).output
         assert "\x1b[1;36mco gmail draft send\x1b[0m" in shown
         assert re.sub(r"\x1b\[[0-9;]*m", "", shown) == output

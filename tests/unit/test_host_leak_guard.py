@@ -34,7 +34,7 @@ def _host(home: Path):
     while True:   # until it is the stub, not still the fork of this process
         assert process.poll() is None and time.monotonic() < deadline, "the stub Host did not answer"
         try:
-            httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0)
+            httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0, trust_env=False)
             return process
         except httpx.HTTPError:
             pass

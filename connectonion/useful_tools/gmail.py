@@ -541,7 +541,10 @@ class Gmail(GmailMailbox):
     @staticmethod
     def _encode_message(message) -> str:
         """Encode an EmailMessage for Gmail's `raw` field."""
-        return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        # At the default 78 columns a longer Message-ID, as Outlook writes them, is encoded
+        # as if it were text, and the recipient's mail program cannot match the reply to it.
+        wide = message.policy.clone(max_line_length=998)
+        return base64.urlsafe_b64encode(message.as_bytes(policy=wide)).decode("ascii")
 
     @staticmethod
     def _attachment_parts(message) -> list[tuple[object, object]]:

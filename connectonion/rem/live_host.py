@@ -928,7 +928,7 @@ def _info(port: int):
     """What the server on 127.0.0.1:port says it is (/info), or None. Works with no network."""
     import httpx
     try:
-        response = httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0)
+        response = httpx.get(f"http://127.0.0.1:{port}/info", timeout=1.0, trust_env=False)
         info = response.json() if response.status_code == 200 else None
     except (httpx.HTTPError, ValueError):  # ValueError: something else has the port and does not speak JSON
         return None

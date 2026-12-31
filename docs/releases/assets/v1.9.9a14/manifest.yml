@@ -1,0 +1,9 @@
+version: v1.9.9a14
+images:
+  - file: inbox.png
+    alt: "Handoff inbox help shows the direct-message option"
+    caption: "The help explains why first contact may require email."
+    scenario: "Run co handoff inbox --help in a disposable home."
+    viewport: "1040px wide, dark terminal"
+    commit: 1725ae06a
+    source_run: "Local CLI help capture, 2026-12-31"

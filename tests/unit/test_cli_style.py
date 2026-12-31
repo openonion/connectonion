@@ -13,7 +13,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 def render(markup: str, *, terminal: bool) -> str:
     buffer = io.StringIO()
     out = Console(file=buffer, theme=style.THEME, force_terminal=terminal, no_color=not terminal,
-                  highlight=False, soft_wrap=True, width=100)
+                  color_system="standard" if terminal else None, highlight=False, soft_wrap=True, width=100)
     out.print(markup)
     return buffer.getvalue()
 

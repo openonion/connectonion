@@ -109,3 +109,22 @@ class TestImageResult:
         fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
         handle_call(["--timeout", "5", "0xabc", "co", "status"])
         assert fake.calls[0]["timeout"] == 5.0
+
+
+def test_empty_connect_timeout_suggests_checking_the_host(monkeypatch, capsys):
+    def timeout(address, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr("connectonion.connect", timeout)
+    monkeypatch.setattr(call_commands, "_load_keys", lambda: None)
+    assert handle_call(["0xabc", "co", "status"]) == 1
+    error = capsys.readouterr().err
+    assert "timed out" in error and "co host --status" in error
+
+
+@pytest.mark.parametrize("seconds", ["0", "-1", "nan", "inf"])
+def test_invalid_timeout_is_rejected_before_execution(monkeypatch, seconds, capsys):
+    fake = install_fake(monkeypatch, ExecResult(text="ok", status="success"))
+    assert handle_call(["--timeout", seconds, "0xabc", "co", "--version"]) == 2
+    assert not fake.calls
+    assert "positive" in capsys.readouterr().err

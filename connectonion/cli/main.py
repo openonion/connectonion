@@ -635,7 +635,8 @@ def status(
 ):
     """Show your credit balance, account and credential sources. Read-only."""
     from .commands.status_commands import handle_status
-    handle_status(reveal=reveal)
+    if handle_status(reveal=reveal) is False:
+        raise typer.Exit(1)
 
 
 @app.command(epilog="Example:  co approvals  |  co approvals --who 0x3f5a...c9e1  |  co approvals --class money")

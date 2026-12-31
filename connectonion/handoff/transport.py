@@ -19,6 +19,8 @@ import json
 import os
 import re
 
+import requests
+
 from ..address import agent_email
 from ..environment import global_config_dir
 from . import sealing
@@ -130,6 +132,8 @@ def resolve(who: str) -> str | None:
     """Recipient mailbox for a name, email or 0x address; None for an unknown name.
 
     Names come first: a peer met through its agent mailbox is named `0x` + 10 hex, like the mailbox."""
+    if re.fullmatch(r"0x[0-9a-fA-F]{64}", who):
+        return mail_address(who)
     entry = contacts().get(who.lower())
     if entry:
         return entry["mail"]
@@ -187,7 +191,8 @@ def channel_for(via: str) -> str:
     return via if via != "auto" else (own_mailbox() or ("agent", ""))[0]
 
 
-def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto") -> dict:
+def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto",
+              *, to_agent: str | None = None) -> dict:
     """A new handoff: the person's mail through `via`, and a copy in their agent's inbox when they are a contact.
 
     "mcp" mails nothing: the coding agent sends `mail` with its own mail tool, from the person's mailbox.
@@ -195,7 +200,13 @@ def hand_over(to: str, mail: dict, idempotency_key: str, via: str = "auto") -> d
 
     The inbox copy carries the code and its key, so it goes only to a contact that opens boxes, boxed;
     one met before boxes has the mail, whose link installs a co that reads it."""
-    contact = _inbox_contact(to)
+    # A known agent can be listed under a personal email. Its short mailbox
+    # alone cannot distinguish two addresses with the same first ten digits.
+    if to_agent:
+        contact = next((e for e in contacts().values() if e.get("agent") == to_agent
+                        and e.get("inbox") and e.get("sealed")), None)
+    else:
+        contact = _inbox_contact(to)
     agent = contact["agent"] if contact and contact.get("sealed") else None
     if agent:   # the subject prefix and hidden bundle are how co handoff inbox finds it there
         posted = _post(agent, {"subject": SUBJECT_PREFIX + mail["subject"], "message": mail.get("inbox_html", mail["html"]),
@@ -226,10 +237,22 @@ def _own_tool(channel: str):
     return Outlook()
 
 
-def fetch(last: int = 200) -> list[dict]:
+class MailReadError(requests.ConnectionError):
+    """The email source failed before the agent inbox could be read."""
+
+
+def fetch(last: int = 200, *, agent_only: bool = False, replies_only: bool = False) -> list[dict]:
     """Recent mail and inbox messages that carry a handoff, newest first, in the mail's shape."""
-    found = [m for m in _read_mail(last) + _read_messages()
-             if m.get("subject", "").startswith(SUBJECT_PREFIX) or MARKER in m.get("message", "")
+    try:
+        # Replies have a fixed subject prefix. First introductions can have any subject.
+        mail = []
+        if not agent_only:
+            mail = _read_mail(last, replies_only=True) if replies_only else _read_mail(last)
+    except requests.RequestException as error:
+        raise MailReadError("Could not read handoff email.", response=error.response,
+                            request=error.request) from error
+    found = [m for m in mail + _read_messages()
+             if (m.get("subject") or "").startswith(SUBJECT_PREFIX) or MARKER in m.get("message", "")
              or LINK.search(m.get("message", ""))]
     return sorted(found, key=lambda m: str(m.get("timestamp", "")), reverse=True)
 
@@ -254,9 +277,17 @@ def _send_mail(to: str, subject: str, body: str, idempotency_key: str) -> dict:
     return send_email(to, subject, body, idempotency_key=idempotency_key)
 
 
-def _read_mail(last: int) -> list[dict]:
-    from ..useful_tools.get_emails import get_emails
-    return get_emails(last=last)
+def _read_mail(last: int, *, replies_only: bool = False) -> list[dict]:
+    from ..useful_tools.get_emails import _get_emails
+    if replies_only:
+        return _get_emails(last, subject_hint=SUBJECT_PREFIX.strip())
+    # Older servers ignore this hint and return the same page in full.
+    # Keep fetch() as the authority on which rows contain handoffs.
+    try:
+        return _get_emails(last, handoff_candidates=True)
+    except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+        # No briefs have been saved yet. Retry just the interrupted GET once.
+        return _get_emails(last, handoff_candidates=True)
 
 
 def _post_message(agent: str, body: str) -> dict:
@@ -316,11 +347,20 @@ def open_page(drop_id: str, key: bytes | None) -> dict | None:
     return sealing.unlock(key, view["page"], f"{drop_id}:page")
 
 
+def _read_with_retry(url: str, *, timeout: float, **kwargs):
+    """Retry a disconnected read once. Never replay a send or acceptance."""
+    import requests
+
+    try:
+        return requests.get(url, timeout=timeout, **kwargs)
+    except requests.ConnectionError:
+        return requests.get(url, timeout=timeout, **kwargs)
+
+
 def _view(drop_id: str) -> dict | None:
     """The drop's public view (oo-api: the page, sealed or not, and never the held part); None once it is gone."""
-    import requests
     from ..backend import backend_url
-    response = requests.get(f"{backend_url()}/api/v1/drops/{drop_id}/view", timeout=30)
+    response = _read_with_retry(f"{backend_url()}/api/v1/drops/{drop_id}/view", timeout=30)
     if response.status_code == 404:
         return None
     response.raise_for_status()
@@ -501,12 +541,11 @@ def _get_drop(drop_id: str, key: str) -> str | None:
 
 def _read_messages() -> list[dict]:
     """This agent's inbox, as mail-shaped dicts. A backend without the inbox yet (404) has none."""
-    import requests
     from ..backend import backend_url
     from ..credentials import require_ambient_api_key
     headers, rows = {"Authorization": f"Bearer {require_ambient_api_key()}"}, []
     while True:   # the backend pages oldest first, so read to the end for the newest
-        response = requests.get(f"{backend_url()}/api/v1/messages", headers=headers, timeout=30,
+        response = _read_with_retry(f"{backend_url()}/api/v1/messages", headers=headers, timeout=30,
                                 params={"after": rows[-1]["id"] if rows else 0, "limit": PAGE})
         if response.status_code == 404:
             return []

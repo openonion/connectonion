@@ -216,3 +216,98 @@ class TestWhatMustNotChange:
 
         with pytest.raises(Exception):
             agent.call("bash", command="pwd")
+
+
+def test_keepalives_do_not_extend_a_call_or_repeat_execution(monkeypatch):
+    script = [EXEC_OK[0], ("EXEC", [{"type": "PING"}] * 12 + EXEC_OK[1][1])]
+    agent, _, socket = _agent_whose_direct_endpoint_is_dead(monkeypatch, script)
+    recv = socket.recv
+
+    async def paced():
+        if socket.sent[-1]["type"] != "CONNECT":
+            await asyncio.sleep(0.02)
+        return await recv()
+
+    monkeypatch.setattr(socket, "recv", paced)
+    result = agent.call("bash", command="co --version", timeout=0.12)
+    assert not result.ok and "timed out" in result.error
+    assert "before retrying" in result.error
+    assert [m["type"] for m in socket.sent].count("EXEC") == 1
+
+
+def test_a_timeout_during_discovery_never_sends_the_command(monkeypatch):
+    agent, attempts, socket = _agent_whose_direct_endpoint_is_dead(monkeypatch, EXEC_OK)
+
+    async def slow_resolution():
+        await asyncio.sleep(0.15)
+
+    monkeypatch.setattr(agent, "_try_resolve_endpoint", slow_resolution)
+    result = agent.call("bash", command="co --version", timeout=0.03)
+    assert not result.ok and "timed out" in result.error
+    assert "co host --status" in result.error
+    assert not attempts and not socket.sent
+
+
+def test_call_closes_a_socket_if_the_handshake_times_out(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    agent, _, socket = _agent_whose_direct_endpoint_is_dead(monkeypatch, EXEC_OK)
+    socket.close = AsyncMock()
+    agent._keys = {"address": AGENT}  # A signed relay call negotiates a sealed channel.
+
+    async def stall(ws):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(agent, "_negotiate_seal", stall)
+    result = agent.call("bash", command="co --version", timeout=0.04)
+    assert not result.ok and "co host --status" in result.error
+    socket.close.assert_awaited_once()
+    assert not socket.sent
+
+
+def test_discovery_can_resume_after_a_timeout(monkeypatch):
+    from importlib import import_module
+    module = import_module("connectonion.network.connect")
+    agent, _, _ = _agent_whose_direct_endpoint_is_dead(monkeypatch, EXEC_OK)
+    agent._forget_direct_endpoint()
+    resolutions = []
+
+    async def resolve(*args):
+        resolutions.append(True)
+        if len(resolutions) == 1:
+            await asyncio.sleep(1)
+        return None
+
+    monkeypatch.setattr(module, "resolve_endpoint", resolve)
+    assert not agent.call("bash", timeout=0.05, command="co --version").ok
+    assert agent.call("bash", timeout=1, command="co --version").ok
+    assert len(resolutions) == 2
+
+
+def test_slow_socket_cleanup_cannot_erase_a_confirmed_result(monkeypatch):
+    agent, _, socket = _agent_whose_direct_endpoint_is_dead(monkeypatch, EXEC_OK)
+    closed = []
+
+    async def slow_exit(self, *exc):
+        try:
+            await asyncio.sleep(1)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(type(socket), "__aexit__", slow_exit)
+    result = agent.call("bash", command="co --version", timeout=0.1)
+    assert result.ok and result.text == "FROM-RELAY"
+    assert closed == [True]
+    assert [m["type"] for m in socket.sent].count("EXEC") == 1
+
+
+def test_an_earlier_handshake_timeout_does_not_claim_the_whole_budget(monkeypatch):
+    agent, _, socket = _agent_whose_direct_endpoint_is_dead(monkeypatch, EXEC_OK)
+
+    async def no_response():
+        raise TimeoutError
+
+    monkeypatch.setattr(socket, "recv", no_response)
+    result = agent.call("bash", command="co --version", timeout=60)
+    assert not result.ok and "timed out" in result.error and "60" not in result.error
+    assert [m["type"] for m in socket.sent] == ["CONNECT"]

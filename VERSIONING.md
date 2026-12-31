@@ -400,7 +400,18 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a12
+## Current Version: 1.9.9a16
+
+Preview 1.9.9a16 checks possible handoffs on the same mail page and handles missing subjects. Stable stays on 1.9.8. See the [preview notes](docs/releases/1.9.9a16.md).
+
+- 1.9.9a16 (handoff inbox transfers and missing subjects #4844).
+- 1.9.9a15 (full agent addresses, draft edits and status reply queries #4841).
+- 1.9.9a14 (account reads #4837, remote command deadlines #4838 and direct handoff messages #4839).
+- 1.9.9a13 (REM #4788, #4789 and #4821, subscription refresh #4768, handoff #4771 and Gmail #4761).
+
+---
+
+## Previous preview: 1.9.9a12
 
 Preview 1.9.9a12 is 1.9.9a11 with four fixes that missed it: `co handoff open` #4729, Outlook attachments up to 25 MB #4733, the reason for a refused Drive share #4725 and the paused night in REM's Today #4754. Stable stays 1.9.8 (1.9.8.post1 on PyPI). See the [preview notes](docs/releases/1.9.9a12.md).
 

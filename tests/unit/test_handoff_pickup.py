@@ -729,3 +729,22 @@ def test_a_chinese_name_is_masked_by_its_given_name_and_written_together():
     bundles.rem_people_dir = original
     out = bundles.mask("晓雯那页的武汉行程；谢晓雯；林 晓雯", names=names)
     assert "晓雯" not in out
+
+
+def test_view_recovers_from_a_dropped_connection(monkeypatch):
+    import requests
+    from connectonion.handoff import transport
+
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            raise requests.ConnectionError("connection closed during TLS")
+        response = requests.Response()
+        response.status_code = 404
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    assert transport._view("example") is None
+    assert len(calls) == 2

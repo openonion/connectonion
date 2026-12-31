@@ -31,6 +31,7 @@ import base64
 import binascii
 import os
 import re
+import shlex
 import shutil
 import tempfile
 from pathlib import Path
@@ -363,17 +364,22 @@ def handle_sub_sync_all(relay: Optional[str] = None) -> None:
     if not subs:
         console.print("\n[dim]No subscriptions yet. Try `co sub sync 0x...`[/dim]\n")
         return
-    refused = False
+    failed = False
     for address, alias in subs:
         try:
             handle_sub_sync_one(address, relay=relay)
-        except ValueError as error:
-            refused = True
-            console.print(
-                f"Refused {alias} ({address}): {error}. Remove with: co sub remove {alias}",
-                markup=False, soft_wrap=True,
-            )
-    if refused:
+        except (httpx.HTTPError, ValueError) as error:
+            failed = True
+            reason = type(error).__name__ if isinstance(error, httpx.HTTPError) else str(error)
+            target = alias if LOCAL_NAME_RE.fullmatch(alias) else address
+            retry = f"co sub sync {shlex.quote(target)}"
+            if relay:
+                # Never echo credentials, query strings or private paths in relay URLs.
+                retry += " --relay " + (shlex.quote(relay) if re.fullmatch(
+                    r"https?://[a-zA-Z0-9.:-]+/?", relay) else "<relay-url>")
+            console.print(f"Could not refresh {alias} ({address}): {reason}\nRetry: {retry}",
+                          markup=False, soft_wrap=True)
+    if failed:
         raise SystemExit(1)
 
 

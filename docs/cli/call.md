@@ -72,7 +72,7 @@ Options go **before** the address; everything after the address is the remote
 command, verbatim (so it keeps its own flags — `co call 0x.. ls -la` works).
 
 - `--out PATH` — save an image result (screenshot) to `PATH` instead of `./screenshot.png`
-- `--timeout SEC` — seconds to wait for the result (default `60`)
+- `--timeout SEC` — positive seconds for discovery, connection and the result together (default `60`). A timeout stops waiting locally. Check whether the remote command ran before repeating it.
 - `--relay URL` — relay server (default `wss://oo.openonion.ai`)
 - `--global`, `-g` — sign as your global identity (`~/.co`), not this project's
 - `--co-dir DIR` — sign with the key in `DIR/keys` (a `.co` folder)

@@ -63,7 +63,7 @@ def world(monkeypatch, tmp_path):
 
     monkeypatch.setattr(transport, "_send_mail", send_mail)
     monkeypatch.setattr(transport, "_post_message", post_message)
-    monkeypatch.setattr(transport, "_read_mail", lambda last: [
+    monkeypatch.setattr(transport, "_read_mail", lambda last, *, replies_only=False: [
         m for m in reversed(mails) if m["to"] == os.environ["AGENT_EMAIL"]])
     monkeypatch.setattr(transport, "_read_messages", lambda: [   # as the real one: what does not open is not a mail
         mail for mail in (transport._as_mail(m) for m in inbox if m["to"] == transport.my_address()) if mail])

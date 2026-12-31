@@ -1973,7 +1973,8 @@ def _active_reader_open(address: str | None, *, max_age_s: float = 90.0) -> bool
     try:
         import httpx
         token = reader_token(selected_identity_dir())
-        response = httpx.get(f"{base}/rem/version?probe=1", headers={"Cookie": f"co_rem={token}"}, timeout=1.0)
+        response = httpx.get(f"{base}/rem/version?probe=1", headers={"Cookie": f"co_rem={token}"},
+                             timeout=1.0, trust_env=False)
         if response.status_code != 200:
             return False
         age = response.json().get("active_reader_age_s")
