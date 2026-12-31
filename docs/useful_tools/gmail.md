@@ -97,6 +97,12 @@ Your agent can now read and manage Gmail.
 - Goes to the original `Reply-To` when set, otherwise `From` — a web form or booking site that sends from a noreply reaches the person
 - Replying to your own sent mail goes to its `To` recipients, not back to you
 
+**`forward(email_id, to, body="", cc=None, bcc=None, attachments=None, draft=False)`**
+- Sends the email on with `body` as a note above it and every attachment of the original
+- `attachments` adds local files, under the same rules as `send()`
+- Raises `ValueError` naming each file when they are more than 25 MB together; nothing is sent
+- `draft=True` saves it unsent and returns the draft
+
 ### Drafts
 
 Draft methods edit provider-native Gmail drafts and never send them. The

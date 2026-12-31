@@ -45,7 +45,7 @@ Your agent can now read and manage Outlook emails and contacts.
 **Switch accounts?** Run `co auth microsoft` again to connect a different Microsoft account.
 
 **Prefer the terminal?** The same functions are available as
-[`co outlook`](../cli/outlook.md) commands (`inbox`, `read`, `send`, `reply`,
+[`co outlook`](../cli/outlook.md) commands (`inbox`, `read`, `send`, `reply`, `forward`,
 `sent`, `search`, `scheduled`, and `contact add/list/search`).
 
 ## Agent Methods
@@ -158,6 +158,13 @@ outlook.reply(
     cc="sam@example.com",
 )
 ```
+
+**`forward(email_id, to, body="", *, cc=None, bcc=None, attachments=None, draft=False)`**
+- Forward an email with `body` as a note above it. Exchange carries the
+  original's headers, formatting and attachments itself
+- `attachments` adds local files beside them, 25 MB together. This and `draft`
+  need the `Mail.ReadWrite` scope
+- `draft=True` saves the forward in Drafts and returns a link that opens it
 
 ### Scheduled sends
 

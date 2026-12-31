@@ -450,6 +450,7 @@ NEXT = {
     "co outlook ls": "co outlook receive --timeout 0",
     "co outlook log": "co outlook ls",
     "co outlook reply": HANDLER,  # 1.8.4 already emits a contextual next step
+    "co outlook forward": HANDLER,
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook search": HANDLER,

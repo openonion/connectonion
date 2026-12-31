@@ -223,6 +223,7 @@ co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --a
 co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft   # unsent, in the thread
 co gmail reply 18f2c9d0a1b2c3d4 "On it" --at +30m            # later, in the thread
 co gmail send bob@example.com "Quote" "Attached." --attach quote.pdf --draft   # unsent
+co gmail forward 18f2c9d0a1b2c3d4 sam@example.com "For your review"   # every attachment goes along
 co gmail send bob@example.com "Report" - < body.md      # '-' body reads stdin
 co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoice.pdf
 ```
@@ -235,6 +236,17 @@ scheduled send, so this computer holds the message and sends it: if the computer
 at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
 sender after a reboot); `co gmail cancel <id>` takes one back. Attachments are checked before the send: a missing file or a set
 over the size limit (25MB for Gmail and Outlook) exits `1` without sending.
+
+To pass an email on, use `co gmail forward ID TO [NOTE]` or `co outlook forward ID TO [NOTE]`,
+never a fresh `send` with its text pasted in: forward carries the original's headers, formatting
+and every attachment. Both take `--listing`, `--cc`, `--bcc`, `--attach` (added beside the
+original's files) and `--draft`. If the files are too large, nothing is sent and the error lists
+them. Before forwarding, check that everything in the email and its files is meant for the new reader:
+
+```bash
+co outlook forward 3 sam@example.com "For your review" --listing <listing-id>
+co outlook forward 3 sam@example.com "For your review" --listing <listing-id> --draft
+```
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —
 before 1.8.4b1 copying a third person meant a fresh `send` with "RE:" in the
@@ -492,7 +504,7 @@ For Gmail and Drive, these are the concrete recovery routes:
 | Empty Drive search | `co gdrive list` |
 | Missing Google permission (exit 1) | `co auth google` |
 | Gmail read/list failure (exit 1) | `co gmail inbox` |
-| Gmail send/reply connection failure (exit 1, delivery uncertain) | `co gmail sent` |
+| Gmail send/reply/forward connection failure (exit 1, delivery uncertain) | `co gmail sent` |
 | Drive connection or local I/O failure (exit 1) | `co gdrive list` |
 | Missing upload path (exit 1) | `co gdrive put <path to an existing file>` |
 | Missing Gmail read argument (exit 2) | `co gmail read --help` |
@@ -506,7 +518,7 @@ names the layer that actually failed (#1313):
 
 | Result | Next command |
 |---|---|
-| Outlook send or reply succeeded | `co outlook sent` |
+| Outlook send, reply or forward succeeded | `co outlook sent` |
 | Scheduled send or reply succeeded | `co outlook scheduled`, then `co outlook cancel <#>` to pull it back |
 | No `OPENONION_API_KEY`, or oo-api rejected it during a token refresh (exit 1) | `co auth` — not `co auth microsoft`; the Microsoft grant is fine |
 | Microsoft revoked the refresh token, or the record has no refresh token (exit 1) | `co auth microsoft` |

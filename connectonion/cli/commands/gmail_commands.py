@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -227,8 +228,7 @@ def handle_gmail_reply(email_id: str, message: str, *, listing: str | None = Non
     if draft:
         saved = _draft_call(lambda: gmail.reply(resolved, message, draft=True, **options),
                             f"co gmail reply {email_id} <message> --draft")
-        console.print(f"\n[green]✓ Reply saved as a draft[/green] in the thread of email {email_id}: {saved['id']}")
-        _print_saved_draft(saved)
+        _print_saved_draft(f"Reply saved as a draft[/green] in the thread of email {email_id}", saved)
         return
     if due:
         from ...useful_tools import gmail_scheduled
@@ -240,11 +240,32 @@ def handle_gmail_reply(email_id: str, message: str, *, listing: str | None = Non
     print_tip("Check sent mail: co gmail sent")
 
 
-def _print_saved_draft(saved: dict) -> None:
+def _print_saved_draft(done: str, saved: dict) -> None:
+    console.print(f"\n[green]✓ {done}: {saved['id']}")
     console.print(f"  To: {saved['to']}" + (f"  Cc: {saved['cc']}" if saved['cc'] else ""), markup=False)
     if saved['attachments']:
         console.print("  Attached: " + ", ".join(item['name'] for item in saved['attachments']), markup=False)
     print_tip(f"Review it, then send: co gmail draft review {saved['id']}  ·  co gmail draft send {saved['id']}")
+
+
+@google_errors("co gmail sent")
+def handle_gmail_forward(email_id: str, to: str, message: str = "", *, listing: str | None = None, cc: str = None,
+                         bcc: str = None, attachments: list = None, draft: bool = False):
+    """Forward an email with its attachments; --draft saves it unsent. A message of '-' reads stdin."""
+    if message == "-":
+        message = sys.stdin.read()
+    if attachments:
+        _check_attachments(attachments)
+
+    gmail = _gmail(require_draft_write=draft)
+    forward = partial(gmail.forward, _resolve_email_id(gmail, email_id, listing), to, message,
+                      cc=cc, bcc=bcc, attachments=attachments)
+    if draft:
+        saved = _draft_call(lambda: forward(draft=True), f"co gmail forward {email_id} {to} --draft")
+        _print_saved_draft(f"Forward saved as a draft[/green] in the thread of email {email_id}", saved)
+        return
+    console.print(f"\n[green]✓[/green] {escape(forward())}\n", highlight=False, soft_wrap=True)
+    print_tip("Check sent mail: co gmail sent")
 
 
 def _check_attachments(attachments: list):
@@ -284,8 +305,7 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
         gmail = _gmail(require_draft_write=True)
         saved = _draft_call(lambda: gmail.create_draft(to, subject, message, cc=cc, bcc=bcc, attachments=attachments),
                             "co gmail send <to> <subject> <message> --draft")
-        console.print(f"\n[green]✓ Email saved as a draft[/green]: {saved['id']}")
-        _print_saved_draft(saved)
+        _print_saved_draft("Email saved as a draft[/green]", saved)
         return
 
     gmail = _gmail(send=True)

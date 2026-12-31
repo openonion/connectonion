@@ -132,6 +132,30 @@ co gmail reply 18f2c9d0a1b2c3d4 "Good morning, here it is." --at +12h
   [Scheduled send](#scheduled-send). It is refused together with `--draft`, since
   a draft waits for you to send it.
 
+### `co gmail forward <#> <to> [message]` — Forward
+
+```bash
+co gmail forward 18f2c9d0a1b2c3d4 sam@example.com
+co gmail forward 3 sam@example.com "For your review" --listing <listing-id>
+co gmail forward 18f2c9d0a1b2c3d4 sam@example.com "With our quote" --cc lee@example.com --attach quote.pdf
+co gmail forward 18f2c9d0a1b2c3d4 sam@example.com --draft
+```
+
+Sends the email on with your note above it, then the original's From, Date,
+Subject, To and Cc, then its text, with HTML mail still formatted. A message of
+`-` reads the note from stdin.
+
+- Every attachment of the original goes along, embedded pictures and attached
+  emails too, and the command names the files it sent. If they come to more than
+  Gmail's 25 MB together with yours, it exits `1` and lists each file with its
+  size; nothing is sent.
+- `--attach/-a` adds your own files, `--cc` and `--bcc` work as on `co gmail send`.
+- The subject gets one `Fwd:`, however often the email was forwarded before.
+- The forward stays in the original's conversation in your mailbox.
+- A signed or encrypted email goes along unchanged below your note, so its
+  signature can still be checked.
+- `--draft` saves it unsent for `co gmail draft attach`, `review` and `send`.
+
 ### `co gmail draft` — Build and review an unsent message
 
 The draft workflow is the safe path when attachments or Drive files are

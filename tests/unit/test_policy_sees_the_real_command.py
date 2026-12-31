@@ -100,6 +100,10 @@ ACTS_ON_OTHERS = [
     ("co telegram send 123 hi", "ask"),
     ("co gmail draft send 1", "ask"),
     ("co gmail label delete Work", "ask"),
+    ("co gmail forward 18f2c9d0a1b2c3d4 sam@example.com 'For your review'", "ask"),
+    ("co --env-file /tmp/work.env gmail forward 3 sam@example.com --listing abc", "ask"),
+    ("co outlook forward 3 sam@example.com --listing abc", "ask"),
+    ("co outlook --account me@example.com forward 3 sam@example.com --draft", "ask"),
     ("co call 0xabc hello", "ask"),
     ("co trust add 0xabc", "ask"),
     ("co env get OPENAI_API_KEY", "deny"),
@@ -176,6 +180,8 @@ STILL_ALLOWED = [
     "co gmail trash ID",
     "co gmail move ID --to inbox",
     "co gmail label create Work",
+    "kubectl port-forward pod/web 8080:80",
+    "adb forward tcp:9222 tcp:9222",
     "co outlook calendar today",
     "co outlook mark MSGID --read",
     "co outlook archive MSGID",
@@ -208,6 +214,12 @@ STILL_ALLOWED = [
 def test_ordinary_work_still_runs_unattended(root, command):
     result = decide(command, root)
     assert result["decision"] == "allow", f"{command}: {result['reason']}"
+
+
+@pytest.mark.parametrize("service", ["gmail", "outlook"])
+def test_a_forward_is_judged_as_a_reply_is(root, service):
+    reply, forward = (f"co {service} {verb} 3 sam@example.com hi" for verb in ("reply", "forward"))
+    assert decide(forward, root) == decide(reply, root)
 
 
 def test_a_wrapped_deletion_is_reported_as_the_deletion(root):

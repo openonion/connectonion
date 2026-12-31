@@ -538,6 +538,7 @@ co gdrive put report.pdf               # upload
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
 - `co gmail read <#>` - show one email with its Cc and attachment names; `--thread` shows the whole conversation, `--mark-read` consumes it
 - `co gmail reply <#> <message>` - threaded reply (`-` reads stdin); `--draft` saves it unsent, `--at +2h` sends it later
+- `co gmail forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
 - `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`; `--draft` saves it unsent, `--at +2h` sends it later
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
@@ -770,6 +771,7 @@ co outlook contact search nadia                       # find by name/email
 - `co outlook mark <#> --read|--unread`, `archive <#>`, `move <#> --to FOLDER`, `trash <#>` - organise your own mail; `trash` moves to Deleted Items and `move <message-id> --to inbox` brings it back
 - `co outlook folder create PATH`, `folder rename PATH NEW_NAME`, `folder delete PATH` - mail folders, by the paths `co outlook folders` prints
 - `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
 - `co outlook sent` - list recently sent emails
 - `co outlook search <query>` - search sender, subject and body (`--last/-n`, `--folder PATH`, `--unread/-u`, `--json`)
 - `co outlook contact add <name> <email>` - save a contact
