@@ -519,3 +519,41 @@ def test_restarted_idle_check_cannot_install_after_the_saved_deadline(busy_night
     monkeypatch.setattr(auto_upgrade, "latest_pypi_version", lookup)
     assert night.run(scheduled=True)["outcome"] == "deferred_busy"
     assert night.installs == []
+
+
+def _toggle_upgrades(home):
+    settings = auto_upgrade.read_upgrade_config(home)
+    auto_upgrade.write_upgrade_config({**settings, "enabled": False}, home)
+    auto_upgrade.write_upgrade_config(settings, home)
+
+
+def test_reenabling_during_wait_does_not_revive_the_check(busy_night):
+    busy_night.minutes = 1
+    busy_night.on_sleep = lambda: _toggle_upgrades(busy_night.home)
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == []
+
+
+def test_reenabling_during_lookup_does_not_authorize_install(busy_night, monkeypatch):
+    def lookup(channel, *, fetch):
+        _toggle_upgrades(busy_night.home)
+        return "1.9.9a12"
+
+    monkeypatch.setattr(auto_upgrade, "latest_pypi_version", lookup)
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == []
+
+
+def test_reenabling_cancels_interrupted_wait_but_allows_next_daily_check(busy_night):
+    def stop():
+        raise InterruptedError
+
+    busy_night.minutes = 1
+    busy_night.on_sleep = stop
+    with pytest.raises(InterruptedError):
+        busy_night.run(scheduled=True)
+    _toggle_upgrades(busy_night.home)
+    assert auto_upgrade.read_upgrade_state(busy_night.home)["outcome"] == "disabled"
+    busy_night.minutes = 0
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == ["1.9.9a12"]
