@@ -532,6 +532,36 @@ def is_admin(client_id: str, co_dir: Path = None) -> bool:
     return (client_id or "").strip().lower() in load_admins(co_dir)
 
 
+# === Readers ===
+# A paired device that may read co rem and do nothing else. Its own list: an
+# entry here is not a contact, so it opens no chat, tool or session.
+
+def is_reader(client_id: str, co_dir: Path = None) -> bool:
+    """Check if client may read this agent's co rem. Exact addresses only, no wildcards."""
+    path = list_file("readers", co_dir)
+    wanted = (client_id or "").strip().lower()
+    return bool(wanted) and path.exists() and any(
+        _is_entry(line) and line.strip().lower() == wanted
+        for line in path.read_text(encoding="utf-8").splitlines())
+
+
+def add_reader(client_id: str, co_dir: Path = None, by: str = None) -> str:
+    """Let a device read co rem, and only that: an admin entry it had is taken away."""
+    if is_super_admin(client_id, co_dir):
+        return f"{client_id} is this agent; nothing changed."
+    _add_to_list("readers", client_id, co_dir, by=by)
+    if is_admin(client_id, co_dir):
+        remove_admin(client_id, co_dir, by=by)
+    return f"{client_id} can read co rem."
+
+
+def remove_reader(client_id: str, co_dir: Path = None, by: str = None) -> str:
+    """Stop a device from reading co rem."""
+    if not _remove_from_list("readers", client_id, co_dir, by):
+        return f"{client_id} is not a reader; nothing changed."
+    return f"{client_id} can no longer read co rem."
+
+
 def get_self_address(co_dir: Path = None) -> str | None:
     """The agent's own address — who a payment onboarding is paid to.
 

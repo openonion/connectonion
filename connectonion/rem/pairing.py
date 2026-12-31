@@ -24,6 +24,7 @@ import secrets
 import time
 from pathlib import Path
 
+GRANTS = ("admin", "reader")
 PAIR_TTL = 600  # ten minutes: long enough to pick up a phone, short enough to forget about
 
 
@@ -35,14 +36,19 @@ def _digest(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
 
-def mint(root, now: float | None = None) -> str:
-    """A new code, replacing any earlier one."""
-    code = secrets.token_urlsafe(16)
+def mint(root, now: float | None = None, grant: str = "admin") -> str:
+    """A new code, replacing any earlier one. `grant` is what its one use gives: "admin" or "reader"."""
+    if grant not in GRANTS:
+        raise ValueError(f"unknown pairing grant: {grant}")
+    code = ("r1_" if grant == "reader" else "") + secrets.token_urlsafe(16)
+    # A running Host may predate grants. Its admin-only verifier must never match.
+    record = {"sha256": "", "expires": (now or time.time()) + PAIR_TTL, "grant": grant}
+    record["reader_sha256" if grant == "reader" else "sha256"] = _digest(code)
     path = pair_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as file:
-        json.dump({"sha256": _digest(code), "expires": (now or time.time()) + PAIR_TTL}, file)
+        json.dump(record, file)
     os.chmod(path, 0o600)
     return code
 
@@ -63,10 +69,14 @@ def pending(root, now: float | None = None) -> bool:
     return root is not None and _live(root, now) is not None
 
 
-def redeem(root, code, now: float | None = None) -> bool:
-    """True once for the right code within its ten minutes; the code is spent by that use."""
+def redeem(root, code, now: float | None = None) -> str | None:
+    """What the right code grants, once, within its ten minutes; the code is spent by that use."""
     saved = root is not None and isinstance(code, str) and code and _live(root, now)
-    if not saved or not hmac.compare_digest(saved["sha256"], _digest(code)):
-        return False
+    if not saved:
+        return None
+    grant = saved.get("grant", "admin")
+    field = "reader_sha256" if grant == "reader" else "sha256"
+    if grant not in GRANTS or not hmac.compare_digest(saved.get(field, ""), _digest(code)):
+        return None
     pair_path(root).unlink(missing_ok=True)
-    return True
+    return grant

@@ -61,6 +61,7 @@ from .factory import PROMPTS_DIR, TRUST_LEVELS
 from .fast_rules import evaluate_request, parse_policy
 from .tools import (
     add_admin as _add_admin,
+    add_reader as _add_reader,
 )
 from .tools import (
     block as _block,
@@ -83,6 +84,7 @@ from .tools import (
 from .tools import (
     # Admin functions
     is_admin as _is_admin,
+    is_reader as _is_reader,
 )
 from .tools import (
     is_contact as _is_contact,
@@ -585,6 +587,14 @@ justify admitting them, it is not enough."""
     def is_admin(self, client_id: str) -> bool:
         """Check if client is an admin. Override for custom admin logic."""
         return _is_admin(client_id, self._co_dir)
+
+    def is_reader(self, client_id: str) -> bool:
+        """Check if client may read co rem and nothing else."""
+        return _is_reader(client_id, self._co_dir)
+
+    def add_reader(self, client_id: str) -> str:
+        """Let a device read co rem and nothing else."""
+        return _add_reader(client_id, self._co_dir)
 
     def is_super_admin(self, client_id: str) -> bool:
         """Check if client is super admin (self address). Override for custom logic."""

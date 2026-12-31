@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 
+from ..revocation import is_reader
 from .connect import replay_check_for
 
 # A bound, so a runaway notebook cannot become an unbounded frame -- but not below what real
@@ -62,6 +63,12 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
     return {**view, "message_cursor": current}
 
 
+MEMORY_RESOURCES = (
+    "capabilities", "inbox", "directory", "lookup", "project_list", "memory",
+    "records", "search", "people", "projects", "page", "source", "settings", "graph",
+)
+
+
 async def handle_rem_read(data, send_msg, conn, routes):
     request_id = data.get("request_id")
     if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
@@ -85,8 +92,15 @@ async def handle_rem_read(data, send_msg, conn, routes):
     if "error" not in response:
         root = routes.get("rem_root")
         trust = routes.get("trust_agent")
-        if not trust or not trust.is_admin(conn.get("agent_address")):
+        owner = bool(trust and trust.is_admin(conn.get("agent_address")))
+        if not owner and not (trust and is_reader(trust, conn.get("agent_address"))):
             response["error"] = "co rem is available only to the Host owner"
+        elif not owner and not (
+            data.get("op") == "page"
+            or (data.get("op") == "reader" and data.get("resource") in MEMORY_RESOURCES)
+        ):
+            # A background workspace poll is outside the grant, not a revocation.
+            response.update(code="read_only", error="Only memory is available to this device")
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
         elif data.get("op") == "bot_file":
@@ -123,7 +137,18 @@ async def handle_rem_read(data, send_msg, conn, routes):
                 if type(data.get("version")) is not int or data["version"] != 1:
                     raise APIError(400, "version", "Expected REM API version 1.")
                 result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
-                if data.get("resource") == "settings":
+                if not owner:
+                    if data["resource"] == "capabilities":
+                        result = {**result, "resources": list(MEMORY_RESOURCES)}
+                    result = {k: v for k, v in result.items() if k not in (
+                        "connections", "services", "devices", "tasks", "task_questions",
+                        "ignored_senders", "initial_agenda", "today_queue", "queue_more",
+                    )}
+                    if data["resource"] == "inbox" and not result.get("unchanged"):
+                        result.update(today_queue=[], queue_more=False, records=[
+                            row for row in result.get("records", []) if row.get("path") == result.get("owner")
+                        ])
+                if data.get("resource") == "settings" and owner:
                     from ....rem.connections import owner_inventory
                     try:
                         inventory = await asyncio.to_thread(owner_inventory, root)

@@ -120,7 +120,14 @@ async def handle_onboard_submit(data, send_msg, route_handlers, conn=None):
     # browser an administrator, which no invite does, and it is spent by this use.
     from ...rem.pairing import redeem
 
-    if redeem(route_handlers.get("rem_root"), invite_code):
+    grant = redeem(route_handlers.get("rem_root"), invite_code)
+    if grant == "reader":
+        trust_agent.add_reader(agent_address)
+        console.print(f"[green]✓[/green] Paired {agent_address} to read co rem with a one-time code")
+        await send_msg({"type": "ONBOARD_SUCCESS", "identity": agent_address, "level": "reader",
+                        "message": "This device can now read co rem."})
+        return agent_address
+    if grant == "admin":
         trust_agent.add_admin(agent_address)
         console.print(f"[green]✓[/green] Paired {agent_address} as an administrator with a co rem code")
         await send_msg({"type": "ONBOARD_SUCCESS", "identity": agent_address, "level": "admin",

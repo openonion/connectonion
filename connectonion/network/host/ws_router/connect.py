@@ -22,7 +22,7 @@ from ..protocol import (
     requests_session_sync_only,
     supports_oip,
 )
-from ..revocation import current_trust_level
+from ..revocation import current_trust_level, is_reader
 from .agent_io import resume_forwarding
 
 console = Console()
@@ -149,9 +149,16 @@ async def handle_connect(data, send_msg, conn, route_handlers, storage, registry
 
     ``on_authenticated`` is passed through to establish_connection.
     """
-    _, agent_address, _, err = authenticate_connect_frame(
+    _, agent_address, sig_valid, err = authenticate_connect_frame(
         data, route_handlers, trust, blacklist, whitelist, conn=conn
     )
+
+    if (err and sig_valid and agent_address not in (blacklist or ()) and err.lower().startswith("forbidden")
+            and is_reader(route_handlers.get("trust_agent"), agent_address)
+            and current_trust_level(route_handlers["trust_agent"], agent_address) == "reader"):
+        # The policy admits people who may talk to the agent. A paired reader may
+        # not, and gets the read-only socket in establish_connection instead.
+        err = None
 
     if err and "forbidden" in err.lower():
         trust_agent = route_handlers["trust_agent"]
@@ -237,6 +244,9 @@ async def handle_authenticated_reconnect(data, send_msg, conn, route_handlers,
 async def republish_authenticated_connection(data, send_msg, conn, storage,
                                              registry, route_handlers):
     """Republish an unchanged live connection without reopening its policy gate."""
+    if conn.get("rem_only"):
+        await send_msg({"type": "CONNECTED", "status": "reader", "protocol": oip_descriptor()})
+        return
     if conn.get("session_sync_only"):
         await send_msg({
             "type": "CONNECTED",
@@ -359,6 +369,7 @@ async def establish_connection(data, agent_address, send_msg, conn, storage, reg
         "session", "mode_is_admin",
         "session_sync",
         "session_sync_only",
+        "rem_only",
     ):
         conn.pop(key, None)
 
@@ -387,6 +398,23 @@ async def establish_connection(data, agent_address, send_msg, conn, storage, reg
         # Remember a grant so removing it revokes this live connection, while
         # a stranger admitted by a default-allow policy remains welcome.
         conn["trust_level"] = current_trust_level(trust_agent, agent_address)
+
+    # A paired reader (rem/pairing.py) gets a socket for signed WIKI_READ frames
+    # and nothing else: no session, modes, Control Center or profile. The session
+    # loop refuses every other frame on it.
+    if conn.get("trust_level") == "reader":
+        conn.update({
+            "authenticated": True,
+            "agent_address": agent_address,
+            "signed_commands": signed_commands,
+            "recipient_address": recipient_address,
+            "session_id": None,
+            "session": None,
+            "session_sync": False,
+            "rem_only": True,
+        })
+        await send_msg({"type": "CONNECTED", "status": "reader", "protocol": oip_descriptor()})
+        return None
 
     # A Recent Chat index must not create a blank conversation merely by
     # looking for existing ones. This authenticated capability socket skips
