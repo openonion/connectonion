@@ -94,6 +94,8 @@ API version, set `NOTION_VERSION` the same way.
 | `co notion update RECORD --set/--clear/--add/--remove [--yes]` | only the named fields | Changes |
 | `co notion comments PAGE [--json]` | open comments on a page, or on one block (a link with `#block`) | Read-only |
 | `co notion comment PAGE "<text>" [--reply THREAD] [--yes]` | a comment on a page or block, or a reply | Sends |
+| `co notion trash PAGE [--yes]` | one page or row, to Notion's Trash; not a block, not a whole database | Changes |
+| `co notion restore PAGE [--yes]` | back from the Trash | Changes |
 
 Every list takes `--json`, `--ids` and `-n`; `-` in place of text reads standard
 input. Every command ends with one `Next:` line. A write without `--yes`
@@ -260,6 +262,13 @@ ones, and a page's list leaves out comments made on a single block: in Notion,
 copy the link to that block and give it instead. `comment` writes on the page, or on
 the block such a link names; `--reply` answers a thread by the id
 `comments` printed.
+
+`trash` moves one page or row to Notion's Trash, and what is inside it goes out
+of sight too: the preview counts the pages and databases directly in it.
+`restore` brings it back. Notion's API cannot restore a page at the top of the
+workspace, so the preview says to use the Notion app for that one. co never
+deletes for good. A link to one block (`#…`) is refused, not read as its page;
+to take text out of a page, use `replace --new ""`.
 
 ## For REM: changes and show
 

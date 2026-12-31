@@ -712,7 +712,8 @@ def test_db_keeps_the_cursor_when_notion_marks_the_first_page_incomplete(notion)
 
 def test_co_notion_has_these_commands():
     assert set(get_command(app).commands["notion"].commands) == {"check", "replace", "comment", "comments", "pages", "search", "page", "db", "columns",
-                                                                 "changes", "show", "create", "append", "add", "update"}
+                                                                 "changes", "show", "create", "append", "add", "update",
+                                                                 "trash", "restore"}
 
 
 def test_every_request_a_read_command_makes_is_a_read(notion):
@@ -1365,3 +1366,57 @@ def test_a_comment_that_times_out_is_not_sent_twice(notion):
     notion.fail("POST", "comments", httpx.ReadTimeout("slow"))
     result = run("comment", ROADMAP, "Hi", "--yes")
     assert result.exit_code == 1 and "may or may not" in result.stderr and len(writes(notion)) == 1
+
+
+# -- trash and restore -----------------------------------------------------------
+
+def moves(notion):
+    return [(path, body) for method, path, body in notion.sent if method == "PATCH"]
+
+
+def test_trash_previews_then_moves_the_row_and_restore_brings_it_back(notion):
+    preview = run("trash", ROW)
+    assert preview.exit_code == 0 and moves(notion) == []
+    assert "database row" in preview.stdout and "0 pages or databases" in preview.stdout
+    assert last_line(preview.output) == f"Next: co notion trash {ROW} --yes"
+
+    done = run("trash", ROW, "--yes")
+    assert done.exit_code == 0 and notion.pages[ROW]["in_trash"] is True
+    assert last_line(done.output) == f"Next: co notion restore {ROW}"
+
+    assert run("restore", ROW).exit_code == 0 and notion.pages[ROW]["in_trash"] is True
+    assert run("restore", ROW, "--yes").exit_code == 0 and notion.pages[ROW]["in_trash"] is False
+    assert moves(notion) == [(f"pages/{ROW}", {"in_trash": True}), (f"pages/{ROW}", {"in_trash": False})]
+
+
+def test_trash_counts_the_pages_inside_and_says_when_only_the_app_can_undo(notion):
+    top = uid(80)
+    notion.add_page(top, "Top", blocks=[para("a"), {"type": "child_page", "child_page": {"title": "In it"}}])
+    shown = " ".join(run("trash", top).stdout.split())
+    assert "1 pages or databases" in shown and "only in the Notion app" in shown
+    done = run("trash", top, "--yes")
+    assert "restore" not in last_line(done.output)
+    refused = run("restore", top, "--yes")
+    assert refused.exit_code == 1 and "cannot be restored" in " ".join(refused.output.split())
+
+
+@pytest.mark.parametrize("verb", ["trash", "restore"])
+def test_a_link_to_one_block_never_moves_its_page(notion, verb):
+    link = "https://www.notion.so/Roadmap-" + ROADMAP.replace("-", "") + "#" + CHILD.replace("-", "")
+    result = run(verb, link, "--yes")
+    assert result.exit_code == 2 and "one block" in result.output
+    assert notion.sent == []
+
+
+def test_a_page_already_there_is_left_alone(notion):
+    assert "not in Notion's Trash" in run("restore", ROW, "--yes").stdout
+    notion.pages[ROW]["in_trash"] = True
+    assert "already in Notion's Trash" in run("trash", ROW, "--yes").stdout
+    assert moves(notion) == []
+
+
+def test_a_row_number_with_yes_needs_its_listing_and_a_database_is_refused(notion):
+    run("pages")
+    assert run("trash", "1", "--yes").exit_code == 2
+    assert run("trash", TASKS_DB, "--yes").exit_code == 1
+    assert moves(notion) == []

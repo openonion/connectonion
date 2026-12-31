@@ -539,6 +539,8 @@ NEXT = {
     "co notion update": HANDLER,
     "co notion comments": HANDLER,
     "co notion comment": HANDLER,
+    "co notion trash": HANDLER,
+    "co notion restore": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
     "co granola check": HANDLER,
     "co granola folders": HANDLER,
