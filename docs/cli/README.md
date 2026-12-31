@@ -408,6 +408,7 @@ See [telegram.md](telegram.md) for setup, credential handling, and errors.
 co feishu listen                      # hold the connection; every message → ~/.co/inbox/feishu/
 co feishu receive                     # next message as one JSON line
 echo "done" | co feishu reply om_9f8e # back to where it was asked
+co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
 ```
@@ -680,6 +681,9 @@ co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
 co notion replace <page-link> --old "Due Friday" --new "Due Monday"
+co notion update <row-link> --add "Owner=Ann Lee"
+co notion comment <page-link> "Done"
+co notion trash <page-link>        # to Notion's Trash; co notion restore brings it back
 ```
 
 See [notion.md](notion.md).
@@ -691,6 +695,8 @@ See [notion.md](notion.md).
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
+`co onenote search "week 5"` finds pages by title and
+`co onenote append "Week 5" "One more result."` adds to the end of one.
 The row list lasts 15 minutes; page and section IDs remain available for
 scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 `co onenote changes --since <ISO> --section <id> --json` and
@@ -733,7 +739,7 @@ checks and Microsoft Graph limits.
 
 Run `co obsidian` to list registered vaults and `co obsidian ls --vault 1` to
 see the folders in the first vault. Choose a folder with `--folder`, then
-list, read or search its Markdown notes. `create` and `append` preview changes;
+list, read or search its Markdown notes. `create`, `append` and `replace` preview changes;
 writing requires `--yes --expect` from that preview. See the [Obsidian command guide](obsidian.md)
 for examples.
 

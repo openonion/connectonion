@@ -136,6 +136,7 @@ outlook.send(
 
 **`reply(email_id, body, send_at=None, *, attachments=None, cc=None, bcc=None)`**
 - Reply to an existing email (threaded), now or scheduled
+- Replying to your own sent mail goes to its `To` recipients, not back to you
 - `body` is plain text — paragraphs (blank-line separated) convert to HTML
   `<p>` blocks and single newlines to `<br>`, with HTML characters escaped,
   so replies keep their formatting in Outlook

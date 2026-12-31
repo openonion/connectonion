@@ -947,6 +947,7 @@ class Outlook:
               to: str = None, subject: str = None) -> str | dict:
         """Reply to an email, immediately or at a scheduled time, or save the
         reply to Drafts in the same thread for the owner to finish and send.
+        A reply to an email the owner sent goes to the people it was sent to.
 
         send_at stays third positional — callers written before attachments
         existed pass reply(email_id, body, "2026-07-06T15:30:00Z"), and a
@@ -977,6 +978,8 @@ class Outlook:
         """
         if draft and send_at:
             raise ValueError("A draft is not sent, so it cannot be scheduled: pass draft or send_at, not both")
+        if draft or send_at:
+            self._require_scope("Mail.ReadWrite")
         body = self._comment(body)
 
         # Encode first: a rejected file must not leave a reply already sent
@@ -989,8 +992,9 @@ class Outlook:
         # collection replaces it, so the original Cc is read and kept first.
         action = "replyAll" if reply_all else "reply"
         extra = {}
-        if to:
-            extra["toRecipients"] = self._recipients(to)
+        recipients = self._recipients(to) if to else [] if reply_all else self._recipients_of_my_own(email_id)
+        if recipients:
+            extra["toRecipients"] = recipients
         if subject:
             extra["subject"] = subject
         if cc:
@@ -1000,7 +1004,6 @@ class Outlook:
             extra["bccRecipients"] = self._recipients(bcc)
 
         if draft:
-            self._require_scope("Mail.ReadWrite")
             saved = self._reply_draft(email_id, body, encoded, extra, action=action)
             return f"Reply draft saved{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
 
@@ -1090,6 +1093,16 @@ class Outlook:
             return f"Forward draft saved for {to}{suffix}, not sent. Open it in Outlook: {saved.get('webLink')}"
         self._request("POST", f"/me/messages/{saved['id']}/send")
         return f"Email forwarded to {to}{suffix}"
+
+    def _recipients_of_my_own(self, email_id: str) -> list:
+        """The original To when the owner sent this email; [] for mail from anyone else.
+
+        Graph addresses a reply to the sender. On the owner's own sent mail that
+        is the owner, so a follow-up came back to them and reached nobody else.
+        """
+        message = self._request("GET", f"/me/messages/{email_id}?$select=from,toRecipients")
+        sender = message.get("from", {}).get("emailAddress", {}).get("address") or ""
+        return message.get("toRecipients") or [] if sender.lower() in self.my_addresses() else []
 
     def _original_cc_without_me(self, email_id: str) -> list:
         """The original Cc, minus the owner's own address.

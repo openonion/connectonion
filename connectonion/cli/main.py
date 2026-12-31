@@ -2526,6 +2526,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
                 if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} done {msg}'
                 if read_only else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
+    short = msg if "." in msg[-6:] else msg[-6:]      # the end of an id is enough, a dot aside
     def refuses(what: str) -> Optional[str]:
         return None if writes else (f"{what} Not implemented for {brand} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
@@ -2612,7 +2613,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     discord_reply = ("Sends a text reply immediately as the linked personal account or, if unlinked, "
                      "the bot. Check identity with co discord check. Prints the new message ID.")
     def _reply(
-        message_id: str = typer.Argument(..., help="Id of a received message"),
+        message_id: str = typer.Argument(..., help="Id of a received message; its last 4 or more characters are enough"),
         text: Optional[str] = typer.Argument(None, help="The text; omitted means stdin"),
         again: bool = typer.Option(False, "--again", help="Reply even if this message was already answered"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
@@ -2629,7 +2630,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
 
     if not read_only:
         group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
-                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')(_reply)
+                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {short} "One more thing" --again')(_reply)
 
     if name == "discord":
         from .commands import discord_admin, discord_local, discord_backfill
@@ -2640,7 +2641,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
                        epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
         def _edit(
-            message_id: str = typer.Argument(..., help="Id of a message this account sent"),
+            message_id: str = typer.Argument(..., help="Id of a message this account sent; its last 4 or more characters are enough"),
             text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
             plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         ):
@@ -2649,7 +2650,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
             handle_edit(name, message_id, text, plain=plain)
 
         @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
-        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
+        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone; its last 4 or more characters are enough")):
             """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
             from .commands.listen_commands import handle_delete
             handle_delete(name, message_id)
@@ -2657,15 +2658,15 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
                        epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
         def _react(
-            message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
+            message_id: str = typer.Argument(..., help="Id of any message, received or sent; its last 4 or more characters are enough"),
             emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
         ):
             """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
             from .commands.listen_commands import handle_react
             handle_react(name, message_id, emoji)
 
-    @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}")
-    def _done(message_id: str = typer.Argument(..., help="Id of a taken message")):
+    @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}" + (f"  |  {co} done {short}" if short != msg else ""))
+    def _done(message_id: str = typer.Argument(..., help="Id of a taken message; its last 4 or more characters are enough")):
         """Mark a message you took with `receive` as handled without replying; otherwise it returns to the queue after an hour. Changes the local queue; sends nothing."""
         from .commands.listen_commands import handle_done
         handle_done(name, message_id)
@@ -3027,7 +3028,7 @@ _whatsapp_app.add_typer(_whatsapp_contacts, name="contacts")
 @_whatsapp_app.command(
     "download", epilog="Example:  co whatsapp download 3EB0C127D8F1A2B4E5F6  |  co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files --max-size 2G")
 def _whatsapp_download(
-    message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`"),
+    message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`; its last 4 or more characters are enough"),
     to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
     max_size: Optional[str] = typer.Option(None, "--max-size", metavar="SIZE",
                                            help="Refuse files larger than this, e.g. 500M or 2G (default 2G, WhatsApp's own ceiling)"),
@@ -3869,13 +3870,13 @@ app.add_typer(jira_app, name="jira")
 # Obsidian: local Markdown notes with explicit folder selection.
 obsidian_app = _typer_app(
     help="Browse Obsidian vaults, find changed notes, and read or search selected notes. "
-         "Preview changes before creating or appending to notes.\n\n"
+         "Preview changes before creating, appending to or replacing text in notes.\n\n"
          "Run co obsidian on its own to list all registered vaults, including unavailable ones. "
          "If a vault is available, the output suggests a command to browse it. "
          "Use --folder to choose where to look for notes.\n\n"
          "Writes: Numbered lists save row numbers outside the vault for 15 minutes. "
          "JSON lists do not save row numbers. "
-         "create and append save a note only with --yes --expect from a preview.\n\n"
+         "create, append and replace save a note only with --yes --expect from a preview.\n\n"
          "All Obsidian commands work offline.\n\n"
          "Exit 0 means the list loaded, even if it is empty. "
          "Exit 1 means the list could not be read or its row numbers could not be saved. "
@@ -4088,7 +4089,7 @@ def _obsidian_create(
 
     The path is relative to the vault and must be inside the selected folders.
     An existing note stays as it is. Choose a folder that already exists.
-    Saving notes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     The command rejects paths in .obsidian, .trash and .git and paths through
     symbolic links.
     You can create an empty note. The command works offline.
@@ -4129,7 +4130,7 @@ def _obsidian_append(
     search. The list supplies the vault and folders for the preview.
     Note rows last 15 minutes. Use --listing to choose a specific list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Keeps the original text and frontmatter. Adds a line break if needed,
     using CRLF if present, otherwise LF. Empty input changes nothing.
     Append replaces the file, keeping permission bits but not ownership,
@@ -4151,6 +4152,49 @@ def _obsidian_append(
     from .commands.obsidian_commands import handle_obsidian_write
     handle_obsidian_write("append", note_path, content, vault=vault, folders=folders or (),
                           yes=yes, expect=expect, json_output=json_output, listing=listing)
+
+
+@obsidian_app.command("replace", epilog='Example:\n\nco obsidian ls --vault Personal --folder Course\n\n'
+                                       'Example:  co obsidian replace 1 --old "Due Friday" --content "Due Monday"')
+def _obsidian_replace(
+    note_path: str = typer.Argument(..., help="Note row number for a preview, or a vault-relative path"),
+    old: str = typer.Option(..., "--old", help="Text in the note to replace: within one line, without tabs, and found exactly once"),
+    content: str = typer.Option(..., "--content", help="Exact UTF-8 text to put there; '-' reads standard input"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; omit for a numbered row or when one vault is available"),
+    folders: List[str] = typer.Option(None, "--folder", help="Vault-relative folder, required for a note path; repeat to select several; '.' selects the whole vault"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Use the rows from a specific ls or search list (lasts 15 minutes)"),
+    yes: bool = typer.Option(False, "--yes", help="Write to a note path. For a row, preview and run the command shown after Next"),
+    expect: Optional[str] = typer.Option(None, "--expect", help="Required with --yes: unchanged confirmation hash from the preview"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview or operation result as JSON; Next goes to stderr"),
+):
+    """Replace one passage in a Markdown note. It previews until --yes --expect. Writes one note.
+
+    Copy --old from the note as it is written there, for example from
+    co obsidian read. It must occur exactly once. If it occurs more often,
+    give more of the line. An empty --content removes the passage.
+    The rest of the note stays byte for byte as it was.
+
+    Pick a note number such as 1 from ls with --folder, or from
+    search. Note rows last 15 minutes. Use --listing to choose a list.
+
+    On Windows, run the printed command in PowerShell.
+    Replace writes a new file, keeping permission bits but not ownership,
+    extended attributes or ACLs. Pause other editors or sync tools while
+    confirming, because they can still write to the file and cause lost changes.
+
+    --yes requires --expect from a preview; neither flag alone writes.
+    The preview shows a command under Next to save the change. If you
+    used --content -, pipe the same text into the command again.
+    --content - requires a pipe; it never waits for interactive typing.
+
+    Exit 0 means the preview or write succeeded.
+    Exit 1 means the text was not found or was found more than once, the
+    write failed, or the preview no longer matches. See the error message.
+    Exit 2 means an argument or path is invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_write
+    handle_obsidian_write("replace", note_path, content, vault=vault, folders=folders or (),
+                          yes=yes, expect=expect, json_output=json_output, listing=listing, old=old)
 
 
 # OneNote (#1887): the notebooks `co auth microsoft` grants since 1.8.9.
@@ -4193,6 +4237,24 @@ def _onenote_read(page: Optional[str] = typer.Argument(None, help="Page number f
     """Read a numbered page as plain text. Use pages first to get a number, or omit it to browse. Read-only."""
     from .commands.onenote_commands import handle_onenote_read
     handle_onenote_read(page, listing=listing)
+
+
+@onenote_app.command("search", epilog='Example:  co onenote search "week 5" && co onenote read 1')
+def _onenote_search(words: str = typer.Argument(..., help="Words to find in page titles, together and in any case"),
+                    limit: int = typer.Option(20, "--limit", min=1, max=100, help="At most this many pages"),
+                    show_ids: bool = typer.Option(False, "--ids", help="Also show full page IDs for scripts")):
+    """Find pages by words in their title, numbered for read and append. Page text is not searched. Read-only."""
+    from .commands.onenote_commands import handle_onenote_search
+    handle_onenote_search(words, limit, show_ids=show_ids)
+
+
+@onenote_app.command("append", epilog='Example:  co onenote append "Week 5" "One more result."')
+def _onenote_append(page: str = typer.Argument(..., help="Page number from co onenote pages or search, exact title or id"),
+                    text: Optional[str] = typer.Argument(None, help="Text to add; omitted means stdin"),
+                    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID to pin a page number")):
+    """Add text at the end of a page; what is already there stays as it is. Prints the page id. Writes to OneNote."""
+    from .commands.onenote_commands import handle_onenote_append
+    handle_onenote_append(page, text, listing=listing)
 
 
 @onenote_app.command("create", epilog='Example:  co onenote create 2 "Week 5" "Results went here."')

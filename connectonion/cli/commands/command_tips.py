@@ -367,9 +367,12 @@ NEXT = {
     "co obsidian show": HANDLER,
     "co obsidian create": HANDLER,
     "co obsidian append": HANDLER,
+    "co obsidian replace": HANDLER,
     "co onenote ls": HANDLER,        # each handler names the next onenote command (#1887)
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
+    "co onenote search": HANDLER,
+    "co onenote append": HANDLER,
     "co onenote create": HANDLER,
     "co onenote changes": HANDLER,
     "co onenote show": HANDLER,
@@ -535,6 +538,10 @@ NEXT = {
     "co notion replace": HANDLER,
     "co notion add": HANDLER,
     "co notion update": HANDLER,
+    "co notion comments": HANDLER,
+    "co notion comment": HANDLER,
+    "co notion trash": HANDLER,
+    "co notion restore": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
     "co granola check": HANDLER,
     "co granola folders": HANDLER,

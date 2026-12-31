@@ -296,6 +296,9 @@ history-less thread (#1247):
 co outlook reply 3 "Looping in Sam so he has the context." --listing <listing-id> --cc sam@example.com
 ```
 
+**Following up on your own email** — a reply to an email you sent goes to the
+people it was sent to, not back to you.
+
 **Answering a group thread** — a plain reply reaches only the sender. `--all`
 posts to Graph's `replyAll` (or drafts with `createReplyAll` when `--at` is
 used), so everyone on the original To and Cc gets the answer in the same

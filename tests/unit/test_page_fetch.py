@@ -124,8 +124,8 @@ def test_a_prompt_is_answered_from_the_page(web, monkeypatch):
     seen = {}
     llm_do_module = importlib.import_module("connectonion.llm_do")
 
-    def fake(prompt, model):
-        seen.update(prompt=prompt, model=model)
+    def fake(prompt, **options):
+        seen.update(prompt=prompt, options=options)
         return "Read the FAQ first."
     monkeypatch.setattr(llm_do_module, "llm_do", fake)
 
@@ -133,7 +133,9 @@ def test_a_prompt_is_answered_from_the_page(web, monkeypatch):
 
     assert text.endswith("Read the FAQ first.")
     assert "What comes first?" in seen["prompt"] and "# Install" in seen["prompt"]
-    assert seen["model"] == page_fetch.PROMPT_MODEL
+    # Naming a model here refused every account without a purchase: llm_do's
+    # default is the one they may call.
+    assert seen["options"] == {}
 
 
 def test_a_second_fetch_of_the_same_url_is_served_from_the_cache(web):
