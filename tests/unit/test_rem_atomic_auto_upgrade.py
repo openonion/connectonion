@@ -312,7 +312,7 @@ def busy_night(tmp_path, monkeypatch):
         if night.on_sleep:
             night.on_sleep()
     night.on_sleep = None
-    monkeypatch.setattr(auto_upgrade, "time", SimpleNamespace(monotonic=lambda: night.clock, sleep=sleep))
+    monkeypatch.setattr(auto_upgrade, "time", SimpleNamespace(monotonic=lambda: night.clock, time=lambda: night.clock, sleep=sleep))
     auto_upgrade.write_upgrade_config({**auto_upgrade.default_upgrade_config(), "channel": "preview"}, home=home)
     night.run = lambda **kw: auto_upgrade.run_atomic_upgrade(
         home=home, prewarm=False, fetch=lambda url: {"releases": {"1.9.9a12": [{"yanked": False}]}}, **kw)
@@ -413,3 +413,147 @@ def test_an_upgrade_finds_extras_in_a_windows_environment(tmp_path):
 def test_an_upgrade_adds_no_extra_nobody_installed(tmp_path):
     assert auto_upgrade._carried_extras(tmp_path) == []
     assert auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8", extras=[])[-1] == "connectonion==1.9.8"
+
+
+def test_sleeping_through_the_deadline_does_not_install_on_wake(busy_night, monkeypatch):
+    night = busy_night
+    wall = [1700000000.]
+    monkeypatch.setattr(auto_upgrade.time, "time", lambda: wall[0], raising=False)
+    night.minutes = 1
+
+    def suspend():
+        wall[0] += 86400
+        night.minutes = 0
+
+    night.on_sleep = suspend
+    assert night.run(scheduled=True)["outcome"] == "deferred_busy"
+    assert night.installs == []
+
+
+def test_restarted_wait_has_only_the_remainder_of_the_original_window(busy_night, monkeypatch):
+    night = busy_night
+    wall = [1700000000.]
+    monkeypatch.setattr(auto_upgrade.time, "time", lambda: wall[0] + night.clock, raising=False)
+    night.minutes = 120
+
+    def stop():
+        raise InterruptedError
+
+    night.on_sleep = stop
+    with pytest.raises(InterruptedError):
+        night.run(scheduled=True)
+    assert auto_upgrade.read_upgrade_state(night.home)["outcome"] == "waiting_for_rem"
+    wall[0] += 11 * 3600
+    night.clock = 0
+    night.on_sleep = None
+    assert night.run(scheduled=True)["outcome"] == "deferred_busy"
+    assert night.clock <= 3600
+    assert night.installs == []
+
+
+def test_a_new_turn_during_recheck_does_not_start_another_wait(busy_night, monkeypatch):
+    activity = iter([True, False, True, False, False])
+    monkeypatch.setattr(auto_upgrade, "rem_turn_active", lambda root: next(activity))
+    assert busy_night.run(scheduled=True)["outcome"] == "deferred_busy"
+    assert busy_night.installs == []
+
+
+@pytest.mark.parametrize("change", ["pin", "disable", "channel", "newer"])
+def test_scheduled_install_rechecks_permission_after_lookup(busy_night, monkeypatch, change):
+    night = busy_night
+
+    def lookup(channel, *, fetch):
+        if change == "newer":
+            night.version = "1.9.9a14"
+        else:
+            settings = auto_upgrade.read_upgrade_config(night.home)
+            settings.update({
+                "pin": {"channel": "pinned", "pinned_version": night.version},
+                "disable": {"enabled": False},
+                "channel": {"channel": "stable"},
+            }[change])
+            auto_upgrade.write_upgrade_config(settings, home=night.home)
+        return "1.9.9a12"
+
+    monkeypatch.setattr(auto_upgrade, "latest_pypi_version", lookup)
+    result = night.run(scheduled=True)
+    assert night.installs == []
+    assert result["outcome"] in ("disabled", "pinned", "skipped")
+
+
+def test_two_scheduled_starts_only_install_once(busy_night, monkeypatch):
+    night = busy_night
+    competing = []
+
+    def install(uv, target, *args):
+        night.installs.append(target)
+        if len(night.installs) == 1:
+            competing.append(night.run(scheduled=True))
+
+    monkeypatch.setattr(auto_upgrade, "_install_upgrade", install)
+    assert night.run(scheduled=True)["outcome"] == "upgraded"
+    assert night.installs == ["1.9.9a12"]
+    assert competing[0]["outcome"] == "skipped"
+    assert auto_upgrade.read_upgrade_state(night.home)["outcome"] == "upgraded"
+
+
+def test_restarted_idle_check_cannot_install_after_the_saved_deadline(busy_night, monkeypatch):
+    night = busy_night
+    night.minutes = 60
+
+    def stop():
+        raise InterruptedError
+
+    night.on_sleep = stop
+    with pytest.raises(InterruptedError):
+        night.run(scheduled=True)
+    until = auto_upgrade.read_upgrade_state(night.home)["wait_until"]
+    night.clock = until - 1
+    night.minutes = 0
+    night.on_sleep = None
+
+    def lookup(channel, *, fetch):
+        night.clock += 2
+        return "1.9.9a12"
+
+    monkeypatch.setattr(auto_upgrade, "latest_pypi_version", lookup)
+    assert night.run(scheduled=True)["outcome"] == "deferred_busy"
+    assert night.installs == []
+
+
+def _toggle_upgrades(home):
+    settings = auto_upgrade.read_upgrade_config(home)
+    auto_upgrade.write_upgrade_config({**settings, "enabled": False}, home)
+    auto_upgrade.write_upgrade_config(settings, home)
+
+
+def test_reenabling_during_wait_does_not_revive_the_check(busy_night):
+    busy_night.minutes = 1
+    busy_night.on_sleep = lambda: _toggle_upgrades(busy_night.home)
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == []
+
+
+def test_reenabling_during_lookup_does_not_authorize_install(busy_night, monkeypatch):
+    def lookup(channel, *, fetch):
+        _toggle_upgrades(busy_night.home)
+        return "1.9.9a12"
+
+    monkeypatch.setattr(auto_upgrade, "latest_pypi_version", lookup)
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == []
+
+
+def test_reenabling_cancels_interrupted_wait_but_allows_next_daily_check(busy_night):
+    def stop():
+        raise InterruptedError
+
+    busy_night.minutes = 1
+    busy_night.on_sleep = stop
+    with pytest.raises(InterruptedError):
+        busy_night.run(scheduled=True)
+    _toggle_upgrades(busy_night.home)
+    assert auto_upgrade.read_upgrade_state(busy_night.home)["outcome"] == "disabled"
+    busy_night.minutes = 0
+    busy_night.run(scheduled=True)
+    assert busy_night.installs == ["1.9.9a12"]

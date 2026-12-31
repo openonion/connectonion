@@ -20,13 +20,14 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
 from packaging.version import InvalidVersion, Version
 
-from .files import RemError, read_json, state_path, write_json
+from .files import RemError, _try_lock, read_json, state_path, write_json
 
 UPGRADE_LABEL = "ai.openonion.co-upgrade"
 MORNING_LABEL = "ai.openonion.co-rem-morning"
@@ -108,7 +109,15 @@ def write_upgrade_config(config: dict[str, Any], home: Path | None = None) -> di
     if morning.get("source", "none") not in ("none", "explicit", "learned"):
         raise RemError("morning_open.source must be none, explicit or learned")
     merged = {**default_upgrade_config(), **config, "morning_open": {**default_upgrade_config()["morning_open"], **morning}}
+    # Re-enabling from a cached copy must never restore an earlier authorization.
+    previous = read_upgrade_config(home)
+    if not merged["enabled"]:
+        merged["last_opt_out"] = uuid.uuid4().hex
+    elif "last_opt_out" in previous:
+        merged["last_opt_out"] = previous["last_opt_out"]
     write_json(upgrade_config_path(home), merged)
+    if not merged["enabled"] and read_upgrade_state(home).get("outcome") == "waiting_for_rem":
+        write_upgrade_state({"outcome": "disabled", "at": _now_iso()}, home)
     return merged
 
 
@@ -236,13 +245,17 @@ def rem_turn_active(root: Path | None) -> bool:
 BUSY_WAIT_SECONDS = 12 * 60 * 60
 
 
-def _wait_for_idle_notebook(root: Path) -> bool:
-    deadline = time.monotonic() + BUSY_WAIT_SECONDS
-    while rem_turn_active(root):
-        if time.monotonic() >= deadline:
-            return False
+def _wait_for_idle_notebook(root: Path, *, until: float | None = None) -> bool:
+    # A monotonic clock can pause during sleep. Check both clocks even if
+    # the notebook has become idle while this machine was asleep.
+    if until is None:
+        until = time.time() + BUSY_WAIT_SECONDS
+    deadline = time.monotonic() + min(BUSY_WAIT_SECONDS, until - time.time())
+    while time.monotonic() < deadline and time.time() < until:
+        if not rem_turn_active(root):
+            return True
         time.sleep(5)
-    return True
+    return False
 
 
 def _prewarm_installed_reader(root: Path, directory: Path | None) -> str:
@@ -376,6 +389,8 @@ def run_atomic_upgrade(
     run=subprocess.run,
     fetch=None,
     scheduled: bool = False,
+    _retry_until: float | None = None,
+    _retry_opt_out: str | None = None,
 ) -> dict[str, Any]:
     """Check and atomically upgrade a uv-tool ConnectOnion install, preserving the old binary on any failure."""
     home_dir = _home_dir(home)
@@ -385,6 +400,10 @@ def run_atomic_upgrade(
 
     if scheduled and not config["enabled"]:
         return {"outcome": "disabled", "current": installed, "at": _now_iso()}
+
+    opt_out = config.get("last_opt_out")
+    if _retry_until is not None and _retry_opt_out != opt_out:
+        return {"outcome": "skipped", "reason": "Automatic upgrades were turned off during the wait.", "at": _now_iso()}
 
     install_info = detect_install_method()
     if not install_info.get("supported"):
@@ -405,6 +424,19 @@ def run_atomic_upgrade(
             "at": _now_iso(),
         }
         return write_upgrade_state(result, home_dir)
+
+    # A restarted job may find REM idle. Capture the remaining budget
+    # before the network lookup, even when there is no further wait.
+    until = _retry_until
+    if scheduled and not dry_run and until is None:
+        previous = read_upgrade_state(home_dir)
+        saved = previous.get("wait_until")
+        now = time.time()
+        if (previous.get("outcome") == "waiting_for_rem"
+                and previous.get("last_opt_out") == opt_out
+                and previous.get("root") == str(rem_root.resolve())
+                and isinstance(saved, (float, int)) and now < saved <= now + BUSY_WAIT_SECONDS):
+            until = saved
 
     try:
         target = latest_pypi_version(config["channel"], fetch=fetch)
@@ -440,7 +472,7 @@ def run_atomic_upgrade(
             return write_upgrade_state({"outcome": "up_to_date", "current": installed, "target": target, "at": _now_iso()}, home_dir)
 
     if rem_turn_active(rem_root):
-        waits = scheduled and not dry_run
+        waits = scheduled and not dry_run and _retry_until is None
         busy = {
             "outcome": "waiting_for_rem" if waits else "deferred_busy",
             "current": installed,
@@ -449,17 +481,26 @@ def run_atomic_upgrade(
                        "A REM maintenance turn is currently running; upgrade deferred until idle."),
             "at": _now_iso(),
         }
+        if waits:
+            if until is None:
+                until = time.time() + BUSY_WAIT_SECONDS
+            busy.update(wait_until=until, root=str(rem_root.resolve()), last_opt_out=opt_out)
         write_upgrade_state(busy, home_dir)
         if not waits:
             return busy
-        if _wait_for_idle_notebook(rem_root):
+        if _wait_for_idle_notebook(rem_root, until=until):
             # Hours may have passed: the install, the choice of release and the newest one are all read again.
-            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True)
+            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True,
+                                      _retry_until=until, _retry_opt_out=opt_out)
         return write_upgrade_state({**busy, "outcome": "deferred_busy", "at": _now_iso(),
                                     "reason": "REM maintenance turns ran for 12 hours; the next daily check tries again."}, home_dir)
 
     if dry_run:
         return {"outcome": "dry_run", "from": installed, "to": target, "channel": config["channel"], "at": _now_iso()}
+
+    if until is not None and time.time() >= until:
+        return write_upgrade_state({"outcome": "deferred_busy", "current": installed, "target": target,
+                                    "reason": "The retry window ended during the update check.", "at": _now_iso()}, home_dir)
 
     if scheduled and not read_upgrade_config(home_dir)["enabled"]:
         return {"outcome": "disabled", "current": installed, "at": _now_iso()}
@@ -483,20 +524,39 @@ def run_atomic_upgrade(
     base_env = {key: value for key, value in os.environ.items()
                 if not key.startswith(("UV_", "PYTHON"))}
 
-    # Phase 1: Stage into an isolated UV_TOOL_DIR and verify import + CLI before touching live `co`.
-    try:
-        _install_upgrade(uv, target, live_tools, live_bin, base_env, run)
-    except (OSError, RemError, subprocess.SubprocessError) as error:
-        return write_upgrade_state({
-            "outcome": "failed", "current": installed, "target": target,
-            "error": str(error)[:500], "at": _now_iso(),
-        }, home_dir)
+    # Waiting for REM must not block a manual upgrade. Serialize only the
+    # installation and its status write, including competing scheduled starts.
+    lock = _co_dir(home_dir) / "auto-upgrade.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a+b") as handle:
+        try:
+            _try_lock(handle.fileno())
+        except BlockingIOError:
+            # Leave the active installer's status alone.
+            return {"outcome": "skipped", "reason": "Another upgrade is running.", "at": _now_iso()}
 
-    upgrade = _upgrade_result(installed, target, config["channel"], rem_root)
-    if prewarm:
-        write_upgrade_state({**upgrade, "outcome": "preparing_reader", "phase": "reader"}, home_dir)
-        upgrade = _finish_reader_upgrade(home_dir, rem_root, _tool_python(live_tools), upgrade, run=run)
-    return write_upgrade_state(upgrade, home_dir)
+        latest = read_upgrade_config(home_dir)
+        if scheduled and not latest["enabled"]:
+            return {"outcome": "disabled", "current": installed, "at": _now_iso()}
+        if ((scheduled and latest.get("last_opt_out") != opt_out)
+                or latest.get("pinned_version") or latest["channel"] != config["channel"]
+                or current_version() != installed):
+            return {"outcome": "skipped", "reason": "Upgrade settings or installation changed.", "at": _now_iso()}
+
+        # Phase 1: Stage into an isolated UV_TOOL_DIR and verify import + CLI before touching live `co`.
+        try:
+            _install_upgrade(uv, target, live_tools, live_bin, base_env, run)
+        except (OSError, RemError, subprocess.SubprocessError) as error:
+            return write_upgrade_state({
+                "outcome": "failed", "current": installed, "target": target,
+                "error": str(error)[:500], "at": _now_iso(),
+            }, home_dir)
+
+        upgrade = _upgrade_result(installed, target, config["channel"], rem_root)
+        if prewarm:
+            write_upgrade_state({**upgrade, "outcome": "preparing_reader", "phase": "reader"}, home_dir)
+            upgrade = _finish_reader_upgrade(home_dir, rem_root, _tool_python(live_tools), upgrade, run=run)
+        return write_upgrade_state(upgrade, home_dir)
 
 
 def _install_upgrade(uv, target, live_tools, live_bin, base_env, run) -> None:
