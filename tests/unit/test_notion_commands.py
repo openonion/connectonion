@@ -585,7 +585,8 @@ def test_columns_come_from_the_data_source(notion):
     assert found["data_source"]["id"] == TASKS and found["data_source"]["database_id"] == TASKS_DB
     by_name = {c["name"]: c for c in found["columns"]}
     assert by_name["Status"]["options"] == ["Not started", "In progress", "Done"] and by_name["Status"]["id"] == "st"
-    assert by_name["Owner"]["settable"] is False and by_name["Status"]["settable"] is True
+    assert by_name["Owner"]["settable"] is True and by_name["Status"]["settable"] is True
+    assert api.columns({"properties": {"Files": {"type": "files"}}})[0]["settable"] is False
 
 
 def test_columns_points_at_a_filter_the_database_takes(notion):
@@ -710,8 +711,9 @@ def test_db_keeps_the_cursor_when_notion_marks_the_first_page_incomplete(notion)
 # -- reads stay reads ---------------------------------------------------------
 
 def test_co_notion_has_these_commands():
-    assert set(get_command(app).commands["notion"].commands) == {"check", "pages", "search", "page", "db", "columns",
-                                                                 "changes", "show", "create", "append", "add", "update"}
+    assert set(get_command(app).commands["notion"].commands) == {"check", "replace", "comment", "comments", "pages", "search", "page", "db", "columns",
+                                                                 "changes", "show", "create", "append", "add", "update",
+                                                                 "trash", "restore"}
 
 
 def test_every_request_a_read_command_makes_is_a_read(notion):
@@ -858,6 +860,72 @@ def test_append_to_an_anchored_link_appends_to_the_page(notion):
     assert writes(notion)[-1][1] == f"blocks/{ROADMAP}/children"
 
 
+def styled_page(notion):
+    """One paragraph in four pieces: plain, bold, a link, a mention; then a to-do and a nested line."""
+    bold = {**rich("Friday")[0], "annotations": {"bold": True, "color": "red"}}
+    link = {"type": "text", "plain_text": "the plan", "text": {"content": "the plan", "link": {"url": "https://a.test"}}}
+    mention = {"type": "mention", "plain_text": "@Ann", "annotations": {"bold": False}, "mention": {
+        "type": "user", "user": {"id": "user-ann", "name": "Ann", "person": {"email": "ann@example.com"}}}}
+    page = uid(70)
+    notion.add_page(page, "Launch", blocks=[
+        {"type": "paragraph", "paragraph": {"rich_text": [*rich("Due "), bold, *rich(", see "), link, *rich(" by "), mention]}},
+        {"type": "to_do", "to_do": {"rich_text": rich("Call the printer"), "checked": True}, "children": [para("ask about paper")]},
+        para("same same"), para("aaa")])
+    return page
+
+
+def test_replace_previews_the_block_then_changes_only_that_passage(notion):
+    page = styled_page(notion)
+    preview = run("replace", page, "--old", "Friday", "--new", "Monday")
+    assert preview.exit_code == 0 and not writes(notion)
+    shown = " ".join(preview.stdout.split())      # the preview wraps at the terminal's width
+    assert "Due Friday, see the plan by @Ann" in shown and "Due Monday, see the plan by @Ann" in shown
+    done = CliRunner().invoke(app, shlex.split(last_line(preview.output).split("co ", 1)[1]))
+    assert done.exit_code == 0, done.output
+    (method, path, body), = writes(notion)
+    assert (method, path) == ("PATCH", f"blocks/{notion.blocks[page][0]['id']}")
+    items = body["paragraph"]["rich_text"]
+    assert [i.get("text", {}).get("content") for i in items] == ["Due ", "Monday", ", see ", "the plan", " by ", None]
+    assert items[1]["annotations"] == {"bold": True, "color": "red"}
+    assert items[3]["text"]["link"] == {"url": "https://a.test"}
+    assert items[5]["mention"] == {"type": "user", "user": {"id": "user-ann"}}
+    assert "Due Monday, see" in run("page", page).stdout.replace("*", "")
+
+
+def test_replace_across_styles_takes_the_first_ones_and_can_take_text_out(notion):
+    page = styled_page(notion)
+    assert run("replace", page, "--old", "Friday, see the", "--new", "Monday: the", "--yes").exit_code == 0
+    items = writes(notion)[-1][2]["paragraph"]["rich_text"]
+    assert [i["text"]["content"] for i in items[:3]] == ["Due ", "Monday: the", " plan"]
+    assert items[1]["annotations"]["bold"] and items[2]["text"]["link"]
+    assert run("replace", page, "--old", " the printer", "--new", "", "--yes").exit_code == 0
+    assert writes(notion)[-1][2] == {"to_do": {"rich_text": [{"type": "text", "text": {"content": "Call"}}]}}
+    assert notion.blocks[page][1]["to_do"]["checked"] is True
+    assert run("replace", page, "--old", "about paper", "--new", "about ink", "--yes").exit_code == 0   # nested
+
+
+@pytest.mark.parametrize("old, says", [
+    ("Saturday", "is not on this page"), ("same", "on this page 2 times"), ("aa", "on this page 2 times"),
+    ("by @Ann", "mention or an equation"), ("paper same", "is not on this page")])
+def test_replace_changes_nothing_when_the_text_is_not_one_plain_passage(notion, old, says):
+    result = run("replace", styled_page(notion), "--old", old, "--new", "x", "--yes")
+    assert result.exit_code == 1 and says in " ".join(result.output.split()) and not writes(notion)
+
+
+def test_replace_refuses_an_empty_old_a_long_page_and_a_block_too_big(notion, monkeypatch):
+    page = styled_page(notion)
+    assert run("replace", page, "--old", "", "--new", "x", "--yes").exit_code == 2
+    long = run("replace", page, "--old", "Friday", "--new", "x" * 4500, "--yes")
+    assert long.exit_code == 0, long.output
+    assert [len(i["text"]["content"]) for i in writes(notion)[-1][2]["paragraph"]["rich_text"][1:4]] == [2000, 2000, 500]
+    sent = len(writes(notion))
+    monkeypatch.setattr(api, "MAX_RICH_ITEMS", 3)
+    assert run("replace", page, "--old", "Due", "--new", "By", "--yes").exit_code == 1
+    monkeypatch.setattr(api, "block_tree", lambda *a, **k: ([], {"complete": False, "stopped": "blocks"}))
+    assert "too large to read whole" in " ".join(run("replace", page, "--old", "Due", "--new", "By", "--yes").output.split())
+    assert len(writes(notion)) == sent
+
+
 def test_add_previews_then_creates_a_row_in_the_data_source_and_reads_back(notion):
     preview = run("add", TASKS_DB, "Write docs 2", "--set", "status=in progress", "--set", "Tags=docs, Q4")
     assert preview.exit_code == 0 and "would add this row to Tasks" in preview.stdout and not writes(notion)
@@ -881,7 +949,10 @@ def test_add_previews_then_creates_a_row_in_the_data_source_and_reads_back(notio
     ("Points=nan", "Points takes a finite number"),
     ("Due=next week", "Due takes a date"),
     ("Done=maybe", "Done takes yes or no"),
-    ("Owner=ann", "Owner is a people column; co notion cannot set it"),
+    ("Owner=Nobody", "No member of this workspace is called 'Nobody'"),
+    ("Owner=", "Owner takes names, emails or user ids"),
+    ("Related=https://example.com/x", "has no Notion page or database id"),
+    ("Related=" + uid(404), "Could not find object"),
     ("Status", "--set takes Name=value"),
     ("Name=Other", "give it as the second argument"),
 ])
@@ -1160,3 +1231,192 @@ def test_show_takes_a_row_number_from_the_last_list_as_its_help_says(notion):
     result = run("show", "1", "--json")
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["id"] == expected
+
+
+# -- people and related pages ----------------------------------------------------------
+
+BEN = uid(71)
+
+
+@pytest.fixture
+def people(notion):
+    for id_, name, email in ((BEN, "Ben Okafor", "ben@example.com"), (uid(72), "Sam", "sam@example.com"),
+                             (uid(73), "Sam", "sam2@example.com")):
+        notion.users[id_] = {"object": "user", "id": id_, "type": "person", "name": name, "person": {"email": email}}
+    notion.users["bot-1"] = {"object": "user", "id": "bot-1", "type": "bot", "name": "Sam"}
+    return notion
+
+
+def ids(body, column, kind):
+    return [entry["id"] for entry in body["properties"][column][kind]]
+
+
+@pytest.mark.parametrize("given", ["ben okafor", "BEN@example.com", BEN])
+def test_a_person_is_set_by_name_email_or_id(people, given):
+    preview = run("update", ROW, "--set", f"Owner={given}")
+    assert "Ann → Ben Okafor" in preview.stdout and not writes(people)
+    assert run("update", ROW, "--set", f"Owner={given}", "--yes").exit_code == 0
+    (_, _, body), = writes(people)
+    assert body["properties"] == {"Owner": {"people": [{"object": "user", "id": BEN}]}}
+
+
+def test_two_people_with_one_name_are_never_guessed(people):
+    result = run("update", ROW, "--set", "Owner=Sam", "--yes")
+    assert result.exit_code == 1 and not writes(people)
+    assert "2 people are called 'Sam'" in result.stderr and "sam2@example.com" in result.stderr
+
+
+def test_adding_a_person_keeps_the_others_and_clearing_empties(people):
+    preview = run("update", ROW, "--add", "Owner=Ben Okafor")
+    assert "add Ben Okafor (1 → 2)" in preview.stdout
+    assert run("update", ROW, "--add", "Owner=Ben Okafor", "--yes").exit_code == 0
+    assert ids(writes(people)[-1][2], "Owner", "people") == ["user-ann", BEN]
+    assert run("update", ROW, "--clear", "Owner", "--yes").exit_code == 0
+    assert writes(people)[-1][2]["properties"] == {"Owner": {"people": []}}
+
+
+def test_adding_a_related_page_keeps_all_thirty_past_notions_cut_at_25(notion):
+    link = "https://www.notion.so/Roadmap-" + ROADMAP.replace("-", "") + "?pvs=4"
+    preview = run("update", ROW, "--add", f"Related={link}", "--remove", f"Related={uid(503)}")
+    assert "add Roadmap" in preview.stdout and "(30 → 30)" in preview.stdout and not writes(notion)
+    command = shlex.split(last_line(preview.stdout).removeprefix("Next: "))
+    assert run(*command[2:]).exit_code == 0
+    (_, _, body), = writes(notion)
+    assert ids(body, "Related", "relation") == [uid(500 + i) for i in range(30) if i != 3] + [ROADMAP]
+
+
+def test_a_page_that_is_not_related_cannot_be_removed(notion):
+    result = run("update", ROW, "--remove", f"Related={ROADMAP}", "--yes")
+    assert result.exit_code == 1 and "cannot be removed" in result.stderr and not writes(notion)
+
+
+def test_more_than_100_related_pages_are_refused_before_sending(notion):
+    notion.add_row(TASKS, uid(31), task("Big", related=[uid(500 + i) for i in range(100)]))
+    result = run("update", uid(31), "--add", f"Related={ROADMAP}", "--yes")
+    assert result.exit_code == 1 and "at most 100" in result.stderr and not writes(notion)
+
+
+def test_a_new_row_takes_people_and_related_pages(people):
+    done = run("add", TASKS_DB, "Plan", "--set", "Owner=Ben Okafor", "--set", f"Related={ROADMAP}", "--yes")
+    assert done.exit_code == 0, done.output
+    (_, _, body), = writes(people)
+    assert ids(body, "Owner", "people") == [BEN] and ids(body, "Related", "relation") == [ROADMAP]
+
+
+# -- comments --------------------------------------------------------------------------
+
+def block_link(notion):
+    block = notion.blocks[ROADMAP][1]["id"]
+    return block, "https://www.notion.so/Roadmap-" + ROADMAP.replace("-", "") + "#" + block.replace("-", "")
+
+
+def test_comments_are_listed_by_thread_and_a_block_has_its_own(notion):
+    first = notion.add_comment(ROADMAP, "Is this final?")
+    notion.add_comment(ROADMAP, "Other topic", name="Ben")
+    notion.add_comment(ROADMAP, "Yes", thread=first["discussion_id"], name="Ben")
+    block, link = block_link(notion)
+    notion.add_comment(block, "Which date?")
+    shown = run("comments", ROADMAP).stdout
+    assert shown.index("Ann: Is this final?") < shown.index("Ben: Yes") < shown.index("Ben: Other topic")
+    assert "3 open comments" in shown and "Which date?" not in shown and "single blocks are not in this list" in shown
+    data = json.loads(run("comments", link, "--json").stdout)
+    assert data["block"] == block and [c["text"] for c in data["items"]] == ["Which date?"]
+
+
+def test_more_than_one_request_of_comments_is_read(notion):
+    for n in range(130):
+        notion.add_comment(ROADMAP, f"c{n}")
+    assert len(json.loads(run("comments", ROADMAP, "--json").stdout)["items"]) == 130
+
+
+@pytest.mark.parametrize("on_block", [False, True])
+@pytest.mark.parametrize("text", ["Looks good", "-1 from me"])
+def test_a_comment_previews_and_its_next_line_sends_it(notion, on_block, text):
+    block, link = block_link(notion)
+    preview = run("comment", "--", link if on_block else ROADMAP, text)
+    assert preview.exit_code == 0 and text in preview.stdout and not writes(notion)
+    assert run(*shlex.split(last_line(preview.stdout).removeprefix("Next: "))[2:]).exit_code == 0
+    (_, path, body), = writes(notion)
+    assert path == "comments" and api.plain(body["rich_text"]) == text
+    assert body["parent"] == ({"block_id": block} if on_block else {"page_id": ROADMAP})
+
+
+def test_a_reply_goes_to_its_thread_and_an_unknown_thread_is_refused(notion):
+    thread = notion.add_comment(ROADMAP, "Is this final?")["discussion_id"]
+    assert run("comment", ROADMAP, "Yes", "--reply", thread, "--yes").exit_code == 0
+    (_, _, body), = writes(notion)
+    assert body["discussion_id"] == thread and "parent" not in body
+    refused = run("comment", ROADMAP, "Yes", "--reply", uid(9), "--yes")
+    assert refused.exit_code == 2 and "not an open thread" in refused.stderr + refused.stdout
+    assert len(writes(notion)) == 1
+
+
+def test_an_empty_comment_is_refused(notion):
+    assert run("comment", ROADMAP, " ", "--yes").exit_code == 2 and not writes(notion)
+
+
+def test_a_key_without_the_comment_permission_says_so(notion):
+    notion.fail("GET", "comments", httpx.Response(403, json={"object": "error", "status": 403,
+                "code": "restricted_resource", "message": "Insufficient permissions for this endpoint."}))
+    result = run("comments", ROADMAP)
+    assert result.exit_code == 1 and "off by default" in result.stderr
+
+
+def test_a_comment_that_times_out_is_not_sent_twice(notion):
+    notion.fail("POST", "comments", httpx.ReadTimeout("slow"))
+    result = run("comment", ROADMAP, "Hi", "--yes")
+    assert result.exit_code == 1 and "may or may not" in result.stderr and len(writes(notion)) == 1
+
+
+# -- trash and restore -----------------------------------------------------------
+
+def moves(notion):
+    return [(path, body) for method, path, body in notion.sent if method == "PATCH"]
+
+
+def test_trash_previews_then_moves_the_row_and_restore_brings_it_back(notion):
+    preview = run("trash", ROW)
+    assert preview.exit_code == 0 and moves(notion) == []
+    assert "database row" in preview.stdout and "0 pages or databases" in preview.stdout
+    assert last_line(preview.output) == f"Next: co notion trash {ROW} --yes"
+
+    done = run("trash", ROW, "--yes")
+    assert done.exit_code == 0 and notion.pages[ROW]["in_trash"] is True
+    assert last_line(done.output) == f"Next: co notion restore {ROW}"
+
+    assert run("restore", ROW).exit_code == 0 and notion.pages[ROW]["in_trash"] is True
+    assert run("restore", ROW, "--yes").exit_code == 0 and notion.pages[ROW]["in_trash"] is False
+    assert moves(notion) == [(f"pages/{ROW}", {"in_trash": True}), (f"pages/{ROW}", {"in_trash": False})]
+
+
+def test_trash_counts_the_pages_inside_and_says_when_only_the_app_can_undo(notion):
+    top = uid(80)
+    notion.add_page(top, "Top", blocks=[para("a"), {"type": "child_page", "child_page": {"title": "In it"}}])
+    shown = " ".join(run("trash", top).stdout.split())
+    assert "1 pages or databases" in shown and "only in the Notion app" in shown
+    done = run("trash", top, "--yes")
+    assert "restore" not in last_line(done.output)
+    refused = run("restore", top, "--yes")
+    assert refused.exit_code == 1 and "cannot be restored" in " ".join(refused.output.split())
+
+
+@pytest.mark.parametrize("verb", ["trash", "restore"])
+def test_a_link_to_one_block_never_moves_its_page(notion, verb):
+    link = "https://www.notion.so/Roadmap-" + ROADMAP.replace("-", "") + "#" + CHILD.replace("-", "")
+    result = run(verb, link, "--yes")
+    assert result.exit_code == 2 and "one block" in result.output
+    assert notion.sent == []
+
+
+def test_a_page_already_there_is_left_alone(notion):
+    assert "not in Notion's Trash" in run("restore", ROW, "--yes").stdout
+    notion.pages[ROW]["in_trash"] = True
+    assert "already in Notion's Trash" in run("trash", ROW, "--yes").stdout
+    assert moves(notion) == []
+
+
+def test_a_row_number_with_yes_needs_its_listing_and_a_database_is_refused(notion):
+    run("pages")
+    assert run("trash", "1", "--yes").exit_code == 2
+    assert run("trash", TASKS_DB, "--yes").exit_code == 1
+    assert moves(notion) == []

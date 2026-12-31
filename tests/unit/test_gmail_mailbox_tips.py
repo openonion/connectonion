@@ -22,6 +22,11 @@ CASES = [
     (['label','list'], 'Learn the label-add syntax', 'co gmail label add --help'),
     (['label','add','message-a','Projects'], 'Read the updated message as JSON', 'co gmail read message-a --json'),
     (['label','remove','message-a','Projects'], 'Read the updated message as JSON', 'co gmail read message-a --json'),
+    (['label','create','Projects'], 'Learn how to move a message', 'co gmail move --help'),
+    (['label','rename','Projects','Clients'], 'Check the labels', 'co gmail label list'),
+    (['label','delete','Projects'], 'Check the labels', 'co gmail label list'),
+    (['move','message-a','--to','Projects'], 'Read the updated message as JSON', 'co gmail read message-a --json'),
+    (['trash','message-a'], 'Bring the message back', 'co gmail move message-a --to inbox'),
     (['attachments','message-a'], 'Download all listed attachments to /tmp', 'co gmail download message-a --all --to /tmp'),
     (['download','message-a','--all','--to','/tmp'], 'Inspect the message attachment list as JSON', 'co gmail attachments message-a --json'),
     (['unanswered'], 'Read the first listed email', 'co gmail read message-a'),
@@ -33,8 +38,10 @@ def capture(args, directory):
     client = MagicMock()
     client.get_account_email.return_value = 'me@example.invalid'
     client._credentials.scopes = {'gmail.modify'}
-    for name in ['mark_read','mark_unread','archive_email','star_email','unstar_email','add_label','remove_label']:
+    for name in ['mark_read','mark_unread','archive_email','star_email','unstar_email','add_label','remove_label','move_email','trash_email']:
         getattr(client,name).return_value = 'Message updated: message-a'
+    for name in ['create_label','rename_label','delete_label']:
+        getattr(client,name).return_value = {'id':'Label_a', 'name':'Projects'}
     client._get_service().users().labels().list().execute.return_value = {'labels':[{'id':'Label_a', 'name':'Projects'}]}
     client.list_attachments.return_value = [{'id':'attachment-a', 'filename':'report.txt','size':5,'mime_type':'text/plain','inline':False}]
     client.download_attachments.return_value = {'items':[{'id':'attachment-a','status':'saved','path':'/tmp/report.txt'}],'complete':True}

@@ -32,14 +32,13 @@ def page_file(tmp_path):
     return path
 
 
-def _open(browser, path):
-    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+def _open(browser, path, width=1440):
+    page = browser.new_page(viewport={"width": width, "height": 1000})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto(path.as_uri())
-    page.wait_for_selector(".settings-open")
-    page.click(".settings-open")
+    page.click("#rem-state" if width <= 640 else ".settings-open")
     page.wait_for_selector("#settings[open]")
     page.wait_for_function("() => getComputedStyle(document.querySelector('#settings')).opacity === '1'")
     return page, errors
@@ -153,5 +152,25 @@ def test_a_models_section_lists_five_levels_and_stays_read_only(page_file):
             assert "Change it in the app" in body
             # Nothing in a snapshot writes: no selector and no switch inside the section.
             assert page.eval_on_selector_all("#foot select, #foot .set-model-row button", "els => els.length") == 0
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+@pytest.mark.parametrize("language, label", [("en", "Connections"), ("zh", "连接")])
+def test_phone_settings_opens_connections_in_the_selected_language(page_file, width, language, label):
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page, errors = _open(browser, page_file, width)
+            page.locator(f"#foot .language-switch button[lang='{language}']").click()
+            link = page.locator("#foot .connection-summary")
+            playwright_api.expect(link.locator(".set-k")).to_have_text(label)
+            assert link.evaluate("el => el.scrollWidth <= el.clientWidth")
+            link.click()
+            playwright_api.expect(page.locator("#settings")).to_be_hidden()
+            playwright_api.expect(page.get_by_role("heading", level=1, name=label, exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert not errors
         finally:
             browser.close()

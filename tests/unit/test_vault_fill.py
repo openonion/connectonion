@@ -1,12 +1,12 @@
-"""co vault fill inside the browser daemon: who is asked, when, and what comes back. No browser, Keychain or dialog."""
+"""co vault fill inside the browser daemon: who is asked, when, and what comes back. No browser, Keychain or phone."""
 
 import json
+import subprocess
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
 
-from connectonion import environment
 from connectonion.cli.browser_agent import client, vault_fill
 from connectonion.cli.browser_agent.daemon import BrowserDaemon
 from connectonion.rem import vault
@@ -62,7 +62,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(vault, "get", lambda name: said.append("keychain") or SECRET)
     monkeypatch.setattr(vault_fill.login, "look", look)
     monkeypatch.setattr(vault_fill.login, "sign_in", sign_in)
-    monkeypatch.setattr(environment, "global_config_dir", lambda: tmp_path)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path))
     return state
 
 
@@ -79,7 +79,7 @@ def record(world):
 async def test_a_yes_fills_once_and_is_recorded_without_the_value(world):
     ok, text = await fill(world)
     assert ok is True and "app.acme.example/invoices" in text and SECRET not in text
-    assert world.said == ["looked", ("asked", "app.acme.example", "mira", "billing-agent", "invoices",
+    assert world.said == ["looked", ("asked", "app.acme.example", "mira", "billing-agent",
                                      "get the invoice"), "keychain", "filled"]
     [line] = record(world)
     assert (line["class"], line["decision"], line["outcome"]) == ("credentials", "done", "submitted")
@@ -89,14 +89,22 @@ async def test_a_yes_fills_once_and_is_recorded_without_the_value(world):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("answer, code", [(ask.NO, False), (ask.NO_ANSWER, vault_fill.NOT_ANSWERED),
-                                          (ask.NO_SCREEN, False)])
-async def test_without_a_yes_the_keychain_is_not_opened(world, answer, code):
+@pytest.mark.parametrize("answer, code, next_step", [
+    (ask.NO, False, "Don't try another way"), (ask.NO_PHONE, False, "co trust phone --global"),
+    (ask.NO_ANSWER, vault_fill.NOT_ANSWERED, "run the same command again"),
+    (ask.NOT_SHOWN, vault_fill.NOT_ANSWERED, "open OpenOnion Auth")])
+async def test_without_a_yes_the_keychain_is_not_opened(world, answer, code, next_step):
     world.answer = answer
     got, text = await fill(world)
-    assert got == code and "Nothing was filled" in text
+    assert got == code and "Nothing was filled" in text and next_step in text
     assert "keychain" not in world.said and "filled" not in world.said
-    assert record(world)[0]["decision"] == "declined"
+    assert record(world) == [], "the phone's answer is recorded where it is taken"
+
+
+def test_nothing_is_asked_on_this_computer():
+    from pathlib import Path
+    for source in (ask, vault_fill):
+        assert "osascript" not in Path(source.__file__).read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio
@@ -117,12 +125,15 @@ async def test_a_page_that_moves_while_the_owner_reads_gets_nothing(world):
 
 
 @pytest.mark.asyncio
-async def test_a_keychain_that_refuses_is_said_plainly(world, monkeypatch):
+@pytest.mark.parametrize("error, said", [
+    (RemError("The Keychain did not give the secret (declined or locked)"), "declined or locked"),
+    (subprocess.TimeoutExpired("security", 120), "may be locked")])
+async def test_a_keychain_that_refuses_is_said_plainly(world, monkeypatch, error, said):
     def refuse(name):
-        raise RemError("The Keychain did not give the secret (declined or locked)")
+        raise error
     monkeypatch.setattr(vault, "get", refuse)
     ok, text = await fill(world)
-    assert ok is False and "declined or locked" in text and "filled" not in world.said
+    assert ok is False and said in text and "filled" not in world.said
     assert record(world)[0]["outcome"] == "failed"
 
 
@@ -199,3 +210,31 @@ async def test_the_network_log_leaves_out_what_a_sign_in_sent():
     await log._on_failed(Request(during), "another tab")
     assert log._by_tab["billing"][-1]["req_body"] == f"password={SECRET}"
     assert log._by_tab["another tab"][0]["req_body"] == f"password={SECRET}"
+
+
+@pytest.mark.asyncio
+async def test_sign_in_survives_clock_skew_and_late_redirects():
+    import time
+    from urllib.parse import quote_plus
+
+    log = NetworkLog()
+    handlers = {}
+    log.attach(SimpleNamespace(on=handlers.__setitem__), "billing")
+    log.har_start("billing", "all")
+    post = Request(time.time() + 120)
+    post.post_data = "pw=" + quote_plus(SECRET)
+    post.redirected_from = None
+    with log.leaving_out_bodies("billing"):
+        handlers["request"](post)
+    redirect = Request(time.time() - 120)
+    redirect.redirected_from = post
+    redirect.url = redirect.failure = "https://example.org/" + quote_plus(SECRET)
+    handlers["request"](redirect)
+    await log._on_finished(post, "billing")
+    await log._on_failed(redirect, "billing")
+    assert len(log._by_tab["billing"]) == 2
+    assert len(log._har["billing"]["entries"]) == 2
+    for record in log._by_tab["billing"]:
+        assert record["req_body"] == record["url"] == LEFT_OUT
+    for value in (SECRET, quote_plus(SECRET)):
+        assert value not in repr((log._by_tab, log._har))

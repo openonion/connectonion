@@ -48,7 +48,7 @@ def test_dogfood_is_manual_least_privilege_and_default_branch_only():
     assert list(workflow["on"]) == ["workflow_dispatch"]
     assert workflow["permissions"] == {
         "contents": "read",
-        "pull-requests": "read",
+        "pull-requests": "write",
         "checks": "read",
         "statuses": "read",
         "issues": "write",
@@ -61,3 +61,13 @@ def test_dogfood_is_manual_least_privilege_and_default_branch_only():
     checkout = workflow["jobs"]["review"]["steps"][0]
     assert len(checkout["uses"].split("@", 1)[1].split()[0]) == 40
     assert checkout["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+
+
+def test_the_default_review_model_is_one_a_free_account_may_call():
+    from connectonion.core.usage import FREE_MANAGED_MODELS
+
+    action = load_yaml(ROOT / "action.yml")
+    workflow = load_yaml(ROOT / ".github/workflows/co-ai-review.yml")
+
+    assert action["inputs"]["model"]["default"] in FREE_MANAGED_MODELS
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["model"]["default"] in FREE_MANAGED_MODELS

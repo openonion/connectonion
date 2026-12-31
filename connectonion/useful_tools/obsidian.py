@@ -1,9 +1,9 @@
 """
-Purpose: Discover Obsidian vaults, read selected Markdown, and preview-bound create/append
+Purpose: Discover Obsidian vaults, read selected Markdown, and preview-bound create/append/replace
 LLM-Note:
   Dependencies: imports from [json, os, sys, pathlib, dataclasses, typing, yaml, _attachment_files] | imported by [cli/commands/obsidian_commands.py]
   Data flow: registry → vault records; explicit folders → filename index → selected Markdown → parsed notes, links and backlinks → list/read/search
-  State/Effects: reads stay scoped; create/append preview by default and publish one file only with yes plus expect
+  State/Effects: reads stay scoped; create/append/replace preview by default and publish one file only with yes plus expect
   Errors: ObsidianError for unavailable registry/directories or an incomplete note load; ValueError for unsafe scope, note paths or queries
 """
 
@@ -345,6 +345,9 @@ def _write_target(scope: _Scope, note_path: str, operation: str) -> Path:
     if ("\\" in note_path or relative.is_absolute() or PureWindowsPath(note_path).drive
             or ".." in relative.parts or relative.suffix.lower() != ".md"):
         raise ValueError("Choose a vault-relative .md path with forward slashes and no '..' traversal.")
+    if sys.platform == "win32" and any(char in '<>:"|?*' for char in note_path):
+        # Not only invalid names: 'A.md:x.md' would write a hidden stream inside A.md.
+        raise ValueError('Windows note names cannot contain < > : " | ? or *.')
     current = scope.vault_path
     excluded = {name.casefold() for name in scope.excluded_dirs}
     for part in relative.parts:
@@ -357,21 +360,22 @@ def _write_target(scope: _Scope, note_path: str, operation: str) -> Path:
         raise ValueError("The note's parent directory changed. Choose the path again.")
     if operation == "create" and current.exists():
         raise ObsidianError("The note already exists; create never overwrites it.", "co obsidian read --help")
-    if operation == "append" and not current.is_file():
-        raise ObsidianError("The note does not exist or is not a regular file; append never creates it.",
+    if operation != "create" and not current.is_file():
+        raise ObsidianError(f"The note does not exist or is not a regular file; {operation} never creates it.",
                             "co obsidian create --help")
-    if operation == "append" and (not current.stat().st_mode & 0o222 or not os.access(current, os.W_OK)):
-        raise ObsidianError("The note is read-only. Check file permissions before appending.",
-                            "co obsidian append --help")
-    return current
+    if operation != "create" and (not current.stat().st_mode & 0o222 or not os.access(current, os.W_OK)):
+        raise ObsidianError("The note is read-only. Check its file permissions first.",
+                            f"co obsidian {operation} --help")
+    # Windows matches any letter case; resolving keeps the note's own spelling when it is replaced.
+    return current if operation == "create" else current.resolve(strict=True)
 
 
 def _write_snapshot(scope: _Scope, path: Path, operation: str) -> tuple[bytes, tuple]:
     if operation == "create":
         return b"", ()
     if path.stat(follow_symlinks=False).st_nlink != 1:
-        raise ObsidianError("Cannot append to a note with a hard link; choose an independent file.",
-                            "co obsidian append --help")
+        raise ObsidianError("Cannot change a note with a hard link; choose an independent file.",
+                            f"co obsidian {operation} --help")
     content, modified = _read_markdown(scope, path)
     info = path.stat(follow_symlinks=False)
     if info.st_nlink != 1 or info.st_mtime_ns != modified:
@@ -397,38 +401,62 @@ def _append_bytes(before: bytes, content: bytes) -> bytes:
     return before + separator + content
 
 
+def _replace_bytes(before: bytes, old: str, content: str) -> bytes:
+    """Swap the one place that says `old`; none or several is refused, never guessed."""
+    wanted = old.encode("utf-8")
+    first = before.find(wanted)
+    if first == -1:
+        raise ObsidianError("The note does not contain that text. Copy it from the note as it is written there.",
+                            "co obsidian read --help")
+    if before.find(wanted, first + 1) != -1:
+        raise ObsidianError("The note contains that text more than once. Give more of the line, so only one place matches.",
+                            "co obsidian replace --help")
+    return before[:first] + content.encode("utf-8") + before[first + len(wanted):]
+
+
 def _check_write_current(scope, path, parent, operation, content, before, identity, version):
     """Recheck the lexical path and pinned directory before publishing a staged file."""
     _write_target(scope, path.relative_to(scope.vault_path).as_posix(), operation)
-    current, pinned = path.parent.stat(), os.fstat(parent)
-    if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino):
-        raise OSError("The parent directory changed before writing")
+    if parent is not None:
+        current, pinned = path.parent.stat(), os.fstat(parent)
+        if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino):
+            raise OSError("The parent directory changed before writing")
     if (_write_snapshot(scope, path, operation) != (before, identity)
             or _write_version(scope, path, operation, content, before, identity) != version):
         raise ObsidianError("The note or scope changed after preview; preview again.",
                             f"co obsidian {operation} --help")
 
 
-def _lock_write_directory(parent, operation):
-    if parent is None:
-        raise ObsidianError("Safe Obsidian writes require POSIX directory handles (macOS or Linux).",
-                            f"co obsidian {operation} --help")
-    import fcntl
-    try:
-        # External editors do not necessarily share this cooperative lock.
-        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise ObsidianError("Another CLI write is active in this folder. Preview again after it finishes.",
-                            f"co obsidian {operation} --help") from None
+@contextmanager
+def _locked_directory(path: Path, operation: str):
+    """Keep other CLI writers out of one folder; external editors do not share this lock."""
+    lock = None
+    with _open_directory(path) as parent:
+        try:
+            if parent is None:
+                # Windows has no directory handles here. It deletes this file on close, even after a crash.
+                lock = os.open(path / ".co-note.lock", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY)
+            else:
+                import fcntl
+                fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, FileExistsError):
+            raise ObsidianError("Another CLI write is active in this folder. Preview again after it finishes.",
+                                f"co obsidian {operation} --help") from None
+        try:
+            yield parent
+        finally:
+            if lock is not None:
+                os.close(lock)
 
 
 def _commit_note(scope: _Scope, path: Path, operation: str, data: bytes, before: bytes,
                  identity: tuple, content: str, version: str) -> None:
     """Stage the complete result; ordinary staging failures leave the original intact."""
-    staged = f".co-note-{uuid.uuid4().hex}.tmp"
-    with _open_directory(path.parent) as parent:
-        _lock_write_directory(parent, operation)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    with _locked_directory(path.parent, operation) as parent:
+        # Names are relative to the pinned directory; without one (Windows) they are full paths.
+        folder = path.parent if parent is None else Path()
+        staged, target = folder / f".co-note-{uuid.uuid4().hex}.tmp", folder / path.name
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
         descriptor = os.open(staged, flags, 0o600, dir_fd=parent)
         try:
             with os.fdopen(descriptor, "wb") as stream:
@@ -436,12 +464,15 @@ def _commit_note(scope: _Scope, path: Path, operation: str, data: bytes, before:
                 stream.flush()
                 os.fsync(stream.fileno())
             _check_write_current(scope, path, parent, operation, content, before, identity, version)
-            if operation == "create":
-                os.link(staged, path.name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            if operation == "create" and parent is None:
+                os.rename(staged, target)   # Windows refuses a name that exists; POSIX would overwrite it
+                staged = None
+            elif operation == "create":
+                os.link(staged, target, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
             else:
-                os.chmod(staged, stat.S_IMODE(os.stat(path.name, dir_fd=parent, follow_symlinks=False).st_mode),
+                os.chmod(staged, stat.S_IMODE(os.stat(target, dir_fd=parent, follow_symlinks=False).st_mode),
                          dir_fd=parent)
-                os.replace(staged, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                os.replace(staged, target, src_dir_fd=parent, dst_dir_fd=parent)
                 staged = None
         finally:
             if staged is not None:
@@ -449,10 +480,12 @@ def _commit_note(scope: _Scope, path: Path, operation: str, data: bytes, before:
 
 
 def _change_scope_note(scope: _Scope, note_path: str, content: str, *,
-                       operation: str, yes: bool, expect: str | None) -> dict:
+                       operation: str, yes: bool, expect: str | None, old: str | None = None) -> dict:
     """Prepare or apply one change using the already validated scope."""
     if not isinstance(content, str):
         raise ValueError("Give note content as text, or use '-' to read standard input.")
+    if operation == "replace" and (not old or any(ord(char) < 32 or ord(char) == 127 for char in old)):
+        raise ValueError("Give the text to replace as part of one line, not empty and without line breaks or tabs.")
     if (yes and expect is None) or (expect is not None and (not yes or re.fullmatch(r"[0-9a-f]{64}", expect) is None)):
         raise ValueError("Use --expect with --yes and the unchanged hash from the preview's Next command.")
     try:
@@ -461,18 +494,22 @@ def _change_scope_note(scope: _Scope, note_path: str, content: str, *,
             raise ValueError("Write scopes must not contain control characters; choose a single-line path.")
         path = _write_target(scope, note_path, operation)
         before, identity = _write_snapshot(scope, path, operation)
-        version = _write_version(scope, path, operation, content, before, identity)
+        bound = content if old is None else json.dumps([old, content])   # the confirmation covers both texts
+        version = _write_version(scope, path, operation, bound, before, identity)
         if expect is not None and version != expect:
             raise ObsidianError("The target, scope or content changed after preview; preview again.",
                                 f"co obsidian {operation} --help")
-        data = content.encode("utf-8") if operation == "create" else _append_bytes(before, content.encode("utf-8"))
+        if operation == "replace":
+            data = _replace_bytes(before, old, content)
+        else:
+            data = content.encode("utf-8") if operation == "create" else _append_bytes(before, content.encode("utf-8"))
         changed = operation == "create" or data != before
         if yes and changed:
-            _commit_note(scope, path, operation, data, before, identity, content, version)
+            _commit_note(scope, path, operation, data, before, identity, bound, version)
         return {"preview": not yes, "operation": operation, "path": path.relative_to(scope.vault_path).as_posix(),
                 "vault": str(scope.vault_path), "expect": version, "changed": changed,
                 "bytes_before": len(before), "bytes_after": len(data), "sha256": sha256(data).hexdigest(),
-                **({"content": content} if not yes else {})}
+                **({"content": content} if not yes else {}), **({"old": old} if old and not yes else {})}
     except (OSError, UnicodeError) as error:
         raise ObsidianError(f"Cannot {operation} this note ({type(error).__name__}). Check its path and permissions. "
                             "If execution was interrupted, inspect the note before retrying.",
@@ -491,6 +528,13 @@ def append_note(vault_path: Path, note_path: str, content: str, *, folders: Sequ
     """Preview an append; yes plus the preview token retains the old bytes and adds text."""
     scope = _validate_scope(vault_path, folders)
     return _change_scope_note(scope, note_path, content, operation="append", yes=yes, expect=expect)
+
+
+def replace_in_note(vault_path: Path, note_path: str, old: str, content: str, *, folders: Sequence[str],
+                    yes: bool = False, expect: str | None = None) -> dict:
+    """Preview replacing text that occurs exactly once; yes plus the preview token writes it."""
+    scope = _validate_scope(vault_path, folders)
+    return _change_scope_note(scope, note_path, content, operation="replace", yes=yes, expect=expect, old=old)
 
 
 # -- Markdown -------------------------------------------------------------

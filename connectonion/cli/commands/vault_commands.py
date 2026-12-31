@@ -3,7 +3,7 @@
 LLM-Note:
   Dependencies: imports from [typer, cli/style.py, cli/typer_groups.py, command_tips.py, vault/entries.py | lazy: browser_agent/client.py (_request, VAULT_VERB)] | imported by [cli/main.py] | tested by [tests/unit/test_vault_commands.py]
   Data flow: find → entries.find() → one line per entry | fill → the browser daemon's vault-fill verb (vault_fill.py), which asks the owner and types → its text
-  State/Effects: find reads the REM Keys pages, never the Keychain | fill changes one browser tab, after the owner's yes on this Mac's screen
+  State/Effects: find reads the REM Keys pages, never the Keychain | fill changes one browser tab, after the owner's yes on their phone
   Errors: message and Next: on stderr | exit 0 signed in, 1 no or failed, 2 usage, 3 no answer yet
 """
 
@@ -22,8 +22,8 @@ NOT_ANSWERED = 8  # vault_fill.NOT_ANSWERED
 
 vault_app = typer.Typer(
     cls=_OneSuggestion,
-    help="Experimental: sign in to a site with a password saved on the REM Keys page. The owner says yes on this "
-         "Mac's screen each time, co fills it in, and the agent never sees it. find is Read-only; fill Changes one "
+    help="Experimental: sign in to a site with a password saved on the REM Keys page. The owner says yes on "
+         "their phone each time, co fills it in, and the agent never sees it. find is Read-only; fill Changes one "
          "browser tab. macOS only.",
     epilog="Example:  co vault find acme  |  "
            'co vault fill acme-mira -t billing --for "download the December invoice"',
@@ -83,7 +83,7 @@ def fill(
     tab: str = typer.Option(..., "-t", "--tab", help="Your browser tab, open on the site's sign-in page"),
     why: str = typer.Option(..., "--for", help="What you need it for; the owner reads this"),
 ):
-    """Sign in on your browser tab with one entry, after the owner's yes on this Mac's screen. Changes that tab. One yes is one sign-in. Exit code: 0 submitted, 1 no or failed, 2 usage, 3 no answer yet."""
+    """Sign in on your browser tab with one entry, after the owner's yes on their phone. Changes that tab. One yes is one sign-in. Exit code: 0 submitted, 1 no or failed, 2 usage, 3 no answer yet."""
     if sys.platform != "darwin":
         _fail("co vault fill works on a Mac only so far: the passwords are in the macOS Keychain.")
     from ..browser_agent import client, transport

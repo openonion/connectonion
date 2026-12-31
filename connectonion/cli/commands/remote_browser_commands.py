@@ -147,6 +147,19 @@ def _print_invalid_argument(message, *, json_output):
     return 2
 
 
+def _refuse_address(address, *, json_output):
+    """2 and a sentence for an address that can reach nobody, else 0."""
+    from ...address import why_not_an_address
+
+    wrong = why_not_an_address(address)
+    if not wrong:
+        return 0
+    if json_output:
+        return _print_invalid_argument(wrong, json_output=True)
+    print(f"{wrong}\nCopy the host's whole address, then: co remote-browser config 0x...", file=sys.stderr)
+    return 2
+
+
 def _config(positional, options) -> int:
     """`config` with no address shows; with one, remembers it (and --proxy)."""
     if len(positional) > 1:
@@ -169,6 +182,8 @@ def _config(positional, options) -> int:
             return 2
         print(f"{config['address']}  proxy: {config['proxy']}")
         return 0
+    if _refuse_address(positional[0], json_output=options["json_output"]):
+        return 2
     config = {"address": positional[0], "proxy": options["proxy"] or "direct"}
     _save_config(config)
     if options["json_output"]:
@@ -225,6 +240,8 @@ def handle_remote_browser(args) -> int:
             f"co remote-browser [<address>] {command}{suffix}",
             json_output=options["json_output"],
         )
+    if _refuse_address(address, json_output=options["json_output"]):
+        return 2
     if options["proxy"] is None:
         options["proxy"] = load_config().get("proxy", "direct")
 

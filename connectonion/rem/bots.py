@@ -163,7 +163,7 @@ def configure(root, bot, harness, provider, model, device=""):
         raise RemError("Choose a runtime, provider and model.")
     if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
         config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
-        if not config.is_file() or provider not in tomllib.loads(config.read_text()).get("model_providers", {}):
+        if not config.is_file() or provider not in tomllib.loads(config.read_text(encoding="utf-8")).get("model_providers", {}):
             raise RemError("Unknown Codex provider.")
     if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
         raise RemError("Unknown Claude Code provider.")
@@ -198,7 +198,7 @@ def _legacy_replies(root, bot, receipt_id):
     from . import tasks
     folder = tasks.directory(root, receipt_id)
     for attempt in [folder, *(folder.parent / "history").glob(folder.name + "-*")]:
-        relative = attempt.relative_to(root / ".state")
+        relative = attempt.relative_to(root / ".state").as_posix()
         receipt = read_json(state_path(root, f"{relative}/receipt.json"), {})
         if receipt.get("bot") != bot or receipt.get("result") != "completed":
             continue
@@ -381,7 +381,8 @@ def listing(root: Path) -> list[dict]:
 
 def _state(task: dict, bot: str) -> str:
     """Where a task stands for its Bot, in Orca's order: needs you, in progress, planned, done."""
-    if task["status"] != "open":
+    from .task_records import CLOSED
+    if task["status"] in CLOSED:
         return "done"
     if task.get("asking"):
         return "needs_you"

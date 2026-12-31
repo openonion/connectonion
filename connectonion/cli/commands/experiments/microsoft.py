@@ -1,16 +1,17 @@
 """Small Microsoft Graph file, workbook and task workflows."""
 
+import shlex
 from typing import Optional
 
 import typer
 
-from .api import emit, graph, group, mutation, segment
+from .api import ExperimentError, emit, graph, group, mutation, segment
 
 SETUP = "co auth microsoft; full consent must grant file/site/task access (not --core)"
-sharepoint_app = group("sharepoint", "SharePoint: find sites and browse document libraries.", SETUP, 'sites "Project"')
+sharepoint_app = group("sharepoint", "SharePoint: find sites, browse document libraries and download files.", SETUP, 'sites "Project"')
 excel_app = group("excel", "Excel: read and update business-cloud workbook ranges.",
-                  "co auth microsoft, but Excel's API needs Files.ReadWrite even to read and that sign-in grants files "
-                  "read-only today, so this cannot work until it asks for more", "sheets <file-id>")
+                  "co auth microsoft, then co auth microsoft --excel once: Excel's API needs Files.ReadWrite even to "
+                  "read, and the normal sign-in grants files read-only", "sheets <file-id>")
 todo_app = group("todo", "Microsoft To Do: lists, tasks, create and complete.", SETUP, "lists")
 
 SITES = {"need": ("Sites.Read.All", "Sites.ReadWrite.All"),
@@ -24,8 +25,7 @@ FILES = {"need": ("Files.Read.All", "Files.ReadWrite.All", "Files.Read", "Files.
 # permissions table), and co auth microsoft grants files read-only today.
 FILES_WRITE = {"need": ("Files.ReadWrite", "Files.ReadWrite.All", "Sites.ReadWrite.All"),
                "missing": "Excel's workbook API needs file write access (Files.ReadWrite) even to read, and your "
-                          "Microsoft sign-in grants files read-only (Files.Read.All); co auth microsoft does not ask "
-                          "for write access to files yet."}
+                          "Microsoft sign-in grants files read-only (Files.Read.All). Next: co auth microsoft --excel"}
 TASKS = {"need": ("Tasks.ReadWrite", "Tasks.Read"),
          "missing": "Your Microsoft sign-in does not include To Do (Tasks.ReadWrite); the core sign-in leaves it out. "
                     "Next: co auth microsoft"}
@@ -55,6 +55,26 @@ def library_files(
     where = "root" if folder == "root" else f"items/{segment(folder)}"
     emit(graph(f"drives/{segment(drive)}/{where}/children", params={"$top": limit, "$skiptoken": skip_token},
                **FILES))
+
+
+@sharepoint_app.command("get", epilog="Example: co sharepoint get <drive-id> <file-id> --to Downloads")
+def library_get(
+    drive: str = typer.Argument(..., help="Library drive ID from drives"),
+    item: str = typer.Argument(..., help="File ID from files"),
+    to: str = typer.Option(".", "--to", help="Local folder, or a new file path"),
+):
+    """Download one file from a library. Writes one local file and never replaces one; changes nothing in SharePoint."""
+    from ....useful_tools.onedrive import save_item
+
+    found = graph(f"drives/{segment(drive)}/items/{segment(item)}", **FILES)
+    if "file" not in found:
+        raise ExperimentError(f"{found.get('name')} is not a file.\n"
+                              f"Next: co sharepoint files {shlex.quote(drive)} --folder {shlex.quote(item)}")
+    try:
+        saved = save_item(found, to)
+    except (ValueError, OSError) as error:   # already there, refused, or a folder that cannot be written
+        raise ExperimentError(f"{error}\nNext: co sharepoint get --help") from None
+    emit({"saved": saved, "bytes": found.get("size")})
 
 
 def workbook(item: str, drive: Optional[str]) -> str:
