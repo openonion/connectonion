@@ -38,3 +38,12 @@ agent can run should not send mail on a guess.
 The lesson is in the order of the questions. We started from "connect your
 mailbox" as a step everyone takes. The better first question is "what can
 this person's tools already do". Here the answer was most of it.
+
+## Finding the first command
+
+In December the README still described MCP support as future work. A reader
+with a connected Gmail account could easily stop there. We checked the three
+commands against their help text and put the first two steps in the README.
+Try `co mcp ls`, then `co mcp tools <server>` with a name from that list.
+Both steps let you see what is available before you choose a tool or give it
+any mail to send.
