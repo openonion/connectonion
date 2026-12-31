@@ -127,6 +127,29 @@ class TestAnswers:
         host.answer(phone.address, {"question": question["id"], "answer": "deny"})
         assert io.receive()["approved"] is False
 
+    def test_decline_is_neither_a_selected_option_nor_a_written_answer(self, host, phone):
+        io = ask(host, CHOICE)
+        [question] = host.questions()
+        host.decline_choice(phone.address, question["id"])
+        assert io.receive()["declined"] is True
+        assert not host.questions()
+        assert json.loads((host.co_dir / "approvals.jsonl").read_text())["decision"] == "declined"
+        with pytest.raises(PhoneError):
+            host.decline_choice(phone.address, question["id"])
+
+    def test_declining_a_choice_cannot_resolve_a_tool_approval(self, host, phone):
+        ask(host, APPROVAL)
+        [question] = host.questions()
+        with pytest.raises(PhoneError):
+            host.decline_choice(phone.address, question["id"])
+        assert host.questions() == [question]
+
+    def test_the_word_deny_is_still_a_valid_written_answer(self, host, phone):
+        io = ask(host, CHOICE)
+        [question] = host.questions()
+        host.answer(phone.address, phone.answer(question, "deny"))
+        assert io.receive()["answer"] == "deny"
+
     def test_a_choice_arrives_as_the_words_chosen(self, host, phone):
         io = ask(host, CHOICE)
         [question] = host.questions()
@@ -420,8 +443,16 @@ class TestOnTheWire:
                 assert (await wire.until(lambda m: m.get("request_id") == "1"))["ok"]
                 await wire.inbox.put({"type": "PHONE_WATCH", "request_id": "2"})
                 await wire.until(lambda m: m["type"] == "PHONE_QUESTIONS" and m["questions"] == [])
+                await wire.inbox.put({"type": "PHONE_WATCH", "probe": True, "request_id": "probe"})
+                assert (await wire.until(lambda m: m.get("request_id") == "probe"))["ok"]
+                choice = ask(host, CHOICE, session="day")
+                waiting = await wire.until(lambda m: m["type"] == "PHONE_QUESTIONS" and m["questions"])
+                await wire.inbox.put({"type": "PHONE_ANSWER", "decline_choice": True, "request_id": "no",
+                                      "question": waiting["questions"][0]["id"]})
+                assert (await wire.until(lambda m: m.get("request_id") == "no"))["ok"]
+                assert choice.receive()["declined"]
                 io = ask(host, APPROVAL)
-                shown = await wire.until(lambda m: m["type"] == "PHONE_QUESTIONS" and m["questions"])
+                shown = await wire.until(lambda m: m["type"] == "PHONE_QUESTIONS" and m["questions"] and m != waiting)
                 await wire.inbox.put({"type": "PHONE_ANSWER", "request_id": "3",
                                       **phone.answer(shown["questions"][0], "approve")})
                 assert (await wire.until(lambda m: m.get("request_id") == "3"))["ok"]

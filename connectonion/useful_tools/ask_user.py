@@ -69,6 +69,10 @@ def ask_user(
     if response.get("type") == "INTERRUPT":
         agent.current_session["stop_signal"] = "Interrupted by user"
         raise UserInterrupt()
+    if response.get("declined") is True:
+        if trust and not fields:
+            _keep(agent, trust, question, "", "the owner declined to answer", done=False)
+        return "The user declined to answer. Do not proceed with any action that requires this answer."
     answer = response.get("answer", "")
     if trust and not fields:  # a form can hold a password, so what was typed into one is never written down
         why = f' (asked: {verdict.basis})' if verdict else ''

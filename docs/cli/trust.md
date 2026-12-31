@@ -124,3 +124,8 @@ answer counts, wherever it is given.
 Lost phone: `co trust phone remove`. It takes effect within a second, also on an
 app that is open. The paired phones are in `phones.json` beside the trust lists,
 and each answer is a line in `co approvals`.
+
+In OpenOnion Auth, **Don't allow** on a choice or written question tells the agent
+that you declined. No option is selected and the draft stays on the device.
+The decision appears as declined in `co approvals`. An older Host may require
+an update and restart to handle this action.

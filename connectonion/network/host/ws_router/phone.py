@@ -62,9 +62,14 @@ async def handle_phone(data, send_msg, conn, route_handlers):
             raise PhoneError("unpaired", "This phone is not paired with this computer.")
         if kind == "PHONE_WATCH":
             await send_msg({**reply, "ok": True})
+            if data.get("probe") is True:
+                return
             return asyncio.create_task(_watch(phones, phone, send_msg))
         if kind == "PHONE_ANSWER":
-            await asyncio.to_thread(phones.answer, phone, data)
+            if data.get("decline_choice") is True and "answer" not in data:
+                await asyncio.to_thread(phones.decline_choice, phone, data.get("question"))
+            else:
+                await asyncio.to_thread(phones.answer, phone, data)
         elif kind == "PHONE_PUSH":
             await asyncio.to_thread(phones.set_push, phone, data.get("platform"), data.get("token"))
         else:
