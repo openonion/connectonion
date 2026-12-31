@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -108,7 +109,15 @@ def write_upgrade_config(config: dict[str, Any], home: Path | None = None) -> di
     if morning.get("source", "none") not in ("none", "explicit", "learned"):
         raise RemError("morning_open.source must be none, explicit or learned")
     merged = {**default_upgrade_config(), **config, "morning_open": {**default_upgrade_config()["morning_open"], **morning}}
+    # Re-enabling from a cached copy must never restore an earlier authorization.
+    previous = read_upgrade_config(home)
+    if not merged["enabled"]:
+        merged["last_opt_out"] = uuid.uuid4().hex
+    elif "last_opt_out" in previous:
+        merged["last_opt_out"] = previous["last_opt_out"]
     write_json(upgrade_config_path(home), merged)
+    if not merged["enabled"] and read_upgrade_state(home).get("outcome") == "waiting_for_rem":
+        write_upgrade_state({"outcome": "disabled", "at": _now_iso()}, home)
     return merged
 
 
@@ -381,6 +390,7 @@ def run_atomic_upgrade(
     fetch=None,
     scheduled: bool = False,
     _retry_until: float | None = None,
+    _retry_opt_out: str | None = None,
 ) -> dict[str, Any]:
     """Check and atomically upgrade a uv-tool ConnectOnion install, preserving the old binary on any failure."""
     home_dir = _home_dir(home)
@@ -390,6 +400,10 @@ def run_atomic_upgrade(
 
     if scheduled and not config["enabled"]:
         return {"outcome": "disabled", "current": installed, "at": _now_iso()}
+
+    opt_out = config.get("last_opt_out")
+    if _retry_until is not None and _retry_opt_out != opt_out:
+        return {"outcome": "skipped", "reason": "Automatic upgrades were turned off during the wait.", "at": _now_iso()}
 
     install_info = detect_install_method()
     if not install_info.get("supported"):
@@ -419,6 +433,7 @@ def run_atomic_upgrade(
         saved = previous.get("wait_until")
         now = time.time()
         if (previous.get("outcome") == "waiting_for_rem"
+                and previous.get("last_opt_out") == opt_out
                 and previous.get("root") == str(rem_root.resolve())
                 and isinstance(saved, (float, int)) and now < saved <= now + BUSY_WAIT_SECONDS):
             until = saved
@@ -469,14 +484,14 @@ def run_atomic_upgrade(
         if waits:
             if until is None:
                 until = time.time() + BUSY_WAIT_SECONDS
-            busy.update(wait_until=until, root=str(rem_root.resolve()))
+            busy.update(wait_until=until, root=str(rem_root.resolve()), last_opt_out=opt_out)
         write_upgrade_state(busy, home_dir)
         if not waits:
             return busy
         if _wait_for_idle_notebook(rem_root, until=until):
             # Hours may have passed: the install, the choice of release and the newest one are all read again.
             return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True,
-                                      _retry_until=until)
+                                      _retry_until=until, _retry_opt_out=opt_out)
         return write_upgrade_state({**busy, "outcome": "deferred_busy", "at": _now_iso(),
                                     "reason": "REM maintenance turns ran for 12 hours; the next daily check tries again."}, home_dir)
 
@@ -523,7 +538,8 @@ def run_atomic_upgrade(
         latest = read_upgrade_config(home_dir)
         if scheduled and not latest["enabled"]:
             return {"outcome": "disabled", "current": installed, "at": _now_iso()}
-        if (latest.get("pinned_version") or latest["channel"] != config["channel"]
+        if ((scheduled and latest.get("last_opt_out") != opt_out)
+                or latest.get("pinned_version") or latest["channel"] != config["channel"]
                 or current_version() != installed):
             return {"outcome": "skipped", "reason": "Upgrade settings or installation changed.", "at": _now_iso()}
 
