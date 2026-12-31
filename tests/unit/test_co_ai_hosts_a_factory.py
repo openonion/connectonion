@@ -36,6 +36,11 @@ def test_co_ai_serves_a_fresh_agent_per_request(monkeypatch):
                             full_access=True, full_access_turns=7, agent_factory=factory)
 
     create = hosted["target"]
+    from connectonion.cli.co_ai import native_host
+    monkeypatch.setattr(native_host, "configured_restriction", lambda _: object())
+    assert create.bot_engine_restricted()
+    monkeypatch.setattr(native_host, "configured_restriction", lambda _: None)
+    assert not create.bot_engine_restricted()
     assert callable(create) and not isinstance(create, Agent)
     first, second = create(), create()
     assert first is not second

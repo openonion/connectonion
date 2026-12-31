@@ -1465,6 +1465,7 @@ def host(
     route_handlers["rem_root"] = _rem_root(rem_root, config)
     if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
         from .rem_http import configure_bot_sessions
+        route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir

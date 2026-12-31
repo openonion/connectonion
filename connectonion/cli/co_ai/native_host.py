@@ -161,6 +161,32 @@ class _NativeHostAgent(Agent):
     def _answer_text(self, answer: dict) -> str | None:
         raise NotImplementedError
 
+    def bot_turn_prompt(self, prompt: str) -> str:
+        # The current owner message is already in prompt. Only carry visible
+        # prior messages, never tool traces or hidden system reminders.
+        from ...rem.work import MARK, display
+
+        history = []
+        remaining = 24000
+        messages = self.current_session.get('messages', [])
+        for index in range(len(messages) - 2, -1, -1):
+            item = messages[index]
+            text = item.get('content')
+            if (item.get('internal') or item.get('role') not in ('user', 'assistant')
+                    or not isinstance(text, str) or not text.strip()):
+                continue
+            if item['role'] == 'user' and MARK in text:
+                text = display(text)
+            history.append({'role': item['role'], 'text': text[-remaining:]})
+            remaining -= len(text)
+            if remaining <= 0 or len(history) >= 32:
+                break
+        if not history:
+            return prompt
+        transcript = json.dumps(history[::-1], ensure_ascii=False)
+        return ("Previous REM messages for context only. Do not repeat prior actions.\n"
+                f"{transcript}\n\nCurrent Bot instructions and owner request:\n{prompt}")
+
     def _native_thread(self):
         for event in reversed(self.current_session.get('trace', [])):
             if (event.get('type') == 'provider_invocation' and event.get('provider') == self.provider
@@ -201,28 +227,6 @@ class NativeCodexHostAgent(_NativeHostAgent):
     def _native_thread(self):
         return '' if self.ephemeral_codex else super()._native_thread()
 
-    def bot_turn_prompt(self, prompt: str) -> str:
-        # The current owner message is already in prompt. Only carry visible
-        # prior messages, never tool traces or hidden system reminders.
-        history = []
-        remaining = 24000
-        messages = self.current_session.get('messages', [])
-        for index in range(len(messages) - 2, -1, -1):
-            item = messages[index]
-            text = item.get('content')
-            if (item.get('internal') or item.get('role') not in ('user', 'assistant')
-                    or not isinstance(text, str) or not text.strip()):
-                continue
-            history.append({'role': item['role'], 'text': text[-remaining:]})
-            remaining -= len(text)
-            if remaining <= 0 or len(history) >= 32:
-                break
-        if not history:
-            return prompt
-        transcript = json.dumps(history[::-1], ensure_ascii=False)
-        return ("Previous REM messages for context only. Do not repeat prior actions.\n"
-                f"{transcript}\n\nCurrent Bot instructions and owner request:\n{prompt}")
-
     def _answer_text(self, answer: dict) -> str | None:
         if (answer.get('error') or answer.get('exit_code') not in (None, 0)
                 or answer.get('status') not in (None, '', 'completed', 'success', 'ok')
@@ -262,6 +266,16 @@ class NativeAntigravityHostAgent(_NativeHostAgent):
         self.token_provider = provider
         super().__init__('Antigravity', AntigravityPlugin(workspace=workspace, use_host_permissions=True),
                          co_dir=co_dir, model=model, label=_label('antigravity', model))
+
+    def _failure_reply(self, error: str) -> str:
+        if 'authentication failed or timed out' in error.lower():
+            return ('Antigravity could not verify your account. On the Host, run '
+                    '`agy login --status` and sign in with `agy login` if needed. Then retry your message.')
+        return super()._failure_reply(error)
+
+    def _native_thread(self):
+        # A prior agy thread misses intervening turns served by another engine.
+        return '' if hasattr(self, 'bot_card') else super()._native_thread()
 
     def _answer_text(self, answer: dict) -> str | None:
         if answer.get('error') or answer.get('status') != 'completed' or not isinstance(answer.get('result'), str):
@@ -387,5 +401,6 @@ def host_agent_factory(project: Path, co_dir: Path, model: str | None = None, *,
         return create_agent(model=model, co_dir=Path(co_dir), role='coding')
 
     factory.rem_root = rem_root or Path(co_dir) / 'rem'
+    factory.bot_engine_restricted = restriction is not None
     factory.per_session = True
     return factory

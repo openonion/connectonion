@@ -207,3 +207,14 @@ The optional choice `id` and the delivered conversation message's `reply_to`
 both use the original task and question. The event projection retains a
 committed answer until its matching session message is available. Equal
 answers to different questions stay separate.
+
+### Switching a Bot's conversation engine
+
+The same owner-controlled Bot file holds one REM session across engine changes.
+A profile edit can select Codex or Antigravity for subsequent turns. It does not
+launch a model or send a message. The next turn uses the destination's own
+local authentication, the Bot instructions and memory, and at most 32 prior
+owner/assistant messages within 24,000 characters. A switch never copies a
+provider thread, login, trace, attachment bytes or tool call to the other engine.
+Existing model settings belong to their engine. Switching back restores them.
+Active Bot turns and restricted Claude Hosts reject engine changes even if the owner opened settings before the turn started.
