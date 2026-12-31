@@ -1,11 +1,11 @@
 """
-Purpose: Gmail scheduled send (`co gmail send --at`), held and sent by this computer (#934, #814)
+Purpose: Gmail scheduled send (`co gmail send --at`, `co gmail reply --at`), held and sent by this computer (#934, #814)
 LLM-Note:
   Dependencies: imports from [environment.global_config_dir, cli/browser_agent/transport.acquire_singleton_lock] | imported by [cli/commands/gmail_commands.py]
-  Data flow: schedule(gmail, ...) → gmail.compose_raw() → <id>.json (pending) | send_due(gmail) claims <id>.json → <id>.sending by rename → gmail.send_raw() → <id>.sent.json | cancel() renames <id>.json → <id>.cancelled.json
+  Data flow: schedule(gmail, ...) → gmail.compose_raw(), or schedule_reply(gmail, ...) → gmail._compose_reply() → <id>.json (pending) | send_due(gmail) claims <id>.json → <id>.sending by rename → gmail.send_raw() → <id>.sent.json | cancel() renames <id>.json → <id>.cancelled.json
   State/Effects: ~/.co/gmail-scheduled/ (mode 0700); a pending job holds the whole message, so attachments are read when it is scheduled; a sent or cancelled record keeps who, what and when but drops the message
-  Integration: Gmail has no server-side scheduled send, so co holds the message; `python -m connectonion.useful_tools.gmail_scheduled [--env-file PATH]` is the background sender, started by send --at and scheduled
-  Errors: a job for another account is never sent from this one | a crash while sending leaves <id>.sending, reported as "may have been sent", never sent twice | 5 failed tries end in <id>.failed.json
+  Integration: Gmail has no server-side scheduled send, so co holds the message; `python -m connectonion.useful_tools.gmail_scheduled [--env-file PATH]` is the background sender, started by send --at, reply --at and scheduled
+  Errors: a job for another account is never sent from this one | a crash while sending leaves <id>.sending and a lost answer <id>.stuck.json, both reported as "may have been sent", never sent twice | offline before the send: waits, uncounted | 5 refusals end in <id>.failed.json
 """
 
 import json
@@ -57,8 +57,17 @@ def schedule(gmail, to: str, subject: str, body: str, due: str, *, cc=None, bcc=
              attachments=None) -> dict:
     """Store the message `send` would send now, to go out at `due` (UTC ISO)."""
     raw = gmail.compose_raw(to, subject, body, cc=cc, bcc=bcc, attachments=attachments)
+    return _hold(gmail, due, to=to, subject=subject, raw=raw)
+
+
+def schedule_reply(gmail, email_id: str, body: str, due: str, **options) -> dict:
+    """Store the reply `reply` would send now, to go out in its thread at `due` (UTC ISO)."""
+    return _hold(gmail, due, **gmail._compose_reply(email_id, body, **options))
+
+
+def _hold(gmail, due: str, **message) -> dict:
     job = {"id": uuid.uuid4().hex[:12], "account": gmail.get_account_email(), "due": due,
-           "created": _iso(time.time()), "to": to, "subject": subject, "tries": 0, "raw": raw}
+           "created": _iso(time.time()), "tries": 0, **message}
     _write(directory() / f"{job['id']}.json", job)
     return job
 
@@ -92,7 +101,7 @@ def cancel(job_id: str) -> dict:
         # The same rename the sender uses to claim a job, so exactly one wins.
         source.rename(target)
     except FileNotFoundError:
-        if (folder / f"{job_id}.sending").exists() or (folder / f"{job_id}.sent.json").exists():
+        if any((folder / f"{job_id}.{state}").exists() for state in ("sending", "stuck.json", "sent.json")):
             raise RuntimeError("it is already being sent or was sent") from None
         raise LookupError(f"no scheduled email {job_id}") from None
     record = {k: v for k, v in _read(target).items() if k != "raw"}
@@ -102,6 +111,8 @@ def cancel(job_id: str) -> dict:
 
 def send_due(gmail, now: float = None) -> list:
     """Send every pending job that is due; return what happened to each."""
+    from googleapiclient.errors import HttpError
+
     now = time.time() if now is None else now
     account = None
     results = []
@@ -115,18 +126,27 @@ def send_due(gmail, now: float = None) -> list:
         except FileNotFoundError:
             continue  # cancelled, or another sender took it
         record = _read(claimed)
-        if account is None:
-            account = gmail.get_account_email()
+        try:
+            account = account or gmail.get_account_email()
+        except Exception as error:  # offline or signed out: nothing was sent, so it waits
+            results.append({**job, "state": _wait(claimed, record, error, now + RETRY_SECONDS[0])})
+            continue
         if record["account"] != account:
             _finish(claimed, record, "failed", error=f"Gmail is now signed in as {account}, "
                                                    f"not {record['account']}, so it was not sent")
             results.append({**job, "state": "failed"})
             continue
         try:
-            sent_id = gmail.send_raw(record["raw"])
-        except Exception as error:  # network, quota, revoked token: keep it and try again
-            results.append({**job, "state": _retry(claimed, record, error, now)})
-            continue
+            sent_id = gmail.send_raw(record["raw"], record.get("thread_id"))
+        except Exception as error:
+            if isinstance(error, HttpError) and error.resp.status < 500:  # refused: keep it and try again
+                results.append({**job, "state": _retry(claimed, record, error, now)})
+                continue
+            # A timeout or a 5xx can come after Gmail took the mail. The next
+            # mail waits for the next pass, which first checks Gmail is reachable.
+            _finish(claimed, record, "stuck", error=str(error)[:300])
+            results.append({**job, "state": "stuck"})
+            break
         late = max(0, int(now - _ts(record["due"])))
         _finish(claimed, record, "sent", message_id=sent_id, sent=_iso(now), late_seconds=late)
         results.append({**job, "state": "sent", "late_seconds": late})
@@ -145,8 +165,12 @@ def _retry(claimed: Path, record: dict, error: Exception, now: float) -> str:
         _finish(claimed, record, "failed", error=str(error)[:300], tries=tries)
         return "failed"
     wait = RETRY_SECONDS[min(tries - 1, len(RETRY_SECONDS) - 1)]
+    return _wait(claimed, {**record, "tries": tries}, error, now + wait)
+
+
+def _wait(claimed: Path, record: dict, error: Exception, until: float) -> str:
     _write(claimed.with_name(f"{record['id']}.json"),
-           {**record, "tries": tries, "error": str(error)[:300], "retry_at": _iso(now + wait)})
+           {**record, "error": str(error)[:300], "retry_at": _iso(until)})
     claimed.unlink()
     return "pending"
 

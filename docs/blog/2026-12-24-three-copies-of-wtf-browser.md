@@ -8,4 +8,16 @@ We found another surprise when we repeated the upgrade with the old SDK. Even af
 
 The driver already knew which builds could run on each machine. We let it choose from the signed catalogue at launch. On the same day, it returned 160 for Apple Silicon, 154 for Intel Macs and Windows, and no build for a Mac running an unsupported OS.
 
-The command now counts preparation time separately, up to 15 extra minutes. A slow page still has its usual deadline. After launch, the updater checks both Applications folders. A useful upgrade test starts with both old apps in place and the new download missing.
+The command now counts preparation time separately, up to 15 extra minutes. A slow page still has its usual deadline. In 1.9.9a8 the updater checked both Applications folders after launch. A useful upgrade test starts with both old apps in place and the new download missing.
+
+## Why all three copies said 160
+
+After the fix, all three copies reported the same version. A second question came up. Which one did the script open?
+
+The process list pointed at the hidden download directory. The two apps in Finder were copies made after launch. We had fixed the stale version and kept the extra installations.
+
+We moved installation into the driver that checks the download. It verifies the app in Applications against the signed package before opening a paid session. For people without write access there, it uses their own Applications folder. An update now has to wait for an older app to close. We keep the compressed download for repairs.
+
+We repeated the test with two signed copies of 154 and a cached 160 package. The first launch left one installed app. The second launch used the same file and downloaded zero bytes. On the test Mac we checked the process list against the path Finder opened. This time both pointed to `/Applications/WTF Browser.app`.
+
+If a project needs to keep a particular browser build alongside the shared one, it can still give the driver its own home directory.

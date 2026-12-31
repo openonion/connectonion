@@ -665,6 +665,28 @@ class TestEmailContent:
 
         assert result == "Hello world code! Next line"
 
+    @pytest.mark.parametrize("written, expected", [
+        (["plain"], "written"), (["html"], "written"), (["alternative"], "written"),
+        ([], "attached"),  # nothing else to show: a mail forwarded with no words of its own
+    ])
+    @pytest.mark.parametrize("attached_first", [False, True])
+    def test_the_senders_words_win_over_an_attached_mail(self, gmail_with_mock, written, expected, attached_first):
+        import base64
+        gmail, _ = gmail_with_mock
+
+        def text(kind, words):
+            return {'mimeType': f'text/{kind}', 'body': {'data': base64.urlsafe_b64encode(words.encode()).decode()}}
+
+        parts = {'plain': text('plain', 'written'), 'html': text('html', '<p>written</p>'),
+                 'alternative': {'mimeType': 'multipart/alternative', 'body': {'size': 0},
+                                 'parts': [text('plain', 'written'), text('html', '<p>written</p>')]}}
+        attached = {'mimeType': 'message/rfc822', 'filename': 'original.eml',
+                    'body': {'attachmentId': 'att1', 'size': 900}, 'parts': [text('plain', 'attached')]}
+        parts = [parts[name] for name in written]
+
+        assert gmail._extract_body({'mimeType': 'multipart/mixed', 'body': {'size': 0},
+                                    'parts': [attached, *parts] if attached_first else [*parts, attached]}) == expected
+
     def test_get_email_attachments(self, gmail_with_mock):
         """Test get_email_attachments lists attachments."""
         gmail, mock_service = gmail_with_mock
@@ -753,6 +775,21 @@ class TestSendReply:
         )
 
         assert "Email sent successfully" in result
+
+    def test_only_the_name_in_a_recipient_is_encoded(self, gmail_with_mock):
+        """A whole encoded header hides the address, so the mail reaches nobody."""
+        import base64
+        from email import message_from_bytes
+        gmail, _ = gmail_with_mock
+
+        raw = gmail.compose_raw('王五 <wang@example.cn>', '主题', '你好',
+                                cc='"Smith, J" <j@example.com>, Zoë <zoe@example.com>',
+                                bcc='plain@example.com')
+
+        message = message_from_bytes(base64.urlsafe_b64decode(raw))
+        assert message['To'] == '=?utf-8?b?546L5LqU?= <wang@example.cn>'
+        assert ' '.join(message['Cc'].split()) == '"Smith, J" <j@example.com>, =?utf-8?q?Zo=C3=AB?= <zoe@example.com>'
+        assert message['Bcc'] == 'plain@example.com'
 
     def test_reply_to_email(self, gmail_with_mock):
         """Test reply to an email."""
@@ -1840,6 +1877,24 @@ class TestReplyGoesWhereTheSenderAsked:
 
         message, _ = sent()
         assert message["To"] == "client@example.com"
+
+
+def test_list_between_covers_the_whole_mailbox_unless_asked_for_the_inbox():
+    """co rem reads sent and archived mail through it; co gmail inbox --since must not."""
+    from connectonion.useful_tools.gmail import Gmail
+    gmail = Gmail.__new__(Gmail)
+    service = MagicMock()
+    service.users().messages().list().execute.return_value = {}
+    gmail._get_service = lambda: service
+    window = ("2026-09-01T00:00:00+00:00", "2026-09-20T00:00:00+00:00")
+
+    asked = []
+    for where in ({}, {"inbox": True}, {"inbox": True, "unread": True}):
+        gmail.list_between(*window, **where)
+        asked.append(service.users().messages().list.call_args.kwargs["q"])
+
+    whole = "after:1788220800 before:1789862400"
+    assert asked == [whole, f"{whole} in:inbox", f"{whole} in:inbox is:unread"]
 
 
 def test_list_between_fetches_each_message_once_with_its_recipients_and_retries():

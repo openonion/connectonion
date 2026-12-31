@@ -556,7 +556,7 @@ def test_tip_hidden_when_not_a_tty(monkeypatch, capsys):
     monkeypatch.setattr(bc, "send", lambda *a, **k: 0)
     monkeypatch.setattr(bc.sys.stdout, "isatty", lambda: False)
 
-    code = bc.handle_browser(["go_to", "x.com"])
+    code = bc.handle_browser(["go_to", "x.com"], engine_mode="system")
     out = capsys.readouterr().out
     assert code == 0
     assert "💡" not in out
@@ -573,7 +573,7 @@ def test_tip_shown_on_success_tty(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(bc.sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(bc.sys.stderr, "isatty", lambda: True)
 
-    code = bc.handle_browser(["go_to", "x.com"])
+    code = bc.handle_browser(["go_to", "x.com"], engine_mode="system")
     captured = capsys.readouterr()
     assert code == 0
     assert "💡" in captured.err          # advisory text on stderr, keeping stdout pure data
@@ -591,7 +591,7 @@ def test_tip_not_on_captured_stderr_on_windows(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(bc.sys, "platform", "win32")
     monkeypatch.setattr(bc.sys.stderr, "isatty", lambda: False)
 
-    assert bc.handle_browser(["go_to", "x.com"]) == 0
+    assert bc.handle_browser(["go_to", "x.com"], engine_mode="system") == 0
     assert capsys.readouterr().err == ""
 
 

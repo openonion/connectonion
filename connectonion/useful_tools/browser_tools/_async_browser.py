@@ -75,6 +75,12 @@ GO_TO_TIMEOUT = 30.0
 # These defaults answer well before that; a caller can pass --timeout.
 SCRIPT_TIMEOUT = 60.0
 VIEWPORT_TIMEOUT = 30.0
+TEXT_TIMEOUT = 30.0
+# A screenshot first waits for the page's fonts and frames, which on a page that
+# never finishes loading never arrive (#2957). After SETTLE_TIMEOUT it is taken
+# as the page stands, with CAPTURE_TIMEOUT for the browser to draw it.
+SETTLE_TIMEOUT = 10.0
+CAPTURE_TIMEOUT = 30.0
 # Reopening a tab's page by its address after its browser restarted, or after
 # the page was closed for being idle.
 RESTORE_TIMEOUT = 30.0
@@ -185,7 +191,10 @@ _FOCUSED_ELEMENT_SCRIPT = """
     const isEditable = !disabled && !readOnly && (
         textInput || tag === 'textarea' || element.isContentEditable
     );
-    const sensitive = tag === 'input' && type === 'password';
+    // extract_elements.js leaves the mark: "show password" makes the type "text".
+    const sensitive = tag === 'input' && (
+        type === 'password' || element.hasAttribute('data-browser-agent-password')
+    );
     let value = null;
     if (!sensitive && (tag === 'input' || tag === 'textarea')) {
         value = String(element.value || '');
@@ -297,6 +306,26 @@ def _clear_stale_profile_lock(profile_dir: Path) -> None:
         return
     for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
         (profile_dir / name).unlink(missing_ok=True)
+
+
+def _free_profile_dir(policy, resolved: str) -> Optional[Path]:
+    """The directory this launch will open, once nothing else holds it."""
+    profile_dir = _lock_dir_for(policy, resolved)
+    if profile_dir is None:
+        return None
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    _clear_stale_profile_lock(profile_dir)
+    holder = _profile_lock_holder(profile_dir)
+    if holder is None:
+        return profile_dir
+    error = RuntimeError(
+        f"Browser profile is already in use by another process (PID {holder}).\n"
+        f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
+    )
+    if policy is not None:
+        log_egress_failure("profile lock", error)
+        raise native_egress_failure()
+    raise error
 
 
 def _profile_lock_holder(profile_dir: Path) -> Optional[int]:
@@ -444,8 +473,10 @@ def _check_timeout(verb: str, timeout: float) -> None:
         )
 
 
-async def _in_page_within(awaitable, timeout: float, verb: str):
+async def _in_page_within(awaitable, timeout: float, verb: str = ""):
     """Await work the page itself has to do, for at most `timeout` seconds.
+
+    `verb` names the command when it takes a --timeout worth suggesting.
 
     On a page whose main thread is busy (a 20 MB document still laying out)
     an evaluate or a viewport change gets no answer. Without a bound of its
@@ -454,11 +485,78 @@ async def _in_page_within(awaitable, timeout: float, verb: str):
     try:
         return await asyncio.wait_for(awaitable, timeout)
     except asyncio.TimeoutError:
+        longer = (
+            f". Give it longer with --timeout, e.g.  "
+            f"{verb} ... --timeout {max(timeout * 2, 60):g}" if verb else ""
+        )
         raise TimeoutError(
             f"the page did not answer within {timeout:g}s — its main thread is busy, "
-            f"often still loading or laying out a big page. Give it longer with "
-            f"--timeout, e.g.  {verb} ... --timeout {max(timeout * 2, 60):g}"
+            f"often still loading or laying out a big page{longer}"
         ) from None
+
+
+async def _body_text(page) -> str:
+    """The page's visible text, as page.locator("body").inner_text() gives it.
+
+    The locator timed out on Lark's messenger, which never finishes loading,
+    while a plain evaluate was answered (#2957). Like the locator, this waits
+    for a body and starts again when the page navigates under it.
+    """
+    while True:
+        try:
+            text = await page.evaluate("() => document.body && document.body.innerText")
+        except Exception as exc:
+            if "context was destroyed" not in str(exc):
+                raise
+            text = None
+        if text is not None:
+            return text
+        await asyncio.sleep(0.05)
+
+
+async def _screenshot(page, path: Optional[str] = None, **options) -> bytes:
+    """page.screenshot(), or the page as it stands if it does not settle.
+
+    The timeout is told by its name: Chrome's driver is patchright and the WTF
+    Browser's is playwright, each with a TimeoutError class of its own.
+    """
+    try:
+        return await page.screenshot(path=path, timeout=SETTLE_TIMEOUT * 1000, **options)
+    except Exception as exc:
+        if type(exc).__name__ != "TimeoutError":
+            raise
+        if path and path.lower().endswith((".jpg", ".jpeg")):
+            options.setdefault("type", "jpeg")   # the driver goes by the name too
+    try:
+        image = await asyncio.wait_for(_capture_as_is(page, **options), CAPTURE_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise TimeoutError(
+            f"the browser drew no picture within {CAPTURE_TIMEOUT:g}s, even without "
+            "waiting for the page's fonts and frames to load; get_text may still work"
+        ) from None
+    if path:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(image)
+    return image
+
+
+async def _capture_as_is(
+    page, full_page: bool = False, type: str = "png", quality: Optional[int] = None
+) -> bytes:
+    """The capture page.screenshot() ends with, without the waits before it."""
+    session = await page.context.new_cdp_session(page)
+    try:
+        params = {"format": type}
+        if quality is not None:
+            params["quality"] = quality
+        if full_page:
+            size = (await session.send("Page.getLayoutMetrics"))["cssContentSize"]
+            params["clip"] = {**size, "scale": 1}
+            params["captureBeyondViewport"] = True
+        result = await session.send("Page.captureScreenshot", params)
+    finally:
+        await session.detach()
+    return base64.b64decode(result["data"])
 
 
 def _reopenable(url: str) -> bool:
@@ -591,7 +689,7 @@ class AsyncBrowserCore:
         use_mock_keychain: bool = False,
         launch_policy: BrowserLaunchPolicy | None = None,
         egress_gateway: object | None = None,
-        engine_mode: str = browser_engine.AUTO,
+        engine_mode: str = browser_engine.SYSTEM,
         engine_resolver=browser_engine.resolve,
     ) -> None:
         # Only read for its decision count, which is the preflight's positive
@@ -614,6 +712,9 @@ class AsyncBrowserCore:
         # Tabs that outlived their browser: it restarted, and each one's page
         # comes back by address on its next command (#2884).
         self._restarted: set = set()
+        # The engine those tabs were on. On the default, only tabs that were
+        # on system Chrome bring a browser back by themselves.
+        self._restarted_engine: Optional[str] = None
         # A tab whose page was just recreated and still has to be reopened at
         # its address: (address, why). Done outside the shared page lock.
         self._restore_due: Dict[Optional[str], tuple] = {}
@@ -744,12 +845,12 @@ class AsyncBrowserCore:
                     ensure_page
                     and self.browser is None
                     and key in self._restarted
-                    and self._engine_mode != browser_engine.ONION
+                    and self._tabs_come_back_free()
                 ):
                     # This tab outlived its browser: its command brings the
                     # free browser back, the way go_to on a fresh daemon
                     # does. A paid one is started only by a go_to, as before.
-                    await self._open_browser()
+                    await self._open_browser(engine=browser_engine.SYSTEM)
                 if ensure_page and self.browser is not None:
                     await self._ensure_page(key)
                     if restore:
@@ -870,12 +971,31 @@ class AsyncBrowserCore:
             kept[key] = (meta, url if _reopenable(url) else "")
         return kept
 
-    def _adopt_tabs_after_restart(self, kept: Dict[Optional[str], tuple]) -> None:
+    def _running_engine(self) -> Optional[str]:
+        """The engine that was opened, or the one asked for by name before any was."""
+        if self._engine_resolution is not None:
+            return self._engine_resolution.resolved
+        return None if self._engine_mode == browser_engine.AUTO else self._engine_mode
+
+    def _tabs_come_back_free(self) -> bool:
+        """May a command that is not a go_to reopen the browser its tab was on?
+
+        The default can open the paid browser, and nobody reading a tab asked
+        for a new paid session, so there it depends on what the tabs were on.
+        """
+        if self._engine_mode == browser_engine.AUTO:
+            return self._restarted_engine == browser_engine.SYSTEM
+        return self._engine_mode == browser_engine.SYSTEM
+
+    def _adopt_tabs_after_restart(
+        self, kept: Dict[Optional[str], tuple], engine: Optional[str] = None
+    ) -> None:
         """Give tabs that outlived their browser back their entries and addresses.
 
         Each comes back on its own next command, by address: in-page state is
-        gone, and that command's reply says so.
+        gone, and that command's reply says so. `engine` is what they were on.
         """
+        self._restarted_engine = engine
         for key, (meta, url) in kept.items():
             self._tab_meta[key] = meta
             if url:
@@ -991,7 +1111,8 @@ class AsyncBrowserCore:
             return await self._open_browser(headless=headless, force=force)
 
     async def _open_browser(
-        self, headless: Optional[bool] = None, force: bool = False
+        self, headless: Optional[bool] = None, force: bool = False,
+        engine: Optional[str] = None,
     ) -> str:
         if headless is None:
             headless = self._headless
@@ -1037,16 +1158,16 @@ class AsyncBrowserCore:
                         if self.browser is not None and not self._paid_session_ended()
                         else {}
                     )
+                    was_on = self._running_engine()
                     await self._teardown_unlocked()
-                    self._adopt_tabs_after_restart(kept)
+                    self._adopt_tabs_after_restart(kept, was_on)
 
             policy = self._launch_policy
             self._preparing_engine = True
             try:
-                with preparation.measure(self._engine_mode):
-                    resolution = await asyncio.to_thread(
-                        self._engine_resolver, self._engine_mode
-                    )
+                mode = engine or self._engine_mode
+                with preparation.measure(mode):
+                    resolution = await asyncio.to_thread(self._engine_resolver, mode)
             except BaseException as exc:
                 self._preparing_engine = False
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
@@ -1068,21 +1189,7 @@ class AsyncBrowserCore:
                 )
                 raise native_egress_failure()
 
-            profile_dir = _lock_dir_for(policy, resolution.resolved)
-            holder = None
-            if profile_dir is not None:
-                profile_dir.mkdir(parents=True, exist_ok=True)
-                _clear_stale_profile_lock(profile_dir)
-                holder = _profile_lock_holder(profile_dir)
-            if holder is not None:
-                error = RuntimeError(
-                    f"Browser profile is already in use by another process (PID {holder}).\n"
-                    f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
-                )
-                if policy is not None:
-                    log_egress_failure("profile lock", error)
-                    raise native_egress_failure() from None
-                raise error
+            profile_dir = _free_profile_dir(policy, resolution.resolved)
 
             if resolution.resolved == browser_engine.ONION:
                 manager = async_playwright()
@@ -1157,6 +1264,7 @@ class AsyncBrowserCore:
                     self.browser = None
                     self.playwright = None
                     self._paid_run = None
+                    never_opened = paid_run is None
                     if paid_run is not None:
                         try:
                             await _complete_cleanup(paid_run.close())
@@ -1174,20 +1282,27 @@ class AsyncBrowserCore:
                     if policy is not None:
                         log_egress_failure("WTF Browser launch", exc)
                         raise native_egress_failure() from None
-                    raise
-                if paid_run.closable is not self.browser:
-                    return "Attached to the existing WTF Browser session."
-                status = resolution.public_status()
-                price = status.get("interval_usd")
-                cost = (
-                    f", ${price:.3f} per interval"
-                    if isinstance(price, (int, float))
-                    else ""
-                )
-                return (
-                    "Onion Browser opened with a prepaid supervised session"
-                    f"{cost}: artifact={status['artifact_id']}"
-                )
+                    if not (self._engine_mode == browser_engine.AUTO and never_opened):
+                        raise
+                    # Nobody asked for the WTF Browser by name, so its refusal
+                    # to start is not the answer to their command.
+                    resolution = browser_engine.after_failed_start(resolution, exc)
+                    self._engine_resolution = resolution
+                    profile_dir = _free_profile_dir(policy, resolution.resolved)
+                else:
+                    if paid_run.closable is not self.browser:
+                        return "Attached to the existing WTF Browser session."
+                    status = resolution.public_status()
+                    price = status.get("interval_usd")
+                    cost = (
+                        f", ${price:.3f} per interval"
+                        if isinstance(price, (int, float))
+                        else ""
+                    )
+                    return (
+                        "Onion Browser opened with a prepaid supervised session"
+                        f"{cost}: artifact={status['artifact_id']}"
+                    )
 
             manager = async_playwright()
             playwright = None
@@ -1626,7 +1741,7 @@ class AsyncBrowserCore:
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
-            return await self.page.locator("body").inner_text()
+            return await _in_page_within(_body_text(self.page), TEXT_TIMEOUT)
 
     def _element_locator(self, element):
         """Resolve an extracted element in its main-page or iframe context."""
@@ -1974,9 +2089,11 @@ class AsyncBrowserCore:
             refusal = await self._typing_refusal()
             if refusal:
                 return refusal
+            focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, 0)
+            shown = "(left out: a password field)" if focused.get("sensitive") else f"'{text}'"
             how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
             await self._remember_focus()
-            return f"""Typed: '{text}'
+            return f"""Typed: {shown}
 {_ENTERED[how]}
 
 SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into the correct input box. If the text is NOT visible in the expected location, you may need to click the element first to focus it, then type again."""
@@ -2503,12 +2620,12 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
                 path = f"step_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
             if "/" not in path and "\\" not in path:
                 path = str(Path(self.screenshots_dir) / path)
-            screenshot = await self.page.screenshot(path=path, full_page=full_page)
+            screenshot = await _screenshot(self.page, path, full_page=full_page)
             self.last_screenshot_path = path
             mime = "image/png"
             if len(screenshot) > 600_000:
-                screenshot = await self.page.screenshot(
-                    full_page=full_page, type="jpeg", quality=85
+                screenshot = await _screenshot(
+                    self.page, full_page=full_page, type="jpeg", quality=85
                 )
                 mime = "image/jpeg"
             await self.page.wait_for_timeout(1000)

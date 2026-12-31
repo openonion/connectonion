@@ -34,6 +34,7 @@ def calls(monkeypatch):
             "JIRA_URL": "https://example.atlassian.net",
             "ZENDESK_URL": "https://example.zendesk.com",
             "SHOPIFY_URL": "https://example.myshopify.com",
+            "DROPBOX_REFRESH_TOKEN": None,  # a hand-made DROPBOX_TOKEN; renewing is test_dropbox_renews_itself.py
         }.get(name, "fake-secret"),
     )
     return captured
@@ -90,6 +91,7 @@ WRITES = [
     (["todoist", "complete", "task"], "POST"),
     (["trello", "create", "list", "Task"], "POST"),
     (["trello", "move", "card", "list"], "PUT"),
+    (["trello", "comment", "card", "Sent"], "POST"),
     (["hubspot", "create", "--input-file", "-"], "POST"),
     (["confluence", "create", "space", "Report", "--input-file", "-"], "POST"),
     (["zendesk", "reply", "ticket", "--input-file", "-"], "PUT"),

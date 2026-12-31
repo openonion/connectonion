@@ -24,9 +24,14 @@ import yaml
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
 from .service import now
 
-VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen')
+VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen', 'change')
+STATUS_VERBS = {'done': 'done', 'ignore': 'ignored', 'reopen': 'open'}
+# `idea` is not agreed yet and `doing` is being worked on; only these two are over.
+CLOSED = ('done', 'ignored')
 # `asking` is not among them: a question is stored once, as its `ask` line, and read from there (#3636).
 FIELDS = ('id', 'title', 'status', 'about', 'source', 'bot', 'draft')
+# What a project update sets (rem/project_log.py). A task without them is written as it always was.
+PROJECT_FIELDS = ('project', 'owner', 'due', 'blocked')
 SEP = ' · '
 _PAIR = re.compile(r'([A-Za-z_][\w-]*)=("(?:[^"\\]|\\.)*"|\S+)')
 _CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -105,8 +110,21 @@ def _parse_block(text: str) -> dict:
             'items': [dict(_parse_pairs(item[2:])) for item in items if item.startswith('- ')]}
 
 
-def _summary(history: list[dict]) -> dict:
-    """What the frontmatter says, from the history alone."""
+def _change(task: dict, keys: list[tuple]) -> None:
+    """What a project update sent about a task: the newest value wins, an empty one clears it, and lists grow."""
+    for key, value in keys:
+        if key in ('title', 'status') and value:
+            task[key] = value
+        elif key in ('about', 'source') and value not in task[key]:
+            task[key].append(value)
+        elif key in PROJECT_FIELDS and value:
+            task[key] = value
+        elif key in PROJECT_FIELDS:
+            task.pop(key, None)
+
+
+def _summary(history: list[dict], *, settled=frozenset()) -> dict:
+    """Stored summaries use history alone. A local read can also account for policy receipts."""
     task = {'title': '', 'status': 'open', 'about': [], 'source': [], 'bot': None, 'asking': None, 'draft': None}
     asks = {}   # every question not yet answered, in the order asked
     for line in history:
@@ -115,17 +133,25 @@ def _summary(history: list[dict]) -> dict:
         if verb == 'create':
             task.update(title=one.get('title', ''), about=[v for k, v in keys if k == 'about'],
                         source=[v for k, v in keys if k == 'source'])
+            _change(task, [pair for pair in keys if pair[0] in ('status', *PROJECT_FIELDS)])
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':
             asks.pop(one.get('q', ''), None)
+            if line['who'] == 'policy' and (one.get('from'), line['at']) in settled:
+                continue
             asks[one.get('q', '')] = {'q': one.get('q', ''), 'from': one.get('from', ''), 'text': one.get('text', ''),
                                       'options': json.loads(one.get('options') or '[]')}
         elif verb == 'answer':
             asks.pop(one.get('q'), None)
-        elif verb in ('done', 'ignore', 'reopen'):
-            task['status'] = {'done': 'done', 'ignore': 'ignored', 'reopen': 'open'}[verb]
+        elif verb in STATUS_VERBS:
+            task['status'] = STATUS_VERBS[verb]
             task['draft'] = one.get('draft', task['draft'])
+            _change(task, keys)
+        elif verb == 'change':
+            _change(task, keys)
+        if task['status'] in CLOSED:
+            task.pop('blocked', None)   # nothing waits for a task that is over
     # The latest question with no answer yet; answering it uncovers the one asked before it.
     task['asking'] = list(asks.values())[-1] if asks else None
     return task
@@ -136,7 +162,8 @@ def _summary(history: list[dict]) -> dict:
 def render(task_id: str, history: list[dict], blocks: list[dict]) -> str:
     history = sorted(history, key=_order)
     summary = {'id': task_id, **_summary(history)}
-    front = yaml.safe_dump({key: summary[key] for key in FIELDS}, allow_unicode=True, sort_keys=False,
+    fields = [*FIELDS, *(key for key in PROJECT_FIELDS if key in summary)]
+    front = yaml.safe_dump({key: summary[key] for key in fields}, allow_unicode=True, sort_keys=False,
                            default_flow_style=None, width=10_000)
     parts = [f'---\n{front}---\n']
     if blocks:
@@ -162,6 +189,73 @@ def parse(text: str) -> dict:
     return task
 
 
+def _settled_flows(root: Path) -> set[tuple[str, str]]:
+    """Read-only evidence of a decision, never authority to send or grant access."""
+    from collections import Counter
+    # Loading the network package just to read this local log delays the first task list.
+    try:
+        path = state_path(root, 'flows.jsonl')
+        if not path.is_file():
+            return set()
+        with path.open(encoding='utf-8') as stream:
+            rows = [json.loads(line) for line in stream if line.strip()]
+    except (OSError, ValueError, RemError):
+        return set()  # An interrupted append is not a decision.
+    if not all(isinstance(row, dict) and isinstance(row.get('id'), str) and row['id'] for row in rows):
+        return set()
+    ids = Counter(row['id'] for row in rows)
+    answers = Counter(row['ref'] for row in rows if row.get('flow') == 'answer'
+                      and isinstance(row.get('ref'), str))
+    asks, settled = {}, set()
+    for row in rows:
+        if ids[row['id']] != 1:
+            continue
+        if (row.get('outcome') == 'ask' and isinstance(row.get('flow'), str)
+                and row['flow'] not in ('', 'answer') and isinstance(row.get('what'), list)
+                and isinstance(row.get('to'), list) and isinstance(row.get('via'), str)):
+            asks[row['id']] = row
+        if row.get('flow') != 'answer' or not isinstance(row.get('ref'), str):
+            continue
+        ask = asks.get(row['ref'])
+        if not ask or answers[row['ref']] != 1 or row.get('outcome') not in ('allow', 'deny'):
+            continue
+        try:
+            requested = datetime.fromisoformat(ask['at'].replace('Z', '+00:00'))
+            answered = datetime.fromisoformat(row['at'].replace('Z', '+00:00'))
+            if not requested.tzinfo or not answered.tzinfo or answered < requested:
+                continue
+        except (KeyError, AttributeError, TypeError, ValueError):
+            continue
+        if all(k in ask and k in row and ask[k] == row[k] for k in ('what', 'to', 'via')):
+            settled.add(('flow:' + row['ref'], ask['at']))
+    return settled
+
+
+def remaining_question(root: Path, history: list[dict]) -> dict | None:
+    """Check after an answer, before deciding whether to append a completion."""
+    ask = _summary(history)['asking']
+    if ask and ask['from'].startswith('flow:'):
+        return _summary(history, settled=_settled_flows(root))['asking']
+    return ask
+
+
+def _with_policy_receipts(root: Path, records: list[dict]) -> list[dict]:
+    """Overlay local receipts once per read, leaving history and replicated projections untouched."""
+    candidates = [t for t in records if t.get('asking') and (t['asking'].get('from') or '').startswith('flow:')]
+    if not candidates or not (settled := _settled_flows(root)):
+        return records
+    for task in candidates:
+        history = task['history']
+        remaining = _summary(history, settled=settled)['asking']
+        if remaining:
+            remaining['id'] = f"{task['id']}#{remaining['q']}"
+        elif (task['source'] == [task['asking']['from']] and task['status'] == 'open'
+              and [line['verb'] for line in history] == ['create', 'ask']):
+            task['status'] = 'done'
+        task['asking'] = remaining
+    return records
+
+
 def read(root: Path, task_id: str) -> dict:
     from . import task_db
     path = _path(root, task_id)
@@ -169,7 +263,7 @@ def read(root: Path, task_id: str) -> dict:
         return task_db.read(root, task_id)
     if not path.is_file():
         raise RemError(f'No task {task_id}')
-    return parse(path.read_text(encoding='utf-8'))
+    return _with_policy_receipts(root, [parse(path.read_text(encoding='utf-8'))])[0]
 
 
 def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
@@ -179,16 +273,18 @@ def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
         return task_db.listing(root, source_prefix=source_prefix)
     folder = Path(root) / 'tasks'
     records = [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))]
-    if not source_prefix:
-        return records
-    return [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
+    if source_prefix:
+        records = [t for t in records if t["source"] and t["source"][0].startswith(source_prefix)]
+    return _with_policy_receipts(root, records)
 
 
 def display(task: dict) -> str:
     """The one state the reader shows; never stored."""
+    if task['asking'] and task['status'] not in CLOSED:
+        return 'waiting on you'
     if task['status'] != 'open':
         return task['status']
-    return 'waiting on you' if task['asking'] else 'with a Bot' if task['bot'] else 'to do'
+    return 'with a Bot' if task['bot'] else 'to do'
 
 
 def _save(root: Path, task: dict) -> None:
@@ -471,7 +567,7 @@ def sync_thread(root, keys, state):
               for key in keys}
     for task_id in linked - {None}:
         task = read(root, task_id)
-        if task["status"] == state:
+        if task["status"] == state or state == "open" and task["status"] not in CLOSED:
             continue
         history = task["history"]
         # Answers can have a logical timestamp ahead of wall time.

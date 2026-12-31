@@ -552,6 +552,28 @@ justify admitting them, it is not enough."""
         from . import flow as flows
         return flows.should_flow(self.notebook, what, to, via, flow=flow, judge=judge)
 
+    # === Answering a question ===
+
+    def answer(self, question: str, options: list, who: str = None):
+        """Yes, no (one of `options`), or ask the owner: a judge.Verdict with the rule it rests on.
+
+        Fast rules first, then the owner's policies read by the provider he chose (judge.py). It asks nobody and
+        changes nothing. `who` is whoever wants this, when it is not the owner's own agent. The Host's own address
+        is that agent: it counts as an admin on the lists, but it must not approve itself, so the policies decide.
+        """
+        from . import judge
+        own = self.get_self_address()
+        if who and own and who.strip().lower() == own.strip().lower():
+            who = None
+        notebook = self.notebook or self._co_dir / 'rem'
+        level = None
+        if who:
+            level = self.get_level(who)
+            if level != 'blocked' and self.is_admin(who):
+                level = 'admin'
+        return judge.judge(question, list(options), trust=self.trust, prompt=self._prompt, co_dir=self._co_dir,
+                           notebook=notebook if notebook.is_dir() else None, who=who, level=level)
+
     def is_stranger(self, client_id: str) -> bool:
         """Check if client is a stranger."""
         return self.get_level(client_id) == 'stranger'

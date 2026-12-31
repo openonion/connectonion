@@ -145,14 +145,22 @@ def _wire(p, text: str, plain: bool) -> str:
     record and the thing it records disagreeing, which is the whole shape this
     release has been chasing.
 
-    Rendering is not idempotent, so every caller of this sends with
-    `plain=True`: `*bold*` is Markdown italic and a second pass moves it to
-    `_bold_`.
+    Rendering is not idempotent, so what this rendered is sent as it stands
+    (`_as_it_stands`): `*bold*` is Markdown italic and a second pass moves it
+    to `_bold_`.
     """
     render = getattr(p, "render", None)
     if plain or render is None:
         return text
     return render(text)
+
+
+def _as_it_stands(p, plain: bool) -> bool:
+    """`send`'s `plain`: the caller asked for it, or `_wire` already rendered the text.
+
+    Feishu and Lark have no `render`; their `send` marks the text as Markdown
+    itself, and telling it `plain` delivered `**ready**` with the asterisks."""
+    return plain or getattr(p, "render", None) is not None
 
 
 # How long a listener we just started gets to say whether its connection is
@@ -186,6 +194,26 @@ def _listener_died(inbox: Inbox, code, when: str = "at once") -> None:
     sys.exit(EXIT_CONFIG if code == EXIT_CONFIG else 1)
 
 
+def _full_id(name: str, inbox: Inbox, given: str, *, received: bool = True, sent: bool = False) -> str:
+    """The whole id for the last few characters of one (#3320); says which message it took.
+
+    Not a row number: rows move when a message arrives, and a reply to the
+    wrong row goes to the wrong person. An id nothing matches comes back as it
+    was, for the caller to refuse in its own words."""
+    found = inbox.ids_ending(given, received=received, sent=sent)
+    if not found or given in found:
+        return given
+    for full, record in found.items():
+        who = "you" if "ok" in record else record.get("sender_name") or record.get("sender") or "?"
+        text = " ".join(str(record.get("text", "")).split())[:60]
+        errors.print(f"{full}  {who}: {text}", style="dim", markup=False, highlight=False, soft_wrap=True)
+    if len(found) > 1:
+        errors.print(f"{len(found)} messages end with {given}. Nothing was done. "
+                     f"Give more of the id. Next: co {name} log", style="red")
+        sys.exit(1)
+    return next(iter(found))
+
+
 def handle_done(name: str, message_id: str) -> None:
     """Forget a taken message without replying, so it does not come back.
 
@@ -195,6 +223,7 @@ def handle_done(name: str, message_id: str) -> None:
     the day it arrived.
     """
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id)
     if not inbox.known(message_id):
         errors.print(f"no message {message_id} in {inbox.cur} or {inbox.received}; nothing to mark done. "
                      f"Next: co {name} ls", style="red")
@@ -555,7 +584,7 @@ def handle_send(name: str, chat: str, text: Optional[str] = None, reply_to: Opti
         # Lark and Feishu also take an email, a phone number, a saved contact
         # or a group name; what is recorded is the id it resolved to.
         chat = getattr(p, "resolve", str)(chat)
-        sent = p.send(chat, body, reply_to=reply_to, plain=True, **extra)
+        sent = p.send(chat, body, reply_to=reply_to, plain=_as_it_stands(p, plain), **extra)
     except Exception as exc:
         inbox.record_sent(chat=chat, text=body, reply_to=reply_to, error=str(exc), by="send", media=media)
         _refused(name, exc)
@@ -616,6 +645,7 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
     p = _configured(name, sends=True)
     inbox = Inbox(name)
     tagged = _mentions(p, name, mentions)
+    message_id = _full_id(name, inbox, message_id)
     original = inbox.lookup(message_id)
     if original is None:
         errors.print(f"no message {message_id} in {inbox.received}. Next: co {name} log", style="red")
@@ -627,7 +657,8 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
     extra.update(tagged)
     _mark_answering(p, inbox, original)
     try:
-        sent = p.send(original.chat, body, reply_to=message_id, fresh=again, plain=True, **extra)
+        sent = p.send(original.chat, body, reply_to=message_id, fresh=again,
+                      plain=_as_it_stands(p, plain), **extra)
     except Exception as exc:
         inbox.record_sent(chat=original.chat, text=body, reply_to=message_id,
                           error=str(exc), by="reply", media=media)
@@ -665,6 +696,7 @@ def handle_edit(name: str, message_id: str, text: Optional[str] = None,
         _unsupported(p, name, "edit")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, received=False, sent=True)
     original = inbox.lookup_sent(message_id)
     if original is None:
         # Deliberately not "no such message": we can only edit our own, so the
@@ -691,6 +723,7 @@ def handle_delete(name: str, message_id: str) -> None:
         _unsupported(p, name, "delete")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, sent=True)
     ours = inbox.lookup_sent(message_id)
     if ours is not None:
         chat, sender = ours["chat"], ""
@@ -754,6 +787,7 @@ def handle_react(name: str, message_id: str, emoji: str) -> None:
         _unsupported(p, name, "react", "POST /im/v1/messages/<id>/reactions")
     p = _configured(name, sends=True, p=p)
     inbox = Inbox(name)
+    message_id = _full_id(name, inbox, message_id, sent=True)
     ours = inbox.lookup_sent(message_id)
     if ours is not None:
         chat, sender, mine = ours["chat"], "", True
@@ -1150,7 +1184,8 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
             return
         reply = run.stdout.rstrip("\n")
         try:
-            sent = p.send(message.chat, _wire(p, reply, False), reply_to=message.id, plain=True)
+            sent = p.send(message.chat, _wire(p, reply, False), reply_to=message.id,
+                          plain=_as_it_stands(p, False))
         except Exception as exc:
             inbox.record_sent(chat=message.chat, text=reply, reply_to=message.id,
                               error=str(exc), by=consumer)

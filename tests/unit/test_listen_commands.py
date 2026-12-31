@@ -768,3 +768,73 @@ def test_a_read_only_provider_never_replies_even_without_the_flag(box, fake, mon
     listen_commands.handle_consume("feishu", [sys.executable, "-c", "print('would have replied')"], once=True)
     assert fake.sent == [] and fake.order == []
     assert "would have replied" in capsys.readouterr().out
+
+
+class TestTheEndOfAnIdIsEnough:
+    """#3320: nobody should have to copy om_dc13264520392913993dd051dba21dcf."""
+
+    LONG = "om_dc13264520392913993dd051dba21dcf"
+
+    def test_reply_goes_to_that_message_and_says_which_it_took(self, box, fake, capsys):
+        deliver(box, i=self.LONG, chat="oc_a", text="is the report ready?")
+
+        listen_commands.handle_reply("feishu", "21dcf", "On it")
+
+        assert fake.sent == [("oc_a", "On it", self.LONG)]
+        assert box.already_replied(self.LONG) and not box.unread()
+        out, err = capsys.readouterr()
+        assert out == "om_sent1\n"
+        assert self.LONG in err and "is the report ready?" in err
+
+    def test_two_matches_are_listed_and_nothing_is_sent(self, box, fake, capsys):
+        deliver(box, i="om_aaa1dcf", chat="oc_a", text="lunch?")
+        deliver(box, i="om_bbb1dcf", chat="oc_b", text="deploy?")
+
+        with pytest.raises(SystemExit) as stopped:
+            listen_commands.handle_reply("feishu", "1dcf", "yes")
+
+        assert stopped.value.code == 1 and fake.sent == []
+        err = capsys.readouterr().err
+        assert "om_aaa1dcf" in err and "om_bbb1dcf" in err and "Nothing was done" in err
+
+    def test_a_whole_id_wins_over_a_longer_one_that_ends_with_it(self, box, fake, capsys):
+        deliver(box, i="1dcf", chat="oc_a")
+        deliver(box, i="om_1dcf", chat="oc_b")
+
+        listen_commands.handle_reply("feishu", "1dcf", "yes")
+
+        assert fake.sent == [("oc_a", "yes", "1dcf")]
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize("given", ["55", "123.55", "", "zzzz"])
+    def test_too_short_a_whole_telegram_id_or_no_match_finds_nothing(self, box, fake, given):
+        deliver(box, i="-123.55", chat="-123")
+
+        with pytest.raises(SystemExit):
+            listen_commands.handle_reply("feishu", given, "yes")
+        with pytest.raises(SystemExit):
+            listen_commands.handle_done("feishu", given)
+
+        assert fake.sent == [] and len(box.unread()) == 1
+
+    def test_done_edit_and_delete_take_it_too(self, box, fake):
+        deliver(box, i=self.LONG)
+        box.record_sent(chat="oc_a", text="Thursday", provider_id="om_ours9f3e", by="send")
+
+        listen_commands.handle_edit("feishu", "9f3e", "Friday")
+        listen_commands.handle_delete("feishu", "9f3e")
+        listen_commands.handle_done("feishu", "21dcf")
+
+        assert fake.edited == [("oc_a", "om_ours9f3e", "Friday")]
+        assert fake.revoked == [("oc_a", "om_ours9f3e", "")]
+        assert box.unread() == []
+
+    def test_a_message_we_received_is_not_offered_to_edit(self, box, fake):
+        deliver(box, i=self.LONG)
+        with pytest.raises(SystemExit):
+            listen_commands.handle_edit("feishu", "21dcf", "x")
+        assert fake.edited == []
+
+    def test_a_send_that_failed_is_not_a_message(self, box):
+        box.record_sent(chat="oc_a", text="x", provider_id="om_never1234", error="refused", by="send")
+        assert box.ids_ending("1234", sent=True) == {}

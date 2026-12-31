@@ -1,9 +1,9 @@
 """
-Purpose: Discover vaults, read scoped notes, and preview or confirm create/append
+Purpose: Discover vaults, read scoped notes, and preview or confirm create/append/replace
 LLM-Note:
   Dependencies: imports from [json, typer, rich.markup, cli/style.py, command_tips.py, gmail_listings.py, environment.global_config_dir, useful_tools/obsidian.py] | imported lazily by [cli/main.py]
   Data flow: vault and folder listings → cached row references; selected folders → displayed notes or JSON; note row → context-bound path → original Markdown
-  State/Effects: create/append write only with --yes --expect; human lists cache paths under ~/.co/obsidian-listings for 15 minutes; JSON never saves rows
+  State/Effects: create/append/replace write only with --yes --expect; human lists cache paths under ~/.co/obsidian-listings for 15 minutes; JSON never saves rows
   Errors: ObsidianError → cause and Next on stderr, exit 1; ValueError → same format, exit 2
 """
 
@@ -653,13 +653,22 @@ def _write_next_command(operation: str, path: str, vault: Path, folders: Sequenc
     selected = tuple("./" + folder if folder.startswith("-") else folder for folder in folders)
     return _scope_command(f"{operation} {shlex.quote(reference)}", vault, selected)
 
+
+def _printable(text: str) -> str:
+    return "".join(char if char in "\n\t" or ord(char) >= 32 and ord(char) != 127 else repr(char)[1:-1]
+                   for char in text)
+
+
+DONE = {"create": "Created", "append": "Appended", "replace": "Replaced"}
+
+
 @_reported
 def handle_obsidian_write(operation: str, note_path: str, content: str, *, vault: str | None,
                           folders: Sequence[str], yes: bool = False, expect: str | None = None,
-                          json_output: bool = False, listing: str | None = None) -> None:
+                          json_output: bool = False, listing: str | None = None, old: str | None = None) -> None:
     """Preview or write exactly one path; a copied Next binds the original version and input."""
     help_command = f"co obsidian {operation} --help"
-    if operation == "append" and yes and ROW.fullmatch(note_path):
+    if operation != "create" and yes and ROW.fullmatch(note_path):
         raise UsageError("Preview the numbered note first. Copy the preview's Next command to write to its path.",
                          help_command)
     if yes and expect is None:
@@ -675,30 +684,36 @@ def handle_obsidian_write(operation: str, note_path: str, content: str, *, vault
             content = sys.stdin.buffer.read().decode("utf-8") if hasattr(sys.stdin, "buffer") else sys.stdin.read()
         except (OSError, UnicodeError):
             raise UsageError("Cannot read UTF-8 content from standard input.", help_command) from None
-    if operation == "append":
+    if operation != "create":
         scope, note_path = _select_note(note_path, vault=vault, folders=folders, listing=listing,
                                        help_command=help_command)
     else:
         scope = _selection(_resolve_vault_reference(vault), folders)
-    result = api._change_scope_note(scope, note_path, content, operation=operation, yes=yes, expect=expect)
+    result = api._change_scope_note(scope, note_path, content, operation=operation, yes=yes, expect=expect, old=old)
     path, selected = _scope_parts(scope)
     if json_output:
         _emit_json(result)
     else:
         out = style.console()
-        label = "Preview" if result["preview"] else "Created" if operation == "create" else "Appended"
+        label = "Preview" if result["preview"] else DONE[operation]
         if not result["changed"]:
             label = "Preview: no change" if result["preview"] else "No change"
         out.print(f"{style.label(label)} {style.path(result['path'])}: "
                   f"{result['bytes_before']} → {result['bytes_after']} bytes", emoji=False)
         if result["preview"]:
-            out.print(style.muted("Nothing written. Content to create or append:"))
-            out.print(Text("".join(char if char in "\n\t" or ord(char) >= 32 and ord(char) != 127
-                                      else repr(char)[1:-1] for char in content)), highlight=False)
+            if old is not None:
+                out.print(style.muted("Nothing written. Text to replace:"))
+                out.print(Text(_printable(old)), highlight=False)
+                out.print(style.muted("With:"))
+            else:
+                out.print(style.muted("Nothing written. Content to create or append:"))
+            out.print(Text(_printable(content)), highlight=False)
     if not result["preview"]:
         return _tip(_write_next_command("read", result["path"], path, selected), json_output)
     command = _write_next_command(operation, result["path"], path, selected)
     again_stdin = piped or content == "-" or any(ord(char) < 32 or ord(char) == 127 for char in content)
+    if old is not None:
+        command += f" --old={shlex.quote(old)}"
     # The selector is added to the outer command only; content is always one literal argument.
     command += f" --content={shlex.quote('-' if again_stdin else content)} --yes --expect {result['expect']}"
     if json_output:

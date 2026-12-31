@@ -11,7 +11,7 @@ goes out, one row says what, to whom, who decided and why. Three things hold tha
 | --- | --- | --- |
 | A **policy file** per counterpart | `<category>/<name>.policy.md`, beside the page | the night and the owner, each their own fields |
 | The **flow record** | `.state/flows.jsonl`, append-only | code, one row per flow and per owner decision |
-| The **index** | `.state/subjects.json`, compiled | code only (`co rem policy compile`) |
+| The **index** | `.state/subjects.json`, compiled | code only, after every write, and before `co rem policy show` when a file changed by hand |
 
 A counterpart ("node") is a person, an organisation, an agent, a device or a service:
 `people/…`, `orgs/…`, `agents/…`, `devices/…`, `services/…`.
@@ -83,20 +83,27 @@ reads when it judges one message.
 | `edges` | Relations to other nodes: `manages`, `acts_for`, `talks_to`, `runs_on`, `belongs_to`, `can_log_in`, `member_of`, `is`, `uses`. `me` is the owner. |
 | body | The relationship, what they already know, what the owner corrected. |
 
+A project has a policy file too, but it is a subject and not a counterpart. Its `flow.open` lists who may read the
+project (`topic: people/mira-osei`), written by [`co project share`](cli/project.md#let-someone-read-a-project). An entry
+counts only when its `evidence` is the last decision about sharing that project with that reader.
+
 The notebook's own `policy.md` (at its root) holds the owner's global red lines under `never:`. They ask
-first, for everyone.
+first, for everyone. Its body holds rules for any question, which the Trust Agent reads
+([`co trust ask`](cli/trust.md#test-a-decision-co-trust-ask)).
 
 ## Who may write which field
 
 | Field | The owner | The night | Code |
 | --- | --- | --- | --- |
-| `flow.never`, a global red line | `co rem policy never`, `co rem policy topic … --mode never` | never | keeps a line that left the file until the owner lifts it |
-| `trust.level` above `contact`, `blocked` | `co rem policy level` | never | counts an unbacked level above `contact` as `contact` |
-| `flow.open` | `co rem policy topic … --mode auto` | `co rem policy open … --evidence ID`, citing the owner's row | ignores an entry whose evidence is not a flow to this node that the owner decided |
-| `flow.ask` | `co rem policy topic … --mode ask [--by NODE]` | `co rem policy ask` (it only narrows) | leaves a topic the owner already chose as it is |
-| `flow.suggest` | cleared by his choice | `co rem policy open` without `--evidence` | no flow reads it |
+| `flow.never`, a global red line | `co rem policy set NODE TOPIC --mode never` | never | keeps a line that left the file until the owner lifts it |
+| `trust.level` above `contact`, `blocked` | `co rem policy set NODE --level LEVEL` | never | counts an unbacked level above `contact` as `contact` |
+| `flow.open` | `co rem policy set NODE TOPIC --mode auto` | `co rem policy write NODE --open TOPIC --evidence ID`, citing the owner's row | ignores an entry whose evidence is not a flow to this node that the owner decided |
+| `flow.ask` | `co rem policy set NODE TOPIC --mode ask [--by NODE]` | `co rem policy write NODE --ask TOPIC` (it only narrows) | leaves a topic the owner already chose as it is |
+| `flow.suggest` | cleared by his choice | `co rem policy write NODE --open TOPIC` without `--evidence` | no flow reads it |
 | body, unverified `identities` and `edges` | may edit | `co rem policy write` | records what the night adds as `verified: none` |
 | a `verified` mark | `owner` | never | `signed`, `dkim` |
+| `policy.md`, under `## From your answers` | may edit or remove any line | adds rules drawn from his answers | keeps a removed rule out; refuses one about money, permanent deletion, passwords or trust |
+| the rest of `policy.md` | the owner, or his agent for him | never | |
 
 The file is plain text and can be edited by hand, but it is not trusted for the three things that widen
 what a counterpart gets. `compile` applies the table above and lists what it refused under **Problems**,
@@ -110,7 +117,7 @@ so a wrong file narrows what flows and says so, and never widens it.
 | --- | --- |
 | `id` | `f-<UTC date>-<n>`: what an `open` entry cites |
 | `at` | ISO time, UTC |
-| `flow` | `tell`, `hand`, `store`, `process`; or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer` |
+| `flow` | `tell`, `hand`, `store`, `process`, `share` (someone may read a project); or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer`; `rule` is one the night learned |
 | `what` | `[{title, page?, tags?, level?, about?}]` |
 | `to`, `reached` | the nodes asked for, and everyone who can see it once it is there |
 | `via` | the channel or tool it leaves by |
@@ -139,7 +146,7 @@ them denies.
 
 An `ask` is an item, not a dialog: it waits in the owner's approve list (or for the node named as
 `approver`), nothing is sent until it is answered, and after 24 hours it is a deny.
-`co rem policy flows --pending` lists what waits.
+`co rem policy show --pending` lists what waits.
 
 ## Pushing to a person: one approval, then a ceiling
 
@@ -178,6 +185,35 @@ After the night has rewritten the pages of whoever had activity that day, its `p
 
 `limits.policies_per_round` (default 24) bounds a round; a turn takes 8 counterparts on the level-2 model.
 
+## What your answers teach it
+
+An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. It reads these
+rules only when `host.yaml` has [`trust_model:`](network/host-config.md#trust-agent). The agent's
+record (`co approvals`) keeps what he answered. When there is a new answer, the night's `answers` stage
+(`connectonion/rem/answers.py`, prompt `useful_skills/rem-answers/SKILL.md`) reads his latest 60 in one
+level-2 turn:
+
+1. The model proposes rules. An answer that says it lasts ("yes, always") is enough for one; otherwise several
+   distinct answers to the same question with the same choices have to agree. A plain yes by itself applies once.
+   The judge checks the question and choices again before using a generated rule. Older records without a
+   choice fingerprint apply only to the original Yes/No options. A new answer to that question suspends an
+   earlier rule until the evidence supports it again. The policy file stays intact.
+2. Code checks each rule: it cites answers he really gave, stands nowhere yet, and is not about money, permanent
+   deletion, passwords or trust.
+3. Code adds it to `policy.md`:
+
+   ```markdown
+   ## From your answers
+   - Mira's demo schedule may be sent to her without asking. (your answer of 2026-12-24)
+   ```
+
+It counts from then on. **Policies changed** in the reader shows new rules for a day, and
+`co rem policy flows` lists each as a `rule` row. To undo one, remove its line or tell your agent to: a rule
+that was taken out is not learned again from the same answers. The questions were written by agents, so their
+words never become part of a rule.
+
+The stage reads the record beside the notebook: `~/.co/approvals.jsonl` for `co ai`.
+
 ## Commands
 
 See `co rem policy --help`. In short:
@@ -185,20 +221,19 @@ See `co rem policy --help`. In short:
 ```bash
 co rem policy                                   # every node: level, open, ask, suggested, never; problems
 co rem policy show people/mira-osei             # one node as code reads it, and who a flow to it reaches
-co rem policy flows --owner --to people/mira-osei   # rows the owner decided: the evidence an open entry cites
-co rem policy flows --pending                   # asks waiting, with approver and expiry
+co rem policy show people/mira-osei --flows --owner   # rows the owner decided: the evidence an open topic cites
+co rem policy show --pending                    # asks waiting, with approver and expiry
 
-# the owner's verbs
-co rem policy topic people/mira-osei "project finances" --tag finance --mode auto
-co rem policy topic people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
-co rem policy never people/mira-osei grades
-co rem policy level people/mira-osei contact
+# the owner's own choice
+co rem policy set people/mira-osei "project finances" --tag finance --mode auto
+co rem policy set people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
+co rem policy set people/mira-osei grades --mode never
+co rem policy set people/mira-osei --level contact
 
-# the night's verbs
+# what an agent may put down
 co rem policy write people/mira-osei --body-file /tmp/mira.md --identity mail:mira@example.com --seen gmail:1
-co rem policy open people/mira-osei --topic "demo schedule" --tag schedule --evidence f-20261118-3
-co rem policy ask people/mira-osei --topic "her visa" --tag visa
-co rem policy compile
+co rem policy write people/mira-osei --open "demo schedule" --tag schedule --evidence f-20261118-3
+co rem policy write people/mira-osei --ask "her visa" --tag visa
 ```
 
 

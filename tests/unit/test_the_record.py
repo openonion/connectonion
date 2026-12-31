@@ -148,6 +148,19 @@ def test_secrets_are_cut_before_they_are_written(project):
     assert "OPENAI_API_KEY=***" in text and "GITHUB_TOKEN=***" in text
 
 
+@pytest.mark.parametrize("secret", [
+    ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJib2IifQ", "c2lnbmF0dXJl"]),  # the shape of OPENONION_API_KEY
+    "AIza" + "B" * 35,
+    "github_pat_" + "C" * 40,
+])
+def test_a_key_with_nothing_in_front_of_it_is_cut_too(project, secret):
+    approvals.append(project, {"args": approvals.short({"command": f"mytool --with {secret} --json"})})
+
+    text = (project / approvals.RECORD).read_text()
+    assert secret not in text
+    assert "mytool --with *** --json" in text
+
+
 def test_log_false_keeps_no_record(project):
     agent = Agent("t", tools=[greet], llm=MockLLM(), co_dir=project, log=False)
     _chat_turn(agent)

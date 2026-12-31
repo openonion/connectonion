@@ -228,7 +228,7 @@ class TestHandleGmailInbox:
         gmail = mail_mock()
         rows = [{"id": f"msg-{i}", "date": f"2026-12-{10 + i // 10:02d}T{i % 10:02d}:00:00+00:00"}
                 for i in range(40)]
-        gmail.list_between.side_effect = lambda start, end, count: [
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
             row for row in rows if start <= row["date"] < end][-count:]
         gmail._format_dicts.return_value = "listing"
 
@@ -242,7 +242,7 @@ class TestHandleGmailInbox:
         monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
         gmail = mail_mock()
         rows = [{"id": f"msg-{i}", "date": f"2026-12-10T{i:02d}:00:00+00:00"} for i in range(20)]
-        gmail.list_between.side_effect = lambda start, end, count: [
+        gmail.list_between.side_effect = lambda start, end, count, **where: [
             row for row in rows if start <= row["date"] < end][-count:]
         gmail._format_dicts.return_value = "listing"
 
@@ -250,6 +250,19 @@ class TestHandleGmailInbox:
             handle_gmail_inbox(last=5, since="2026-12-01", until="2026-12-20")
 
         assert list(cached_rows(gmail_commands.INBOX_CACHE).values()) == [f"msg-{i}" for i in range(15, 20)]
+
+    @pytest.mark.parametrize("window", [{"since": "2026-12-01"}, {"since": "2026-12-01", "until": "2026-12-20"},
+                                        {"until": "2026-12-20", "last": 10}])
+    @pytest.mark.parametrize("unread", [False, True])
+    def test_a_window_lists_the_inbox_and_keeps_unread(self, window, unread):
+        gmail = mail_mock()
+        gmail.list_between.side_effect = lambda start, end, count, *, inbox, unread: []
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(unread=unread, **window)
+
+        gmail.list_inbox.assert_not_called()
+        assert gmail.list_between.call_args.kwargs == {"inbox": True, "unread": unread}
 
     def test_no_window_and_no_count_is_still_ten(self):
         gmail = mail_mock()
@@ -356,7 +369,7 @@ class TestHandleGmailRead:
             with pytest.raises(typer.Exit):
                 handle_gmail_read("4")
 
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
         gmail.get_email_body.assert_not_called()
 
     def test_prints_header_and_body(self, capsys):
@@ -417,6 +430,39 @@ class TestHandleGmailRead:
 
         gmail.get_email_body.assert_called_once_with("msg-b")
 
+    def test_files_come_with_the_command_that_saves_them(self, capsys):
+        gmail = mail_mock()
+        gmail.get_email_body.return_value = ("From: a@example.com\nCc: sam@example.com\nAttachments: quote.pdf\n"
+                                             "\n--- Email Body ---\n\nAttachments: said in the text")
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_read("msg-a")
+        out = plain(capsys.readouterr().out)
+        assert "Cc: sam@example.com" in out and "quote.pdf" in out
+        assert "co gmail download msg-a --all --to ." in out
+
+        gmail.get_email_body.return_value = "From: a@example.com\n\n--- Email Body ---\n\nAttachments: said in the text"
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_read("msg-a")
+        assert "co gmail download" not in plain(capsys.readouterr().out)
+
+    def test_a_thread_shows_every_email_and_replies_to_the_last(self, capsys):
+        gmail = mail_mock()
+        gmail._thread_messages.return_value = [{"id": "msg-1"}, {"id": "msg-2"}]
+        gmail._message_text.side_effect = lambda message: (
+            f"From: {message['id']}@example.com\n" + ("Attachments: a.pdf\n" if message["id"] == "msg-1" else "")
+            + f"\n--- Email Body ---\n\nbody of {message['id']}")
+
+        with patch.dict(os.environ, CONNECTED_ENV, clear=False):
+            with patch.object(gmail_commands, "_gmail", return_value=gmail):
+                handle_gmail_read("msg-1", mark_read=True, thread=True)
+
+        out = plain(capsys.readouterr().out)
+        assert out.index("1 of 2") < out.index("body of msg-1") < out.index("2 of 2") < out.index("body of msg-2")
+        assert "co gmail reply msg-2" in out and "co gmail download msg-1 --all" in out
+        assert "co gmail download msg-2" not in out
+        assert [call.args for call in gmail.mark_read.call_args_list] == [("msg-1",), ("msg-2",)]
+
 
 class TestHandleGmailReply:
 
@@ -452,7 +498,7 @@ class TestHandleGmailReply:
                 handle_gmail_reply("9", "Sounds good")
 
         gmail.reply.assert_not_called()
-        assert "requires --listing" in plain(capsys.readouterr().out)
+        assert "requires --listing" in plain(capsys.readouterr().err)
 
 
     def test_cc_files_and_everyone_reach_the_reply(self, tmp_path, monkeypatch):
@@ -493,8 +539,59 @@ class TestHandleGmailReply:
         assert "saved as a draft" in out and "r-D1" in out and "letter-signed.pdf" in out
         assert "co gmail draft review r-D1" in out and "co gmail draft send r-D1" in out
 
+    def test_at_holds_the_reply_on_this_computer(self, capsys, monkeypatch, tmp_path):
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "co"))
+        started = []
+        monkeypatch.setattr(gmail_commands, "_start_sender", lambda: started.append(True))
+        gmail = mail_mock()
+        gmail._compose_reply.return_value = {"raw": "cmF3", "thread_id": "T1", "to": "dana@example.com", "subject": "Re: Hi"}
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_reply("msg-a", "On it", cc="sam@example.com", reply_all=True, at="+30m")
+
+        gmail.reply.assert_not_called()
+        gmail._compose_reply.assert_called_once_with("msg-a", "On it", cc="sam@example.com", reply_all=True)
+        assert started == [True]
+        out = " ".join(plain(capsys.readouterr().out).split())
+        assert "Scheduled to dana@example.com" in out and "co gmail scheduled" in out
+
+    @pytest.mark.parametrize("command", [
+        lambda: handle_gmail_reply("msg-a", "x", at="+2h", draft=True),
+        lambda: handle_gmail_send("bob@example.com", "Hi", "x", at="+2h", draft=True)])
+    def test_a_draft_with_a_send_time_is_refused(self, command, capsys):
+        with patch.object(gmail_commands, "_gmail") as opened:
+            with pytest.raises(typer.Exit) as refused:
+                command()
+        assert refused.value.exit_code == 1
+        assert "--draft and --at do not go together" in plain(capsys.readouterr().out)
+        opened.assert_not_called()
+
+    def test_a_past_time_is_refused_before_gmail_is_asked(self, capsys):
+        with patch.object(gmail_commands, "_gmail") as opened:
+            with pytest.raises(typer.Exit):
+                handle_gmail_reply("msg-a", "x", at="2020-01-01T00:00:00Z")
+        assert "in the past" in plain(capsys.readouterr().out)
+        opened.assert_not_called()
+
 
 class TestHandleGmailSendAndSearch:
+
+    def test_draft_is_saved_and_not_sent(self, tmp_path, capsys):
+        quote = tmp_path / "quote.pdf"
+        quote.write_bytes(b"%PDF")
+        gmail = mail_mock()
+        gmail.create_draft.return_value = {"id": "r-D1", "to": "bob@example.com", "cc": "sam@example.com",
+                                           "attachments": [{"name": "quote.pdf"}]}
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail) as opened:
+            handle_gmail_send("bob@example.com", "Hi", "hello", cc="sam@example.com", attachments=[str(quote)], draft=True)
+
+        opened.assert_called_once_with(require_draft_write=True)
+        gmail.create_draft.assert_called_once_with("bob@example.com", "Hi", "hello", cc="sam@example.com", bcc=None,
+                                                   attachments=[str(quote)])
+        gmail.send.assert_not_called()
+        out = " ".join(plain(capsys.readouterr().out).split())
+        assert "saved as a draft" in out and "quote.pdf" in out and "co gmail draft send r-D1" in out
 
     def test_send_reports_recipient(self, capsys):
         gmail = mail_mock()
@@ -578,8 +675,30 @@ class TestHandleGmailSent:
         gmail._format_dicts.return_value = '1. From: me@example.com ID: sent-a'
         with patch.object(gmail_commands, '_gmail', return_value=gmail):
             handle_gmail_sent(last=5)
-        gmail.list_search.assert_called_once_with('in:sent', max_results=5)
+        gmail.list_search.assert_called_once_with('in:sent', max_results=5, recipients=True)
         assert 'me@example.com' in capsys.readouterr().out
+
+    @pytest.mark.parametrize('terminal', [False, True])
+    def test_each_row_says_who_it_went_to(self, terminal, monkeypatch, capsys):
+        from connectonion.useful_tools.gmail import Gmail
+        monkeypatch.setattr(gmail_commands, 'console', Console(force_terminal=terminal, width=160))
+        headers = {'From': 'Me <me@example.com>', 'To': 'Ann <ann@example.com>, bob@example.com',
+                   'Subject': 'Quote', 'Date': 'Fri, 26 Dec 2026 10:00:00 +0000'}
+        messages = MagicMock()
+        messages.list().execute.return_value = {'messages': [{'id': 'sent-a'}]}
+        messages.get.side_effect = lambda **asked: MagicMock(execute=lambda **_: {'payload': {'headers': [
+            {'name': name, 'value': headers[name]} for name in asked['metadataHeaders'] if name in headers]}})
+        gmail = Gmail.__new__(Gmail)
+        gmail._account_email = 'me@example.com'
+        gmail._get_service = lambda: MagicMock(**{'users.return_value.messages.return_value': messages})
+
+        with patch.object(gmail_commands, '_gmail', return_value=gmail):
+            handle_gmail_sent()
+
+        output = capsys.readouterr().out
+        assert 'Ann <ann@example.com>' in output and 'Me <me@example.com>' not in output
+        assert ('To' if terminal else 'To: Ann <ann@example.com>, bob@example.com') in output
+        assert 'From' not in output
 
     def test_sent_preserves_the_explicit_inbox_listing(self, capsys):
         gmail = mail_mock()
@@ -859,7 +978,7 @@ class TestGmailDraftCommands:
             with pytest.raises(typer.Exit):
                 handle_gmail_draft_preview("9")
 
-        assert "co gmail draft list" in plain(capsys.readouterr().out)
+        assert "co gmail draft list" in plain(capsys.readouterr().err)
 
     def test_provider_permission_error_is_sanitized(self, capsys):
         from googleapiclient.errors import HttpError
@@ -877,3 +996,23 @@ class TestGmailDraftCommands:
         output = plain(capsys.readouterr().out)
         assert "must-not-appear" not in output
         assert "co auth google" in output
+
+
+@pytest.mark.parametrize("text", ["clip [final].mp4", "a [/x] b"])
+def test_brackets_in_mail_text_stay(monkeypatch, capsys, text):
+    """Rich reads [final] as a style and drops it, and [/x] as a closing tag with nothing open."""
+    monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=True, color_system=None, width=160))
+    gmail = mail_mock()
+    row = {**sample_emails(1)[0], "from": text, "subject": text}
+    gmail.list_inbox.return_value = [row]
+    gmail.list_search.side_effect = [[row], []]
+    gmail.get_email_body.return_value = f"From: {text}\nSubject: {text}\n--- Email Body ---\n{text}"
+
+    with patch.object(gmail_commands, "_gmail", return_value=gmail):
+        for run, times in ((handle_gmail_inbox, 2),
+                           (lambda: handle_gmail_search(text), 3),    # the title names the query
+                           (lambda: handle_gmail_search(text), 1),    # nothing found
+                           (lambda: handle_gmail_read("msg-1"), 3),
+                           (lambda: handle_gmail_send(text, "s", "m"), 1)):
+            run()
+            assert capsys.readouterr().out.count(text) == times

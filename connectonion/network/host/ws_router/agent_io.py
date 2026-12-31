@@ -330,7 +330,7 @@ class BotApprovalIO(WebSocketIO):
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
-        self._phase = "working"
+        self._phase = "connecting"
 
     def finish_consultation(self, result):
         reply = self.internal_reply
@@ -415,6 +415,9 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
             else:
                 io.mail = BotMail(loop, route_handlers, storage, registry, session_id, agent_address)
     result_holder = [None]
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     agent_thread = threading.Thread(
         target=_agent_thread_body,
@@ -511,6 +514,9 @@ async def start_provider_workroom_turn(
     if existing and existing.status == "running":
         return None, "not_active"
     io = WebSocketIO()
+    phones = route_handlers.get("phones")
+    if phones is not None:
+        io.on_question = lambda: phones.asked(session_id)
 
     def worker() -> None:
         try:

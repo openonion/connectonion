@@ -23,12 +23,13 @@ from .source import with_local_times
 
 
 class RunFailed(RemError):
-    def __init__(self, message, usage=None, changed=(), refusals=(), report=''):
+    def __init__(self, message, usage=None, changed=(), refusals=(), report='', instructions_chars=None):
         super().__init__(message)
         self.usage = usage
         self.changed = sorted(changed)
         self.refusals = list(refusals)
         self.report = report
+        self.instructions_chars = instructions_chars
 
 
 class WorkspaceUnavailable(RunFailed):
@@ -594,6 +595,41 @@ def _has_wechat_evidence(items: list[dict]) -> bool:
     return any(isinstance(source, str) and source.startswith("wechat:") for source in sources)
 
 
+def wechat_numbers(page):
+    """Use the same allocation as citation_hint, including gaps in older pages."""
+    from .reader_model import CITATION
+    used = {int(n) for n in CITATION.findall(page) if n.isdecimal()}
+    free = next((n for n in range(1, 1000) if n not in used), None)
+    labels = ", ".join(f"[{n}]" for n in sorted(used)) or "none"
+    return (f"\nOccupied citation numbers: {labels}. First free: " + (f"[{free}]. " if free else "none. ")
+            + "Follow citation_hint for each exact message ID. Never redefine an occupied number. "
+            "Use only originals from this conversation. Omit inferences about what did not happen.\n")
+
+
+def _number_history(page, patch, allowed):
+    """Rebase a self-contained History patch only. Never reinterpret a saved citation."""
+    from .reader_model import CITATION, SOURCE
+    body, sep, definitions = patch.partition("\n## Sources\n")
+    pairs = SOURCE.findall(definitions)
+    labels = dict(pairs)
+    if set(labels.values()) - allowed:
+        raise RemError("History must cite only the supplied WeChat conversation.")
+    if len(labels) != len(pairs):
+        raise RemError("Define each new History citation exactly once.")
+    if not sep or set(CITATION.findall(body)) != set(labels):
+        raise RemError("Define each History citation using a supplied WeChat original.")
+    occupied = set(CITATION.findall(page))
+    reserved = occupied | labels.keys()
+    free = (str(n) for n in range(1, 1000) if str(n) not in reserved)
+    remap = {key: next(free, None) for key in labels if key in occupied}
+    if not remap or None in remap.values():
+        return patch
+    # A number inside a quotation, link or code sample might be literal text.
+    if re.search(r'["“”「」‘’`]|\]\(', body):
+        raise RemError("Use free citation numbers in History without changing quoted text.")
+    return CITATION.sub(lambda m: f"[{remap[m[1]]}]" if m[1] in remap else m[0], patch)
+
+
 def _wechat_citation_hints(items):
     """Give each supplied message a stable label, including short replies and media."""
     from .chat import WECHAT_CITATION
@@ -1040,7 +1076,9 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                     stage_progress(f"repair {result['repairs']}")
                 repair = run(workdir, f"Edit the existing page at {candidate}. "
                              + repair_instruction(record, errors, directory, workdir)
-                             + ("\n" + _patch_note() if patch_base is not None else ""), config, stage)
+                             + ("\n" + _patch_note() if patch_base is not None else "")
+                             + (wechat_numbers(patch_base) if patch_base and _wechat_supplement(
+                                 stage, record, patch_base, items) else ""), config, stage)
             except WorkspaceUnavailable:
                 raise
             except RunFailed as error:
@@ -1208,8 +1246,8 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     preserve = patch_base is not None
     if preserve:
         try:
-            if WECHAT_RETRY.get():
-                proposed = _history_patch(proposed)
+            if retry := WECHAT_RETRY.get():
+                proposed = _number_history(patch_base, _history_patch(proposed), retry.sources)
             proposed = merge_patch(patch_base, proposed)
         except RemError as error:
             write_json(directory / "review.json", {"accepted": False, "errors": [str(error)]})
@@ -1455,6 +1493,8 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     refused = {quote_check._plain(answer["quote"]) for answer in quote_answers if answer.get("same") is not True}
     if errors or not audits or not off or any(quote_check._plain(row["quote"]) in refused for row in off):
         errors += unread
+    if WECHAT_RETRY.get() and not audits:
+        errors.append("WeChat history recovery requires a cited-claim audit.")
     if not errors and audits:
         if stage_progress:
             stage_progress("claim audit")
@@ -2028,6 +2068,8 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         raise RunFailed("WeChat history retry needs an existing cited person page.")
     if candidate and not patch:
         prompt += history_note(before[record])
+    if chat_patch:
+        prompt += wechat_numbers(before[record])
     if chat_patch and not WECHAT_RETRY.get():
         prompt += ("\nThis WeChat update is a section patch even if the page template describes a whole page. "
                    "Leave the existing lead and prior claims intact. Add a dated line where the new evidence "
@@ -2128,9 +2170,9 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
 
     if stage == "maintain" or stage in ONE_PAGE_STAGES:
         prompt += "\n\n## Citations and review\nFor each cited claim, define its real source ID under Sources as `- [1] source-id`, not a bare numbered list. "
-        prompt += (f" Optionally write {directory / 'review-candidates.json'} as a JSON list of zero to two evidence-linked questions or connections. "
-                   'Each item has kind (question/link), subjects (one/two existing notebook paths), question, basis. '
-                   'A connection is only a candidate; do not establish it before user review. Do not repeat rejected proposals. ')
+        prompt += ('Decide what stays inside this notebook yourself and ask nobody about it: link two pages when an original '
+                   'shows the connection, and cite that original; do not repeat a link a person rejected. '
+                   'What no source settles stays Unknown. ')
     if stage == "abstract":
         prompt += (f"\n\nWrite your report, including the VERDICT lines, to {directory / 'report.md'}. "
                    "Repeat those lines in your final message; a link alone does not account for a captured line. ")
@@ -2233,6 +2275,8 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
     # An untouched copy the model says needs no change is no change, not a page to review.
     written = candidate.read_text(encoding="utf-8") if candidate and candidate.is_file() else None
     untouched = written is not None and (not written.strip() if task.get("patch") else written == before[record])
+    if untouched and WECHAT_RETRY.get():
+        raise RunFailed("No cited History update. The held WeChat messages remain pending.", result.get("usage"))
     if (untouched and task.get("patch") and not task.get("audit_draft")
             and _wechat_supplement(stage, record, before[record], items)
             and not re.search(r"(?m)^NO CHANGE\b", str(result.get("result") or "").strip())):
@@ -2393,7 +2437,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
         if isinstance(error, WorkspaceUnavailable):
             raise
         raise RunFailed(str(error), usage, changed(), read_json(directory / "review.json", {}).get("refused", []),
-                        report=str(result.get('result') or '')) from error
+                        report=str(result.get('result') or ''),
+                        instructions_chars=metrics["instructions_chars"]) from error
     metrics.update(repairs=result.get("repairs", 0), repair_usage=result.get("repair_usage", {}))
     insight_counts = {key: result[key] for key in
                       ("insights_proposed", "insights_kept", "insights_rejected", "insights_flips") if key in result}

@@ -800,7 +800,7 @@ def _settle(root, native, task_id, outcome, refused):
     if outcome.get("outcome") != "refused":
         return outcome
     refused[task_id] = refused.get(task_id, 0) + 1
-    if refused[task_id] < native.PARK_TOTAL:
+    if outcome.get("history_recovery") or refused[task_id] < native.PARK_TOTAL:
         return outcome
     return native.park(root, task_id, f"refused {refused[task_id]} times: {native.in_words(outcome.get('reason', ''))}")
 

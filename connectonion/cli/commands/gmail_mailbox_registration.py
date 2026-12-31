@@ -83,8 +83,24 @@ def register_mailbox_commands(app: typer.Typer, group_class: type) -> None:
         """Star a message, or unstar it with --remove. Changes the message in Gmail."""
         handle_mailbox('unstar' if remove else 'star', email_id=email_id, listing=listing, json_output=json_output)
 
+    @app.command('move', cls=MailboxCommand,
+                 epilog=f'Example:  co gmail move {MESSAGE_ID} --to Receipts  |  co gmail move {MESSAGE_ID} --to inbox')
+    def move(email_id: str = typer.Argument(..., help=ID_HELP),
+             to: str = typer.Option(..., '--to', help='A label from co gmail label list, or inbox'),
+             listing: Optional[str] = typer.Option(None, '--listing', help=LISTING_HELP),
+             json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
+        """Move a message out of your inbox into a label, or back with --to inbox, also from archive or trash. Changes the message in Gmail."""
+        handle_mailbox('move', email_id=email_id, to=to, listing=listing, json_output=json_output)
+
+    @app.command('trash', cls=MailboxCommand, epilog=f'Example:  co gmail trash {MESSAGE_ID}')
+    def trash(email_id: str = typer.Argument(..., help=ID_HELP),
+              listing: Optional[str] = typer.Option(None, '--listing', help=LISTING_HELP),
+              json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
+        """Move a message to the trash; co gmail move ID --to inbox brings it back until Gmail empties it after 30 days. Changes the message in Gmail."""
+        handle_mailbox('trash', email_id=email_id, listing=listing, json_output=json_output)
+
     labels = typer.Typer(cls=group_class,
-                         help='List labels (Read-only) and add/remove labels on a message (Changes it).',
+                         help='List labels (Read-only), create, rename and delete them, and add/remove one on a message (Changes it).',
                          epilog=f'Example:  co gmail label list  |  co gmail label add {MESSAGE_ID} Receipts')
     app.add_typer(labels, name='label')
 
@@ -92,6 +108,26 @@ def register_mailbox_commands(app: typer.Typer, group_class: type) -> None:
     def label_list(json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
         """List full label IDs, names and types. Read-only."""
         handle_mailbox('label.list', json_output=json_output)
+
+    @labels.command('create', cls=MailboxCommand,
+                    epilog='Example:  co gmail label create Receipts  |  co gmail label create Work/2026')
+    def label_create(name: str = typer.Argument(..., help='Name for the new label; Work/2026 nests 2026 under Work'),
+                     json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
+        """Make a new label; a name that is already there is refused. Creates it in Gmail."""
+        handle_mailbox('label.create', name=name, json_output=json_output)
+
+    @labels.command('rename', cls=MailboxCommand, epilog='Example:  co gmail label rename Receipts Invoices')
+    def label_rename(label: str = typer.Argument(..., help=LABEL_HELP),
+                     name: str = typer.Argument(..., help='The new name'),
+                     json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
+        """Rename a label you made; its mail stays in it and labels nested under it move along. Changes it in Gmail."""
+        handle_mailbox('label.rename', label=label, name=name, json_output=json_output)
+
+    @labels.command('delete', cls=MailboxCommand, epilog='Example:  co gmail label delete Receipts')
+    def label_delete(label: str = typer.Argument(..., help=LABEL_HELP),
+                     json_output: bool = typer.Option(False, '--json', help=JSON_HELP)):
+        """Delete a label you made and keep its mail, now without the label. Deletes it in Gmail, with no undo."""
+        handle_mailbox('label.delete', label=label, json_output=json_output)
 
     @labels.command('add', cls=MailboxCommand, epilog=f'Example:  co gmail label add {MESSAGE_ID} Receipts')
     def label_add(email_id: str = typer.Argument(..., help=ID_HELP),

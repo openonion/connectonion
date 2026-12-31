@@ -45,13 +45,26 @@ The CLI automatically:
 
 ### Experimental integrations
 
-Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
+Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
-- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
+- **Maps in China:** `co amap` (高德地图), `co baidumap` (百度地图)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
-- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
-- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
-- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
+- **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
+- **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Around you:** `co planes` (which plane is overhead)
+- **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
+- **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
+- **Chat bots:** `co line`, `co qq`
+- **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
+- **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
+- **Your home:** `co hass` (Home Assistant)
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), `co meituan` (美团, read-only)
+- **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
+- **3D printing:** `co octoprint`
+- **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
+- **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
@@ -261,7 +274,7 @@ from connectonion import llm_do
 # Use co/ prefix
 response = llm_do("Hello", model="co/gpt-5")
 response = llm_do("Hello", model="co/claude-sonnet-4")
-response = llm_do("Hello", model="co/gemini-4-hydrogen")
+response = llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
 **Available models:**
@@ -331,6 +344,19 @@ See [handoff.md](handoff.md).
 
 ---
 
+#### `co grokbot`, `co muse`, `co cue`, `co dots`, `co report` - Give a Personal Agent a Task (Experimental)
+
+Send a task to Grok Bot, Muse, Cue or a dot. The agent reports back to yours with `co report`.
+
+```bash
+co grokbot send "Summarise today's open PRs"    # by mail, or your routine's webhook
+co handoff status <id> --wait                   # the report, when it comes
+```
+
+See [personal-agents.md](personal-agents.md).
+
+---
+
 #### `co approvals` - What Your Agent Did, for Whom
 
 Every tool call in a turn, every network EXEC, every Remote Browser request and
@@ -382,6 +408,7 @@ See [telegram.md](telegram.md) for setup, credential handling, and errors.
 co feishu listen                      # hold the connection; every message → ~/.co/inbox/feishu/
 co feishu receive                     # next message as one JSON line
 echo "done" | co feishu reply om_9f8e # back to where it was asked
+co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
 ```
@@ -452,13 +479,16 @@ co github issues openonion/connectonion         # quick read, gh's --json passed
 ```
 
 Never writes to GitHub: no send, reply, edit, delete or react, and `consume`
-keeps your command's output on this machine. Not yet tested against a real
-account; report problems at https://github.com/openonion/connectonion/issues.
+keeps your command's output on this machine. Experimental; for
+problems, write to aaron@openonion.ai or open https://github.com/openonion/connectonion/issues.
 See [github.md](github.md).
 
 #### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
 
 ```bash
+co imessage recent                     # your chats on this Mac, newest first
+co imessage read +61412345678          # one chat's newest messages
+co imessage search "invoice"           # every chat on this Mac
 co imessage check                      # macOS, Full Disk Access, Messages signed in
 co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
 co imessage receive                    # next message as one JSON line
@@ -467,8 +497,7 @@ echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
 
 Experimental and macOS only: the same verbs, reading the local Messages
 database read-only and sending through the Messages app as your own Apple ID.
-Needs Full Disk Access for the app `co` runs in. Never run against a real
-account yet. See [imessage.md](imessage.md).
+Needs Full Disk Access for the app `co` runs in. See [imessage.md](imessage.md).
 
 ---
 
@@ -507,11 +536,14 @@ co gdrive put report.pdf               # upload
 **Subcommands:**
 
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
-- `co gmail read <#>` - show one email; add `--mark-read` to consume it
-- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin)
-- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
+- `co gmail read <#>` - show one email with its Cc and attachment names; `--thread` shows the whole conversation, `--mark-read` consumes it
+- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin); `--draft` saves it unsent, `--at +2h` sends it later
+- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`; `--draft` saves it unsent, `--at +2h` sends it later
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail label create|rename|delete` - make, rename or delete a label; deleting one keeps its mail
+- `co gmail move <#> --to <label>` - file a message under a label; `--to inbox` brings it back, also from the trash
+- `co gmail trash <#>` - move a message to the trash (recoverable for 30 days)
 - `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
 - `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
 - `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
@@ -522,7 +554,7 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive search <query>` - find by file name
 - `co gdrive info <full-file-id> --json` - read-only metadata and export format
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
-- `co gdrive put <path>` - upload (`--name`)
+- `co gdrive put <path>` - upload (`--name`, `--in <folder-id>`)
 - `co gdrive rm <#>` - move to trash (recoverable)
 - `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
 - `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
@@ -638,7 +670,7 @@ See [asana.md](asana.md).
 Read the Notion pages and databases your key can read (an internal connection:
 the pages given to it): list them, search titles, read a page with its completeness, and query a
 database by its real columns. `changes` and `show --json` let REM read what changed. Writes
-(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
+(`create`, `append`, `replace`, `add`, `update`) print a preview and change Notion only with `--yes`.
 
 ```bash
 co auth notion
@@ -647,6 +679,10 @@ co notion pages
 co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
+co notion replace <page-link> --old "Due Friday" --new "Due Monday"
+co notion update <row-link> --add "Owner=Ann Lee"
+co notion comment <page-link> "Done"
+co notion trash <page-link>        # to Notion's Trash; co notion restore brings it back
 ```
 
 See [notion.md](notion.md).
@@ -658,6 +694,8 @@ See [notion.md](notion.md).
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
+`co onenote search "week 5"` finds pages by title and
+`co onenote append "Week 5" "One more result."` adds to the end of one.
 The row list lasts 15 minutes; page and section IDs remain available for
 scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 `co onenote changes --since <ISO> --section <id> --json` and
@@ -666,7 +704,15 @@ scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 
 ---
 
-#### `co onedrive` - A folder someone shared with you by link
+#### `co onedrive` - Your own OneDrive, and a folder someone shared with you by link
+
+- `co onedrive ls [path]` / `co onedrive search <words>` - list a folder / find files by name and content (`--json`)
+- `co onedrive get <path>` / `co onedrive put <file> --in <path>` - download / upload (`--replace` for a taken name)
+- `co onedrive mkdir <path>` - create a folder
+- `co onedrive mv <path>` - move (`--to <folder>`), rename (`--name`), or both
+- `co onedrive rm <path>` - move to the recycle bin (recoverable)
+
+The commands that change your OneDrive need `co auth microsoft --excel` once.
 
 After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
 uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
@@ -692,7 +738,7 @@ checks and Microsoft Graph limits.
 
 Run `co obsidian` to list registered vaults and `co obsidian ls --vault 1` to
 see the folders in the first vault. Choose a folder with `--folder`, then
-list, read or search its Markdown notes. `create` and `append` preview changes;
+list, read or search its Markdown notes. `create`, `append` and `replace` preview changes;
 writing requires `--yes --expect` from that preview. See the [Obsidian command guide](obsidian.md)
 for examples.
 
@@ -718,10 +764,14 @@ co outlook contact search nadia                       # find by name/email
 
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
+- `co outlook read <#> --thread` - the whole conversation, oldest first
+- `co outlook attachments <#>` - names, sizes and types of what is attached
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
-- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (~3MB Graph limit), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook mark <#> --read|--unread`, `archive <#>`, `move <#> --to FOLDER`, `trash <#>` - organise your own mail; `trash` moves to Deleted Items and `move <message-id> --to inbox` brings it back
+- `co outlook folder create PATH`, `folder rename PATH NEW_NAME`, `folder delete PATH` - mail folders, by the paths `co outlook folders` prints
+- `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
 - `co outlook sent` - list recently sent emails
-- `co outlook search <query>` - search subject and body
+- `co outlook search <query>` - search sender, subject and body (`--last/-n`, `--folder PATH`, `--unread/-u`, `--json`)
 - `co outlook contact add <name> <email>` - save a contact
 - `co outlook contact list` - list saved contacts (`--last/-n`)
 - `co outlook contact search <query>` - find contacts by name or email
@@ -756,7 +806,16 @@ Full reference: [env.md](env.md).
 A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 `co schedule` lists them with next and last run, `co schedule check`
 validates the file, and `co schedule run|pause|resume <name>` control one
-entry without editing the file. Full reference: [schedule.md](schedule.md).
+entry without editing the file. `co schedule machine [--grep TEXT]` lists
+everything that runs by itself on this computer, co's or not, and how to stop
+it. Full reference: [schedule.md](schedule.md).
+
+### `co project`: where a project stands, and what changed
+
+Experimental. An agent runs `co project show` before it starts, looks up earlier decisions with
+`co project find`, and records what it did with `co project update < update.json`. `co project share` lets someone else
+read a project, once the owner or their policies say yes.
+Full reference: [project.md](project.md).
 
 #### `co status` - Check Credentials and Account
 
@@ -822,6 +881,9 @@ Agents on your servers: co server ls
 co reset
 ```
 
+It acts on the identity the other commands use: `~/.co`, or the folder
+`AGENT_CONFIG_PATH` names. The warning prints that folder before you confirm.
+
 **What it does:**
 - Deletes your account data
 - Clears balance and usage history
@@ -869,6 +931,7 @@ co doctor
   - Python version and path
   - Virtual environment status
   - Command location (`co` in PATH)
+  - Local network access, on a Mac: whether macOS lets `co` reach devices such as a NAS
   - Package installation path
 
 - **Configuration**
@@ -1615,11 +1678,14 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
+| `co project` | REM's projects for the agents that work on them: show where one stands, find tasks and decisions, record progress, let someone read one — [project.md](project.md) | No | ✅ Yes (`update` and `share` write to the notebook) |
 | `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
+| `co vault` | Experimental: sign in with a login from REM's Keys page after your yes on your phone; the agent never sees the password — [vault.md](vault.md) | No | ✅ Yes (`fill`, after your yes) |
+| `co mujoco` | Experimental: work on a robot in the MuJoCo physics simulator: load, step, run a controller, look at it, go back — [mujoco.md](mujoco.md) | No | ✅ Yes (its own `.sim` file and pictures) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |
