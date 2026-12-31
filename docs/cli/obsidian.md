@@ -228,13 +228,15 @@ returns a structured preview or result on stdout and puts recovery/next commands
 on stderr. Previewing does not create a file, directory, receipt or write cache.
 The proposed content is included in the preview; review it before sharing output.
 
-Saving notes is only supported on macOS and Linux.
-Unsupported platforms refuse the write; Windows write behavior is not implemented.
+Saving notes works on macOS, Linux and Windows. On Windows, run the printed `Next`
+command in PowerShell (`cmd.exe` does not understand its single quotes), a note that
+another program holds open is left as it was, and names cannot contain
+`< > : " | ? *`.
 A staged file is flushed before publication. Create publishes without replacing
 an existing name. Append and replace put the complete new file in place of the target and keeps
 its permission bits; inode identity, ownership, extended attributes and ACLs are
 not preserved by that replacement. Do not use them when those metadata must be
-retained. A nonblocking directory lock serializes these CLI writers, and the
+retained. A nonblocking lock on the folder serializes these CLI writers, and the
 original content and scope are checked again before publication. Pause other
 editors or sync tools while confirming, because they can still write to the file
 and cause lost changes.

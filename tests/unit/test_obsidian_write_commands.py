@@ -10,8 +10,6 @@ from typer.testing import CliRunner
 from tests.unit.test_obsidian import isolated_home  # noqa: F401
 
 
-POSIX_WRITE = pytest.mark.skipif(os.open not in os.supports_dir_fd, reason="POSIX publication required")
-
 
 @pytest.fixture
 def write_cli(tmp_path, isolated_home, monkeypatch):
@@ -28,7 +26,6 @@ def write_cli(tmp_path, isolated_home, monkeypatch):
 
 
 @pytest.mark.parametrize("operation,path", [("create", "Course/New.md"), ("append", "Course/A.md")])
-@POSIX_WRITE
 def test_preview_json_and_copyable_next(write_cli, operation, path):
     vault, invoke, runner, app = write_cli
     target = vault / path
@@ -60,7 +57,6 @@ def test_yes_alone_is_refused_before_stdin_or_registry(write_cli, operation, mon
     assert not result.stdout.strip()
 
 
-@POSIX_WRITE
 def test_stdin_replay_requires_identical_bytes(write_cli):
     vault, invoke, _, _ = write_cli
     content = "# 新笔记\r\nSecond line\n"
@@ -76,7 +72,6 @@ def test_stdin_replay_requires_identical_bytes(write_cli):
     assert (vault / "Course/New.md").read_bytes() == content.encode()
 
 
-@POSIX_WRITE
 def test_append_row_can_preview_but_confirmation_uses_path(write_cli):
     vault, _, runner, app = write_cli
     listed = runner.invoke(app, ["obsidian", "ls", "--vault", str(vault), "--folder", "Course"])
@@ -143,7 +138,6 @@ def test_stale_confirmation_has_recovery_and_no_success_stdout(write_cli):
     assert (vault / "Course/A.md").read_text() == "User edit\n"
 
 
-@POSIX_WRITE
 def test_content_is_a_literal_shell_argument_in_next(write_cli):
     _, invoke, runner, app = write_cli
     content = "[red]Literal[/red] 'quote' $(echo nope) `echo nope`"
@@ -165,7 +159,6 @@ def test_expect_without_yes_is_usage_error(write_cli, operation):
     assert not result.stdout.strip()
 
 
-@POSIX_WRITE
 @pytest.mark.parametrize("folder,path", [(".", "./-draft.md"), ("./-course", "./-course/A.md")])
 def test_leading_dash_paths_have_replayable_confirm_and_read(write_cli, folder, path):
     vault, _, runner, app = write_cli
@@ -183,7 +176,6 @@ def test_leading_dash_paths_have_replayable_confirm_and_read(write_cli, folder, 
         assert "text" in read.stdout
 
 
-@POSIX_WRITE
 def test_replace_by_row_previews_both_texts_and_next_writes_it(write_cli):
     vault, _, runner, app = write_cli
     note = vault / "Course/A.md"
@@ -200,7 +192,6 @@ def test_replace_by_row_previews_both_texts_and_next_writes_it(write_cli):
     assert note.read_text() == "It's due 'Monday'\nOther\n"
 
 
-@POSIX_WRITE
 def test_a_replacement_of_several_lines_is_piped_twice(write_cli):
     vault, invoke, _, _ = write_cli
     first = invoke("replace", "Course/A.md", "-", ["--old", "Original", "--json"], input="One\nTwo")
