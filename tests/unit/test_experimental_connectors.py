@@ -22,6 +22,8 @@ def calls(monkeypatch):
 
     def respond(method, url, **kwargs):
         captured.append((method, url, kwargs))
+        if url.endswith(":batchUpdate") and "replaceAllText" in str(kwargs.get("json")):
+            return httpx.Response(200, json={"replies": [{"replaceAllText": {"occurrencesChanged": 1}}]})
         return httpx.Response(200, json={"provider_field": {"unchanged": True}, "nextPageToken": "next"})
 
     monkeypatch.setattr(httpx, "request", respond)
@@ -280,3 +282,19 @@ def test_a_replace_that_matched_nothing_is_not_a_success(command, kind, found, e
         said = str(result.exception)
         assert f"not in the {kind}" in said and f"co {command} read file-1" in said
         assert not result.stdout
+
+
+@pytest.mark.parametrize("command", ["gdocs", "gslides"])
+@pytest.mark.parametrize("answer", [{}, {"replies": []}, {"replies": [{}]}, {"replies": [None]}])
+def test_replace_requires_confirmation_before_reporting_success(command, answer, calls, monkeypatch):
+    def respond(*args, **kwargs):
+        calls.append(kwargs)
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(httpx, "request", respond)
+    result = runner.invoke(app, [command, "replace", "file-1", "old", "new", "--yes"])
+    assert result.exit_code == 1
+    assert "could not confirm" in str(result.exception)
+    assert f"co {command} read file-1" in str(result.exception)
+    assert not result.stdout
+    assert len(calls) == 1

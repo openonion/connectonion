@@ -56,8 +56,12 @@ def replace_text(command: str, url: str, kind: str, document: str, old: str, new
     if not mutation(yes, f"Replace Google {command[1:].title()} text", body, {kind: document}):
         return
     result = google(f"{url}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE)
-    replies = result.get("replies")
-    if replies and not replies[0]["replaceAllText"].get("occurrencesChanged"):
+    replies = result.get("replies") if isinstance(result, dict) else None
+    reply = replies[0] if isinstance(replies, list) and replies else None
+    replacement = reply.get("replaceAllText") if isinstance(reply, dict) else None
+    if not isinstance(replacement, dict):
+        raise ExperimentError(f"Google could not confirm the replacement. Check before retrying: co {command} read {document}")
+    if not replacement.get("occurrencesChanged"):
         raise ExperimentError(f"Nothing was changed: {old!r} is not in the {kind}. Capitals and spaces count. "
                               f"Next: co {command} read {document}")
     emit(result)
