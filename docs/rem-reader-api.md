@@ -141,6 +141,16 @@ of reachability. SSH discovery does not establish ownership. An absent field
 (older Host) or null (metadata unavailable) should preserve cached pairing.
 The field is omitted from the general reader and shared snapshots.
 
+### Direct Bot questions
+
+A direct question from the owner to one specialist through the manager
+stores an assistant reply with a consultation receipt. Only `answered` means
+an answer arrived. A `busy` or `unavailable` refusal happens before launch.
+The owner can ask later or select another available Bot. After `accepted`,
+`unknown` or `failed`, check the specialist chat first. The manager does
+not automatically send the question a second time or promise a later reply.
+Use the receipt status for UI behavior. The localized text is for display.
+
 ### Bot attachment batches
 
 The owner may include up to five nonempty files totaling at most 3,000,000
