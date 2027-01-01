@@ -6,6 +6,7 @@ who hits a problem reaches a person who can fix it.
 
 from .accounts import kakaotalk_app, quickbooks_app
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .blender import blender_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -53,6 +54,7 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "blender": blender_app,
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
