@@ -12,6 +12,10 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
+For the user's own Lark or Feishu calendar, tasks, documents and Base (not the
+bot's messages), use `co lark work --help` (experimental, through lark-cli).
+Writes there preview until `--yes`.
+
 For Discord DMs, inbox search and server administration, use the **co-discord** skill.
 Check the inbox identity with `co discord check` before sending.
 Inbox send and reply act immediately and can use a linked personal account.

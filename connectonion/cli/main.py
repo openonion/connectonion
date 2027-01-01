@@ -2802,8 +2802,15 @@ def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
     return group
 
 
-app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "feishu"), name="feishu")
-app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "lark"), name="lark")
+def _with_work(group: typer.Typer, name: str) -> typer.Typer:
+    """Add `co lark work …`: your calendar, tasks, documents and Base, through lark-cli."""
+    from .commands.experiments.lark_work import work_group
+    group.add_typer(work_group(name), name="work")
+    return group
+
+
+app.add_typer(_with_work(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot. Experimental: work, your own calendar, tasks, documents and Base."), "feishu"), "feishu"), name="feishu")
+app.add_typer(_with_work(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot. Experimental: work, your own calendar, tasks, documents and Base."), "lark"), "lark"), name="lark")
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
 _discord_app = _inbox_group(

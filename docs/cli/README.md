@@ -411,6 +411,7 @@ echo "done" | co feishu reply om_9f8e # back to where it was asked
 co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
+co feishu work calendar               # experimental: your own calendar, tasks, documents and Base
 ```
 
 Uses your own self-built Feishu application over the official long connection:

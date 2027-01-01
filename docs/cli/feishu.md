@@ -328,6 +328,36 @@ cannot see is outside the app's contact range (Developer Console >
 Permissions); a person the bot cannot message (error 230013) is outside its
 availability (App Release > Version Management), and the refusal says so.
 
+### Your calendar, tasks, documents and Base (experimental)
+
+The verbs above act as your bot. `co lark work` and `co feishu work` act as
+you, through Lark's official `lark-cli`, which keeps its own login:
+
+```bash
+npm install -g @larksuite/cli
+lark-cli config init && lark-cli auth login
+```
+
+| Command | What it does |
+|---|---|
+| `co lark work people NAME` | colleagues, with the `ou_…` id that `--invite` and `--assign` take |
+| `co lark work calendar [--from DAY] [--to DAY]` | events, today's by default |
+| `co lark work event-create TITLE --start "2027-01-05 14:00" --end "2027-01-05 15:00" [--invite ID] [--input-file notes.md]` | creates an event |
+| `co lark work tasks [--done] [--search WORDS]`, `task-create TITLE [--due 2027-01-05] [--assign ID]`, `task-done TASK` | tasks assigned to you; creates one; finishes one |
+| `co lark work docs WORDS`, `doc LINK` | searches documents, wiki pages and sheets; reads one as Markdown |
+| `co lark work base LINK [--table NAME] [--tables]` | a Base (多维表格) table's records, or its list of tables |
+| `co lark work base-add LINK --table NAME --record '{"Name": "Acme"}'` | adds one record |
+
+The four that change something print a preview and act only with `--yes`.
+`event-create` adds a video meeting link and lets guests change the event, which
+is how lark-cli creates every event.
+lark-cli's JSON is printed unchanged. `doc`, `base` and `base-add` fall back to
+the bot when you are not signed in, so they see only what the bot was given.
+
+`co feishu work` only ever uses a Feishu profile of lark-cli and `co lark work`
+only a Lark one. With several of the same brand it uses the active one, or
+stops and lists them for `--profile`. For anything else, use `lark-cli --help`.
+
 ### Changing a message after it has gone out
 
 `edit` replaces the text of a message this account sent; `delete` removes one
