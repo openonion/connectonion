@@ -15,6 +15,7 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
+from .jotform import jotform_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
@@ -42,6 +43,7 @@ APPS = {
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,
+    "jotform": jotform_app,
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
