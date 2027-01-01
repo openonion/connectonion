@@ -6,7 +6,7 @@ who hits a problem reaches a person who can fix it.
 
 from .accounts import kakaotalk_app, quickbooks_app
 from .agents import cue_app, dots_app, grokbot_app, muse_app
-from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
+from .business import confluence_app, hubspot_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
@@ -32,6 +32,7 @@ from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
+from .stripe import stripe_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
