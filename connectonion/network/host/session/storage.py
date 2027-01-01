@@ -32,6 +32,9 @@ class Session(BaseModel):
     created: Optional[float] = None
     expires: Optional[float] = None
     duration_ms: Optional[int] = None
+    # Why a failed turn failed, for the Host's admins. The caller is told only
+    # that it failed: a provider's message can name keys, paths or accounts.
+    error: Optional[str] = None
     # Host-authored synchronization metadata. Revision is assigned at the
     # append boundary; callers cannot use a stale client counter to choose it.
     revision: int = 0

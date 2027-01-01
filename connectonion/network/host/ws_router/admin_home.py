@@ -294,6 +294,8 @@ def _health_block(facts, now, fragments):
     last_error = "none recent"
     if failed:
         last_error = f"{failed.get('status')} · {_since(float(failed.get('created') or now), now)}"
+        if failed.get("error"):
+            last_error += f" · {failed['error']}"
     rows = [("Model", facts["model"] or "unknown"), ("Version", facts["version"]),
             ("Relay", relay_text),
             ("Up", _since(facts["started"], now).replace(" ago", "") if facts["started"] else "unknown"),
