@@ -98,7 +98,7 @@ def _prepare_owner_onboarding(co_dir: Path) -> bool:
     return _ensure_owner_invite(co_dir)
 
 
-def show_owner_card(agent_address: str, stream=None) -> None:
+def show_owner_card(agent_address: str, stream=None, co_dir: Path | None = None) -> None:
     """What the owner needs to connect: the address, the invite code, the link.
 
     Owner, 2026-09-29: on a fresh laptop `co ai` said "Owner invite created.
@@ -107,17 +107,38 @@ def show_owner_card(agent_address: str, stream=None) -> None:
     stdout is not a terminal -- a deployed host, where stdout is the system
     log, readable by anyone on the box and kept with the logs -- it says where
     the code is instead of what it is.
+
+    The invite makes a contact, and a contact cannot approve for the owner
+    (#2506). So until a browser is known as the owner's, a one-time code for it
+    comes first, and is typed in the same place as an invite.
     """
     stream = stream or sys.stdout
     invite = os.environ.get("CO_INVITE_CODE", "")
     lines = ["", "  Your agent is starting", f"  Address  {agent_address}"]
     if invite and stream.isatty():
-        lines += [f"  Invite   {invite}   (give it only to people you let in)",
+        lines += [*_own_browser_lines(co_dir),
+                  f"  Invite   {invite}   (give it only to people you let in)",
                   f"  Open     https://chat.openonion.ai/{agent_address}"]
     elif invite:
         lines += ["  Invite   run `co keys --reveal` to see it"]
     stream.write("\n".join(lines) + "\n\n")
     stream.flush()
+
+
+def _own_browser_lines(co_dir: Path | None) -> list[str]:
+    """The code that makes a browser the owner's, until one is; and what to do for a browser that is already in."""
+    from ...network.trust.tools import get_self_address, list_file, load_admins
+    from ...rem.pairing import PAIR_TTL, mint, own_browser
+
+    if co_dir is None or load_admins(co_dir) - {(get_self_address(co_dir) or "").strip().lower()}:
+        return []
+    lines = [f"  You      {mint(own_browser(co_dir))}   (type it in your own browser, once, "
+             f"within {PAIR_TTL // 60} minutes: the agent then knows it is you)"]
+    contacts = list_file("contacts", co_dir)
+    if contacts.is_file() and contacts.read_text(encoding="utf-8").strip():
+        lines.append("           Your browser is already in? co trust list --global, then "
+                     "co trust admin add <its address> --global")
+    return lines
 
 
 def start_server(
@@ -165,7 +186,7 @@ def start_server(
     config = load_host_config(co_dir)
     addr_data = address.load(co_dir)
     if invite_code is None and addr_data:
-        show_owner_card(addr_data["address"])
+        show_owner_card(addr_data["address"], co_dir=co_dir)
 
     def configured(new_agent):
         if full_access:

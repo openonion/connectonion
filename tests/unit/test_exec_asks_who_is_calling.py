@@ -9,9 +9,9 @@ level before calling the tool runner.
     2. submit the invite code   -> CONNECTED           (a stranger is now a contact)
     3. the contact ran  whoami  -> changxing
 
-Step 3 is now expected product behavior after an operator-issued invite, but
-only for tools the operator already allowed in the server-side whitelist.
-Unlike the old bug, strangers and blocked identities remain outside this path.
+Step 3 was then kept for contacts, limited to the server-side whitelist. That
+list holds `Bash(co *)`, which reaches the owner's own accounts and signed-in
+browser, so since #2506 a contact talks to the agent and does not run its tools.
 
     def handle_ws_input(storage, prompt, connection, session=None, images=None,
                         files=None, requester_address=None):
@@ -31,7 +31,7 @@ Nothing asked it.
 
 ## Product boundary
 
-EXEC accepts contact, legacy whitelist, or admin. It is the terminal-style fast
+EXEC accepts whitelist or admin. It is the terminal-style fast
 path: no LLM, no session, and no approval dialog. The server-side permission
 whitelist remains authoritative, including its protected-control-file guard.
 Admin remains distinct on control-plane routes rather than ordinary execution.
@@ -153,13 +153,13 @@ class TestWhoMayDriveToolsDirectly:
 
         assert result["status"] == "success"
 
-    def test_a_contact_may_run_a_pre_authorised_tool(self, ws_exec):
-        """An operator-issued invite is the normal B2B user grant."""
+    def test_a_contact_may_not_and_is_told_who_can_allow_it(self, ws_exec):
+        """An invite is leave to talk to the agent (#2506); running its tools is one level up (#3559)."""
         handler, calls = ws_exec
         result = handler("bash", {"command": "whoami"}, requester_address=CONTACT)
 
-        assert result["status"] == "success"
-        assert calls == ["bash"]
+        assert result["status"] == "error" and calls == []
+        assert f"co trust add {CONTACT} --whitelist" in result["error"]
 
     def test_a_stranger_may_not(self, ws_exec):
         handler, calls = ws_exec
@@ -172,7 +172,7 @@ class TestWhoMayDriveToolsDirectly:
         handler, _ = ws_exec
         result = handler("bash", {"command": "whoami"}, requester_address=STRANGER)
 
-        assert "contact or admin" in result["error"].lower(), result["error"]
+        assert "whitelisted caller or an admin" in result["error"] and "--whitelist" not in result["error"]
 
     def test_no_address_is_refused(self, ws_exec):
         handler, calls = ws_exec

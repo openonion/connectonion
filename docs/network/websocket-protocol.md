@@ -784,7 +784,7 @@ relay never carries page bytes. Signed like every other command.
 ```
 
 The host verifies the grant (it must name this host as holder, be unexpired,
-and be signed by the identity on this socket), requires contact-or-better
+and be signed by the identity on this socket), requires whitelist or admin
 trust, and answers `PROXY_ATTACHED` or `ERROR`. A later attach from the same
 identity replaces the earlier one; the attachment ends when the socket closes.
 

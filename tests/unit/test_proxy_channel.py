@@ -187,7 +187,7 @@ def test_the_registry_finds_a_share_by_its_owner(keys):
 
 
 class _Trust:
-    def __init__(self, level="contact"):
+    def __init__(self, level="whitelist"):
         self.level = level
 
     def is_admin(self, _address):
@@ -197,7 +197,7 @@ class _Trust:
         return self.level
 
 
-def _attach(keys, grant, *, level="contact", transport="direct", signed=True, connected=None):
+def _attach(keys, grant, *, level="whitelist", transport="direct", signed=True, connected=None):
     from connectonion.network.host.ws_router.proxy import _attach_claims
 
     conn = {
@@ -239,7 +239,7 @@ def test_grants_are_refused_when_they_do_not_bind_this_socket_to_this_host(keys)
     good = issue_grant(keys["laptop"], holder=keys["host"]["address"], expires_at=_in(60))
     with pytest.raises(GrantError, match="direct connection"):
         _attach(keys, good, transport="relay")
-    with pytest.raises(GrantError, match="contact or admin"):
+    with pytest.raises(GrantError, match="whitelisted caller or an admin"):
         _attach(keys, good, level="stranger")
     with pytest.raises(GrantError, match="signed CONNECT"):
         _attach(keys, good, signed=False)

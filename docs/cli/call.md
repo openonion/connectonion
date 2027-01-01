@@ -30,7 +30,21 @@ client uses (direct or via relay), executed on the remote through its
 direct-exec path, and the raw output comes straight back. Under the hood this is
 `connect(address).call("bash", command="<command...>")`.
 
-## Gated by the remote's whitelist
+## Who may call
+
+An admin of the remote agent, or an address on its trust `whitelist`. A contact
+may talk to the agent and not run its tools directly:
+
+```
+forbidden: exec requires a whitelisted caller or an admin; you are a contact, who may talk to this agent.
+Its owner can allow it: co trust add 0x3f5a... --whitelist
+```
+
+The owner runs that command on the remote, or sends a one-time
+[`co trust invite --level whitelist`](trust.md#invite-one-person-co-trust-invite)
+code.
+
+## Gated by the remote's permission list
 
 The remote decides what may run: every `co call` is checked against **that
 agent's `.co/host.yaml` `permissions`** whitelist — the same list its own LLM
