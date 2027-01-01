@@ -30,6 +30,7 @@ from .printer import print_app
 from .ros import ros_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
+from .satnogs import satnogs_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
@@ -88,6 +89,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "satnogs": satnogs_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
