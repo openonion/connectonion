@@ -15,6 +15,7 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
+from .lan import lan_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "lan": lan_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
