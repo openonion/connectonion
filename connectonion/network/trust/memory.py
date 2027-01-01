@@ -1,10 +1,10 @@
 """
 Purpose: What the owner's notebook adds to a question: his principles and past decisions, and background on who it names
 LLM-Note:
-  Dependencies: imports from [rem.files.Notebook, rem.census, rem.store_build, rem.decision_authorship, all lazily] | imported by [judge.py] | tested by [tests/unit/test_trust_memory.py]
+  Dependencies: imports from [rem.files.Notebook, rem.census, rem.store_build, rem.decision_authorship, all lazily] | imported by [judge.py, rem/earlier.py] | tested by [tests/unit/test_trust_memory.py]
   Data flow: decided(notebook, question, room) → (page, text) for every principle and the few decisions that share words with the question | background(notebook, nodes, room) → the pages of the people and places it names
   State/Effects: read-only. Private pages, untouched stubs and decisions whose speaker nobody could verify are left out
-  Integration: exposes decided, background
+  Integration: exposes decided, background, and what rem/earlier.py shares: written_pages, closest, before
 
 The two are kept apart because they are not worth the same. `decided` is the owner's own: the judge may quote it as
 its rule. `background` also holds what other people wrote, so it helps the judge understand and is never a rule.
@@ -32,17 +32,32 @@ def _words(text: str) -> set[str]:
     return latin | {run[at:at + 2] for run in runs for at in range(len(run) - 1)}
 
 
-def _before(text: str, *headings: str) -> str:
+def before(text: str, *headings: str) -> str:
     """The page up to the first of these lines, which hold sources and links and not what he decided."""
     return re.split(r'(?m)^(?:' + '|'.join(map(re.escape, headings)) + r')[ \t]*$', text)[0].strip()
 
 
-def _pages(book, category: str) -> dict[str, str]:
+def written_pages(book, category: str) -> dict[str, str]:
+    """The category's pages that hold something and are not private; decisions nobody could tie to the owner are left out."""
+    from ...rem.decision_authorship import UNVERIFIED
     from ...rem.census import written
     from ...rem.store_build import _privacy_kind
     found = {record: book.read(record) for record in book.list(category)}
     return {record: text for record, text in found.items()
-            if written(text) and _privacy_kind(record, text, book.root) != 'private_page'}
+            if written(text) and _privacy_kind(record, text, book.root) != 'private_page'
+            and not (category == 'decisions' and UNVERIFIED in text)}
+
+
+def closest(texts: dict[str, str], question: str, shared: int = 1) -> list[str]:
+    """The pages that share at least `shared` words with the question, those sharing the rarest words first."""
+    held = {record: _words(before(text, '## Sources')) for record, text in texts.items()}
+    asked = _words(question)
+
+    def closeness(record: str) -> float:
+        return sum(math.log(1 + len(held) / sum(word in words for words in held.values())) for word in asked & held[record])
+
+    return sorted((record for record in held if len(asked & held[record]) >= shared),
+                  key=lambda record: (-closeness(record), record))
 
 
 def _fit(found: list[tuple[str, str]], room: int) -> list[tuple[str, str]]:
@@ -61,21 +76,13 @@ def decided(notebook: Path, question: str, room: int) -> list[tuple[str, str]]:
     A principle is general, so it need not share a word with the question. A decision is about one thing: only the
     few that share the rarest words with it are shown.
     """
-    from ...rem.decision_authorship import UNVERIFIED
     from ...rem.files import Notebook
     book = Notebook(Path(notebook))
-    principles = [(record, _before(text, 'Drawn from:', '## Drawn from', '## Sources')[:PRINCIPLE_CHARS])
-                  for record, text in sorted(_pages(book, 'principles').items())]
-    texts = {record: text for record, text in _pages(book, 'decisions').items() if UNVERIFIED not in text}
-    held = {record: _words(_before(text, '## Sources')) for record, text in texts.items()}
-    asked = _words(question)
-
-    def closeness(record: str) -> float:
-        return sum(math.log(1 + len(held) / sum(word in words for words in held.values())) for word in asked & held[record])
-
-    close = sorted((record for record in held if asked & held[record]), key=lambda record: (-closeness(record), record))
-    decisions = [(record, _before(texts[record], '## What it cost', '## Sources')[:DECISION_CHARS])
-                 for record in close[:DECISIONS]]
+    principles = [(record, before(text, 'Drawn from:', '## Drawn from', '## Sources')[:PRINCIPLE_CHARS])
+                  for record, text in sorted(written_pages(book, 'principles').items())]
+    texts = written_pages(book, 'decisions')
+    decisions = [(record, before(texts[record], '## What it cost', '## Sources')[:DECISION_CHARS])
+                 for record in closest(texts, question)[:DECISIONS]]
     return _fit(principles + decisions, room)
 
 
@@ -84,7 +91,7 @@ def background(notebook: Path, nodes, room: int) -> list[tuple[str, str]]:
     from ...rem.files import CATEGORIES, Notebook
     book = Notebook(Path(notebook))
     wanted = {node + '.md' for node in nodes}
-    found = [(record, _before(text, '## Sources')[:PAGE_CHARS])
+    found = [(record, before(text, '## Sources')[:PAGE_CHARS])
              for category in sorted({node.split('/')[0] for node in nodes} & set(CATEGORIES))
-             for record, text in sorted(_pages(book, category).items()) if record in wanted]
+             for record, text in sorted(written_pages(book, category).items()) if record in wanted]
     return _fit(found, room)

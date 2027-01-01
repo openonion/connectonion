@@ -15,12 +15,15 @@ def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
     # that line (330 more: when a reply may name a project the owner said is public, and what it must not
     # touch): 6,550. #3301/#3312 then declared each owner slot's kind (time with a window, a proposed time and a
     # count; yes/no; choose; text) and put the time zone in the body, so the owner clicks instead of typing: ~910
-    # more. The budget was raised each time instead of tightening trialled rules to make room: every earlier
+    # more. #4165 added `earlier` and `based_on`, so a decision the owner already made fills a slot: ~560 more.
+    # The budget was raised each time instead of tightening trialled rules to make room: every earlier
     # rule is still there, word for word.
-    assert len(text) < 7_600
+    assert len(text) < 8_100
     assert 'never when it touches unreleased plans, prices, customers' in text
     assert 'If it covers more than one or none, leave it empty' in text
     assert 'One answer per slot' in text
+    assert 'A yes for one person is not a yes for another' in text
+    assert 'never mentions, quotes or explains an earlier decision' in text
     assert 'date not agreed' in text and 'no earlier agreement' in text
     assert 'days from Today if dated, else unknown' in text
     assert 'Dates must be in `material`' in text
