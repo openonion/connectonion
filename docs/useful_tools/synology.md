@@ -33,6 +33,7 @@ worker thread. The CLI uses one fixed budget per invocation.
 | `search_files(query, path, last=20)` | First search page as a list |
 | `download(path, dest=".", recursive=False, overwrite=False, skip_existing=False, dry_run=False)` | Transfer plan and completed/skipped/failed evidence |
 | `upload(local_path, path, overwrite=False, recursive=False, skip_existing=False, dry_run=False)` | Transfer into an existing NAS directory |
+| `prefer_lan()` | Use the NAS directly for this instance when a QuickConnect profile's NAS is on this network |
 | `mkdir(path, parents=False, dry_run=False)` | Ordinary directory plan/completions |
 | `copy(source, destination, recursive=False, overwrite=False, dry_run=False)` | Durable copy workflow |
 | `move(source, destination, overwrite=False, dry_run=False)` | Durable move/rename workflow |

@@ -16,7 +16,7 @@ from .synology_transfers import TransferMixin
 from .synology_sharing import SharingMixin
 from .synology_operations import OperationMixin
 from .synology_state import SynologyState
-from .synology_discovery import resolve_quickconnect, pick_reachable
+from .synology_discovery import lan_route, pick_reachable, relay_id, resolve_quickconnect
 
 
 class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, FileMixin, SynologyTransport):
@@ -67,6 +67,31 @@ class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, Fil
             self.password=fresh.get('password','')
             super()._login()
             self.store.update_auth(current,{'sid':self.sid})
+
+    def prefer_lan(self) -> dict | None:
+        """Leave Synology's relay for the NAS's own address when it is on this network.
+
+        For this instance only; the saved profile keeps the relay, which works anywhere.
+        None when the profile does not use the relay.
+        """
+        if not relay_id(self.url):
+            return None
+        relay=(self.url,self.ca_cert)
+        address,why=lan_route(self.url,min(8,self._remaining()))
+        if not address:
+            return {'route':'relay','reason':why}
+        self._move_to(address,None)
+        try:
+            self.connectivity()
+        except SynologyError as error:
+            # For example, DSM wants a one-time password for a login from this address.
+            self._move_to(*relay)
+            return {'route':'relay','reason':str(error)}
+        return {'route':'lan','reason':''}
+
+    def _move_to(self, url: str, ca_cert: str | None) -> None:
+        self._close_client()
+        self.url,self.ca_cert,self._paths=url,ca_cert,{}
 
     def logout(self) -> dict:
         if not self._saved_profile:

@@ -56,7 +56,7 @@ def test_shares_alias_routes_to_masked_inventory(monkeypatch):
 
 def test_numeric_legacy_alias_passes_explicit_listing(monkeypatch):
     fake=fake_nas(monkeypatch)
-    fake.state.resolve.return_value='/home/a'; fake.download.return_value={'status':'complete'}
+    fake.prefer_lan.return_value=None; fake.state.resolve.return_value='/home/a'; fake.download.return_value={'status':'complete'}
     result=runner.invoke(app,['syno','get','1','--listing','frozen','--to','./Downloads','--json'])
     assert result.exit_code==0,result.output
     fake.state.resolve.assert_called_once_with('1','frozen')
