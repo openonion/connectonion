@@ -363,14 +363,15 @@ def mutation(yes: bool, operation: str, body, target: dict = None, note: str = N
 
 
 def group(name: str, description: str, setup: str, example: str,
-          writes: str = "Read-only unless a write is explicitly confirmed with --yes.") -> typer.Typer:
+          writes: str = "Read-only unless a write is explicitly confirmed with --yes.",
+          output: str = "Provider JSON is returned unchanged; listings may include a next-page cursor") -> typer.Typer:
     from ...typer_groups import _OneSuggestion
 
     return typer.Typer(
         cls=_OneSuggestion,
         no_args_is_help=True,
         help=f"Experimental: {description} Problems? Write to {CONTACT} or open {ISSUES}. "
-        f"{writes} Setup: {setup}. Provider JSON is returned unchanged; listings may include a next-page cursor.",
+        f"{writes} Setup: {setup}. {output}.",
         short_help=f"Experimental: {description}",
         epilog=f"Example: co {name} {example}",
     )
