@@ -500,6 +500,18 @@ NEXT = {
     "co telegram chats": HANDLER,
     "co telegram log": "co telegram ls",
     "co telegram consume": "co telegram ls",
+    "co qq listen": "co qq receive --timeout 0",
+    "co qq receive": "co qq reply <message-id>",
+    "co qq reply": "co qq receive --timeout 0",
+    "co qq done": "co qq receive --timeout 0",
+    "co qq edit": "co qq log",
+    "co qq delete": "co qq log",
+    "co qq react": "co qq log",
+    "co qq check": HANDLER,
+    "co qq ls": "co qq receive --timeout 0",
+    "co qq chats": HANDLER,
+    "co qq log": "co qq ls",
+    "co qq consume": "co qq ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
     "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip

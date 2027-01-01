@@ -16,10 +16,11 @@ line_app = group(
 )
 qq_app = group(
     "qq",
-    "QQ: your official bot's identity, guilds, channels, and messages.",
+    "QQ: your official bot as an inbox (listen, receive, reply), its guilds and channels.",
     "save QQ_BOT_APP_ID and QQ_BOT_SECRET of an official bot (q.qq.com) with co env set --secret; this cannot read "
     "or send from a personal QQ account",
-    "bot",
+    "check  |  co qq listen  |  co qq receive -t 60",
+    "send previews until --yes; reply and consume send to the chat at once.",
 )
 anki_app = group(
     "anki",
@@ -125,7 +126,7 @@ def qq_channels(guild: str = typer.Argument(..., help="Guild ID from guilds")):
 @qq_app.command("send", epilog="Example: co qq send channel <channel-id> --input-file message.txt --reply-to <msg-id> --yes")
 def qq_send(
     kind: QQTarget = typer.Argument(..., help="Where: a guild channel, a QQ group, or one user"),
-    target: str = typer.Argument(..., help="Channel ID, or the group/user openid from a bot event"),
+    target: str = typer.Argument(..., help="Channel ID, or a group or user openid: the part after the colon in co qq chats"),
     input_file: str = MESSAGE_FILE,
     reply_to: Optional[str] = typer.Option(None, help="ID of the message to answer; QQ may refuse a message that answers none"),
     yes: bool = typer.Option(False, help="Send the message; otherwise preview"),
