@@ -23,6 +23,7 @@ from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
+from .opentrons import opentrons_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
@@ -92,6 +93,7 @@ APPS = {
     "qq": qq_app,
     "ros": ros_app,
     "anki": anki_app,
+    "opentrons": opentrons_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
