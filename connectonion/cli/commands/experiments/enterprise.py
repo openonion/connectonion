@@ -6,6 +6,7 @@ import typer
 
 from .api import (ExperimentError, cache_name, emit, group, hosted, json_file, key, mutation, request, segment,
                   text_file, with_cached_token)
+from .google_reports import access, login
 
 clickup_app = group(
     "clickup",
@@ -30,10 +31,12 @@ salesforce_app = group(
 ga4_app = group(
     "ga4",
     "Google Analytics 4: properties, reports, top pages and traffic sources.",
-    "Google Application Default Credentials with analytics.readonly, the same kind co gsc uses: gcloud auth "
+    "co ga4 login --input-file FILE signs in to Analytics and Search Console with two read-only permissions. Or use Google "
+    "Application Default Credentials with analytics.readonly, as Search Console takes too: gcloud auth "
     "application-default login --scopes=https://www.googleapis.com/auth/analytics.readonly,"
     "https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/cloud-platform",
     "properties",
+    writes="Read-only at Google; login writes a sign-in on this computer.",
 )
 
 
@@ -284,18 +287,7 @@ def salesforce_update(
 # -- Google Analytics 4 -----------------------------------------------------------
 
 def _analytics_login() -> tuple:
-    """An access token and the project to bill, from Application Default Credentials."""
-    import google.auth
-    from google.auth.exceptions import GoogleAuthError
-    from google.auth.transport.requests import Request
-
-    try:
-        credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/analytics.readonly"])
-        credentials.refresh(Request())
-    except GoogleAuthError:
-        raise ExperimentError("Google Application Default Credentials with analytics.readonly are missing or expired. "
-                              "Next: co ga4 --help, which has the gcloud command") from None
-    return credentials.token, getattr(credentials, "quota_project_id", None)
+    return access("analytics.readonly")
 
 
 def ga4(url: str, **kwargs):
@@ -303,10 +295,15 @@ def ga4(url: str, **kwargs):
     return request(url, token=token, headers={"x-goog-user-project": project} if project else {}, **kwargs)
 
 
-def _report(property_id: str, metrics: str, dimensions: str, since: str, until: str, limit: int, offset: int = 0) -> None:
+def _number(property_id: str) -> str:
     number = property_id.removeprefix("properties/")
     if not number.isdigit():
         raise typer.BadParameter("A GA4 property ID is a number, from co ga4 properties. G-XXXX is a measurement ID.")
+    return number
+
+
+def _report(property_id: str, metrics: str, dimensions: str, since: str, until: str, limit: int, offset: int = 0) -> None:
+    number = _number(property_id)
     names = lambda text: [{"name": name.strip()} for name in text.split(",") if name.strip()]  # noqa: E731
     first = names(metrics)[0]["name"]
     emit(ga4(f"https://analyticsdata.googleapis.com/v1beta/properties/{number}:runReport", method="POST", body={
@@ -319,6 +316,18 @@ PROPERTY = typer.Argument(..., help="Property number from properties")
 SINCE = typer.Option("28daysAgo", help="First day: YYYY-MM-DD, NdaysAgo, yesterday or today")
 UNTIL = typer.Option("yesterday", help="Last day, in the same forms")
 ROWS = typer.Option(25, "--limit", "-n", min=1, max=10000, help="Rows to return")
+
+
+@ga4_app.command("login", epilog="Example: co ga4 login --input-file ~/Downloads/client_secret.json")
+def ga4_login(
+    input_file: str = typer.Option(..., "--input-file", help="OAuth client JSON (type Desktop app) from your own Google Cloud project"),
+    wait: int = typer.Option(300, min=10, max=900, help="Seconds to wait for the approval in the browser"),
+):
+    """Sign in once for co ga4 and co gsc, read-only. Writes the login to co's encrypted store; gcloud's default login stays as it was."""
+    days = login(input_file, wait)
+    if days:
+        print(f"Google ends this login in {days} days.")
+    print("Signed in to Analytics and Search Console. Next: co ga4 properties")
 
 
 @ga4_app.command("properties", epilog="Example: co ga4 properties")
@@ -341,8 +350,24 @@ def ga4_report(
 
 
 @ga4_app.command("pages", epilog="Example: co ga4 pages 123456789 --since 7daysAgo -n 10")
-def ga4_pages(property_id: str = PROPERTY, since: str = SINCE, until: str = UNTIL, limit: int = ROWS):
-    """Read the most viewed pages, with users. Read-only."""
+def ga4_pages(
+    property_id: str = PROPERTY, since: str = SINCE, until: str = UNTIL, limit: int = ROWS,
+    with_search: Optional[str] = typer.Option(None, "--with-search", metavar="SITE_URL", help="Property from co gsc sites: "
+                                              "put its Google Search clicks beside the views, one week against the week before"),
+    week: Optional[str] = typer.Option(None, help="With --with-search: last (the last full week, Monday to Sunday) or any day "
+                                       "of an earlier week, YYYY-MM-DD; replaces --since and --until"),
+):
+    """Read the most viewed pages, with users. With --with-search, read which pages gained or lost in one week. Read-only."""
+    if with_search:
+        from ..gsc_commands import _property
+        from .site_week import site_week
+
+        if (since, until) != (SINCE.default, UNTIL.default):
+            raise typer.BadParameter("--with-search compares whole weeks: use --week, not --since or --until.")
+        emit(site_week(ga4, _number(property_id), _property(with_search), week or "last", limit))
+        return
+    if week:
+        raise typer.BadParameter("--week needs --with-search SITE_URL, a property from co gsc sites.")
     _report(property_id, "screenPageViews,totalUsers", "pagePath", since, until, limit)
 
 

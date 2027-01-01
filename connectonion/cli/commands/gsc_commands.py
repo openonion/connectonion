@@ -33,9 +33,13 @@ def _run(operation, *, write: bool = False) -> None:
     from googleapiclient.errors import HttpError
     from httplib2 import HttpLib2Error
 
+    from .experiments.google_reports import saved_login
+
     scope = "webmasters" if write else "webmasters.readonly"
     try:
-        credentials, _ = google.auth.default(scopes=[f"https://www.googleapis.com/auth/{scope}"])
+        # The co ga4 login is read-only, so a submission always uses Application Default Credentials.
+        credentials = (None if write else saved_login()) or google.auth.default(
+            scopes=[f"https://www.googleapis.com/auth/{scope}"])[0]
         service = build("searchconsole", "v1", credentials=credentials, static_discovery=True)
         result = operation(service).execute()
     except HttpError as exc:
@@ -44,7 +48,7 @@ def _run(operation, *, write: bool = False) -> None:
         raise typer.Exit(1) from None
     except GoogleAuthError:
         typer.echo(f"Configure Google Application Default Credentials with {scope}. "
-                   "See co gsc --help.", err=True)
+                   "See co gsc --help, or sign in read-only: co ga4 login --help.", err=True)
         raise typer.Exit(1) from None
     except (OSError, HttpLib2Error):
         typer.echo("Search Console connection failed. Check your network.", err=True)
