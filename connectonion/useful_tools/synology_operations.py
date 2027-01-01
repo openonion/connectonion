@@ -12,6 +12,10 @@ from .synology_profiles import private_json, read_private_json
 from .synology_transport import command_budget, SynologyError
 
 
+RECYCLE_BIN = '#recycle'
+TRASH_WITHOUT_COUNT = 100  # A larger folder needs its exact file count, so a mistyped path cannot empty a share.
+
+
 class OperationMixin:
     def _destination(self, source: str, destination: str, overwrite: bool) -> tuple[str,dict]:
         dest=nas_path(destination,root=False)
@@ -195,3 +199,31 @@ class OperationMixin:
     @command_budget
     def move(self, source: str, destination: str, *, overwrite: bool = False, dry_run: bool = False) -> dict:
         return self._copy_move(source,destination,move=True,recursive=True,overwrite=overwrite,dry_run=dry_run)
+
+    @command_budget
+    def trash(self, path: str, *, recursive: bool = False, expect_files: int | None = None,
+              dry_run: bool = False) -> dict:
+        """Move an item into its share's Recycle Bin. A move, never DSM's Delete: that one
+        erases for good when the bin is off, and the caller could not tell."""
+        path=nas_path(path,root=False)
+        parts=PurePosixPath(path).parts
+        if len(parts)<3:
+            raise SynologyError('trash works inside shared folders; it cannot remove a shared folder itself.', 'invalid_path')
+        if RECYCLE_BIN in parts:
+            raise SynologyError('This is already in the Recycle Bin; empty or restore it in DSM.', 'invalid_path')
+        recycle=PurePosixPath('/',parts[1],RECYCLE_BIN)
+        if not self._maybe_info(str(recycle)):
+            raise SynologyError(f'/{parts[1]} has no Recycle Bin this account can see, so nothing was moved. Turn it on in '
+                                'DSM: Control Panel > Shared Folder > Edit > Enable Recycle Bin.', 'recycle_bin_unavailable')
+        files=sum(item['type']!='dir' for item in self._remote_tree(path,recursive))
+        if expect_files!=files and (expect_files is not None or files>TRASH_WITHOUT_COUNT):
+            raise SynologyError(f'{path} holds {files} files; nothing was moved. If that is right, add --expect-files {files}.', 'count_mismatch')
+        target=recycle.joinpath(*parts[2:])
+        if self._maybe_info(str(target)):
+            target=target.with_name(f'{target.stem} ({time.strftime("%Y-%m-%d %H%M%S")}){target.suffix}')
+        if dry_run:
+            return {'dry_run':True,'source':path,'recycle_path':str(target),'files':files}
+        if target.parent!=recycle:
+            self.mkdir(str(target.parent),parents=True)
+        result=self.move(path,str(target))
+        return {**result,'recycle_path':str(target),'files':files}
