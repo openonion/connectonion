@@ -31,6 +31,7 @@ from .ros import ros_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
+from .smzdm import smzdm_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
@@ -70,6 +71,7 @@ APPS = {
     "figma": figma_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
+    "smzdm": smzdm_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
