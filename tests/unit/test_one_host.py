@@ -224,3 +224,25 @@ def test_co_ai_does_not_start_a_second_handoff_watcher(monkeypatch):
     asyncio.run(hosted["on_agent_startup"]())
     asyncio.run(hosted["on_agent_shutdown"]())
     assert started == []
+
+
+@pytest.mark.parametrize("own_key", [False, True])
+def test_the_link_rem_open_prints_is_accepted_by_a_host_in_its_own_folder(tmp_path, monkeypatch, own_key):
+    """The Host co init leaves running has its own .co and speaks with the key in ~/.co. It kept a second
+    reader token there, so the notebook always answered "session ended" (#4788). A project with its own key
+    keeps its own token."""
+    from connectonion import address
+    from connectonion.rem.live_host import reader_token
+    machine, project = tmp_path / "global", tmp_path / "runtime" / ".co"
+    project.mkdir(parents=True)
+    machine.mkdir()
+    address.save(address.generate(), machine)
+    if own_key:
+        address.save(address.generate(), project)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(machine))
+    monkeypatch.chdir(project.parent)
+    routes = _host(project, monkeypatch, "")["route_handlers"]
+    speaks_with = project if own_key else machine
+    assert routes["identity"]["address"] == address.load(speaks_with)["address"]
+    assert reader_token(routes["identity_dir"]) == reader_token(speaks_with)
+    assert (project / "rem-reader-token").exists() is own_key

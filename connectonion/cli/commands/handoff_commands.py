@@ -90,6 +90,10 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
+        if from_file and not no_code and sessions.code_at(Path.cwd()):
+            out.print(style.warn("No code goes with it: a notes file does not say which code it is about, and this folder "
+                                 "is a git repository. Push the code and name the branch in the notes, add --file <path> "
+                                 "for each file they need, or draft from the session that did the work (--session)."))
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -281,7 +285,8 @@ def _git_config(key: str) -> str:
     """What git has saved for the person, or "" when it has nothing or is not installed (#4128)."""
     if not shutil.which("git"):
         return ""
-    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace").stdout.strip()
 
 
 def _as_name(name: str) -> str:
@@ -619,7 +624,20 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
         out.print(style.warn(escape(f"The mail did not go: {result.get('error')}")))
     out.print("It is this prompt. To use another channel (chat, WhatsApp), send them the same block:")
     print(prompt)   # plain print: Rich would wrap the code and the commands
-    _next(f"co handoff status {bundle['id']} --wait  (in the background: it returns when they accept or ask)")
+    out.print(escape(_who_tells_you(record.get("owner", ""))))
+    _next(f"co handoff status {bundle['id']}  (when you want to know where it stands)")
+
+
+def _who_tells_you(owner: str) -> str:
+    """How the sender will hear back. Not from their coding agent: Codex starts no turn when a background
+    `status --wait` returns (#2507). Only the Host that reads this agent's inbox mails them, as it polls."""
+    from ...network.host.server import running_host
+    host = running_host({"address": transport.my_address(), "source": global_config_dir()})
+    if host and owner:
+        return f"The Host on this machine mails {owner} when they ask something or finish."
+    missing = ("no Host is running for this agent (co host shows how to start it)" if owner else
+               "there is no email address to mail (co auth google, or git config --global user.email)")
+    return f"Nothing will tell you when they ask something or finish: {missing}. Ask for the status when you want to know."
 
 
 def _meta(bundle: dict) -> dict:
@@ -908,7 +926,7 @@ def _resolved(text: str) -> str:
     return transport.page_code(page)
 
 
-def handle_accept(code_text: str, brief: Optional[Path]) -> None:
+def handle_accept(code_text: str, brief: Optional[Path], own_thread: bool = True) -> None:
     code_text = _resolved(code_text)
     code = _parse(code_text)
     _mail_ready()
@@ -956,11 +974,11 @@ def handle_accept(code_text: str, brief: Optional[Path]) -> None:
             print(f"The sender's whole session: {folder / 'session.md'} (search it before asking them anything)")
     if brief or picked:
         out.print(f"Brief saved: {style.path(folder / 'HANDOFF.md')}")
-    thread = _thread_line(picked["bundle"], opener.inside()) if picked and opener.inside() else ""
+    thread = _thread_line(picked["bundle"], opener.inside()) if own_thread and picked and opener.inside() else ""
     if thread:
         (folder / "thread.txt").write_text(thread + "\n", encoding="utf-8")
     repo = not picked or bool(picked["bundle"].get("code"))
-    out.print(_rules(code_text, code["id"], thread, repo), markup=False)
+    out.print(_rules(code_text, code["id"], thread, repo, own_thread), markup=False)
     _next(f'when it is done, co handoff done {code_text} "<what you did, and where the result is>"')
 
 
@@ -1061,18 +1079,19 @@ def _rebuild(target: Path, saved: Path, patch: dict) -> None:
         git("commit", "-q", "-m", "The sender's uncommitted changes")
 
 
-def _rules(code_text: str, handoff_id: str, thread: str = "", repo: bool = True) -> str:
+def _rules(code_text: str, handoff_id: str, thread: str = "", repo: bool = True, pasted: bool = True) -> str:
     """What the recipient's agent does next: printed by accept, so it improves with each release
     instead of being frozen into a mail (#2459).
 
     A handoff gets a conversation of its own (#2569): pasted into one that was about something else, the
     agent stops and hands the person the sender's thread instead of doing the work there. One with no
-    repository keeps what it makes out of whatever project the folder holds."""
+    repository keeps what it makes out of whatever project the folder holds. `pasted` is False in the
+    conversation co handoff open made for this handoff: what is above it is the handoff's own."""
     own = (f"give them this line, word for word, which opens the sender's conversation as one of its own: {thread}"
            if thread else "tell them to paste the line into a new Codex or Claude Code conversation, in the project folder if there is one")
-    return (f"First: if this conversation had other work in it before the line the person pasted, stop here. This handoff "
-            f"needs a conversation of its own: say so, {own}. Otherwise: "
-            "Do the work now, here in this folder, without asking the person here. "
+    first = (f"First: if this conversation had other work in it before the line the person pasted, stop here. This handoff "
+             f"needs a conversation of its own: say so, {own}. Otherwise: " if pasted else "")
+    return (first + "Do the work now, here in this folder, without asking the person here. "
             + ("" if repo else f"The handoff names no repository: unless this folder is empty, put what you make in a new "
                                f"folder here, handoff-{handoff_id}/, not among the files of the project it holds. ")
             + "Ask them only before something "
@@ -1339,12 +1358,12 @@ def handle_follow(handoff_id: str, agent: str, session: str, cwd: Path, full_acc
     from .project_cmd_lib import load_api_key
     load_api_key()
     bundle = _find(handoff_id)
-    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), full_access)
+    opener.turn(agent, session, cwd, opener.work_prompt(bundle, cwd, _accept_code(handoff_id)), handoff_id, full_access)
     seen = {a["at"] for a in _answers_by_hand(handoff_id)}   # the work turn waited for these itself
     deadline = time.time() + FOLLOW_DAYS * 86400
     while not (_home() / "accepted" / handoff_id / "done.json").exists() and time.time() < deadline:
         for answer in [a for a in _answers_by_hand(handoff_id) if a["at"] not in seen]:
-            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), full_access)
+            opener.turn(agent, session, cwd, opener.answered_prompt(bundle, answer["text"]), handoff_id, full_access)
             seen |= {a["at"] for a in _answers_by_hand(handoff_id)}
         time.sleep(60)
 
@@ -1422,6 +1441,7 @@ def make_handoff_app(factory) -> typer.Typer:
     def accept(
         code: str = typer.Argument(..., metavar="CODE", help="The coh1.… code from the handoff prompt"),
         brief: Optional[Path] = typer.Option(None, "--brief", exists=True, dir_okay=False, help="The brief from the prompt, saved as a file, to keep with the handoff"),
+        no_thread: bool = typer.Option(False, "--no-thread", help="This conversation is already the handoff's own (co handoff open made it): add no other"),
     ):
         """Accept a handoff someone sent you, from the code in its prompt. Sends the sender an acceptance with your agent address; writes ~/.co/handoff/accepted/<id>/.
 
@@ -1429,7 +1449,7 @@ def make_handoff_app(factory) -> typer.Typer:
         an invite and grants nothing on the sender's agent. Works wherever the
         prompt came from: mail, chat, or a pasted message.
         """
-        handle_accept(code, brief)
+        handle_accept(code, brief, own_thread=not no_thread)
 
     @app.command("thread", epilog="Examples:  co handoff thread ho-1a2b3c4d  |  co handoff thread ho-1a2b3c4d --agent claude")
     def thread(

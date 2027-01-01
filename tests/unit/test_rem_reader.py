@@ -917,14 +917,16 @@ def test_undated_quiet_citation_uses_number_instead_of_source_label(source):
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['citationDate', 'notebookZone', 'calendarDay', 'fmtDate'])
     result = _run_reader_js('\n'.join([
-        functions, 'const REM = {source_context: {}};',
+        functions, 'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: {}};',
         'const citationSource = () => ' + json.dumps(source) + ', citationId = citationSource;',
         'const chipLabel = () => ' + json.dumps(source) + ';',
         'const labels = [citationDate({}, "99")];',
         'REM.source_context[' + json.dumps(source) + '] = {time: "2026-10-20"};',
+        'labels.push(citationDate({}, "99"));',
+        'REM.as_of = "2027-01-01";',
         'labels.push(citationDate({}, "99")); console.log(JSON.stringify(labels));',
     ]))
-    assert result == ['source 99', 'Oct 20']
+    assert result == ['source 99', 'Oct 20', 'Oct 20, 2026']
 
 
 def test_reader_browser_evaluate_strings_compile():
@@ -1046,7 +1048,7 @@ def test_audited_chrome_uses_category_nouns_and_keeps_english_labels():
                           for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js('\n'.join([
         '(() => { let uiLanguage = "zh";', interface, functions,
-        'const REM = {source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
+        'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
         'const categories = ["people", "orgs", "projects", "skills", "decisions", "principles"];',
         'const zh = categories.map(c => categoryCount(c, {written: 3, mapped: 6}, 6));',
         'const emptyCounts = categories.map(c => categoryCount(c, null, 3));',
@@ -1108,7 +1110,7 @@ def test_source_labels_only_shorten_opaque_segments(source, dated, expected):
                           for name in ['sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     context = {source: {'time': '2026-09-03T12:00:00Z'}} if dated else {}
     result = _run_reader_js('\n'.join([
-        functions, 'const REM = {source_context: ' + json.dumps(context) + '};',
+        functions, 'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: ' + json.dumps(context) + '};',
         'console.log(JSON.stringify(sourceLabel(' + json.dumps(source) + ')));',
     ]))
     assert result == expected
@@ -3046,6 +3048,27 @@ def test_schedule_failure_header_uses_interface_language(language, code):
                 ('zh', 'repeated_failure'): '最近两轮定时任务都没有跑完；REM 会自动重试。',
                 ('en', 'repeated_failure'): 'The last two scheduled rounds did not finish; REM retries them automatically.'}
     assert text == expected[(language, code)]
+
+
+@pytest.mark.parametrize('language, used, said', [
+    ('en', 96, "This week's Codex allowance is 96% used: investigation is paused, translation and tagging continue. "
+               "Resumes Wed 17:46, when it resets."),
+    ('en', 99, "This week's Codex allowance is 99% used: investigation, translation and tagging are paused. "
+               "Resumes Wed 17:46, when it resets."),
+    ('zh', 96, '本周 Codex 额度已用 96%，调查先暂停，翻译和标签照常；周三 17:46 额度重置后继续。'),
+])
+def test_today_says_the_week_is_used_up_and_when_rem_goes_on(language, used, said):
+    """Two nights stopped at the floor, and Today showed nothing about it (#2938)."""
+    function = re.search(r'function quotaPause\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    result = _run_reader_js(function + r"""
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
+      uiLanguage = """ + json.dumps(language) + r""";
+      const REM = {timezone: 'Australia/Sydney', status: {paused: {used_percent: """ + str(used) + r""", ceiling: 97, resets_at: 1762929960}}};
+      const text = quotaPause().text;
+      REM.status.paused = null;
+      console.log(JSON.stringify([text, quotaPause()]));
+    """)
+    assert result == [said, None]
 
 
 def test_quiet_threads_on_home_show_the_thread_words_even_before_translation():

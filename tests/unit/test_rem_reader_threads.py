@@ -325,14 +325,15 @@ def test_reader_skip_reconcile_and_fresh_snapshot_undo_uses_saved_status(new_mai
 
 def crowd_the_version_table(root):
     """A second person's page citing enough long-id mail that the notebook's version table passes 64 KB (#2936)."""
-    from connectonion.rem.files import Notebook
+    from connectonion.rem.files import Notebook, maintenance_lock
     from connectonion.rem.mail_archive import retain_message
     from connectonion.rem.store import refresh
     mails = [f'{n:03d}' + 'k' * 150 for n in range(260)]
-    for mail in mails:
-        retain_message(root, 'outlook', {'id': mail, 'from': 'juniper@example.test', 'to': ['owner@example.test'],
-            'subject': 'Orchard note', 'date': '2026-10-01T01:00:00+00:00', 'thread': mail[::-1]}, 'An orchard note.',
-            fetched_at='2026-10-01T01:00:00+00:00')
+    with maintenance_lock(root):  # once for all: each taking writes its owner to disk, and waits for the disk (#4443)
+        for mail in mails:
+            retain_message(root, 'outlook', {'id': mail, 'from': 'juniper@example.test', 'to': ['owner@example.test'],
+                'subject': 'Orchard note', 'date': '2026-10-01T01:00:00+00:00', 'thread': mail[::-1]},
+                'An orchard note.', fetched_at='2026-10-01T01:00:00+00:00', lock_held=True)
     Notebook(root).write('people/juniper-hale.md', '# Juniper Hale\n\n## Facts\n- Juniper sends orchard notes. '
         + ' '.join(f'[{n}]' for n in range(1, 261)) + '\n\n## Sources\n'
         + ''.join(f'- [{n}] outlook:{mail}\n' for n, mail in enumerate(mails, 1)) + '\nInvestigation: 2026-11-01\n')

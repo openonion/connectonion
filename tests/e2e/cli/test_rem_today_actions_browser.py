@@ -102,7 +102,7 @@ def open_today(folder, size=(1440, 900), language="en"):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE)
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main h1").first.wait_for()
         page.evaluate(SCENE, {"todos": TODOS}, isolated_context=False)
         if language != "en":
             page.evaluate("language => { setInterfaceLanguage(language); render(); scrollTo(0, 0); }", language, isolated_context=False)

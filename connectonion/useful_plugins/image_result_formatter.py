@@ -156,6 +156,15 @@ def _format_image_result(agent: 'Agent') -> None:
             if messages[i].get('role') == 'tool' and messages[i].get('tool_call_id') == tool_call_id
         )
 
+        if image_url is None:
+            # The words stay, a file's path among them; raw base64 never does. Written to the trace too, so
+            # the next step does not send the same image again.
+            kept = "" if base64_data in "".join(result.split()) else f"{result.strip()}\n"
+            note = f"{kept}{NOT_SHOWN}"
+            messages[tool_message_index]['content'] = trace_entry['result'] = note
+            agent.logger.print(f"[yellow]{NOT_SHOWN}[/yellow]")
+            continue
+
         messages[tool_message_index]['content'] = "Tool returned an image (provided below)"
         messages.insert(tool_message_index + 1, {
             "role": "user",
@@ -178,8 +187,11 @@ def _format_image_result(agent: 'Agent') -> None:
         agent.logger.print(f"[dim]Formatted '{tool_name}' result as image[/dim]")
 
 
-def _upload_to_oo_api(base64_data: str, mime_type: str) -> str:
-    """Upload image bytes to oo-api and return the stable /img URL.
+NOT_SHOWN = "The image is not shown: this account has used its image upload quota. Continue without images."
+
+
+def _upload_to_oo_api(base64_data: str, mime_type: str) -> str | None:
+    """Upload image bytes to oo-api and return the stable /img URL, or None once the account's upload quota is used.
 
     oo-api stores the image in content-addressed GCS and materializes it per
     provider at call time (e.g. inlines it for Gemini, which can't fetch URLs).
@@ -187,7 +199,8 @@ def _upload_to_oo_api(base64_data: str, mime_type: str) -> str:
     bloating the replayed context.
 
     Fails loudly on upload error: silently reverting to base64 would hide a
-    broken image pipeline while re-inflating the context.
+    broken image pipeline while re-inflating the context. A used quota (429) is
+    not that: raising there ended every run that took a screenshot (oo-api#192).
     """
     base = backend_url()
     token = require_ambient_api_key()
@@ -197,6 +210,8 @@ def _upload_to_oo_api(base64_data: str, mime_type: str) -> str:
         files={"file": ("screenshot", base64.b64decode(base64_data, validate=True), mime_type)},
         timeout=30,
     )
+    if resp.status_code == 429:
+        return None
     resp.raise_for_status()
     return resp.json()["url"]
 

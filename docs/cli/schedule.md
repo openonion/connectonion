@@ -81,6 +81,29 @@ agent's project directory, on the machine where it runs.
 The agent's Home page shows the same state in its **Scheduled** section:
 running, paused, when it last ran, and why a run failed.
 
+## Everything that runs by itself: `co schedule machine`
+
+"Is anything still doing X?" can have its answer in many places. One read-only
+command looks through them on this computer:
+
+```bash
+co schedule machine                  # every job, with the command that stops it
+co schedule machine --grep airbnb    # names, folders, commands and prompts
+co schedule machine --json
+```
+
+It covers launchd (macOS) or systemd (Linux), your crontab, Codex automations,
+and the `schedule.yaml` of each agent co keeps running. Jobs started by co come
+first; the rest are listed as not managed by co. Each row says when the job
+starts, whether it is running, waiting, failing or off, and when it last ran.
+For launchd, which does not record that, it is when the job's log was last
+written.
+
+Only the script's path is shown, never the whole command line, because tokens
+end up there. `--grep` still searches all of it. It does not look at jobs of the
+system or other users, Windows Task Scheduler, cloud scheduled tasks, or other
+computers.
+
 ## Where results go
 
 | file | holds |

@@ -9,6 +9,11 @@ from urllib.parse import quote, urlparse
 import httpx
 import typer
 
+try:
+    from typer._click.globals import get_current_context  # Typer 0.27 and later carry a Click of their own
+except ImportError:
+    from click import get_current_context
+
 
 ISSUES = "https://github.com/openonion/connectonion/issues"
 CONTACT = "aaron@openonion.ai"
@@ -47,13 +52,10 @@ def key(name: str) -> str:
 
 def _group_help() -> str:
     """'co <group> --help' for the command being run, so an error names where the setup line is."""
-    try:
-        import click
-
-        words = click.get_current_context().command_path.split()
-    except RuntimeError:
-        return "co --help"
-    return " ".join(words[:2]) + " --help"
+    context = get_current_context(silent=True)
+    while context and context.parent and context.parent.parent:
+        context = context.parent
+    return f"co {context.info_name} --help" if context and context.parent else "co --help"
 
 
 def provider_reason(response, secrets) -> str:
@@ -70,7 +72,7 @@ def provider_reason(response, secrets) -> str:
         detail = data.get("detail")
         candidates += [data.get("message"), data.get("error_description"), data.get("err"),
                        detail.get("message") if isinstance(detail, dict) else detail,
-                       data.get("description"), error if isinstance(error, str) else None]
+                       data.get("description"), data.get("error_summary"), error if isinstance(error, str) else None]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
             candidates += [errors[0].get("message"), errors[0].get("detail"), errors[0].get("title")]
@@ -207,7 +209,10 @@ def cache_name(provider: str, client_id: str) -> str:
 
 def forget_token(name: str) -> None:
     path, saved = _token_cache()
-    if saved.pop(name, None) is not None:
+    entry = saved.pop(name, None)
+    if entry is not None:
+        if entry.get("refresh_token"):   # a new access token is asked for with it
+            saved[name] = {"refresh_token": entry["refresh_token"]}
         _save_token_cache(path, saved)
 
 
@@ -243,8 +248,23 @@ def cached_token(name: str, fetch) -> str:
         raise ExperimentError(f"{name}: the token endpoint returned no access_token. Check the client ID and secret.")
     saved[name] = {"access_token": answer["access_token"],
                    "expires_at": time.time() + float(answer.get("expires_in") or 3600)}
+    if answer.get("refresh_token"):
+        saved[name]["refresh_token"] = answer["refresh_token"]
     _save_token_cache(path, saved)
     return answer["access_token"]
+
+
+def with_refresh_token(name: str, first, exchange, call, retry: bool):
+    """call(token) for a sign-in that hands out refresh tokens.
+
+    A provider may replace the refresh token whenever it is used, and the old
+    one then stops working, so the newest is kept in the token cache. first()
+    gives the one to start with; exchange(refresh_token) returns the token JSON.
+    """
+    def fetch():
+        saved = (_token_cache()[1].get(name) or {}).get("refresh_token") or first()
+        return {"refresh_token": saved, **exchange(saved)}
+    return with_cached_token(name, fetch, call, retry)
 
 
 def require_scopes(provider: str, any_of: tuple, missing: str) -> None:

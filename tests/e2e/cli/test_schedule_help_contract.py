@@ -12,7 +12,7 @@ from connectonion.cli.main import app
 runner = CliRunner()
 GROUP = get_command(app).commands["schedule"]
 LEAVES = sorted(GROUP.commands)
-READ_ONLY = {"list", "check"}
+READ_ONLY = {"list", "check", "machine"}
 # CI sets FORCE_COLOR, so Rich writes colour codes between the words.
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 

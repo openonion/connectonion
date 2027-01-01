@@ -35,7 +35,10 @@ ACCEPTED_MODES = (AUTO, SYSTEM, WTF, ONION)
 ENGINE_SETTING = "CO_BROWSER_ENGINE"
 # Onionwright selects a compatible release from the signed catalogue on each
 # new WTF launch. Older clients do not have latest_revision().
-MIN_ONIONWRIGHT_VERSION = "0.0.19" if sys.platform == "darwin" else "0.0.18"
+# On Windows every earlier driver bought a session and then failed to start the
+# browser (#3167), so one of those must never reach the launch.
+ONIONWRIGHT_FLOORS = {"darwin": "0.0.19", "win32": "0.0.20", "linux": "0.0.18"}
+MIN_ONIONWRIGHT_VERSION = ONIONWRIGHT_FLOORS.get(sys.platform, ONIONWRIGHT_FLOORS["linux"])
 # What an interval costs, for the sentences a person reads. The server decides
 # what is charged (oo-api license_api/browser_payg.py holds the same numbers).
 LIST_PRICE = "$0.025"

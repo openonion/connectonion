@@ -10,6 +10,7 @@ LLM-Note:
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -93,6 +94,19 @@ def derives_from(seed_phrase: str, signing_key) -> bool:
     if not mnemo.check(seed_phrase):
         return False
     return bytes(_account_key(mnemo.to_seed(seed_phrase))) == bytes(signing_key)
+
+
+def why_not_an_address(target: str) -> str:
+    """"" for a whole agent address, else one sentence saying what is wrong with it.
+
+    A cut-off address reaches nobody, and the network can only answer
+    "connect failed" (#1536). So the commands that take one ask here first.
+    """
+    if re.fullmatch(r"0x[0-9a-fA-F]{64}", target):
+        return ""
+    digits = target[2:] if target[:2].lower() == "0x" else target
+    count = f"{len(digits)}" if re.fullmatch(r"[0-9a-fA-F]+", digits) else f"{len(target)} characters, not all hex"
+    return f"{target!r} is not a complete agent address — one is 0x followed by 64 hex characters; this has {count}."
 
 
 def agent_email(address: str) -> str:

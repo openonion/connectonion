@@ -10,20 +10,24 @@ Writes **preview locally by default**, without authenticating or making a reques
 
 Google and Microsoft reuse the selected local OAuth account, including refresh. Other API connectors use token settings from `co env` (global `~/.co/keys.env` by default, or `co --env-file file …`). Store secrets using `co env set NAME value --secret`. `dws` manages its own login and account/profile selection.
 
+## Agent sandboxes
+
+[`co sandbox`](sandbox.md) runs commands and moves files through OpenOnion. Sign in with `co auth`. Try `co sandbox list --json`. Add `--yes` to apply a write, including a local download.
+
 ## Google setup
 
 Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and Forms APIs must be enabled in the broker's Google Cloud project. Users of ConnectOnion's hosted OAuth broker cannot enable its APIs themselves; maintainers must enable them before live rollout. Drive access is accepted by the native document APIs; an old read-only grant cannot write. Listing uses the Drive API and filters by document type. Use `--page-token` with `nextPageToken`. Accepts document IDs and edit URLs; published Forms `/d/e/` URLs are not API form IDs.
 
 ### gdocs
 
-`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`. Read includes all document tabs; append writes plain text to the first tab. It does not replace or style the entire document.
+`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`, `replace ID '{{NAME}}' Alice`. Read includes all document tabs; append writes plain text to the first tab. Replace changes every exact match in every tab and prints `occurrencesChanged`. If nothing matches it exits 1. It does not style text.
 
 [Docs get/create/batchUpdate](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents).
 
 
 ### gslides
 
-`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively. It does not generate slide layouts.
+`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively, and exits 1 if nothing matches. It does not generate slide layouts.
 
 [Slides API](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations).
 
@@ -56,7 +60,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. SharePoint need
 
 ### sharepoint
 
-`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
+`co sharepoint sites 'Project'`, `drives SITE_ID`, `files DRIVE_ID [--folder ID]`, `get DRIVE_ID FILE_ID [--to PATH]`. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. Document-library paging uses `--skip-token` from `@odata.nextLink`. Site and drive discovery print Graph's paging information; this first experiment does not follow every discovery page automatically.
 
 [Site API](https://learn.microsoft.com/en-us/graph/api/resources/site?view=graph-rest-1.0).
 
@@ -89,13 +93,13 @@ Set `AIRTABLE_TOKEN` with access to the chosen base and the required record/sche
 
 ### todoist
 
-Set `TODOIST_TOKEN`. `projects`, `tasks [--project ID]`, `create TITLE [--project ID]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
+Set `TODOIST_TOKEN`. `today` prints your tasks due today or overdue, from every project. `projects`, `tasks [--project ID]`, `create TITLE [--project ID] [--due YYYY-MM-DD]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
 
 [Todoist API](https://developer.todoist.com/api/v1/).
 
 ### trello
 
-Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `create LIST_ID TITLE`, `move CARD_ID LIST_ID`. Lists/cards read the provider's collection response; this experiment does not support historical card paging or attachments.
+Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `read CARD_ID`, `create LIST_ID TITLE [--description TEXT] [--due YYYY-MM-DD]`, `comment CARD_ID TEXT`, `move CARD_ID LIST_ID`. `read` prints one card with its description, checklists, attachment links and latest 50 comments. `--due` means the end of that day where you are; Trello's JSON gives the same moment in UTC, so its date can differ by one. Lists/cards read the provider's collection response; this experiment does not support historical card paging or downloading attachments.
 
 [Trello REST API](https://developer.atlassian.com/cloud/trello/rest/api-group-cards/).
 
@@ -127,7 +131,7 @@ Set `ZENDESK_URL=https://example.zendesk.com`, `ZENDESK_EMAIL` and `ZENDESK_TOKE
 
 ### dropbox
 
-Create an app at dropbox.com/developers/apps with the `files.metadata.read` permission, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`. Use `--cursor` while `has_more` is true.
+Create an app at dropbox.com/developers/apps with the `files.metadata.read` and `files.content.read` permissions, and save its `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`. `co dropbox connect` prints the approval link, and `co dropbox connect CODE` saves the sign-in encrypted; from then on it renews itself. A `DROPBOX_TOKEN` generated on the app's page still works without that step, but Dropbox ends it after a few hours. `list [--path /Reports]`, `info /Reports/file.pdf`, `search "lease 2026" [--path /Contracts]`, `get /Reports/file.pdf [--to PATH]`. Use `--cursor` while `has_more` is true. `get` saves one file under its own name in the folder you give, or here, and never replaces a file that is already there. It needs `files.content.read`: if your app was made without it, tick it on the app's page and run `co dropbox connect` again, because an earlier sign-in keeps its old permissions. Dropbox can take a while to find a file that was just added.
 
 [Dropbox HTTP API](https://www.dropbox.com/developers/documentation/http/documentation).
 
@@ -277,7 +281,7 @@ Uses a Xero custom connection: set `XERO_CLIENT_ID` and `XERO_CLIENT_SECRET`. `i
 
 Posting through each network's official API (#1819–#1822, #2005). Every post previews first and is published only with `--yes`.
 
-- `co bluesky feed`, `post TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social.
+- `co bluesky feed`, `replies`, `post TEXT`, `reply URI TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social. `replies` lists answers to you and posts that mention you; give a post's `uri` from there to `reply`. An `https://` address in the text becomes a link; `@names` and `#tags` stay plain text.
 - `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
 - `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
@@ -415,6 +419,18 @@ Bambu Lab printers do not go through OctoPrint and are not covered.
 Works with TickTick and 滴答清单. Set `TICKTICK_TOKEN` from Settings > Account > API Token; for 滴答清单 also `co env set TICKTICK_HOST dida365.com`. `projects`, `tasks PROJECT_ID`, `create TITLE --project ID [--due 2027-01-05T09:00:00+0000]`, `complete PROJECT_ID TASK_ID`. `projects` does not list the Inbox.
 
 [TickTick Open API](https://developer.ticktick.com/docs/openapi.md).
+
+### quickbooks
+
+Read-only. In Intuit's OAuth 2.0 Playground get a refresh token for your app, then set `QUICKBOOKS_CLIENT_ID`, `QUICKBOOKS_CLIENT_SECRET`, `QUICKBOOKS_REFRESH_TOKEN` and `QUICKBOOKS_REALM_ID` (the company ID). For a sandbox company also `co env set QUICKBOOKS_HOST sandbox-quickbooks.api.intuit.com`. `customers`, `customer ID`, `invoices`, `invoice ID`, `expenses`, `expense ID`, `report pnl|balance-sheet FROM TO`, `query "select * from Bill"`. Intuit can replace the refresh token when it is used; `co` keeps the newest one in its token file.
+
+### kakaotalk
+
+Sends a message to your own chat (나와의 채팅). Kakao has no API for reading chats or for writing to a friend's chat as you. Create an app at [Kakao Developers](https://developers.kakao.com/docs/latest/en/kakaotalk-message/rest-api) with the `talk_message` permission and the redirect address `http://localhost:8765/kakao`, set `KAKAO_REST_API_KEY` and `KAKAO_CLIENT_SECRET`, then run `login-url` and `connect CODE`. After that, `send --input-file note.txt --link https://example.com`. A message holds 200 characters and must have a link on a domain registered in your app.
+
+### icloud
+
+iCloud Drive on a Mac, read from the folder macOS keeps in sync, so there is no login. `list [FOLDER]`, `search NAME`, `get FILE --out FOLDER`. `downloaded: false` means the contents are still in iCloud; `get` makes macOS download them. It does not cover iCloud Mail, Calendar or Contacts.
 
 ## Your phone
 
@@ -595,6 +611,22 @@ Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or late
 `co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
+
+### meituan
+
+Search 美团 for hotels, sights, trains, flights and holiday packages in China.
+
+1. Install Meituan's own CLI: `npm install -g @meituan-travel/ht-ai-open@0.0.4` (Node.js 18 or later).
+2. On [developer.meituan.com](https://developer.meituan.com/), open the console, choose personal developer, and create a token. It is shown once. Meituan's individual developer agreement asks for an ID check and limits the account to mainland Chinese citizens aged 18 or over.
+3. Save it with `co env set MEITUAN_HT_TOKEN <token> --secret`.
+
+`co meituan search "外滩附近的酒店" --city 上海` prints Meituan's answer as JSON. It can take two minutes. It books and pays for nothing.
+
+It does not find restaurants, sports venues, gaming places or group deals.
+
+If something goes wrong, open an issue or write to aaron@openonion.ai.
+
+[Package on npm](https://www.npmjs.com/package/@meituan-travel/ht-ai-open).
 
 ### zapier
 

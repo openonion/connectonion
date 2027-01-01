@@ -228,6 +228,38 @@ def test_sync_all_refreshes_every_pinned_publisher(isolated_home, fake_relay):
     assert json.loads((bundle / "agent.json").read_text())["alias"] == ALIAS
 
 
+@pytest.mark.parametrize("problem", ["another address", "http 500"])
+def test_sync_all_names_a_refused_publisher_and_refreshes_the_rest(
+    isolated_home, fake_relay, monkeypatch, capsys, problem
+):
+    sub.handle_sub_sync_one(ADDR)
+    bundle = isolated_home / ".co" / "subs" / ALIAS
+    (bundle / "agent.json").write_text("{}", encoding="utf-8")
+    other = "0x" + "b" * 64
+    sub._write_subs([(other, "moved-publisher"), (ADDR, ALIAS)])
+    real = sub._fetch_profile
+
+    def fetch(address, relay):
+        if address != other:
+            return real(address, relay)
+        if problem == "http 500":
+            request = httpx.Request("GET", relay)
+            raise httpx.HTTPStatusError("500 [oops]", request=request, response=httpx.Response(500, request=request))
+        return {"profile": {}, "publisher": ADDR}
+
+    monkeypatch.setattr(sub, "_fetch_profile", fetch)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stopped:
+        sub.handle_sub_sync_all()
+
+    out = _plain(capsys.readouterr().out)
+    assert stopped.value.code == 1
+    assert f"moved-publisher ({other}) not refreshed" in out
+    assert "co sub remove moved-publisher" in out
+    assert "1 of 2 refreshed" in out
+    assert json.loads((bundle / "agent.json").read_text())["alias"] == ALIAS
+
+
 def _profile_relay(monkeypatch, *, alias, revision, bodies):
     """Serve one coherent signed revision, including omitted public bodies."""
     profile = {

@@ -10,12 +10,12 @@ on:
       model:
         description: co ai model
         required: false
-        default: co/gemini-3.7-flash
+        default: co/gemini-3.6-flash
         type: string
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write  # commenting on a pull request; issues: write alone got HTTP 403 (#2127)
   checks: read
   statuses: read
   issues: write

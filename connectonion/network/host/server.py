@@ -938,7 +938,8 @@ def _model_key_source(llm) -> str | None:
     host() ran, or with api_key= in code, may not be using the variable at all.
     """
     from ...core import llm as providers
-    from ...environment import display_path, read_env_file, selected_env_file
+    from ...environment import display_path, read_env_file, selected_env_file, setting
+    from ...secret_store import SecretStoreError
 
     names = {
         providers.OpenOnionLLM: ("OPENONION_API_KEY",),
@@ -961,6 +962,11 @@ def _model_key_source(llm) -> str | None:
         if chosen.get(name) == key:
             return (f"{name} in {display_path(selected_env_file())} (global settings; this agent was "
                     "built before the project's .env was read. Start it with co host --agent agent.py)")
+        try:
+            if setting(name) == key:
+                return f"{name}, saved with co env set --secret"
+        except SecretStoreError:  # a value that does not open is not the key in use
+            continue
     return "set in the agent's own code"
 
 
@@ -1542,8 +1548,9 @@ def host(
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
-    # Where the local reader's token lives (rem_http.py): beside this Host's key.
-    route_handlers["identity_dir"] = co_dir
+    # Where the local reader's token lives (rem_http.py): beside this Host's key. The Host co init leaves
+    # running has its own .co and speaks with the key in ~/.co, where `co rem open` reads the token (#4788).
+    route_handlers["identity_dir"] = Path(addr_data.get("source") or co_dir)
     # The host signs its half of a sealed direct channel with this.
     route_handlers["identity"] = addr_data
     # The owner's paired phones see and answer what running turns ask (phones.py).
