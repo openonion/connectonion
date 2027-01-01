@@ -63,6 +63,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), `co meituan` (美团, read-only)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
+- **Contracts:** `co docusign`, `co esign` (e签宝): [send a contract and follow its signatures](esign.md)
 - **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
