@@ -2486,6 +2486,8 @@ _INBOX_IDS = {
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
     "github": ("openonion/connectonion#2147",
                "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
+    "alexa": ("home", "amzn1.echo-api.request.1f2e3d4c"),
+    "xiaodu": ("home", "1927e048-f8bf-4201-9c97-cf2fba5f992a"),
     # A chat.guid has semicolons, so the example carries its shell quotes.
     "imessage": ('"iMessage;-;+61412345678"', "8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B"),
 }
@@ -2516,7 +2518,7 @@ _SEND_EXAMPLES = {
 
 def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = None,
                  with_send: bool = True, writes: bool = False, media: bool = False,
-                 read_only: bool = False) -> typer.Typer:
+                 read_only: bool = False, spoken: bool = False) -> typer.Typer:
     """The inbox verbs on a fresh group, or on an existing one that already has
     its own `send`: `co telegram send` shipped first, and its output is part of
     its contract, so Telegram gains the other verbs beside it.
@@ -2530,10 +2532,13 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
 
     `read_only`: a source nothing may be posted to (GitHub). It gets the verbs
     that read and empty the local queue, and no send, reply, edit, delete or
-    react; its consume keeps the command's output on this machine."""
+    react; its consume keeps the command's output on this machine.
+
+    `spoken`: a speaker (Alexa, 小度). It can only be answered, and what was
+    said out loud cannot be changed: reply, and no send, edit, delete or react."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
-    brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
-    with_send = with_send and not read_only
+    brand = {"github": "GitHub", "imessage": "iMessage", "xiaodu": "小度"}.get(name, name.capitalize())
+    with_send = with_send and not read_only and not spoken
     not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
         help=help_text,
@@ -2651,7 +2656,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         discord_local.register(group)
         discord_backfill.register(group)
         discord_admin.register(group)
-    elif not read_only:  # nothing is posted to a read-only source, so nothing to edit, delete or react to
+    elif not read_only and not spoken:  # nothing is posted to a read-only source, so nothing to edit, delete or react to
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
                        epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
         def _edit(
@@ -4996,6 +5001,12 @@ app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |
 from .commands.experiments.register import register as register_experiments  # noqa: E402
 
 register_experiments(app)
+
+# co alexa and co xiaodu (#4390) bring their own setup and share the inbox verbs.
+from .commands.experiments.speaker import alexa_app, xiaodu_app  # noqa: E402
+
+_inbox_group("alexa", "", group=alexa_app, spoken=True)
+_inbox_group("xiaodu", "", group=xiaodu_app, spoken=True)
 
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 

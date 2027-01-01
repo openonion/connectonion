@@ -79,6 +79,10 @@ PROVIDERS = {
     # with `co github watch` through gh's own login. Read-only on GitHub, so
     # consume and the Host never post a reply there.
     "github": ("connectonion.inbox.github", "GitHub", {}),
+    # Experimental (#4390): the user's own private skill posts to a port on this
+    # computer. send() leaves the answer for the listener to read out.
+    "alexa": ("connectonion.inbox.speaker", "Alexa", {}),
+    "xiaodu": ("connectonion.inbox.speaker", "Xiaodu", {}),
     # macOS only: polls the local Messages database read-only and sends through
     # the Messages app with osascript. Experimental, tested against a fake
     # chat.db and a fake osascript, never a real Apple ID (#1919).
