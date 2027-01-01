@@ -11,6 +11,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .events import eventbrite_app, luma_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
@@ -45,6 +46,8 @@ APPS = {
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
+    "luma": luma_app,
+    "eventbrite": eventbrite_app,
     "maps": maps_app,
     "meituan": meituan_app,
     "amap": amap_app,
