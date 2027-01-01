@@ -13,6 +13,7 @@ from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
+from .health import health_app
 from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
@@ -88,6 +89,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "health": health_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
