@@ -639,6 +639,70 @@ def test_old_failed_turn_reads_only_its_own_terminal_event(tmp_path, ending, rec
     assert service.schedule_failure(tmp_path)["evidence"] == "failed (exit 1)"
 
 
+@pytest.mark.parametrize("message,code", [
+    ("You've hit your usage limit. Visit https://example.com/private-marker to purchase more credits", "usage_limit"),
+    ("Quota exceeded. Check your plan and billing details.", "usage_limit"),
+    ("Your workspace is out of credits. Add credits to continue.", "usage_limit"),
+    ("Your access token could not be refreshed. Please log out and sign in again.", "sign_in"),
+    ("unexpected status 401 Unauthorized: private-marker, url: https://example.com", "sign_in"),
+    ("stream disconnected before completion: private-marker", "connection"),
+    ("Connection failed: error sending request for url (https://example.com/private-marker)", "connection"),
+    # The model's answer was cut short; the network was fine.
+    ("stream disconnected before completion: Incomplete response returned, reason: content_filter", None),
+    ("Selected model is at capacity. Please try a different model.", None),
+    ("private-marker", None),
+])
+def test_a_named_cause_survives_log_cleanup_without_the_message(tmp_path, monkeypatch, message, code):
+    """#3849: 23 failed turns in a row said "exit 1", and the log they pointed at was already gone."""
+    import json
+    from rich.text import Text
+    from connectonion.cli.commands import rem_status
+    from connectonion.rem import codex_exec, service, tidy
+    from connectonion.rem.config import prepare
+    from connectonion.rem.turn_failure import FAILURES
+    prepare(tmp_path)
+
+    def fail(args, **kwargs):
+        # An earlier warning is not why the turn ended.
+        kwargs["stdout"].write('{"type":"error","message":"Please sign in again"}\n')
+        kwargs["stdout"].write(json.dumps({"type": "turn.failed", "error": {"message": message}}) + "\n")
+        return CompletedProcess(args, 1)
+
+    assert codex_exec.run_turn(tmp_path, run=fail) == "failed"
+    receipt = read_json(state_path(tmp_path, "last-turn.json"), {})
+    log = Path(receipt["log"])
+    kept = log.with_suffix(".json")
+    assert receipt.get("failure_code") == code and "private-marker" not in kept.read_text()
+
+    def status():
+        return Text.from_markup(rem_status.card(tmp_path, service.status(tmp_path), lambda args: "co rem")).plain
+
+    assert str(log) in status()
+    os.utime(log, (1, 1))
+    tidy._turn_scratch(tmp_path)
+    assert not log.exists()
+    shown = " ".join(status().split())
+    assert str(log) not in shown and str(kept) in shown and "private-marker" not in shown
+    if code:
+        assert all(words in shown for words in FAILURES[code])
+    else:
+        assert "failed (exit 1)" in shown and "co rem logs" in shown
+
+
+def test_a_preparation_failure_is_not_blamed_on_codex(tmp_path, monkeypatch):
+    from connectonion.rem import codex_exec, service
+
+    def fail(args, **kwargs):
+        monkeypatch.setenv("CO_REM_TURN_ID", kwargs["env"]["CO_REM_TURN_ID"])
+        codex_exec.record_preparation(tmp_path, error=TimeoutError("deadline in preparation"))
+        kwargs["stdout"].write('{"type":"turn.failed","error":{"message":"Quota exceeded."}}\n')
+        return CompletedProcess(args, 1)
+
+    assert codex_exec.run_turn(tmp_path, run=fail) == "failed"
+    assert "failure_code" not in read_json(state_path(tmp_path, "last-turn.json"), {})
+    assert service.schedule_failure(tmp_path)["evidence"] == "deadline in preparation"
+
+
 def _route_only():
     return ('2026-12-22T00:01:01Z WARN codex_core: starting\n'
             '{"type":"thread.started","thread_id":"example"}\n'

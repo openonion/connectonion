@@ -82,7 +82,10 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
             if turn['result'] == 'failed' and not turn.get('produced_nothing'):
                 lines += [rem_look.follow(style.command(spell(['start'])) + style.muted(' after fixing the cause'), glyph='')]
         if turn['result'] in ('failed', 'timed-out') and turn.get('log'):
-            lines += [rem_look.follow(highlight(f"Read turn log: {turn['log']}"), glyph='')]
+            # `tidy` removes the log after a grace period; the receipt beside it stays.
+            log = Path(turn['log'])
+            lines += [rem_look.follow(highlight(f"Read turn log: {log}" if log.is_file()
+                                                else f"Turn receipt: {log.with_suffix('.json')}"), glyph='')]
     lines += [*_round(value), *_tonight(value), *_nights(value), *_budget(root, value, verbose), *_last_runs(root), *_parked(root)]
     if verbose:
         from .rem_output import _lines
@@ -483,12 +486,12 @@ def _today(root, value: dict) -> list[str]:
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
                                  f"since {since}, on one page. {_handled_said(value)}")]
         else:
-            next_step = ("Check that Codex can connect to this workspace."
-                         if warning.get("failure_code") == "workspace_routing" else "co rem logs")
+            from ...rem.turn_failure import FAILURES
+            next_step = FAILURES.get(warning.get("failure_code"), ("", "co rem logs"))[1]
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
                                  f"since {since}. Last error: {warning['evidence']}. Next: {next_step}")]
     if not runs:
-        if warning and warning.get("failure_code") == "workspace_routing":
+        if warning and warning.get("failure_code"):
             return [*failure, rem_look.section("Today", style.muted("No completed batches yet."))]
         return [*failure, rem_look.section("Today", style.muted(f"nothing ran yet ({value.get('date', '')})"))]
     usage = value.get("usage_today") or {}

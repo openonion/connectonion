@@ -228,6 +228,18 @@ The catchup summary counts the pages still waiting in the notebook, also when a
 night was interrupted. It names the limit only when the round's page limit is
 what stopped it.
 
+## Why a scheduled turn failed
+
+A turn that ends in Codex's own error keeps a code on its receipt, never the
+message: `workspace_routing`, `usage_limit`, `sign_in` or `connection`. Only the
+last event of the turn's log counts, so an earlier warning is not blamed. A
+message REM does not recognise gets no code, and status says only `exit 1`.
+A TLS error in REM's own preparation is shown as `tls`.
+
+`co rem status` and Today turn the code into a cause and what to do about it.
+These failures are never reported as a page REM is stuck on. Once `tidy` has
+removed the turn log, status points to the receipt, which stays.
+
 ## Recovering an interrupted catchup
 
 A Codex workspace lookup can fail before the worker starts. REM keeps that task

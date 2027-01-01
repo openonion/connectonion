@@ -765,6 +765,16 @@ function turnTrouble(failure) {
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
     const empty = failure.empty || 0, all = empty === failure.failures;
+    // A cause status could name (turn_failure.FAILURES): say it and what helps, not "nothing is needed" (#3849).
+    const cause = {
+      workspace_routing: ["Codex 找不到工作区的连接。请检查 Codex 能否连上。", "Codex could not find a route to the workspace. Check that Codex can connect."],
+      usage_limit: ["Codex 的用量到上限了，恢复后 REM 会接着做。", "Codex reached its usage limit. REM continues when the limit resets."],
+      sign_in: ["Codex 的登录失效了。请在这台电脑上运行 codex login。", "Codex is signed out. Run codex login on this computer."],
+      connection: ["Codex 的网络连接断了。请检查网络，REM 会自动重试。", "Codex lost its connection. Check the network; REM retries by itself."],
+      tls: ["准备任务时安全连接失败。请检查网络、VPN 或代理，REM 会自动重试。", "A secure connection failed while preparing the work. Check the network, VPN or proxy; REM retries by itself."]
+    }[failure.failure_code];
+    if (cause) return uiLanguage === "zh" ? `后台：最近 ${failure.failures} 轮失败，自 ${since} 起。${cause[0]}`
+      : `Background: the last ${failure.failures} ${failure.failures === 1 ? "turn" : "turns"} failed, since ${since}. ${cause[1]}`;
     // The same code error again and again is a bug a retry cannot fix: say so, and never "nothing to do"
     // (rc36 hunt: six turns on one AttributeError under "REM 会自动重试，不需要你做什么").
     if (failure.code_error) return uiLanguage === "zh"
