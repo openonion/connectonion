@@ -8,7 +8,7 @@ required for these commands.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openonion/connectonion/main/install.sh | sh
-# or: pip install connectonion && co init
+# or: python3 -m pip install connectonion && co init
 co env                      # selected settings and their sources, values hidden
 co status                   # identity, account and connected services
 ```
