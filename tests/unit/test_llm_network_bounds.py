@@ -29,6 +29,8 @@ DUMMY_KEY = "sk-test-not-a-real-key"
 def _provider_clients():
     """(name, constructed client, expected retries) for every provider."""
     return [
+        ("AzureLLM", llm_module.AzureLLM(model="azure/test", api_key=DUMMY_KEY,
+                                         azure_endpoint="https://example.invalid").client, LLM_MAX_RETRIES),
         ("OpenAILLM", llm_module.OpenAILLM(api_key=DUMMY_KEY).client, LLM_MAX_RETRIES),
         ("OpenAICompatibleLLM", llm_module.OpenAICompatibleLLM(model="local", base_url="http://localhost:1234/v1").client, LLM_MAX_RETRIES),
         ("OllamaLLM", llm_module.OllamaLLM(model="ollama/local").client, LLM_MAX_RETRIES),
@@ -66,6 +68,20 @@ def test_the_inventory_covers_every_provider_class():
     import inspect
 
     covered = {name for name, _, _ in _provider_clients()}
+    # Botocore uses Config instead of httpx.Timeout. Capture it even without the extra.
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    boto = Mock()
+    with patch.dict(sys.modules, {"boto3": boto, "botocore": Mock(),
+                                  "botocore.config": SimpleNamespace(Config=SimpleNamespace)}):
+        provider = llm_module.BedrockLLM(model="bedrock/test", region="us-east-1", api_key=DUMMY_KEY)
+    config = boto.client.call_args.kwargs["config"]
+    assert config.connect_timeout == LLM_CONNECT_TIMEOUT_SECONDS
+    assert config.read_timeout == LLM_READ_TIMEOUT_SECONDS
+    assert config.retries["max_attempts"] == LLM_MAX_RETRIES
+    covered.add(type(provider).__name__)
     all_providers = {
         name
         for name, obj in vars(llm_module).items()

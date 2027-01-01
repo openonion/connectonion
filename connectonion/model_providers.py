@@ -24,6 +24,12 @@ import os
 from dataclasses import dataclass, field
 
 DEFAULT_TIMEOUT = 3.0
+AZURE_KEYS = ("AZURE_OPENAI_API_KEY", "AZURE_AI_API_KEY", "AZURE_API_KEY")
+
+
+def azure_endpoint_from_env() -> str:
+    return os.getenv("AZURE_OPENAI_ENDPOINT") or os.getenv("AZURE_AI_ENDPOINT") or os.getenv("AZURE_ENDPOINT", "")
+
 
 # Ollama's own default, as OllamaLLM reads it (core/llm.py:554).
 OLLAMA_BASE_URL = "OLLAMA_BASE_URL"
@@ -78,6 +84,9 @@ PROVIDERS: tuple[Provider, ...] = (
              "co env set XAI_API_KEY <key>"),
     Provider("mistral", "mistral/", "https://api.mistral.ai/v1", "", ("MISTRAL_API_KEY",), "openai",
              "co env set MISTRAL_API_KEY <key>"),
+    Provider("bedrock", "bedrock/", "", "", (), "", "pip install 'connectonion[bedrock]'"),
+    Provider("azure", "azure/", "", "", AZURE_KEYS, "",
+             "co env set AZURE_OPENAI_ENDPOINT <endpoint> && co env set AZURE_OPENAI_API_KEY <key>"),
 )
 
 BY_ID = {provider.id: provider for provider in PROVIDERS}
@@ -145,6 +154,8 @@ def endpoint(provider: Provider) -> str:
     if provider.id == "co":
         from .backend import backend_url
         return backend_url().rstrip("/") + "/v1"
+    if provider.id == "azure":
+        return azure_endpoint_from_env()
     if provider.base_url_env:
         return os.environ.get(provider.base_url_env) or provider.base_url
     return provider.base_url
@@ -227,12 +238,20 @@ def state(provider: Provider, *, timeout: float = DEFAULT_TIMEOUT) -> ProviderSt
     also the fastest thing to say. Ollama needs none.
     """
     address = endpoint(provider)
+    if provider.id == "bedrock":
+        # IAM roles can require network calls. Leave credential resolution to boto3 at execution.
+        from importlib.util import find_spec
+        installed = find_spec("boto3") is not None
+        return ProviderState(provider, address, connected=installed, reachable=installed,
+                             reason="" if installed else "not-connected", detail="AWS credentials checked at runtime")
+    if provider.id == "azure" and not address:
+        return ProviderState(provider, address, connected=False, reachable=False, reason="not-connected")
     key = _key(provider)
     if provider.credential and not key:
         return ProviderState(provider, address, connected=False, reachable=False, reason="not-connected")
     if not provider.catalogue:
         # The managed catalogue has no list route of its own: a key is all we can check.
-        return ProviderState(provider, address, connected=True, reachable=True, detail="managed")
+        return ProviderState(provider, address, connected=True, reachable=True, detail="managed" if provider.id == "co" else "configured")
     try:
         models = _listed(provider, address, key, timeout)
     except ProviderUnreachable as error:

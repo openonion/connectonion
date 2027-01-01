@@ -34,7 +34,7 @@ from .events import (
     on_error,
     on_stop_signal,
 )
-from .llm import LLM, TokenUsage, create_llm
+from .llm import AzureLLM, BedrockLLM, LLM, TokenUsage, create_llm
 from .tool_executor import execute_and_record_tools, execute_single_tool
 from .tool_factory import create_tool_from_function, extract_methods_from_instance, is_class_instance
 from .tool_registry import ToolRegistry
@@ -43,6 +43,8 @@ from .usage import TokenUsage, calculate_cost, get_context_limit
 __all__ = [
     "Agent",
     "LLM",
+    "AzureLLM",
+    "BedrockLLM",
     "create_llm",
     "TokenUsage",
     "EventHandler",

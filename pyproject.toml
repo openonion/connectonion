@@ -115,6 +115,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+bedrock = ["boto3>=1.34.0"]
 asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # The paid browser's driver. An extra rather than a dependency: most people run
 # the free engine, and installing a commercial client for all of them to serve

@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [abc, typing, dataclasses, json, os, base64, openai, anthropic, requests, pathlib, yaml, pydantic, .usage, .exceptions] | imported by [agent.py, llm_do.py, conftest.py] | tested by [tests/unit/test_llm.py, tests/test_llm_do.py, tests/test_real_*.py, tests/unit/test_exceptions.py, tests/unit/test_uniform_provider_errors.py]
   Data flow: Agent/llm_do calls create_llm(model, api_key) → factory routes to provider class → Provider.__init__() validates API key → Agent calls complete(messages, tools) OR structured_complete(messages, output_schema) → provider converts to native format → calls API → parses response → returns LLMResponse(content, tool_calls, raw_response) OR Pydantic model instance
   State/Effects: reads environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, XAI_API_KEY, OPENONION_API_KEY), then a provider key saved with co env set --secret | reads OPENONION_API_KEY from env / .env / ~/.co/keys.env | makes HTTP requests to LLM APIs | no caching or persistence
-  Integration: exposes create_llm(model, api_key), LLM abstract base class, OpenAILLM, AnthropicLLM, GeminiLLM, GroqLLM, GrokLLM, OpenRouterLLM, OpenOnionLLM, LLMResponse, ToolCall dataclasses | providers implement complete() and structured_complete() | OpenAI message format is lingua franca | tool calling uses OpenAI schema converted per-provider
+  Integration: exposes create_llm(model, api_key), LLM abstract base class, OpenAILLM, AzureLLM, BedrockLLM, AnthropicLLM, GeminiLLM, GroqLLM, GrokLLM, OpenRouterLLM, OpenOnionLLM, LLMResponse, ToolCall dataclasses | providers implement complete() and structured_complete() | OpenAI message format is lingua franca | tool calling uses OpenAI schema converted per-provider
   Performance: openai/anthropic are imported inside the functions that use them, so importing this module does not pay for either SDK | stateless (no caching) | synchronous (no streaming) | default max_tokens=8192 for Anthropic (required) | each call hits API
   Errors: raises ValueError for missing API keys, unknown models, invalid parameters | provider-specific errors bubble up (openai.APIError, anthropic.APIError, etc.) | OpenOnionLLM transforms 402 errors to InsufficientCreditsError with formatted message and typed attributes | Pydantic ValidationError for invalid structured output
 
@@ -25,6 +25,8 @@ The module follows a factory pattern with provider-specific implementations:
 
 2. **Provider Implementations**:
    - OpenAILLM: Native OpenAI API with responses.parse() for structured output
+   - AzureLLM: Azure OpenAI chat completions by deployment name
+   - BedrockLLM: Amazon Bedrock Runtime Converse
    - AnthropicLLM: Claude API with tool calling workaround for structured output
    - GeminiLLM: Google Gemini with response_schema for structured output
    - GroqLLM: Groq via OpenAI-compatible endpoint
@@ -104,6 +106,8 @@ Required (pick one):
   - ANTHROPIC_API_KEY: For Claude models
   - GEMINI_API_KEY or GOOGLE_API_KEY: For Gemini models
   - OPENONION_API_KEY: For co/ managed keys (from .env or ~/.co/keys.env)
+  - AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY: For azure/ deployments
+  - AWS credentials or AWS_BEARER_TOKEN_BEDROCK: For bedrock/ models
   - GROQ_API_KEY: For groq/ prefixed models
   - OPENROUTER_API_KEY: For openrouter/ prefixed models
   - OPENROUTER_HTTP_REFERER: Optional attribution header for OpenRouter
@@ -588,24 +592,17 @@ class OpenAILLM(LLM):
         }
 
         if tools:
-            api_kwargs["tools"] = [{"type": "function", "function": tool} for tool in tools]
+            api_kwargs["tools"] = [
+                tool if "function" in tool else {"type": "function", "function": tool}
+                for tool in tools
+            ]
             api_kwargs["tool_choice"] = "auto"
 
         response = self._call_provider(
             lambda: self.client.chat.completions.create(**api_kwargs))
         message = response.choices[0].message
 
-        # Extract token usage
-        input_tokens = response.usage.prompt_tokens
-        output_tokens = response.usage.completion_tokens
-        cached_tokens = response.usage.prompt_tokens_details.cached_tokens if response.usage.prompt_tokens_details else 0
-        cost = calculate_cost(self.model, input_tokens, output_tokens, cached_tokens)
-        usage = TokenUsage(
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cached_tokens=cached_tokens,
-            cost=cost,
-        )
+        usage = _chat_usage(getattr(response, "usage", None), self.model)
         self._refuse_if_truncated(getattr(response.choices[0], "finish_reason", None), usage, message.content)
 
         # Parse tool calls if present
@@ -666,6 +663,129 @@ class OpenAILLM(LLM):
 
         # Return the parsed Pydantic object
         return response.output_parsed
+
+
+class AzureLLM(OpenAILLM):
+    """Azure OpenAI chat, addressed by deployment name."""
+
+    def __init__(self, model: str, api_key=None, azure_endpoint=None, base_url=None, api_version=None):
+        import openai
+        from ..model_providers import AZURE_KEYS, azure_endpoint_from_env
+
+        self.model = model.removeprefix("azure/")
+        if not self.model.strip():
+            raise ValueError("Azure requires a deployment or model name after azure/")
+        endpoint = azure_endpoint or base_url or azure_endpoint_from_env()
+        if not endpoint:
+            raise ValueError("Azure endpoint required. Set AZURE_OPENAI_ENDPOINT or pass azure_endpoint or base_url.")
+        self.api_key = api_key or next((os.environ[k] for k in AZURE_KEYS if os.getenv(k)), None)
+        if not self.api_key:
+            self.api_key = next(filter(None, map(setting, AZURE_KEYS)), None)
+        if not self.api_key:
+            raise ValueError("Azure API key required. Set AZURE_OPENAI_API_KEY or pass api_key.")
+        self.client = openai.AzureOpenAI(
+            api_key=self.api_key, azure_endpoint=endpoint,
+            api_version=api_version or os.getenv("AZURE_OPENAI_API_VERSION") or "2024-10-21",
+            **_network_bounds(),
+        )
+
+    def structured_complete(self, messages, output_schema, **kwargs):
+        response = self._call_provider(lambda: self.client.beta.chat.completions.parse(
+            model=self.model, messages=messages, response_format=output_schema,
+            **_without_unsupported_temperature(self.model, kwargs)))
+        self.last_structured_usage = _chat_usage(getattr(response, "usage", None), self.model)
+        choice = response.choices[0]
+        self._refuse_if_truncated(getattr(choice, "finish_reason", None), self.last_structured_usage)
+        if getattr(choice.message, "refusal", None):
+            raise ValueError(f"Model refused to respond: {choice.message.refusal}")
+        if choice.message.parsed is None:
+            raise ValueError("No structured output received from Azure")
+        return choice.message.parsed
+
+
+class BedrockLLM(LLM):
+    """Amazon Bedrock Runtime Converse with AWS credentials or a client-local bearer token."""
+
+    _ALIASES = {"deepseek": "deepseek.v3.2", "deepseek-v3": "deepseek.v3.2",
+                "deepseek-r1": "us.deepseek.r1-v1:0"}
+
+    def __init__(self, model: str, api_key=None, region=None, region_name=None):
+        name = model.removeprefix("bedrock/")
+        if not name.strip():
+            raise ValueError("Bedrock requires a model ID after bedrock/")
+        self.model = self._ALIASES.get(name.lower(), name)
+        try:
+            import boto3
+            from botocore import UNSIGNED
+            from botocore.config import Config
+        except ImportError as error:
+            raise ImportError("Bedrock requires boto3. Run pip install boto3 or pip install 'connectonion[bedrock]'") from error
+
+        self.region = (region or region_name or os.getenv("BEDROCK_REGION") or os.getenv("AWS_REGION")
+                       or os.getenv("AWS_DEFAULT_REGION") or boto3.Session().region_name or "us-east-1")
+        self.api_key = api_key or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
+        config = Config(connect_timeout=LLM_CONNECT_TIMEOUT_SECONDS, read_timeout=LLM_READ_TIMEOUT_SECONDS,
+                        retries={"max_attempts": LLM_MAX_RETRIES},
+                        **({"signature_version": UNSIGNED} if self.api_key else {}))
+        self.client = boto3.client("bedrock-runtime", region_name=self.region, config=config)
+        if self.api_key:
+            # Never mutate process-wide AWS credentials or sign a bearer request with SigV4.
+            self.client.meta.events.register("before-send.bedrock-runtime.Converse", self._authorize)
+
+    def _authorize(self, request, **kwargs):
+        request.headers["Authorization"] = f"Bearer {self.api_key}"
+
+    def complete(self, messages, tools=None, **kwargs) -> LLMResponse:
+        from .bedrock import converse_messages, converse_options, converse_tool
+
+        request = converse_messages(messages)
+        if tools:
+            request["toolConfig"] = {"tools": [converse_tool(tool) for tool in tools]}
+            if "toolChoice" in kwargs:
+                request["toolConfig"]["toolChoice"] = kwargs.pop("toolChoice")
+        response = self._converse(modelId=self.model, **request, **converse_options(kwargs))
+        blocks = response["output"]["message"]["content"]
+        text = "".join(block["text"] for block in blocks if "text" in block) or None
+        usage = self._usage(response.get("usage", {}))
+        self._refuse_if_truncated(response.get("stopReason"), usage, text)
+        calls = [ToolCall(use["name"], use["input"], use["toolUseId"])
+                 for block in blocks if (use := block.get("toolUse"))]
+        return LLMResponse(text, calls, response, usage)
+
+    def _converse(self, **request):
+        from botocore import exceptions as aws
+
+        try:
+            return self.client.converse(**request)
+        except (aws.ConnectionError, aws.HTTPClientError) as error:
+            raise LLMConnectionError(error, model=self.model, base_url=self.client.meta.endpoint_url) from error
+        except (aws.NoCredentialsError, aws.PartialCredentialsError) as error:
+            raise LLMAuthenticationError(error, model=self.model) from error
+        except aws.ClientError as error:
+            status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status in (401, 403):
+                raise LLMAuthenticationError(error, model=self.model) from error
+            if status == 429:
+                raise LLMRateLimitError(error, model=self.model) from error
+            raise
+
+    def _usage(self, data):
+        inputs, outputs = data.get("inputTokens", 0), data.get("outputTokens", 0)
+        read, written = data.get("cacheReadInputTokens", 0), data.get("cacheWriteInputTokens", 0)
+        return TokenUsage(input_tokens=inputs, output_tokens=outputs, cached_tokens=read,
+                          cache_write_tokens=written, total_tokens=data.get("totalTokens", 0),
+                          cost=calculate_cost(self.model, inputs, outputs, read, written))
+
+    def structured_complete(self, messages, output_schema, **kwargs):
+        name = "return_structured_output"
+        tool = {"name": name, "description": "Return the requested structured output.",
+                "parameters": output_schema.model_json_schema()}
+        response = self.complete(messages, tools=[tool], toolChoice={"tool": {"name": name}}, **kwargs)
+        self.last_structured_usage = response.usage
+        for call in response.tool_calls:
+            if call.name == name:
+                return output_schema.model_validate(call.arguments)
+        raise ValueError("No structured output received from Bedrock")
 
 
 class AnthropicLLM(LLM):
@@ -1795,6 +1915,7 @@ def create_llm(model: str, api_key: Optional[str] = None, *, base_url: Optional[
         model: The model name (e.g., "o4-mini", "claude-sonnet-4-20250514", "gemini-3.8-flash")
         api_key: Optional API key to override environment variable
         base_url: Explicit Chat Completions API base for arbitrary model names.
+            For azure/ this selects the Azure resource endpoint.
             Ollama also accepts OLLAMA_BASE_URL; custom endpoints never borrow
             cloud keys. Incompatible with the managed co/ prefix.
         **kwargs: Additional arguments to pass to the LLM constructor
@@ -1807,6 +1928,12 @@ def create_llm(model: str, api_key: Optional[str] = None, *, base_url: Optional[
     """
     # Explicit endpoints precede name inference: even a locally named gpt-* is
     # local when the caller supplies its server. Never borrow OPENAI_API_KEY.
+    if model.startswith("azure/"):
+        return AzureLLM(model=model, api_key=api_key, base_url=base_url, **kwargs)
+    if model.startswith("bedrock/"):
+        if base_url is not None:
+            raise ValueError("bedrock/ uses AWS Runtime. Set region instead of base_url.")
+        return BedrockLLM(model=model, api_key=api_key, **kwargs)
     if model.startswith("ollama/"):
         return OllamaLLM(model=model, api_key=api_key, base_url=base_url, **kwargs)
     if base_url is not None:

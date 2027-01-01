@@ -946,6 +946,8 @@ def _model_key_source(llm) -> str | None:
         providers.OpenAILLM: ("OPENAI_API_KEY",),
         providers.AnthropicLLM: ("ANTHROPIC_API_KEY",),
         providers.GeminiLLM: ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        providers.AzureLLM: ("AZURE_OPENAI_API_KEY", "AZURE_AI_API_KEY", "AZURE_API_KEY"),
+        providers.BedrockLLM: ("AWS_BEARER_TOKEN_BEDROCK",),
         providers.GroqLLM: ("GROQ_API_KEY",),
         providers.GrokLLM: ("XAI_API_KEY",),
         providers.OpenRouterLLM: ("OPENROUTER_API_KEY",),
