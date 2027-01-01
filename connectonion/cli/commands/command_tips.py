@@ -172,6 +172,7 @@ NEXT = {
     # -- groups --
     "co feishu listen": "co feishu receive --timeout 0",
     "co feishu receive": "co feishu reply <message-id>",
+    "co feishu download": "co feishu reply <message-id>",
     "co feishu send": "co feishu receive --timeout 0",
     "co feishu reply": "co feishu receive --timeout 0",
     "co feishu done": "co feishu receive --timeout 0",
@@ -190,6 +191,7 @@ NEXT = {
     "co feishu contacts rm": "co feishu contacts ls",
     "co lark listen": "co lark receive --timeout 0",
     "co lark receive": "co lark reply <message-id>",
+    "co lark download": "co lark reply <message-id>",
     "co lark send": "co lark receive --timeout 0",
     "co lark reply": "co lark receive --timeout 0",
     "co lark done": "co lark receive --timeout 0",

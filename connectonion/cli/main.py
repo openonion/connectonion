@@ -2772,6 +2772,16 @@ def _people_verbs(group: typer.Typer, name: str) -> typer.Typer:
         from .commands.lark_commands import handle_groups
         handle_groups(name)
 
+    @group.command("download", epilog=f"Example:  {co} download {_INBOX_IDS[name][1]}  |  {co} download {_INBOX_IDS[name][1]} --to ./files",
+                   help="Save the files, pictures or video in a received message. Prints one path per file. "
+                        f"Writes files; sends nothing. Up to 100 MB each, {brand}'s limit.")
+    def _download(
+        message_id: str = typer.Argument(..., help=f"Id of a received message, from `{co} log` or `receive`"),
+        to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
+    ):
+        from .commands.lark_commands import handle_download
+        handle_download(name, message_id, to)
+
     contacts = _typer_app(
         help=f"Names for people and chats, so `{co} send Alex` works. Kept in this inbox's contacts.json; nothing changes on {brand}.",
         epilog=f'Example:  {co} contacts add Alex alex@example.com  |  {co} contacts ls  |  {co} contacts rm Alex')

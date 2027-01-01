@@ -124,6 +124,7 @@ co lark send +61412345678 "Hello"          # a phone: looked up first (+country 
 co lark send "Ops Room" "Deploy done"      # a group the bot is in, by its exact name
 co lark send on_7c6d "Hello"               # a person's id: the `sender` of any message in the log
 co lark contacts add Alex alex@example.com # then: co lark send Alex "Hello"
+co lark download <message id>              # a file, picture or video they sent: saves it, prints the path
 ```
 
 `co lark groups` lists every group the bot is in with its name, from Lark

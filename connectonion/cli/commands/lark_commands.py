@@ -9,7 +9,10 @@ LLM-Note:
 """
 
 import sys
+from pathlib import Path
+from typing import Optional
 
+from ...inbox import Inbox
 from .command_tips import print_tip
 from .listen_commands import _configured, _refused, errors
 
@@ -39,6 +42,31 @@ def handle_groups(name: str) -> None:
         external = "\texternal" if group.get("external") else ""
         print(f"{group['chat_id']}\t{group.get('name') or '(no name)'}{external}")
     print_tip(f'Next: co {name} send "<name or chat_id>" "Hello"  or  co {name} log --chat <chat_id> -n 1')
+
+
+def handle_download(name: str, message_id: str, to: Optional[str] = None) -> None:
+    """Save the files a received message carries. Prints one path per file."""
+    p = _configured(name)
+    inbox = Inbox(name)
+    message = inbox.lookup(message_id)
+    if message is None:
+        errors.print(f"no message {message_id} in {inbox.received}. Next: co {name} log", style="red")
+        sys.exit(1)
+    # A folder is listed with a key, and Lark has no download for one.
+    files = [item for item in message.attachments or [] if item["type"] != "folder"]
+    if not files:
+        errors.print(f"{message_id} carries no file to download (kind: {message.kind}). Next: co {name} log", style="red")
+        sys.exit(1)
+    folder = Path(to).expanduser() if to else inbox.root / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    refusal = None
+    for item in files:
+        try:
+            print(p.download(message_id, item, folder))
+        except Exception as exc:   # one file Lark refuses must not cost the others
+            refusal = exc
+    if refusal:
+        _refused(name, refusal)
 
 
 def handle_contacts_add(name: str, contact: str, who: str) -> None:

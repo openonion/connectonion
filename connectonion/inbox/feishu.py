@@ -11,10 +11,12 @@ LLM-Note:
 
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import time
 import uuid
+from pathlib import Path
 from typing import Optional
 
 import requests
@@ -59,8 +61,13 @@ _TOKEN_INVALID = {99991663, 99991664, 99991665, 99991668}
 _SCOPE_DENIED = {99991672, 99991676, 230027}
 # The person is outside the application's availability range.
 NO_AVAILABILITY = 230013
+# A file in a message that is over the 100 MB a bot may download.
+FILE_TOO_LARGE = 234037
+# The message no longer holds the file.
+FILE_NOT_IN_MESSAGE = 234003
 LOOKUP_SCOPE = "contact:user.id:readonly"
 GROUPS_SCOPE = "im:chat:readonly"
+MESSAGE_FILES_SCOPE = "im:message:readonly"
 
 # What each id prefix is called in Lark's receive_id_type. A person's id in the
 # inbox (`sender`) is a union id, on_…; an open id, ou_…, is what other tools print.
@@ -406,6 +413,35 @@ class Feishu:
             result = self._post(f"/open-apis/im/v1/messages?receive_id_type={receive_id_type(chat)}", body)
         return str(result.get("message_id", ""))
 
+    # ---- files people sent -------------------------------------------------
+
+    def download(self, message_id: str, item: dict, folder: Path) -> Path:
+        """Save one of a received message's `attachments` into `folder`; returns the file.
+
+        Streamed, and named only once it is whole, so an interrupted download
+        never looks like the file."""
+        kind = "image" if item["type"] == "image" else "file"
+        url = f"{self.base}/open-apis/im/v1/messages/{message_id}/resources/{item['key']}?type={kind}"
+
+        def get():
+            return requests.get(url, headers=self._headers(), stream=True, timeout=60)
+
+        response = get()
+        # Only a refusal is read as JSON: the file itself may be JSON, or large.
+        if response.status_code != 200 and _code(response) in _TOKEN_INVALID:
+            self._token = None
+            response = get()
+        if response.status_code != 200:
+            _data(response, self.brand, MESSAGE_FILES_SCOPE)
+            raise RuntimeError(f"{self.brand} returned HTTP {response.status_code}")
+        target = folder / _saved_name(message_id, item, response.headers.get("Content-Type", ""))
+        part = target.with_name(target.name + ".part")
+        with open(part, "wb") as out:
+            for chunk in response.iter_content(1024 * 1024):
+                out.write(chunk)
+        part.replace(target)
+        return target
+
     # ---- people and groups -------------------------------------------------
 
     def resolve(self, to: str) -> str:
@@ -561,6 +597,12 @@ def _data(response, brand: str = "Feishu", scope: Optional[str] = None) -> dict:
         raise LarkError(f"{brand} error {code}: the bot cannot message this person, who is outside the "
                         f"app's availability range. Add them in the Developer Console > App Release > "
                         f"Version Management (availability), publish a new version, and send again", code)
+    if code == FILE_TOO_LARGE:
+        raise LarkError(f"{brand} error {code}: the file is over the 100 MB a bot may download. "
+                        "Ask the sender for a link to it", code)
+    if code == FILE_NOT_IN_MESSAGE:
+        raise LarkError(f"{brand} error {code}: the file is no longer in that message; the sender may have "
+                        "recalled it. Ask them to send it again", code)
     if body.get("code") != 0:
         raise LarkError(f"{brand} error {body.get('code')}: {body.get('msg')}", body.get("code"))
     # Most endpoints wrap the payload in `data`; /bot/v3/info puts `bot` at the
@@ -651,6 +693,14 @@ def _resource(kind, key, name=None):
     if isinstance(name, str) and name:
         item["name"] = name
     return [item]
+
+
+def _saved_name(message_id: str, item: dict, content_type: str) -> str:
+    """A file name of our own making: the sender chose `name`, so nothing in it may be a path."""
+    name = item.get("name")
+    if not name:   # pictures and videos in chat arrive with a key and no name
+        name = item["key"][-8:] + (mimetypes.guess_extension(content_type.split(";")[0].strip()) or "")
+    return re.sub(r"[^\w.-]+", "_", f"{message_id}-{name}")
 
 
 def _user_id(user_id) -> str:
