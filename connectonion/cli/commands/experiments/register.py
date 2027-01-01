@@ -27,6 +27,7 @@ from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
 from .printer import print_app
+from .producthunt import producthunt_app
 from .ros import ros_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
@@ -81,6 +82,7 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "producthunt": producthunt_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
