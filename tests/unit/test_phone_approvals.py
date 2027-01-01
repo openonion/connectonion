@@ -356,6 +356,16 @@ class TestWakingThePhone:
         assert woken == ["old", "new"]
         assert ["push" in entry for entry in phones_module.load(host.co_dir).values()] == [False, True]
 
+    def test_the_host_says_on_its_screen_that_a_phone_was_not_woken(self, host, monkeypatch, capsys):
+        import httpx
+
+        from connectonion.network.host import push
+        client = httpx.Client
+        monkeypatch.setattr(httpx, "Client", lambda **k: client(
+            **k, transport=httpx.MockTransport(lambda request: httpx.Response(404))))
+        assert push.wake(host.identity, [{"platform": "apns", "token": "token-1"}]) == []
+        assert "Could not wake the phone" in capsys.readouterr().out
+
     def test_the_wake_carries_nothing_about_the_question(self, host, phone):
         sent = []
         host._push = lambda targets: sent.extend(targets)

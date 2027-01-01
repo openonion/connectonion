@@ -21,7 +21,7 @@ SIGN_IN = {"site": "app.acme.example", "account": "mira", "agent": "billing-agen
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     address.save(address.generate(), tmp_path)
-    monkeypatch.setattr(push, "wake", lambda *a: pytest.fail("no push address is saved"))
+    monkeypatch.setattr(push, "wake", lambda *a, **k: pytest.fail("no push address is saved"))
     monkeypatch.setattr(owner_question, "LOOK", 0.01)
     return tmp_path
 
@@ -125,12 +125,55 @@ def test_a_removed_phone_s_yes_no_longer_counts(folder, host, phone):
 def test_a_new_question_wakes_the_phone_once_and_says_nothing(folder, host, phone, monkeypatch):
     woken = threading.Event()
     sent = []
-    monkeypatch.setattr(push, "wake", lambda identity, targets: (sent.append(targets), woken.set(), [])[2])
+    monkeypatch.setattr(push, "wake", lambda identity, targets, tell: (sent.append(targets), woken.set(), [])[2])
     host.set_push(phone.address, "apns", "token-1")
     ask(folder)
     assert woken.wait(5)
     ask(folder)
     assert sent == [[{"platform": "apns", "token": "token-1"}]]
+
+
+@pytest.fixture
+def server_that_wakes_nobody():
+    """Signs the computer in, and knows no address to wake a phone at."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            signing_in = self.path.endswith("/auth")
+            self.send_response(200 if signing_in else 404)
+            self.end_headers()
+            self.wfile.write(b'{"token": "t"}' if signing_in else b"")
+            if not signing_in:
+                server.refused.set()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    server.refused = threading.Event()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_phone_that_can_t_be_woken_puts_nothing_before_the_answer(folder, host, phone, server_that_wakes_nobody):
+    """In a process of its own, because the agent's shell joins what a command prints and what it complains about."""
+    import os
+    import subprocess
+    import sys
+
+    host.set_push(phone.address, "apns", "token-1")
+    command = ("import sys; from connectonion.network.host import owner_question; "
+               "print(owner_question.ask(sys.argv[1], 'sign_in', {'site': 'app.acme.example'}, 3))")
+    done = subprocess.run([sys.executable, "-c", command, str(folder)], text=True, timeout=60,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={
+                              **os.environ, "NO_PROXY": "127.0.0.1",
+                              "CONNECTONION_BACKEND_URL": f"http://127.0.0.1:{server_that_wakes_nobody.server_port}"})
+    assert server_that_wakes_nobody.refused.is_set()
+    assert done.stdout.strip() == owner_question.NOT_SHOWN
 
 
 def test_the_file_is_the_owner_s_only(folder, host, phone):
