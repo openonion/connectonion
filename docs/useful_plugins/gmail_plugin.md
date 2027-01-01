@@ -23,7 +23,7 @@ agent.input("Send email to alice@example.com")
 
 ## Features
 
-1. **Email Approval** - Preview and approve before sending
+1. **Email Approval** - Preview and approve before sending, replying or forwarding
 2. **CRM Sync** - Auto-update contact's last_contact date
 
 ## Approval Options

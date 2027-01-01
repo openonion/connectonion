@@ -42,15 +42,22 @@ it everything under it.
 | add to the end of an existing page | `co notion append <page> -` |
 | correct a sentence, date or name in a page's text | `co notion replace <page> --old "…" --new "…"` |
 | add a task / lead / entry to a database | `co notion add <database> "<title>" --set …` |
+| see what people said about a page | `co notion comments <page>` (one block: its `#block` link) |
+| comment, or answer a comment | `co notion comment <page> "…"`, with `--reply <thread>` |
+| assign someone, or link a page to a record | `co notion update <record> --add "Owner=<name>"` / `--add "Project=<link>"` |
 | change a status, date, tag or field | `co notion update <record> --set / --clear / --add / --remove` |
+| remove a page or a database row | `co notion trash <page>`; `co notion restore <id>` undoes it |
 
 `<database>` and a page can be a row number from the last list (`pages`,
 `search` or `db`), a link or an id. Numbers always mean the **last** list
 shown and expire after 15 minutes; with several lists in play, use the id
 (`--ids`) or `--listing`. Under `--json` no numbers are saved: use ids.
 
-There is no command to delete a page or block, to rewrite a whole page, to change a
-database's columns, or to set people, relations or files. Say so; do not try
+Trash only what the user named, and show them the preview first: it counts the
+pages inside. A page at the top of the workspace comes back only in the Notion app.
+
+There is no command to delete one block or a database, to delete for good, to rewrite a
+whole page, to change a database's columns, to set files, or to resolve a comment. Say so; do not try
 another way.
 
 ## Find the real target and its fields first

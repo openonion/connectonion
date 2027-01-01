@@ -51,6 +51,10 @@ must have valid padding, the declared format's file signature, and its complete
 end marker before the plugin uploads anything. Network and HTTP upload failures
 still fail loudly after a genuine image has been identified.
 
+The backend accepts 500 MB of new images per account over 30 days. Once that is
+used, the run goes on without images: the tool result keeps its text, including
+the file's path, and says that the image is not shown.
+
 ## Events
 
 | Handler | Event | Purpose |

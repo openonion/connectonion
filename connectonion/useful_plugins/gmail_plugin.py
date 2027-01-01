@@ -2,7 +2,7 @@
 Purpose: Human-in-the-loop approval plugin for Gmail send operations with email preview
 LLM-Note:
   Dependencies: imports from [datetime, typing, events.before_each_tool, events.after_each_tool, tui.pick, rich.console, rich.panel, rich.text] | imported by [useful_plugins/__init__.py] | tested by [tests/unit/test_gmail_plugin.py]
-  Data flow: before_each_tool → check_email_approval() checks if tool is Gmail.send/reply → displays email preview with Rich panel → pick() prompts for user approval → raises ValueError to cancel if rejected
+  Data flow: before_each_tool → check_email_approval() checks if tool is Gmail.send/reply/forward → displays email preview with Rich panel → pick() prompts for user approval → raises ValueError to cancel if rejected
   State/Effects: blocks on user input | displays Rich-formatted email preview | raises exception to cancel tool execution | no file I/O | no network
   Integration: exposes gmail_plugin list with [check_email_approval, log_email] handlers | used via Agent(plugins=[gmail_plugin]) | works with Gmail tool
   Performance: instant display | blocks on user input | no LLM calls
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 _console = Console()
 
 # Gmail class method names that send emails
-SEND_METHODS = ('send', 'reply')
+SEND_METHODS = ('send', 'reply', 'forward')
 
 
 @before_each_tool
@@ -60,7 +60,7 @@ def check_email_approval(agent: 'Agent') -> None:
 
     preview = Text()
 
-    if tool_name == 'send':
+    if tool_name in ('send', 'forward'):
         to = args.get('to', '')
         subject = args.get('subject', '')
         body = args.get('body', '')
@@ -80,12 +80,16 @@ def check_email_approval(agent: 'Agent') -> None:
         if bcc:
             preview.append("BCC: ", style="bold cyan")
             preview.append(f"{bcc}\n")
-        preview.append("Subject: ", style="bold cyan")
-        preview.append(f"{subject}\n\n")
+        if tool_name == 'forward':
+            preview.append("Forwards, with its attachments: ", style="bold cyan")
+            preview.append(f"{args.get('email_id', '')}\n\n")
+        else:
+            preview.append("Subject: ", style="bold cyan")
+            preview.append(f"{subject}\n\n")
         body_preview = body[:500] + "..." if len(body) > 500 else body
         preview.append(body_preview)
 
-        action = "Email"
+        action = "Email" if tool_name == 'send' else "Forward"
         recipient_key = to
 
     elif tool_name == 'reply':
@@ -108,7 +112,7 @@ def check_email_approval(agent: 'Agent') -> None:
     _console.print(Panel(preview, title=f"[yellow]{action} to Send[/yellow]", border_style="yellow"))
 
     options = ["Yes, send it"]
-    if tool_name == 'send' and recipient_key:
+    if recipient_key:
         options.append(f"Auto approve emails to '{recipient_key}'")
     if tool_name == 'reply':
         options.append("Auto approve all replies this session")

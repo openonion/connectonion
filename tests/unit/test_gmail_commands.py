@@ -430,6 +430,39 @@ class TestHandleGmailRead:
 
         gmail.get_email_body.assert_called_once_with("msg-b")
 
+    def test_files_come_with_the_command_that_saves_them(self, capsys):
+        gmail = mail_mock()
+        gmail.get_email_body.return_value = ("From: a@example.com\nCc: sam@example.com\nAttachments: quote.pdf\n"
+                                             "\n--- Email Body ---\n\nAttachments: said in the text")
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_read("msg-a")
+        out = plain(capsys.readouterr().out)
+        assert "Cc: sam@example.com" in out and "quote.pdf" in out
+        assert "co gmail download msg-a --all --to ." in out
+
+        gmail.get_email_body.return_value = "From: a@example.com\n\n--- Email Body ---\n\nAttachments: said in the text"
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_read("msg-a")
+        assert "co gmail download" not in plain(capsys.readouterr().out)
+
+    def test_a_thread_shows_every_email_and_replies_to_the_last(self, capsys):
+        gmail = mail_mock()
+        gmail._thread_messages.return_value = [{"id": "msg-1"}, {"id": "msg-2"}]
+        gmail._message_text.side_effect = lambda message: (
+            f"From: {message['id']}@example.com\n" + ("Attachments: a.pdf\n" if message["id"] == "msg-1" else "")
+            + f"\n--- Email Body ---\n\nbody of {message['id']}")
+
+        with patch.dict(os.environ, CONNECTED_ENV, clear=False):
+            with patch.object(gmail_commands, "_gmail", return_value=gmail):
+                handle_gmail_read("msg-1", mark_read=True, thread=True)
+
+        out = plain(capsys.readouterr().out)
+        assert out.index("1 of 2") < out.index("body of msg-1") < out.index("2 of 2") < out.index("body of msg-2")
+        assert "co gmail reply msg-2" in out and "co gmail download msg-1 --all" in out
+        assert "co gmail download msg-2" not in out
+        assert [call.args for call in gmail.mark_read.call_args_list] == [("msg-1",), ("msg-2",)]
+
 
 class TestHandleGmailReply:
 
@@ -506,8 +539,59 @@ class TestHandleGmailReply:
         assert "saved as a draft" in out and "r-D1" in out and "letter-signed.pdf" in out
         assert "co gmail draft review r-D1" in out and "co gmail draft send r-D1" in out
 
+    def test_at_holds_the_reply_on_this_computer(self, capsys, monkeypatch, tmp_path):
+        monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "co"))
+        started = []
+        monkeypatch.setattr(gmail_commands, "_start_sender", lambda: started.append(True))
+        gmail = mail_mock()
+        gmail._compose_reply.return_value = {"raw": "cmF3", "thread_id": "T1", "to": "dana@example.com", "subject": "Re: Hi"}
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_reply("msg-a", "On it", cc="sam@example.com", reply_all=True, at="+30m")
+
+        gmail.reply.assert_not_called()
+        gmail._compose_reply.assert_called_once_with("msg-a", "On it", cc="sam@example.com", reply_all=True)
+        assert started == [True]
+        out = " ".join(plain(capsys.readouterr().out).split())
+        assert "Scheduled to dana@example.com" in out and "co gmail scheduled" in out
+
+    @pytest.mark.parametrize("command", [
+        lambda: handle_gmail_reply("msg-a", "x", at="+2h", draft=True),
+        lambda: handle_gmail_send("bob@example.com", "Hi", "x", at="+2h", draft=True)])
+    def test_a_draft_with_a_send_time_is_refused(self, command, capsys):
+        with patch.object(gmail_commands, "_gmail") as opened:
+            with pytest.raises(typer.Exit) as refused:
+                command()
+        assert refused.value.exit_code == 1
+        assert "--draft and --at do not go together" in plain(capsys.readouterr().out)
+        opened.assert_not_called()
+
+    def test_a_past_time_is_refused_before_gmail_is_asked(self, capsys):
+        with patch.object(gmail_commands, "_gmail") as opened:
+            with pytest.raises(typer.Exit):
+                handle_gmail_reply("msg-a", "x", at="2020-01-01T00:00:00Z")
+        assert "in the past" in plain(capsys.readouterr().out)
+        opened.assert_not_called()
+
 
 class TestHandleGmailSendAndSearch:
+
+    def test_draft_is_saved_and_not_sent(self, tmp_path, capsys):
+        quote = tmp_path / "quote.pdf"
+        quote.write_bytes(b"%PDF")
+        gmail = mail_mock()
+        gmail.create_draft.return_value = {"id": "r-D1", "to": "bob@example.com", "cc": "sam@example.com",
+                                           "attachments": [{"name": "quote.pdf"}]}
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail) as opened:
+            handle_gmail_send("bob@example.com", "Hi", "hello", cc="sam@example.com", attachments=[str(quote)], draft=True)
+
+        opened.assert_called_once_with(require_draft_write=True)
+        gmail.create_draft.assert_called_once_with("bob@example.com", "Hi", "hello", cc="sam@example.com", bcc=None,
+                                                   attachments=[str(quote)])
+        gmail.send.assert_not_called()
+        out = " ".join(plain(capsys.readouterr().out).split())
+        assert "saved as a draft" in out and "quote.pdf" in out and "co gmail draft send r-D1" in out
 
     def test_send_reports_recipient(self, capsys):
         gmail = mail_mock()

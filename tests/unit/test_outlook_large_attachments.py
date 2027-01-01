@@ -23,6 +23,8 @@ class Graph:
             self.parts.append((headers["Content-Range"], content))
             return module.httpx.Response(202, json={})
         path = url.split("/v1.0")[1]
+        if method == "GET":  # whose email is being answered
+            return module.httpx.Response(200, json={"from": {"emailAddress": {"address": "bob@example.com"}}})
         if method == "DELETE":
             del self.drafts[path.rsplit("/", 1)[1]]
             return module.httpx.Response(204)

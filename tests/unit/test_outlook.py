@@ -892,6 +892,11 @@ class TestOutlookSendOperations:
 class TestOutlookReply:
     """Test reply operations with mocked API."""
 
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
+
     @patch('connectonion.useful_tools.outlook.httpx')
     def test_reply_scheduled(self, mock_httpx):
         """A scheduled reply is a reply draft that carries the deferred-send
@@ -1030,6 +1035,11 @@ class TestOutlookReply:
 
 class TestOutlookReplyAttachments:
     """Replying with files attached, without giving up Graph's threading."""
+
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
 
     @pytest.fixture(autouse=True)
     def _connected(self, monkeypatch):
@@ -1193,6 +1203,11 @@ class TestOutlookReplyAttachments:
 
 class TestOutlookReplyPositionalCompatibility:
     """reply()'s third positional argument is send_at, as it always was."""
+
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
 
     @pytest.fixture(autouse=True)
     def _connected(self, monkeypatch):
@@ -1896,6 +1911,11 @@ def test_a_search_with_a_quoted_phrase_reaches_graph_escaped():
 class TestOutlookDraft:
     """draft=True leaves a message in Drafts for the owner to finish; nothing is sent (#2729)."""
 
+    @pytest.fixture(autouse=True)
+    def _mail_from_someone_else(self, monkeypatch):
+        """Whose mail is answered is read first; test_outlook_reply_own_mail.py covers that."""
+        monkeypatch.setattr("connectonion.useful_tools.outlook.Outlook._recipients_of_my_own", lambda *_: [])
+
     ENV = {
         "MICROSOFT_EMAIL": "owner@example.com",
         "MICROSOFT_SCOPES": "Mail.ReadWrite,Mail.Send",
@@ -2077,8 +2097,8 @@ def test_rem_attachment_listing_requests_only_metadata_and_follows_pages(monkeyp
 
     monkeypatch.setattr(client, '_request', request)
     assert client.list_attachments('mail-1') == [
-        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size']}
+        {'id': row['id'], 'filename': row['name'], 'mime_type': row['contentType'], 'size': row['size'], 'inline': False}
         for row in rows]
     assert calls[0] == ('GET', '/me/messages/mail-1/attachments',
-                        {'params': {'$select': 'id,name,contentType,size'}})
+                        {'params': {'$select': 'id,name,contentType,size,isInline'}})
     assert calls[1][1] == '/next-page'
