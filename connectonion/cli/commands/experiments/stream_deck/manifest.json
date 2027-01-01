@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "ConnectOnion",
+  "Description": "A key that starts an agent and shows how its work is going. Set up with co streamdeck.",
+  "Author": "OpenOnion",
+  "URL": "https://github.com/openonion/connectonion",
+  "UUID": "ai.openonion.co",
+  "Version": "0.1.0.0",
+  "Icon": "plugin",
+  "Category": "ConnectOnion",
+  "CategoryIcon": "action",
+  "Actions": [
+    {
+      "Name": "Start an agent",
+      "UUID": "ai.openonion.co.key",
+      "Icon": "action",
+      "Tooltip": "Runs the command that co streamdeck bind gave to this key.",
+      "Controllers": ["Keypad"],
+      "SupportedInMultiActions": false,
+      "States": [{ "Image": "idle", "TitleAlignment": "bottom" }]
+    }
+  ],
+  "CodePath": "plugin.js",
+  "Nodejs": { "Version": "24" },
+  "SDKVersion": 3,
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [
+    { "Platform": "mac", "MinimumVersion": "12" },
+    { "Platform": "windows", "MinimumVersion": "10" }
+  ]
+}
