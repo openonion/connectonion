@@ -36,6 +36,11 @@ locally instead of posting it. Each record carries an `event` object (repo,
 number, kind, action, url). `co github issues | pulls | issue` read through
 `gh` directly. See docs/cli/github.md.
 
+`co feed …` and `co page …` (experimental) are read-only inboxes too:
+`co feed watch URL` follows an RSS or Atom feed, `co page watch URL` the text
+of a page. A record holds the new item, or only the lines that changed. See
+docs/cli/feed.md.
+
 `co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
 the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
 Access) and sends through the Messages app as the owner's own Apple ID. Its ids

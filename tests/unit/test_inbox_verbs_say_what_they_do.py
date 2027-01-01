@@ -31,9 +31,9 @@ def help_line(group: str, verb: str) -> str:
 
 # co outlook is a mail command group first: it adds only listen, receive, ls,
 # log, done and check to its own verbs, and has no edit, delete or react.
-# co github is read-only: it has no send, reply, edit, delete or react at all
-# (tests/unit/test_inbox_github.py holds it to that).
-INBOX_GROUPS = sorted(set(PROVIDERS) - {"outlook", "github"})
+# co github, co feed and co page are read-only: no send, reply, edit, delete or react at all
+# (tests/unit/test_inbox_github.py and test_experimental_feeds.py hold them to that).
+INBOX_GROUPS = sorted(set(PROVIDERS) - {"outlook", "github", "feed", "page"})
 
 
 @pytest.mark.parametrize("group", INBOX_GROUPS)
