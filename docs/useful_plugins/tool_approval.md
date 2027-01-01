@@ -77,6 +77,23 @@ tool_executor iterates sequentially:
 └─ Done. Return results to LLM.
 ```
 
+## On a Host: the Trust Agent first
+
+In the owner's own session on a Host, a call that would ask for approval goes to
+the [Trust Agent](../network/host-config.md#trust-agent) first, with the whole
+call: the command, or the tool and its arguments.
+
+| The owner's rules | What happens |
+|---|---|
+| one of them covers it | it runs once, and nobody is asked. `co approvals` keeps the rule |
+| one of them says no | it is refused with that rule |
+| none settles it | the owner is asked, as before. With nobody there it is refused, as before |
+
+These always reach the owner: money, what can't be undone, credentials, changes
+of who is trusted, the grants of a skill, and a call longer than 6,000
+characters. What a mode or a grant already lets run, or already refuses, is not
+judged. In someone else's session that person is asked, never the owner's rules.
+
 ## Rejection Modes
 
 When the client rejects a tool, the `mode` field determines what happens next:

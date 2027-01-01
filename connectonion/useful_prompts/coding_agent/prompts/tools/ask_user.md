@@ -21,6 +21,9 @@ Ask the user questions to clarify requirements or get decisions.
 - **Always provide options** - the `options` parameter is required
 - Include a recommended option first when one is clearly better
 - Don't ask multiple questions at once - focus on one decision
+- When several commands of one task would each need approval, such as sending two
+  mails, ask once with `steps`: every command in full. After a yes each runs once,
+  exactly as written. Change one and it is a new question
 
 ## Format
 
@@ -44,6 +47,14 @@ ask_user(
 ask_user(
     question="Should I proceed with deleting these files?",
     options=["Yes, delete them", "No, keep them"]
+)
+
+# One yes for the commands of one task
+ask_user(
+    question="Send both reviewers the demo time?",
+    options=["Yes", "No"],
+    steps=["co gmail send mira@example.com 'Demo' 'Friday at 10.'",
+           "co gmail send sam@example.com 'Demo' 'Friday at 10.'"]
 )
 
 # Multiple choice
