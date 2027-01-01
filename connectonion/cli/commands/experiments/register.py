@@ -26,6 +26,7 @@ from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
+from .radio import radio_app
 from .printer import print_app
 from .ros import ros_app
 from .sandbox import sandbox_app
@@ -88,6 +89,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "radio": radio_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
