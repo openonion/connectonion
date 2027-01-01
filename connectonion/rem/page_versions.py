@@ -48,9 +48,9 @@ def undo(root, record: str) -> dict:
     with maintenance_lock(Path(root), wait=WAIT_SECONDS):
         saved, book = previous(root, record), Notebook(root)
         if not saved:
-            raise RemError(f"Nothing to undo for {record}: no investigation has changed it since this was added")
+            raise RemError(f"Nothing to undo for {record}: no investigation or edit of it is kept")
         if _sha(book.read(record)) != saved["after_sha256"]:
-            raise RemError(f"{record} has changed since its last investigation; undoing would lose that change. "
+            raise RemError(f"{record} has changed since then; undoing would lose that change. "
                            "Nothing was undone")
         book.write(record, saved["text"])
         _path(root, "previous", record).unlink()

@@ -809,7 +809,7 @@ def _project_pages(notebook: Notebook, paths: list[str], record: str, name: str)
 
 def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool = True) -> tuple[str, bool]:
     """The page for one project group: the page already listing one of its paths,
-    else a new mapped stub. Returns (record, created).
+    else a new mapped stub. Returns (record, created); no record for a project whose page the owner deleted.
 
     One definition of how a project page is made, for the map and for
     `project_material` (a folder with the user's messages and no page, #1943).
@@ -822,6 +822,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     """
     from .investigate import collapse_worktree_paths, project_paths
     from .merge import merge_into, resolve, weight
+    from .page_edit import kept_out
     from .source import ABSOLUTE_PATH
     record = resolve(notebook.root, _record('projects', row['name'], identity))
     pages = _project_pages(notebook, row['paths'], record, '' if row.get('ambiguous_name') else row['name'])
@@ -832,6 +833,8 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
         for other, mergeable in pages[1:]:
             if mergeable:
                 row.setdefault('merged', []).append(merge_into(notebook, record, other, 'same repository')['from'])
+    elif kept_out(notebook.root, 'projects').intersection(row['paths']):
+        return '', False
     worktrees = row.get('worktrees') or 0
     created = notebook.stub_project(record, row['name'], row['paths'], worktrees=worktrees,
                                     sessions=row['sessions'], first_seen=row['first'], last_seen=row['last'])
@@ -938,6 +941,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     if all_history:
         report['all_history'] = True
     state = root / '.state' / 'map.json'
+    from . import page_edit
     from .source_inventory import SourceInventory
     inventory = SourceInventory(root, progress) if capture_sources else None
     if inventory:
@@ -1015,7 +1019,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     owner = report.get('owner') or {}
     known_name = owner_name if owner and owner_name != 'Account owner' else ''
     tokens = owner_tokens(owner.get('addresses') or [], owner_name if owner else '')
-    org_rows = []
+    org_rows, kept_out = [], page_edit.kept_out(root, 'people')
     for group in _people_groups(people):
         addresses = [row['address'] for row in group]
         first = group[0]
@@ -1033,6 +1037,11 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
         existing = next((p['path'] for p in roster if {a.casefold() for a in addresses} & set(p['emails'])), None)
         sent, received = sum(row.get('sent', 0) for row in group), sum(row.get('received', 0) for row in group)
         kept = existing and not _mapped_only(notebook.read(existing))
+        if not existing and kept_out.intersection(a.casefold() for a in addresses):
+            # The owner deleted this page. They stay in the map, like someone not worth a page.
+            report['without_page'].append({**first, 'addresses': addresses, 'sent': sent, 'received': received})
+            org_rows += [{'address': a, 'record': None} for a in addresses]
+            continue
         if not kept and (automated or not worth_a_page(sent, received)):
             # 374 of the owner's 381 people pages were empty templates, most
             # for one mail either way: Apple, a newsletter, one cold outreach
@@ -1157,6 +1166,8 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     dropped = []
     for identity, row in project_groups(project_rows, dropped).items():
         record, created = file_project(notebook, identity, row)
+        if not record:
+            continue
         if created:
             report['created'].append(record)
         report['projects'].append({**row, 'record': record})

@@ -21,7 +21,7 @@ from connectonion.cli.main import app
 runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "investigate", "catchup",
-                 "open", "show", "search", "merge", "person", "reflect", "start", "stop", "status", "task", "bots",
+                 "open", "show", "search", "edit", "delete", "merge", "person", "reflect", "start", "stop", "status", "task", "bots",
                  "exec", "next", "submit", "policy",
                  "sources", "config", "upgrade", "logs", "morning", "doctor", "fleet", "devices"]
 BY_HAND = ["import", "projects", "headlines", "privacy-migrate", "history", "review", "capture"]

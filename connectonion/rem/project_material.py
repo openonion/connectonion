@@ -554,6 +554,8 @@ def _new_pages(root: Path, unmapped: list[dict], cutoff: datetime, lock_held: bo
         notebook = Notebook(root)
         for identity, group in project_groups(rows).items():
             record, made = file_project(notebook, identity, group, refresh=False)
+            if not record:
+                continue
             filed.append({**group, "record": record})
             if made:
                 created.append(record)
