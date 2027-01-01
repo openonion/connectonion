@@ -400,6 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
+## Unreleased
+
+- `co sandbox` reports tier limits and upgrade options, transfers large files in 8 MiB parts with `--chunked`, and supports
+  [offline video renders](docs/cli/sandbox.md#render-html-and-canvas-offline)
+  with up to 600 seconds per command on updated video sandboxes.
+
 ## Current Version: 1.9.9a10
 
 Preview 1.9.9a10 retries a refused WeChat update once with a narrower request and counts pages with new citations separately from messages collected. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a10.md).

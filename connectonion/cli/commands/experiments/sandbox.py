@@ -1,9 +1,12 @@
 """Use oo-api's private CPU sandboxes with the selected ConnectOnion account."""
 
+import hashlib
 import json
 import re
+import shlex
 import sys
-from contextlib import redirect_stdout
+import uuid
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import NoReturn
 
@@ -40,7 +43,7 @@ AUTH = "Sign in with co auth. 请运行 co auth 登录或重新认证。"
 TIMEOUT = "Timed out. Check state before retrying. 请求超时，请先检查状态。"
 ERRORS = {
     401: AUTH,
-    403: "Preview or network access denied. 当前账号没有预览或联网权限。",
+    403: "Sandbox access denied. 当前账号没有操作权限。",
     404: "Sandbox, path or API not found. 找不到沙箱、路径或接口，请检查账号和服务版本。",
     413: "File exceeds 10 MiB or setup exceeds 512 KiB. 文件或初始化参数过大。",
     422: "Check the request parameters. 请检查请求参数。",
@@ -54,6 +57,8 @@ INVALID = "Unexpected sandbox response. 沙箱服务返回异常，请检查后�
 
 def fail(message: str, as_json: bool, status: int | None = None) -> NoReturn:
     tip = "co auth" if message == AUTH else "co sandbox list"
+    if status == 403 and "preview" in message:
+        tip = "co auth status"
     error = {"error": message, "status": status, "next": selected_tip(tip)}
     text = json.dumps(error, ensure_ascii=False) if as_json else f"{message}\nNext: {error['next']}"
     typer.echo(text, err=True)
@@ -89,6 +94,55 @@ class Result(TypedDict):
     exit_code: int
 
 
+def policy_detail(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) else None
+
+
+def denial_message(response: httpx.Response) -> str:
+    # Only display known policy messages. Arbitrary upstream text can contain credentials.
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    meta = payload.get("detail") if isinstance(payload, dict) else None
+    if isinstance(meta, dict) and meta.get("tier") in ("T0", "T1", "T2", "T3"):
+        tier = meta["tier"]
+        prefix = f"Current sandbox tier / 当前沙箱级别 {tier}. "
+        if tier == "T0":
+            return (
+                prefix
+                + "Top up a cumulative $100 via Stripe for T1 or ask an admin. 累计充值满 100 美元自动开通 T1，或联系管理员授权。"
+            )
+        if meta.get("reason") == "network":
+            return prefix + "Omit --allow-network or contact an operator. 联网需单独配置域名，升级级别不会开放网络。"
+        if meta.get("reason") == "reserved":
+            return prefix + "Use a workspace path. 升级无法访问保留路径。"
+        extra = (
+            "T3 is the highest tier. 已是最高级别。"
+            if tier == "T3"
+            else "Ask an administrator for T2 or T3. 联系管理员升级至 T2 或 T3。"
+        )
+        if meta.get("reason") == "timeout":
+            return prefix + "Use video-render for 600s. 视频渲染可用 600 秒。" + extra
+        return prefix + "Recreate at your current tier. 按当前级别重建沙箱。" + extra
+    detail = policy_detail(response)
+    if detail == "Sandbox network not enabled":
+        return "Sandbox network not enabled. Omit --allow-network for offline jobs. 沙箱联网未启用。"
+    if detail == "Sandbox preview requires access":
+        return "Sandbox preview access required. Contact the OpenOnion operator. 请联系管理员。"
+    if detail and re.fullmatch(
+        r"Identity 0x[0-9a-fA-F]{64} is not on the sandbox preview allowlist\. Contact the OpenOnion operator\.",
+        detail,
+    ):
+        return detail + " 请联系管理员开通沙箱预览权限。"
+    return ERRORS[403]
+
+
 def request(method: str, path: str, as_json: bool, *, response_type=Box, expected=200, timeout=90, **kwargs):
     from ..project_cmd_lib import load_api_key
 
@@ -114,6 +168,10 @@ def request(method: str, path: str, as_json: bool, *, response_type=Box, expecte
     status = response.status_code
     if status != expected:
         message = ERRORS.get(status, f"Unexpected HTTP {status}. 后端响应异常。")
+        if status == 403:
+            message = denial_message(response)
+        if status == 422 and policy_detail(response) == "Timeout above 120 seconds requires video-render":
+            message = "Timeout above 120 seconds requires video-render. 仅视频模板支持长时间运行。"
         if status == 429 and b"creation already in progress" in response.content:
             message = "Creation in progress. Wait and list before retrying. 正在创建，请稍后查看列表。"
         if status == 503 and b"Video snapshot" in response.content:
@@ -220,7 +278,13 @@ def status(box: str = ID, as_json: bool = JSON):
 def execute(
     box: str = ID,
     command: str = typer.Argument(..., help="One quoted shell command."),
-    timeout: int = typer.Option(30, "--timeout", min=1, max=120, help="Remote timeout in seconds."),
+    timeout: int = typer.Option(
+        30,
+        "--timeout",
+        min=1,
+        max=600,
+        help="Seconds. T1/T2/T3 allow 120/300/600. Video-render allows 600 on all tiers.",
+    ),
     yes: bool = YES,
     as_json: bool = JSON,
 ):
@@ -253,21 +317,120 @@ def entries(box: str = ID, path: str = typer.Argument(".", help="Remote director
             typer.echo(f"{item['size']}\t{item['name']}{'/' if item['is_dir'] else ''}")
 
 
+PART_SIZE = 8 * 1024 * 1024
+CHUNKED = typer.Option(False, "--chunked", help="Use 8 MiB parts and temporary sandbox disk. Requires split and cat.")
+
+
+@contextmanager
+def parts(box, remote, as_json):
+    """Only interpolate a generated directory and quoted file operands into shell commands."""
+    if ".oo-runtime" in Path(remote).parts:
+        fail("Reserved runtime path. 请使用工作目录。", as_json)
+    directory = "/tmp/co-parts-" + uuid.uuid4().hex
+
+    def run(command):
+        result = request(
+            "POST",
+            f"/{box}/exec",
+            as_json,
+            response_type=Result,
+            json={"command": command, "timeout": 120},
+            timeout=150,
+        )
+        if result["exit_code"]:
+            fail("File assembly failed. 请检查路径、磁盘空间和 split 工具。", as_json)
+
+    run(f"mkdir -m 700 {directory}")
+    try:
+        yield directory, run
+    finally:
+        run(f"rm -rf -- {directory}")
+
+
+def upload_parts(box, local, remote, as_json):
+    with parts(box, remote, as_json) as (directory, run), local.open("rb") as source:
+        checksum = hashlib.sha256()
+        total = 0
+        index = 0
+        while True:
+            data = source.read(PART_SIZE)
+            if not data and index:
+                break
+            request(
+                "PUT",
+                f"/{box}/files",
+                as_json,
+                expected=204,
+                params={"path": f"{directory}/p{index:08d}"},
+                content=data,
+            )
+            checksum.update(data)
+            total += len(data)
+            index += 1
+        run(
+            f"LC_ALL=C; export LC_ALL; cat {directory}/p* > {directory}/assembled && "
+            f"echo '{checksum.hexdigest()}  {directory}/assembled' | sha256sum -c - && "
+            f"mv -fT -- {directory}/assembled {shlex.quote(remote)}"
+        )
+        return total
+
+
+def download_parts(box, remote, local, as_json):
+    with parts(box, remote, as_json) as (directory, run):
+        checksum = hashlib.sha256()
+        run(
+            f"test -f {shlex.quote(remote)} && split -d -a 8 -b {PART_SIZE} - {directory}/p < {shlex.quote(remote)} && touch {directory}/p00000000"
+        )
+        entries = request("GET", f"/{box}/entries", as_json, response_type=list[Entry], params={"path": directory})
+        entries.sort(key=lambda x: x["name"])
+        if not entries:
+            fail(INVALID, as_json)
+        total = 0
+        with local.open("xb") as dest:
+            try:
+                for i, item in enumerate(entries):
+                    name = f"p{i:08d}"
+                    if item["name"] != name or item["is_dir"] or not 0 <= item["size"] <= PART_SIZE:
+                        fail(INVALID, as_json)
+                    data = request(
+                        "GET", f"/{box}/files", as_json, response_type=bytes, params={"path": directory + "/" + name}
+                    )
+                    if len(data) != item["size"]:
+                        fail(INVALID, as_json)
+                    checksum.update(data)
+                    dest.write(data)
+                    total += len(data)
+                run(f'test "$(sha256sum < {shlex.quote(remote)} | cut -d " " -f1)" = {checksum.hexdigest()}')
+                dest.flush()
+            except BaseException:
+                dest.close()
+                local.unlink(missing_ok=True)
+                raise
+        return total
+
+
 @sandbox_app.command("upload", epilog="Example: co sandbox upload box-1 input.txt input.txt --yes")
 def upload(
     box: str = ID,
     local: Path = typer.Argument(..., help="Local source file."),
     remote: str = REMOTE,
+    chunked: bool = CHUNKED,
     yes: bool = YES,
     as_json: bool = JSON,
 ):
-    """Uploads up to 10 MiB with --yes. Replaces an existing remote file."""
+    """Uploads up to 10 MiB per request with --yes. Replaces an existing remote file."""
     target = {"id": check_id(box), "path": check_path(remote)}
-    if not mutation(yes, "Upload file", {"local": str(local)}, target, "May overwrite the remote file."):
+    if not mutation(
+        yes, "Upload file", {"local": str(local), "chunked": chunked}, target, "May overwrite the remote file."
+    ):
         return
     if not local.is_file():
         fail("Choose a regular file. 请选择普通文件。", as_json)
     try:
+        if chunked:
+            size = upload_parts(box, local, remote, as_json)
+            report(as_json, {**target, "bytes": size}, f"Uploaded {size} bytes.")
+            return
         with local.open("rb") as source:
             data = source.read(MAX_BYTES + 1)
     except OSError:
@@ -283,18 +446,23 @@ def download(
     box: str = ID,
     remote: str = REMOTE,
     local: Path = typer.Argument(..., help="New local destination file."),
+    chunked: bool = CHUNKED,
     yes: bool = YES,
     as_json: bool = JSON,
 ):
-    """Writes up to 10 MiB to a new local file with --yes. Never overwrites."""
+    """Writes up to 10 MiB per request to a new local file with --yes. Never overwrites."""
     target = {"id": check_id(box), "path": check_path(remote), "local": str(local)}
-    if not mutation(yes, "Download file", {}, target):
+    if not mutation(yes, "Download file", {"chunked": chunked}, target):
         return
     exists = "Choose a new destination. 本地文件已存在，请更换路径。"
     if local.exists() or local.is_symlink():
         fail(exists, as_json)
-    data = request("GET", f"/{box}/files", as_json, response_type=bytes, params={"path": remote})
     try:
+        if chunked:
+            size = download_parts(box, remote, local, as_json)
+            report(as_json, {**target, "bytes": size}, f"Downloaded {size} bytes.")
+            return
+        data = request("GET", f"/{box}/files", as_json, response_type=bytes, params={"path": remote})
         with local.open("xb") as dest:
             dest.write(data)
     except FileExistsError:

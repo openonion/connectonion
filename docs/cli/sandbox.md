@@ -2,7 +2,7 @@
 
 Run a command inside a private CPU sandbox and bring the results back to your computer.
 The CLI uses your selected OpenOnion identity. Run `co auth` first. Only oo-api
-holds the Daytona organization key. Creation uses organization credits and requires preview access.
+holds the Daytona organization key. Creation uses organization credits and requires T1 or higher.
 
 ## Try a round trip
 
@@ -27,13 +27,26 @@ co sandbox delete box-1 --yes
 ```
 
 Expect `HELLO` from the command and the downloaded file. Each run gets a fresh
-shell in the same sandbox. The command timeout defaults to 30 seconds (1–120).
+shell in the same sandbox. The command timeout defaults to 30 seconds. See the tier limits below.
 Use `entries ID [DIRECTORY]` to list one level. The default is the working
-directory. Transfers allow up to 10 MiB. Upload can replace a remote file.
+directory. A single request allows up to 10 MiB. Use `--chunked` for larger files. Upload can replace a remote file.
 Download requires a new local file.
 
-Outbound network access is blocked by default. Defaults allow three sandboxes per address,
-including stopped ones. Idle sandboxes stop after 15 minutes. They are deleted
+## Sandbox tiers
+
+Completed Stripe top-ups totaling $100 automatically qualify the address for T1.
+An administrator can grant T1, T2 or T3 directly, including for an unpaid pilot.
+Other addresses have T0 and can only list, inspect, stop or delete their own sandboxes.
+The cap counts stopped boxes until deletion.
+
+| Tier | Boxes | vCPU per box | RAM per box | Command | Video command |
+|---|---:|---:|---:|---:|---:|
+| T1 | 2 | 4 | 8 GiB | 120 s | 600 s |
+| T2 | 4 | 8 | 16 GiB | 300 s | 600 s |
+| T3 | 8 | 16 | 32 GiB | 600 s | 600 s |
+
+For video jobs choose `--template video-render` and pass `--timeout 600` to exec.
+Outbound network access is blocked by default. Idle sandboxes stop after 15 minutes. They are deleted
 after 60 minutes stopped or four hours from creation, whichever comes first.
 Save your files before stopping. This API cannot restart a stopped sandbox.
 
@@ -47,7 +60,9 @@ co sandbox create --template video-render --yes
 
 `default` uses the default snapshot. `python` checks Python 3. `node` checks
 Node and npm. The operator can assign separate snapshots. `video-render`
-requires an approved CPU snapshot with FFmpeg, ffprobe, Python 3 and Node.
+requires an approved CPU snapshot with FFmpeg, ffprobe, Python 3, Node,
+Chromium at `PUPPETEER_EXECUTABLE_PATH` and a loadable `puppeteer-core`.
+Operators must rebuild and approve older images before the new creation probe runs.
 A missing video snapshot gives 503. Try this small offline test once enabled.
 
 ```sh
@@ -72,6 +87,98 @@ Each script runs once per creation in its own POSIX shell with `-e`, a 120s
 timeout and no captured output. Use idempotent scripts. File changes persist
 within the sandbox. Exports in one script do not carry over to the next.
 The backend attempts deletion on setup failure. Check the list before retrying.
+
+## Render HTML and canvas offline
+
+Use a fresh local directory and a new `video-render` sandbox. The sample snapshot
+includes Chromium, Noto CJK, Liberation and DejaVu fonts, and `puppeteer-core`.
+Use a CommonJS script (`.cjs`) so Node finds the installed package via
+`NODE_PATH`. Pass the browser path explicitly. No runtime install or network
+permission is needed.
+
+Save this as `index.html`, or use your own self-contained page. Implement
+`window.renderFrame(seconds)` to draw a complete frame at a given time.
+For asynchronous assets, return a promise that resolves when drawing finishes.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0 }</style>
+<canvas width="640" height="360"></canvas>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d')
+window.renderFrame = seconds => {
+  ctx.fillStyle = '#14213d'
+  ctx.fillRect(0, 0, 640, 360)
+  ctx.fillStyle = '#fca311'
+  ctx.font = '40px "Noto Sans CJK SC", sans-serif'
+  ctx.fillText('Hello 你好', 20 + 150 * seconds, 190)
+}
+</script>
+```
+
+Save this as `capture.cjs`. It captures two seconds at 30 fps.
+
+```js
+const puppeteer = require('puppeteer-core')
+const { pathToFileURL } = require('node:url')
+
+async function capture() {
+  const browser = await puppeteer.launch({
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
+    headless: true
+  })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 640, height: 360 })
+    await page.goto(pathToFileURL('index.html').href)
+    await page.evaluate(async () => { await document.fonts.ready })
+    for (let i = 0; i < 60; i++) {
+      await page.evaluate(t => window.renderFrame(t), i / 30)
+      await page.screenshot({ path: `frames/${String(i).padStart(5, '0')}.png` })
+    }
+  } finally {
+    await browser.close()
+  }
+}
+capture().catch(error => { console.error(error); process.exitCode = 1 })
+```
+
+Run these commands in order, stopping on any error. Replace `box-1` with the
+returned ID. Include any local assets explicitly in the archive. Keep account
+files and secrets out of it.
+
+```sh
+tar -czf project.tar.gz index.html capture.cjs
+co sandbox create --template video-render --task-id demo-render --yes --json
+co sandbox upload box-1 project.tar.gz project.tar.gz --yes
+co sandbox exec box-1 --timeout 600 --yes \
+  'tar -xzf project.tar.gz && mkdir frames && node capture.cjs'
+co sandbox exec box-1 --timeout 600 --yes \
+  'ffmpeg -v error -nostdin -framerate 30 -i frames/%05d.png \
+    -c:v libx264 -pix_fmt yuv420p -movflags +faststart movie.mp4'
+co sandbox entries box-1
+co sandbox download box-1 movie.mp4 movie.mp4 --yes
+ffprobe -v error -show_entries stream=codec_name,nb_frames movie.mp4
+```
+
+Expect H.264 and 60 frames. Long commands are synchronous. If a proxy closes
+the connection sooner, inspect files before retrying. For longer projects,
+capture smaller frame ranges in separate calls using consecutive filenames.
+
+### Transfer more than 10 MiB
+
+Use the same sandbox ID for the input and output.
+
+```sh
+co sandbox upload box-1 project.tar.gz project.tar.gz --chunked --yes
+co sandbox download box-1 movie.mp4 movie.mp4 --chunked --yes
+```
+
+The CLI uses 8 MiB parts and verifies SHA-256 before completing the transfer.
+The sandbox needs GNU coreutils and free disk for the parts and assembled file.
+Temporary parts are removed after transfer. If a connection is lost, check the
+sandbox before retrying. Download everything you need before stopping the job.
 
 ## Credentials and network
 
@@ -114,6 +221,8 @@ write a JSON object with `error`, `status` and `next` to stderr in JSON mode.
 Local failures have no HTTP status. CLI usage errors exit 2.
 
 - For a missing or rejected login, run `co auth` with the same account selection.
+- A tier 403 shows the current tier and how to upgrade. Listing sandboxes does not establish creation access. For a
+  network denial, omit `--allow-network` or ask about approved domains.
 - For HTTP 429, wait for the pending creation or delete an unused sandbox.
 - For HTTP 503, ask the backend operator to check configuration. Signing in again cannot enable Daytona.
 - After a timeout, check `co sandbox list` before repeating a write. The operation may have succeeded.
