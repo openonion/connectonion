@@ -16,6 +16,7 @@ from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
+from .mcdonalds import mcdonalds_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
@@ -70,6 +71,7 @@ APPS = {
     "figma": figma_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
+    "mcdonalds": mcdonalds_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
