@@ -136,7 +136,15 @@ def test_status_five_stages_match_json_and_saved_queues(stage_book, monkeypatch)
     assert 'Notebook' in result.stdout and 'Today' in result.stdout
     raw = cli.invoke(app, [*args, '--json', 'status'])
     assert raw.exit_code == 0, raw.output
-    stages = json.loads(raw.stdout)['data']['stages']
+    payload = json.loads(raw.stdout)
+    for flags in (['status', '--json'], ['--json', 'status', '--json']):
+        result = cli.invoke(app, [*args, *flags])
+        assert result.exit_code == 0, result.output
+        parsed = json.loads(result.stdout)
+        assert parsed['ok'] and parsed['next'] == payload['next']
+        assert parsed['data']['paused'] == payload['data']['paused']
+        assert parsed['data']['stages'] == payload['data']['stages']
+    stages = payload['data']['stages']
     assert [row['name'] for row in stages] == ['Collect', 'Investigate', 'Deepen', 'Abstract', 'Translate', 'Tag']
     assert [row['waiting'] for row in stages] == [2, 1, 2, 1, 3, 0]
     assert [row['last_run'] for row in stages] == [*(f'2026-11-0{i}' for i in range(1, 6)), None]

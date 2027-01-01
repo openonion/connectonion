@@ -775,7 +775,7 @@ Back:     co rem --help
 What to look at first, then whether the schedule is on, when it runs next, what ran
 today, and what it cost. Start here. Read-only.
 
-Usage:    co rem status [--verbose] [--show-private]
+Usage:    co rem status [--verbose] [--show-private] [--json]
 Example:  co rem status
 Look at first: at most five things, by fixed rules and without a model: what stops REM
           from running, tasks that failed for good, then what is late, the oldest first.
@@ -797,7 +797,9 @@ Output:   One line each: the state and next run; open threads waiting on you;
           parked and failed, drafts, mail read, minutes busy, minutes idle
           22:00-07:00), also kept in .state/night-stats.jsonl; the week's
           budget; the last run that finished, and one running now.
-Options:  --verbose   Show full run details, worker status, token counts and
+Options:  --json      Same as co rem --json status. Read data.paused and data.stages.
+                      JSON can include private text and full links. Keep it private.
+          --verbose   Show full run details, worker status, token counts and
                       coverage, schedule times and internal diagnostic fields.
                       Also explain investigation points, the weekly usage unit.
           --show-private  Print [sensitive] passages and full links. By default the
