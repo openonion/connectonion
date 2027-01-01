@@ -23,6 +23,7 @@ from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
+from .official_clis import n8n_app, supabase_app, vercel_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
@@ -83,6 +84,8 @@ APPS = {
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
+    "vercel": vercel_app,
+    "supabase": supabase_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
@@ -99,6 +102,7 @@ APPS = {
     "cue": cue_app,
     "dots": dots_app,
     "zapier": zapier_app,
+    "n8n": n8n_app,
     "quickbooks": quickbooks_app,
     "kakaotalk": kakaotalk_app,
     "icloud": icloud_app,
