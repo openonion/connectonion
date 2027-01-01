@@ -45,9 +45,9 @@ def place(
     query: str = typer.Argument(..., help="What to look for: an address, a name, or 'thing near place'"),
     limit: int = typer.Option(3, "--limit", "-n", min=1, max=20, help="How many places"),
 ):
-    """Find places by text, with address, location, rating and opening hours. Read-only."""
+    """Find places by text, with address, location, phone, website, rating and whether each is open now. Read-only."""
     fields = ("places.id,places.displayName,places.formattedAddress,places.location,places.rating,"
-              "places.currentOpeningHours.openNow,places.googleMapsUri")
+              "places.currentOpeningHours.openNow,places.googleMapsUri,places.websiteUri,places.nationalPhoneNumber")
     emit(request(PLACES, method="POST", body={"textQuery": query, "pageSize": limit}, headers=_headers(fields)))
 
 
