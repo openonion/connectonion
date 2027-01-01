@@ -220,11 +220,13 @@ def test_codex_bot_accepts_input_at_native_turn_boundary(tmp_path, monkeypatch):
     def codex(**kwargs):
         calls.append(kwargs)
         if len(calls) == 1:
-            assert agent.io.push_runtime_input({'id': 'extra', 'type': 'RUNTIME_INPUT', 'prompt': 'One more'})
+            assert agent.io.push_runtime_input({'id': 'extra', 'type': 'RUNTIME_INPUT', 'prompt': 'One more',
+                                                 'client_message_id': 'c'*32})
         return json.dumps({'session_id': 'native-1', 'last_message': 'OK'})
     monkeypatch.setattr(coding_agents, '_run_codex', codex)
     agent.input('Start')
     assert calls[-1]['session_id'] == '' and calls[-1]['prompt'].endswith('One more')
+    assert agent.current_session['messages'][-2]['rem_client_message_id'] == 'c'*32
     assert not agent.io.push_runtime_input({'prompt': 'too late'})
 
 

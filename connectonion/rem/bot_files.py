@@ -124,3 +124,25 @@ def download(root: Path, messages: list[dict], key: str) -> dict:
             if len(data) == item['size'] and hashlib.sha256(data).hexdigest() == item['sha256']:
                 return {**item, 'data': base64.b64encode(data).decode()}
     raise RemError('File unavailable')
+
+
+def consultation(folder: Path, mail) -> dict | None:
+    """Only a dedicated control file can request a consultation, never chat text."""
+    import json
+    path = folder / '.rem-consult.json'
+    if folder.is_symlink():
+        return {'status': 'invalid'}
+    try:
+        data = _bytes(path, 24576)
+    except FileNotFoundError:
+        return None
+    except (OSError, RemError):
+        return {'status': 'invalid'}
+    path.unlink()
+    try:
+        request = json.loads(data)
+    except (ValueError, RecursionError):
+        return {'status': 'invalid'}
+    if not isinstance(request, dict) or set(request) != {'to', 'text'}:
+        return {'status': 'invalid'}
+    return mail.send(**request)
