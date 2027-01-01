@@ -951,6 +951,27 @@ def fake_night_writer(monkeypatch):
     return seen
 
 
+def test_night_drafts_live_threads_before_promises_that_went_quiet(notebook):
+    """The tail was oldest deadline first, so a promise dropped in spring took the night's first drafts (#2974)."""
+    from datetime import date
+    from connectonion.rem import today
+    from connectonion.rem.mail_archive import retain_message
+    pages = [('old', 'due 2026-04-02', '2026-03-20')] + [
+        (f'live-{number}', f'due 2026-11-{number + 20}', '2026-11-05') for number in range(6)]
+    for name, due, sent in pages:
+        Notebook(notebook).write(f'people/{name}.md', f'# {name}\n\n## Open threads\n'
+            f'- You owe {name} a pilot review {due}. [1]\n\n## Sources\n- [1] gmail:{name}\n')
+        retain_message(notebook, 'gmail', {'id': name, 'from': f'{name}@example.test', 'to': ['owner@example.test'],
+            'thread': name, 'date': f'{sent}T01:00:00+00:00', 'subject': 'Pilot review'}, 'Please review the pilot.',
+            fetched_at=service.now().isoformat())
+    write_json(state_path(notebook, 'map.json'), {'owner': {'record': 'people/me.md', 'addresses': ['owner@example.test']}})
+    from connectonion.rem.store import refresh
+    refresh(notebook)
+    rows = today.queue(notebook, as_of=date(2026, 11, 8))
+    assert [row['bucket'] for row in rows] == ['mine'] * 6 + ['backlog']
+    assert rows[-1]['record'] == 'people/old.md'
+
+
 @pytest.mark.parametrize('engine', ['daily', 'native'])
 def test_night_covers_seventeen_in_today_order(notebook, monkeypatch, engine):
     from connectonion.rem import drafts, today
