@@ -32,6 +32,7 @@ from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
+from .sonos import sonos_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "sonos": sonos_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
