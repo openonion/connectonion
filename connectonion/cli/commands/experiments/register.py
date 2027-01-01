@@ -6,6 +6,7 @@ who hits a problem reaches a person who can fix it.
 
 from .accounts import kakaotalk_app, quickbooks_app
 from .agents import cue_app, dots_app, grokbot_app, muse_app
+from .baidupan import baidupan_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
@@ -27,6 +28,7 @@ from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
 from .printer import print_app
+from .quark import quark_app
 from .ros import ros_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
@@ -67,6 +69,8 @@ APPS = {
     "confluence": confluence_app,
     "zendesk": zendesk_app,
     "dropbox": dropbox_app,
+    "baidupan": baidupan_app,
+    "quark": quark_app,
     "figma": figma_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
