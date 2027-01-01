@@ -2,6 +2,13 @@
 
 The Host serves owner data over the existing loopback HTTP and signed OIP transports. The OO relay forwards messages by session. It needs no REM endpoints, local files or browser cookies. A relay sees the forwarded JSON. A signature authenticates the command and does not encrypt its contents.
 
+## Owner deadline context
+
+A To Do draft may include past_due, the earliest elapsed YYYY-MM-DD deadline
+inside a structured owner slot, based on the notebook calendar. This field
+is advisory. It never changes a revision or authorizes sending. A client
+should hide it during body edits until refreshed.
+
 ## Connect
 
 For a local owner session, use `GET /rem/api/v1/openapi.json` for the OpenAPI 3.1 contract and `GET /rem/api/v1/{resource}` for reads. The existing local Host and origin checks and HttpOnly co_rem cookie apply. Do not send a loopback cookie to a phone. Replies use no-store.
