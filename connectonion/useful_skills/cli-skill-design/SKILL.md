@@ -62,8 +62,9 @@ co audit co <group> <command>            # rules; exit 1 names each fix
 co audit co <group> <command> --review   # then a model judges clarity, effects, example, simplicity
 ```
 
-The `help-gate` workflow runs `--review` on the pages a PR changed and reports
-without blocking. Before pushing, run the register tests too, and once with
+CI runs the rules only. The review is yours to run on the pages you changed:
+add `--model claude-code` or `--model codex` to use your own sign-in there, fix
+what it finds or say why not, and put the result in the pull request. Before pushing, run the register tests too, and once with
 CI's colour on, because Rich puts escape codes between words:
 
 ```bash

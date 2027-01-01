@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [cli/audit.py, rich, shutil] | imported by [cli/main.py]
   Data flow: the command as typed (co gmail, yt-dlp) → audit.audit() walks and checks printed pages → score table, findings, verdict | --review → audit.review() on pages that passed | --inventory / --since → fingerprints to audit only what changed
   State/Effects: read-only; runs `<command> --help` in empty temporary directories; --review calls a model
-  Errors: exit 1 when any rule or review fails, each finding with its fix; exit 1 when the program is not on PATH
+  Errors: exit 1 when any rule or review fails, each finding with its fix; exit 1 when the program is not on PATH; exit 1 and no score when the reviewing model did not answer
 """
 
 import json
@@ -15,7 +15,8 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from .. import audit
+from ...core.exceptions import LLMProviderError
+from .. import audit, style
 
 console = Console(soft_wrap=True)
 
@@ -44,8 +45,15 @@ def handle_audit(words: list, review: bool, since: Path, inventory: bool, as_jso
         passing = [(path, page.text) for path, page in checked.items() if path not in failing]
         # Model calls wait on the network, not the CPU: eight at once turned a
         # 24-minute review of every co page into a few minutes.
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            verdicts = pool.map(lambda item: audit.review(item[0], item[1], model), passing)
+        try:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                verdicts = list(pool.map(lambda item: audit.review(item[0], item[1], model), passing))
+        except LLMProviderError as error:
+            # No verdict is not a pass, and a traceback hides which of the two it is.
+            errors = style.console(stderr=True)
+            errors.print(f"✗ The review did not run on {model}, so there is no verdict.", style="bold red")
+            errors.print(str(error), markup=False, soft_wrap=True)
+            raise typer.Exit(1) from None
         findings += [f for f in verdicts if f]
     table = audit.score(findings, checked)
     if as_json:

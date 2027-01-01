@@ -1,10 +1,10 @@
 """
 Purpose: One-shot LLM function for simple single-round calls without agent overhead
 LLM-Note:
-  Dependencies: imports from [typing, pathlib, pydantic, dotenv, prompts.py, llm.py] | imported by [debug_explainer/explain_context.py, user code, examples] | tested by [tests/unit/test_llm_do.py, tests/e2e/real_api/]
+  Dependencies: imports from [typing, pathlib, pydantic, dotenv, prompts.py, llm.py, calling_agent.py] | imported by [debug_explainer/explain_context.py, user code, examples] | tested by [tests/unit/test_llm_do.py, tests/unit/test_llm_do_uses_the_agent_running_it.py, tests/e2e/real_api/]
   Data flow: user calls llm_do(input, output, system_prompt, model, api_key, **kwargs) → validates input non-empty → loads system_prompt via load_system_prompt() → builds messages [system, user] → calls create_llm(model, api_key) factory → calls llm.complete(messages, **kwargs) OR llm.structured_complete(messages, output, **kwargs) → returns string OR Pydantic model instance
   State/Effects: loads .env via dotenv.load_dotenv() | reads system_prompt files if Path provided | makes one LLM API request | no caching or persistence | stateless
-  Integration: exposes llm_do(input, output, system_prompt, model, api_key, **kwargs) | default model="co/gemini-3.6-flash" (managed keys) | supports all create_llm() providers | **kwargs pass through to provider
+  Integration: exposes llm_do(input, output, system_prompt, model, api_key, **kwargs) | no model named: the Codex or Claude Code running this code (calling_agent.py), else "co/gemini-3.6-flash" (managed keys) | supports all create_llm() providers | **kwargs pass through to provider
   Performance: minimal overhead (no agent loop, no tool calling, no conversation history) | one LLM call per invocation | no caching | synchronous blocking
   Errors: raises ValueError if input empty | provider errors from create_llm() and llm.complete() bubble up | Pydantic ValidationError if structured output doesn't match schema
 
@@ -43,7 +43,8 @@ Key Design Decisions
 -------------------
 - **Stateless**: No conversation history, each call is independent
 - **Simple API**: Minimal parameters, sensible defaults
-- **Default Model**: Uses "co/gemini-3.6-flash" (ConnectOnion managed keys) for zero-setup
+- **Default Model**: The Codex or Claude Code running this code, on its own sign-in; anywhere else
+  "co/gemini-3.6-flash" (ConnectOnion managed keys) for zero-setup
 - **Structured Output**: Native Pydantic support via provider-specific APIs
 - **Flexible Parameters**: **kwargs pass through to underlying LLM (temperature, max_tokens, etc.)
 
@@ -134,7 +135,7 @@ Parameters
 - input (str): The text/question to send to the LLM
 - output (Type[BaseModel], optional): Pydantic model for structured output
 - system_prompt (str | Path, optional): System instructions (inline or file path)
-- model (str): Model name (default: "co/gemini-3.6-flash")
+- model (str): Model name (default: the Codex or Claude Code running this code, else "co/gemini-3.6-flash")
 - temperature (float): Sampling temperature (default: 0.1 for consistency)
 - api_key (str, optional): Override API key (uses env vars by default)
 - **kwargs: Additional parameters passed to LLM (max_tokens, top_p, etc.)
@@ -223,6 +224,7 @@ from typing import Optional, Type, TypeVar, Union
 
 from pydantic import BaseModel
 
+from .calling_agent import calling_agent, signed_in_here
 from .core.llm import LLM, create_llm
 from .core.exceptions import TruncatedResponseError
 from .core.usage import DEFAULT_MODEL
@@ -231,11 +233,25 @@ from .prompts import load_system_prompt
 T = TypeVar('T', bound=BaseModel)
 
 
+def _unnamed_model(options: bool) -> str:
+    """The model for a call that names none: the coding agent running this code, else DEFAULT_MODEL.
+
+    A call with a key, an endpoint or any other option keeps DEFAULT_MODEL, because the agent takes
+    none. So does a call made while a ConnectOnion Agent runs: that Agent is the one running this
+    code, and its side calls, on a Host too, must not start a command line tool.
+    """
+    from .core.agent import _RUNNING_AGENT  # here: core.agent loads plugins that import llm_do
+    agent = calling_agent()
+    if agent and not options and _RUNNING_AGENT.get() is None and signed_in_here(agent):
+        return agent
+    return DEFAULT_MODEL
+
+
 def llm_do(
     input: str,
     output: Optional[Type[T]] = None,
     system_prompt: Optional[Union[str, Path]] = None,
-    model: str = DEFAULT_MODEL,
+    model: Optional[str] = None,
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
     llm: Optional[LLM] = None,
@@ -249,12 +265,16 @@ def llm_do(
     - Anthropic: "claude-sonnet-4-20250514", "claude-opus-4-20250514"
     - Google: "gemini-3.8-flash"
     - ConnectOnion Managed: "co/gemini-3.8-flash", "co/gpt-5" (no API keys needed!)
+    - The coding agent on this machine: "claude-code", "codex", or with its model,
+      "claude-code/opus" (its own sign-in, one text question, no other parameters)
 
     Args:
         input: The input text/question to send to the LLM
         output: Optional Pydantic model class for structured output
         system_prompt: Optional system prompt (string or file path)
-        model: Model name (default: "co/gemini-3.6-flash")
+        model: Model name. Without one, a plain question goes to the Codex or
+            Claude Code that is running this code, on its own sign-in;
+            anywhere else it goes to "co/gemini-3.6-flash"
         api_key: Optional API key (uses environment variable if not provided)
         base_url: Optional OpenAI-compatible API base. Custom/local endpoints
             use only an explicitly supplied key; see docs/concepts/local-models.md.
@@ -270,6 +290,9 @@ def llm_do(
         >>> # Simple string response with default model
         >>> answer = llm_do("What's 2+2?")
         >>> print(answer)  # "4"
+
+        >>> # With Codex on this machine, on its own sign-in
+        >>> answer = llm_do("What's 2+2?", model="codex")
 
         >>> # With ConnectOnion managed keys (no API key needed!)
         >>> answer = llm_do("What's 2+2?", model="co/gemini-3.6-flash")
@@ -305,6 +328,7 @@ def llm_do(
     ]
 
     if llm is None:
+        model = model or _unnamed_model(options=bool(api_key or base_url or kwargs))
         # Create LLM using factory (only pass api_key and initialization params)
         init_kwargs = {"base_url": base_url} if base_url is not None else {}
         llm = create_llm(model=model, api_key=api_key, **init_kwargs)

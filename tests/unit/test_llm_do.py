@@ -189,11 +189,9 @@ class TestTheDefaultModelIsThePricedOne:
     """A default that is not in the price table shows its cost with a `~`."""
 
     def test_the_default_is_documented_and_priced(self):
-        import inspect
-
         from connectonion.core.usage import is_estimated_price
 
-        default = inspect.signature(llm_do).parameters["model"].default
+        default = llm_do_module._unnamed_model(options=False)
 
         assert default.startswith("co/")
         assert not is_estimated_price(default)

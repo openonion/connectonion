@@ -7,9 +7,13 @@ Make direct LLM calls with optional structured output. Supports OpenAI, Google G
 ```python
 from connectonion import llm_do
 
-# Default: co/gemini-3.6-flash (managed key, no setup needed)
+# Default: co/gemini-3.6-flash (managed key, no setup needed), or the
+# Codex or Claude Code you run this from, on your own plan there
 answer = llm_do("What's 2+2?")  
 print(answer)  # "4"
+
+# Codex or Claude Code on this machine, by name
+answer = llm_do("What's 2+2?", model="codex")
 
 # Google Gemini (your own key)
 answer = llm_do("What's 2+2?", model="gemini-3.6-flash")
@@ -274,6 +278,48 @@ configuration problem", and then retrying later is the right move.
 - Learn about [Agents](agent.md) for multi-step workflows
 - Explore [Tools](tools.md) for extending agents
 - See [xray](../debug/xray.md) for debugging
+
+## Codex or Claude Code as the model
+
+Run a script from Codex or Claude Code and an `llm_do` that names no model asks
+that same agent, on your own sign-in there. You can also name one, from any
+terminal, and add a model of theirs after a slash:
+
+```python
+llm_do("Summarize this log")                                  # the agent running this script
+llm_do("Is this page clear?", output=Verdict, model="codex")  # Codex, whoever runs it
+llm_do("Summarize this log", model="claude-code/opus")
+```
+
+Which model answers when you name none:
+
+| Where the call runs | Who answers |
+|---|---|
+| A shell opened by Codex or Claude Code, signed in there | that agent |
+| The same, with `api_key`, `base_url`, `temperature` or any other option | `co/gemini-3.6-flash`; the agents take none of these |
+| A tool or plugin of a running `Agent`, hosted ones included | `co/gemini-3.6-flash`; pass `llm=agent.llm` for the agent's own model |
+| Anywhere else: your terminal, a server, CI | `co/gemini-3.6-flash` |
+
+An agent whose command (`codex`, `claude`) is not installed or not signed in
+counts as "anywhere else". When one of them was opened from the other, the
+closer one answers.
+
+The question goes through `codex exec` or `claude -p`, one new process each
+time, so it takes seconds longer than an API call. A loop over many inputs is
+faster with a named API model. It is one text question, with or without
+`output`: no `api_key`, `temperature` or `max_tokens`, and it cannot be the
+model of an `Agent` with tools.
+
+If the agent fails (your plan's limit, a named tool that is missing or signed
+out), the call raises `LocalAgentError` with what to do next. It never moves on
+to a paid model by itself. Codex's sandbox has no network, so there the error
+asks you to run the command again outside it.
+
+Your sign-in there pays, usually a plan, and not ConnectOnion credits. `ANTHROPIC_API_KEY` is kept from
+Claude Code, so it uses its sign-in. Claude Code reports what each answer would
+cost at API prices, and inside a running `Agent` that figure is added to
+`agent.total_cost`; on a plan it is an estimate, not a charge. Codex reports no
+price, so nothing is added for it.
 
 ## Local models (planned 1.8.6)
 

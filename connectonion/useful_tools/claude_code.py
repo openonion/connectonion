@@ -1503,6 +1503,19 @@ def _parse_stream_line(line: str, invalid_parts: list[str]) -> dict | None:
     return None
 
 
+def printed_result(stdout: str) -> dict:
+    """The result object that `claude -p --output-format json` printed; ValueError when there is none.
+
+    With `"verbose": true` in the person's settings it prints every event in one list, the result last.
+    """
+    printed = json.loads(stdout)
+    events = printed if isinstance(printed, list) else [printed]
+    results = [event for event in events if event.get("type", "result") == "result"]
+    if not results:
+        raise ValueError("Claude Code printed no result")
+    return results[-1]
+
+
 def _append_bounded(parts: list[str], value: str, limit: int) -> None:
     if len(parts) >= _MAX_CAPTURE_PARTS:
         return

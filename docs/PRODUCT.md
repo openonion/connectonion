@@ -82,7 +82,8 @@ on this agent — it is a separate CLI path (§3).
 
 **Default model** for `co ai` is `co/gemini-3.6-flash`, sourced from the shared
 `core.usage.DEFAULT_MODEL` constant used by the CLI, `Agent()`, `llm_do()`,
-transcription, and project templates. Gemini 3.7 stays selectable as an explicit
+transcription, and project templates. (`llm_do()` run from Codex or Claude Code
+without a model asks that agent instead.) Gemini 3.7 stays selectable as an explicit
 rollback; OpenAI and Anthropic remain selectable and are never chosen as a silent
 fallback.
 
