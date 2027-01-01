@@ -2486,6 +2486,7 @@ _INBOX_IDS = {
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
     "github": ("openonion/connectonion#2147",
                "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
+    "mentions": ("https://news.ycombinator.com/item?id=8863", "hn:8863"),
     # A chat.guid has semicolons, so the example carries its shell quotes.
     "imessage": ('"iMessage;-;+61412345678"', "8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B"),
 }
@@ -2532,7 +2533,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     that read and empty the local queue, and no send, reply, edit, delete or
     react; its consume keeps the command's output on this machine."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
-    brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
+    brand = {"github": "GitHub", "imessage": "iMessage", "mentions": "web"}.get(name, name.capitalize())
     with_send = with_send and not read_only
     not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
@@ -4996,6 +4997,11 @@ app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |
 from .commands.experiments.register import register as register_experiments  # noqa: E402
 
 register_experiments(app)
+
+# co mentions (#4270) brings its own watch and draft commands and shares the inbox verbs.
+from .commands.experiments.mentions import mentions_app  # noqa: E402
+
+_inbox_group("mentions", "", group=mentions_app, read_only=True)
 
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 
