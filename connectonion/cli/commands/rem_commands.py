@@ -1199,7 +1199,7 @@ def init_global_rem(*, yes: bool = False, codex: dict | None = None) -> None:
         prepare(root)
     grant_init_sources(root)
     if not any(mail_available(kind) for kind in MAIL_KINDS):
-        typer.echo("No mailbox connected; using local sessions. Connect: co auth google or co auth microsoft; mail joins the next scheduled round.")
+        typer.echo("No mailbox connected; using local sessions. Connect: co auth all; mail joins the next scheduled round.")
     waiting = _init_runner_waiting(root, codex)
     if waiting:
         typer.echo(waiting)

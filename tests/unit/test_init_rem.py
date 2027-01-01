@@ -319,7 +319,7 @@ def test_global_rem_init_never_asks_and_builds(rem_setup, monkeypatch, capsys, t
     rem_commands.init_rem_flow.assert_called_once()
     assert rem_commands.init_rem_flow.call_args.kwargs["yes"] is True
     output = capsys.readouterr().out
-    assert "co auth google or co auth microsoft" in output
+    assert "co auth all" in output
     assert "co rem stop" in output and "co rem sources" in output
     assert "co auth logout" in output and str(root) in output
 

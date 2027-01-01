@@ -515,8 +515,8 @@ def deploy(
     raise typer.Exit(1)
 
 
-@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
-def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
+@app.command(epilog="Example:  co auth  |  co auth all  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
+def auth(service: Optional[str] = typer.Argument(None, help="login, all, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
          scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: choose permissions in the browser. Optionally limit the request, e.g. --scopes gmail.readonly,calendar.readonly."),
          app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
                                               help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
@@ -540,7 +540,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
-    """Sign in to OpenOnion (login, status, logout) or connect a service. Writes tokens to the env file; notion opens Notion to pick the pages co may use (through the OpenOnion sign-in service), or takes a pasted token when that is not available, saved encrypted; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create; asana makes a token in the co browser (it copies your Chrome cookies for asana.com into it for the run and removes them afterwards; an Asana sign-in it already had is left alone), falls back to pasting one, and saves it encrypted instead. status is Read-only."""
+    """Sign in to OpenOnion (login, status, logout) or connect a service. all asks about Google, Microsoft and Notion in turn and skips the ones already connected. Writes tokens to the env file; notion opens Notion to pick the pages co may use (through the OpenOnion sign-in service), or takes a pasted token when that is not available, saved encrypted; feishu and lark also create a Feishu application you own; slack asks you to paste tokens from an app you create; asana makes a token in the co browser (it copies your Chrome cookies for asana.com into it for the run and removes them afterwards; an Asana sign-in it already had is left alone), falls back to pasting one, and saves it encrypted instead. status is Read-only."""
     if scopes is not None and service != "google":
         print("--scopes is only supported for Google. Next: co auth google --help")
         raise typer.Exit(2)
@@ -592,6 +592,9 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     elif service == "asana":
         from .commands.asana_auth import handle_asana_auth
         handle_asana_auth(paste=paste)
+    elif service == "all":
+        from .commands.auth_all import handle_auth_all
+        handle_auth_all()
     elif service == "status":
         from .commands.auth_commands import handle_auth_status
         handle_auth_status()
@@ -606,7 +609,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
         # `co auth status` minted a keypair and `co auth logout` logged you in.
         # A word we do not know must not do the one thing that writes secrets.
         from .commands.command_tips import print_tip
-        print(f"Unknown auth target: {service}. Use one of: login, status, logout, "
+        print(f"Unknown auth target: {service}. Use one of: login, all, status, logout, "
               "google, microsoft, notion, feishu, lark, slack, asana.")
         print_tip("Next: co auth status")
         raise typer.Exit(2)
