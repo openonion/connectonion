@@ -282,7 +282,7 @@ Uses a Xero custom connection: set `XERO_CLIENT_ID` and `XERO_CLIENT_SECRET`. `i
 Posting through each network's official API (#1819–#1822, #2005). Every post previews first and is published only with `--yes`.
 
 - `co bluesky feed`, `replies`, `post TEXT`, `reply URI TEXT`: `BLUESKY_HANDLE` and an app password as `BLUESKY_APP_PASSWORD`; `BLUESKY_PDS` for a server other than bsky.social. `replies` lists answers to you and posts that mention you; give a post's `uri` from there to `reply`. An `https://` address in the text becomes a link; `@names` and `#tags` stay plain text.
-- `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`.
+- `co mastodon whoami`, `post TEXT [--visibility public|unlisted|private|direct]`, `replies`, `reply STATUS_ID TEXT`: `MASTODON_URL` (your instance) and `MASTODON_TOKEN` with `write:statuses`; replies also need `read:statuses` and `read:notifications`. `reply` names the author, so they are told, and goes to the same audience as the post it answers.
 - `co reddit` supports browsing, posting, comments and subscriptions. See [Reddit setup and commands](#reddit-setup-and-commands).
 - `co linkedin whoami`, `post TEXT`: `LINKEDIN_TOKEN` with `openid`, `profile` and `w_member_social`, from the developer portal's token tool (valid 60 days). Posts go to your own profile. Text is published as typed, a `#hashtag` stays one, and the new post's ID is printed as `id`. @mentions are not supported.
 
@@ -324,7 +324,7 @@ Post IDs can omit `t3_` and comment IDs can omit `t1_`. For either comment or re
 
 ### cloudflare
 
-Set `CLOUDFLARE_API_TOKEN` to a user API token with Zone:Read, DNS:Read and Workers Scripts:Read. `check`, `zones`, `dns example.com`, `workers [--account ID]`, `deployments WORKER [--account ID]`. When the token sees one account, `--account` is optional. `check` confirms that a user token is active; Cloudflare's endpoint does not list permissions, and account-owned tokens need a different endpoint. Read-only: Wrangler remains the tool for deploying.
+Set `CLOUDFLARE_API_TOKEN` to a user API token with Zone:Read, DNS:Read, Workers Scripts:Read and Cloudflare Pages:Read; changing records needs DNS:Edit. `check`, `zones`, `dns example.com`, `dns-add example.com A shop.example.com 203.0.113.10`, `dns-change example.com RECORD_ID --content 203.0.113.20`, `pages [PROJECT]`, `workers [--account ID]`, `deployments WORKER [--account ID]`. When the token sees one account, `--account` is optional. `check` confirms that a user token is active; Cloudflare's endpoint does not list permissions, and account-owned tokens need a different endpoint. `dns-change` shows the record as it is now, before and after the change, so you can put it back. There is no command to delete a record. Wrangler remains the tool for deploying.
 
 [Cloudflare API](https://developers.cloudflare.com/api/).
 

@@ -24,9 +24,9 @@ bluesky_app = group(
 )
 mastodon_app = group(
     "mastodon",
-    "Mastodon: who you are and posting.",
+    "Mastodon: who you are, posting, and replies.",
     "save MASTODON_URL (your instance, https://...) and MASTODON_TOKEN (Preferences > Development > New application, "
-    "write:statuses) with co env set --secret",
+    "write:statuses; read:statuses and read:notifications too for replies) with co env set --secret",
     "whoami",
 )
 reddit_app = group(
@@ -158,6 +158,30 @@ def mastodon_post(
         raise typer.BadParameter("visibility must be public, unlisted, private or direct")
     body = {"status": text, "visibility": visibility}
     if mutation(yes, "Publish Mastodon post", body):
+        emit(_mastodon("statuses", method="POST", body=body))
+
+
+@mastodon_app.command("replies", epilog="Example: co mastodon replies -n 10")
+def mastodon_replies(
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=80, help="How many"),
+    before: Optional[str] = typer.Option(None, help="id of the last one you have, for older ones"),
+):
+    """Read the replies to you and the posts that mention you, newest first. Read-only."""
+    emit(_mastodon("notifications", params={"types[]": "mention", "limit": limit, "max_id": before}))
+
+
+@mastodon_app.command("reply", epilog='Example: co mastodon reply <status-id> "Thanks!" --yes')
+def mastodon_reply(
+    status: str = typer.Argument(..., help="status.id from replies"),
+    text: str = typer.Argument(..., help="Reply text"),
+    yes: bool = typer.Option(False, help="Publish the reply; otherwise preview"),
+):
+    """Publishes a reply to one post only with --yes, to the same audience as that post."""
+    post = _mastodon(f"statuses/{segment(status)}")
+    # Mastodon tells people about a reply only when it names them, and a private post must not get a public answer.
+    body = {"status": f"@{post['account']['acct']} {text}", "in_reply_to_id": post["id"],
+            "visibility": post["visibility"], **({"spoiler_text": post["spoiler_text"]} if post["spoiler_text"] else {})}
+    if mutation(yes, "Publish Mastodon reply", body, {"post": post.get("url")}):
         emit(_mastodon("statuses", method="POST", body=body))
 
 
