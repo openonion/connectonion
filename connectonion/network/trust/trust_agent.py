@@ -250,7 +250,7 @@ class TrustAgent:
         from .ws_admin import doors_that_open
 
         offered = doors_that_open(self._config.get('onboard', {}),
-                                  self.get_self_address())
+                                  self.get_self_address(), self._co_dir)
         if offered:
             self.logger.info(f"[ONBOARD] Stranger {client_id[:10]}... needs to onboard "
                              f"(methods: {offered['methods']})")
@@ -323,7 +323,7 @@ justify admitting them, it is not enough."""
 
     def verify_invite(self, client_id: str, invite_code: str) -> bool:
         """
-        Verify invite code. Promotes to contact if valid.
+        Verify invite code. Promotes to contact if valid, or to the level a one-time invite names (invites.py).
 
         Args:
             client_id: Client to verify
@@ -341,7 +341,17 @@ justify admitting them, it is not enough."""
             self.promote_to_contact(client_id)
             _record_join(client_id, self._co_dir, "invite code")
             return True
-        return False
+        from . import invites
+        invited = invites.redeem(self._co_dir, invite_code)
+        if invited is None:
+            return False
+        if invited["level"] == "whitelist":
+            self.promote_to_whitelist(client_id)
+        else:
+            self.promote_to_contact(client_id)
+        _record_join(client_id, self._co_dir,
+                     f"one-time {invited['level']} invite" + (f" for {invited['name']}" if invited["name"] else ""))
+        return True
 
     def verify_payment(self, client_id: str, amount: float) -> bool:
         """
