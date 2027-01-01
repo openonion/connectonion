@@ -16,6 +16,7 @@ from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
+from .mesh import mesh_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
@@ -74,6 +75,7 @@ APPS = {
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
+    "mesh": mesh_app,
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,

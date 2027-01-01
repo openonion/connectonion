@@ -59,6 +59,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/experimental-integrations.md#line"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/line.svg" width="80" height="80" alt="LINE" title="LINE · co line"></a>
 <a href="docs/cli/experimental-integrations.md#qq"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/qq.svg" width="80" height="80" alt="QQ" title="QQ · co qq"></a>
 <a href="docs/cli/sms.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/sms.svg" width="80" height="80" alt="SMS" title="SMS · co sms"></a>
+<a href="docs/cli/mesh.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/mesh.svg" width="80" height="80" alt="Meshtastic" title="Meshtastic · co mesh"></a>
 <a href="docs/cli/feishu.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/feishu.svg" width="80" height="80" alt="Feishu / Lark" title="Feishu / Lark · co feishu, co lark"></a>
 <a href="docs/cli/experimental-integrations.md#dingtalk"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/dingtalk.svg" width="80" height="80" alt="DingTalk" title="DingTalk · co dingtalk"></a>
 <a href="docs/cli/experimental-integrations.md#wecom"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/wecom.svg" width="80" height="80" alt="WeCom" title="WeCom · co wecom"></a></p>
