@@ -26,6 +26,7 @@ from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
+from .podcast import podcast_app
 from .printer import print_app
 from .ros import ros_app
 from .sandbox import sandbox_app
@@ -70,6 +71,7 @@ APPS = {
     "figma": figma_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
+    "podcast": podcast_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
     "dingtalk": dingtalk_app,
