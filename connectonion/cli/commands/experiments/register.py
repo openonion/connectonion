@@ -35,6 +35,7 @@ from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
 from .wecom import wecom_app
+from .weread import weread_app
 from .zapier import zapier_app
 
 APPS = {
@@ -92,6 +93,7 @@ APPS = {
     "qq": qq_app,
     "ros": ros_app,
     "anki": anki_app,
+    "weread": weread_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
