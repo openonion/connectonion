@@ -20,6 +20,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .mqtt import mqtt_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "mqtt": mqtt_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
