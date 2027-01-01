@@ -29,7 +29,7 @@ class _Trust:
         return False
 
     def get_level(self, _address):
-        return "contact"
+        return "whitelist"
 
 
 async def _serve_host(host_keys, registry, monkeypatch, laptop_address):

@@ -7,7 +7,7 @@ Purpose: `co rem open --live --pair` mints a code and puts it in the link's frag
 LLM-Note:
   Dependencies: imports from [hashlib, hmac, json, secrets, time, pathlib] | imported by
     [network/host/ws_router/connect.py (pending), network/trust/ws_admin.py (redeem),
-    rem/reader.py (mint)] | tested by [tests/unit/test_rem_remote_pairing.py]
+    rem/reader.py and cli/co_ai/main.py (mint)] | tested by [tests/unit/test_rem_remote_pairing.py]
   State: <notebook>/.state/remote-pair.json, mode 0600, holding the code's sha256 and its expiry.
     The code itself is never stored or logged.
   Security: one code at a time, spent by its first successful use, dead after PAIR_TTL seconds;
@@ -29,6 +29,12 @@ PAIR_TTL = 600  # ten minutes: long enough to pick up a phone, short enough to f
 
 def pair_path(root) -> Path:
     return Path(root) / ".state" / "remote-pair.json"
+
+
+def own_browser(co_dir) -> Path:
+    """Where the code for the owner's own browser is kept, which `co ai` shows at start. Apart from the notebook,
+    because a Host has an owner before it has a notebook."""
+    return Path(co_dir) / "own-browser"
 
 
 def _digest(code: str) -> str:
