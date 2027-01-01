@@ -11,7 +11,7 @@ co handoff contact corin corin@example.com          # once per person
 co handoff send corin "the login token task" --report report.json  # preview; nothing is sent
 co handoff send corin "the quote" --report report.json --file quote.pdf   # with a file, as it is
 co handoff send corin --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
-co handoff status ho-98fb1cb3 --wait            # returns when they accept or ask
+co handoff status ho-98fb1cb3                   # where it stands, and their questions
 co handoff answer ho-98fb1cb3 "30 days"
 co handoff status ho-98fb1cb3                   # "Done, …" and any file they sent back
 ```
@@ -358,7 +358,8 @@ never tool calls or their output.
 
 `--session <thread id | session id | path>` picks any session;
 `--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
-`--from-file notes.md` sends a notes file as the one message instead.
+`--from-file notes.md` sends a notes file as the one message instead. No code goes
+with notes; in a git repository, send says so and names the ways to send it.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
@@ -507,6 +508,8 @@ the whole brief on stdin.
 - Finding someone's agent by email (#2353); today you exchange addresses once.
 - Scoped auto-approval grants (#2351). The send approval is the preview; an agent
   running with full auto-approval can still pass `--yes` itself.
-- A notification pushed into a running Codex or Claude Code session. Today the
-  agent runs `co handoff status <id> --wait` in the background, which returns when
-  an acceptance, question or answer arrives; the Host also prints them.
+- A notification pushed into a running Codex or Claude Code session.
+  Codex starts no turn when a background `co handoff status <id> --wait` returns,
+  so the sender's agent stays silent until asked. What reaches you is a mail from
+  the Host on your machine, for each question and for the result; `co handoff send`
+  says whether that Host is running and which address it mails.

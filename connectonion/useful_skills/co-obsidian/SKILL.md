@@ -1,6 +1,6 @@
 ---
 name: co-obsidian
-description: Discover Obsidian vaults, read selected notes, and preview or confirm create/append changes. Use when the user asks to work with local Obsidian notes or vaults.
+description: Discover Obsidian vaults, read selected notes, and preview or confirm create/append/replace changes. Use when the user asks to work with local Obsidian notes or vaults.
 ---
 
 # co obsidian
@@ -91,23 +91,25 @@ An `author` property is a note's claim, not proof that its words are the user's.
 ## Preview a write
 
 Use `create` for a new `.md` path in an existing selected folder and `append`
-for an existing note. Run the command without confirmation flags first. Review
+to add to an existing note. Use `replace --old TEXT --content TEXT` to change one
+passage: copy `--old` from the note, within one line, and give enough of it to
+occur exactly once. Run the command without confirmation flags first. Review
 its content and target, then use the printed `--yes --expect` command only when
 the user has authorized that exact change. Never manufacture a confirmation hash
 or widen the folder selection to make a write succeed. A stale hash means preview
-again; `--yes` alone is refused. Both operations are offline and require macOS or
-Linux for actual writes.
+again; `--yes` alone is refused. All three are offline. On Windows, run the
+printed command in PowerShell.
 
 Create never overwrites or makes parent folders. Append preserves the original
 bytes and adds a separator only when needed; empty input makes no change.
-Append replaces the file and preserves permission bits, not inode identity,
+Append and replace write a new file and preserve permission bits, not inode identity,
 extended attributes or ACLs. Avoid concurrent edits in Obsidian or sync clients
 while confirming: the CLI lock is cooperative, not an external-editor transaction.
 
-A numbered append target may be previewed from a saved note listing. Confirm
+A numbered append or replace target may be previewed from a saved note listing. Confirm
 only the explicit path in the preview's Next command. For multiline text use
 `--content -` with piped UTF-8 bytes, then pipe identical bytes for confirmation.
-Do not retry an interrupted append blindly; read the target first.
+Do not retry an interrupted write blindly; read the target first.
 
 ## Exit codes and recovery
 

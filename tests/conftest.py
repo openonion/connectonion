@@ -13,7 +13,7 @@ still running under this run's temp directory when the session ends fails the
 run and is stopped (tests/host_leak_guard.py).
 
 Policy fixtures (autouse, apply to every test):
-- _isolate_selected_environment: no provider selection leaks between tests
+- _isolate_selected_environment: no provider selection leaks between tests, and no value of the real ~/.co/keys.env reaches one
 - _never_touch_the_real_home: HOME, ~/.co and home-derived module constants are a fresh tmp dir per test
 - _never_touch_the_real_applications: the WTF Browser app `co` keeps current is looked for in a folder that does not exist
 - _no_real_tmux: a REM hand-off never opens a session on this machine's tmux server; a test that wants tmux fakes it
@@ -134,9 +134,17 @@ def _isolate_selected_environment(request, monkeypatch):
         return
     from unittest.mock import patch
     from connectonion import environment
-    monkeypatch.setattr(environment, "_loaded", dict(environment._loaded))
+    from_files = environment._loaded
+    monkeypatch.setattr(environment, "_loaded", {})
+    monkeypatch.setattr(environment, "_sources", {})
     monkeypatch.setattr(environment, "_selected", None)
     with patch.dict(os.environ):
+        # `import connectonion` read the operator's ~/.co/keys.env (#2890). No test
+        # sees those values; each gets the key CI sets, so both runs are the same.
+        for key, value in from_files.items():
+            if os.environ.get(key) == value:
+                del os.environ[key]
+        os.environ.setdefault("OPENONION_API_KEY", "test-key")
         for provider in environment.PROVIDER_PREFIXES:
             for key in environment.provider_keys(provider):
                 os.environ.pop(key, None)

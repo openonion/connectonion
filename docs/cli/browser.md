@@ -86,7 +86,7 @@ version. An Apple Silicon release can arrive before an Intel or Windows release.
 An open session keeps its browser until you close it. When everyone has finished
 using the shared browser, run `co browser close` to end that session.
 
-The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.19 on macOS and 0.0.18 elsewhere).
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.20 on Windows, 0.0.19 on macOS and 0.0.18 on Linux).
 To install the driver separately without starting a paid session, run
 `co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 
@@ -296,6 +296,8 @@ Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e
 ```
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
+
+A page that never finishes loading is captured as it stands after 10 seconds, so text in a web font that has not arrived yet may be missing or in another font.
 
 > **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 

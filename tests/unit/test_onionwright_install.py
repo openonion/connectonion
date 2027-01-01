@@ -272,8 +272,14 @@ def test_a_uv_failure_shows_what_uv_said(monkeypatch):
         installer.install_onionwright()
 
 
-def test_single_app_driver_required_on_mac():
+def test_each_platform_asks_for_the_first_driver_that_starts_its_browser():
+    """macOS 0.0.19 opens the app in Applications. On Windows, 0.0.19 and earlier
+    charged for a session and then never opened a page (#3167)."""
     import sys
 
-    assert installer._is_compatible("0.0.18") == (sys.platform != "darwin")
-    assert installer._is_compatible("0.0.19")
+    from connectonion.useful_tools.browser_tools import engine
+
+    assert engine.ONIONWRIGHT_FLOORS == {"darwin": "0.0.19", "win32": "0.0.20", "linux": "0.0.18"}
+    assert installer._is_compatible("0.0.18") == (sys.platform not in ("darwin", "win32"))
+    assert installer._is_compatible("0.0.19") == (sys.platform != "win32")
+    assert installer._is_compatible("0.0.20")

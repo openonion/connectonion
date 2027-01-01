@@ -446,6 +446,12 @@ jobs:
         run: |
           pytest tests/unit/test_text_survives_the_windows_code_page.py tests/unit/test_windows_compat.py -v --tb=short
 
+      # Saving a note takes a different path here: Windows has no directory handles.
+      - name: Save Obsidian notes on Windows
+        if: ${{ !cancelled() }}
+        run: |
+          pytest tests/unit/test_obsidian_write.py tests/unit/test_obsidian_write_commands.py -v --tb=short
+
   # Simulate a REAL Windows user end-to-end: install from the wheel (exactly what
   # PyPI ships — not an editable checkout), discover the CLI from the shell,
   # validate the patchright CLI, exercise paths with spaces + non-ASCII characters,

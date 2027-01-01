@@ -122,6 +122,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/gsc.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gsc.svg" width="80" height="80" alt="Google Search Console" title="Google Search Console · co gsc"></a>
 <a href="docs/cli/experimental-integrations.md#xero"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/xero.svg" width="80" height="80" alt="Xero" title="Xero · co xero"></a>
 <a href="docs/cli/experimental-integrations.md#guesty"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/guesty.svg" width="80" height="80" alt="Guesty" title="Guesty · co guesty"></a>
+<a href="docs/cli/experimental-integrations.md#meituan"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/meituan.svg" width="80" height="80" alt="Meituan" title="Meituan / 美团 · co meituan"></a>
 <a href="docs/cli/experimental-integrations.md#hostaway"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/hostaway.svg" width="80" height="80" alt="Hostaway" title="Hostaway · co hostaway"></a></p>
 
 <p><b>Personal agents</b><br>
@@ -330,11 +331,11 @@ Next: co linear issue CON-3
 ### MCP becomes a command too
 
 MCP servers are useful; the protocol is not the problem, the interface is.
-**`co mcp`** (coming next, [#2048](https://github.com/openonion/connectonion/issues/2048))
-puts any MCP server behind the same command line: `co mcp tools <server>`
-lists its tools, `co mcp help <server> <tool>` renders a tool as a help page,
-and `co mcp call` runs it. The agent finds MCP tools the way it finds
-everything else, through `--help`, and none of them sit in its prompt.
+**`co mcp`** (experimental) puts the MCP servers you already use in Codex
+behind the same command line: `co mcp ls` lists the servers,
+`co mcp tools <server>` lists one server's tools, and `co mcp call` runs a tool.
+The agent finds MCP tools the way it finds everything else, through `--help`,
+and none of them sit in its prompt.
 
 Credentials stay on your machine, in `~/.co/keys.env` or encrypted with
 `co env set … --secret`. Writes that matter preview until `--yes`, and in

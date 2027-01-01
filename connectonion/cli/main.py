@@ -1582,7 +1582,8 @@ def server_invoice(
 # open, so the command list says so wherever `co --help` is read.
 schedule_app = _typer_app(
     help="This agent's own recurring work, from .co/schedule.yaml: see it, check it, run an entry now, "
-         "pause or resume one. Bare 'co schedule' lists entries. Reads and writes .co/schedule-state.json only; "
+         "pause or resume one. Bare 'co schedule' lists entries; 'co schedule machine' lists everything "
+         "that runs by itself on this computer. Reads and writes .co/schedule-state.json only; "
          "never edits schedule.yaml.",
     epilog='Example:  co schedule run "morning report"  |  '
            "Workflow:  co schedule check  →  co schedule  →  co schedule run <name>  |  "
@@ -1608,6 +1609,19 @@ def schedule_list(json_output: bool = typer.Option(False, "--json", help="Entrie
     """List each entry: cadence, next run, last run and status, reason, session, paused. Read-only."""
     from .commands.schedule_commands import handle_list
     handle_list(json_output)
+
+
+@schedule_app.command("machine", epilog="Example:  co schedule machine  |  co schedule machine --grep backup  |  "
+                                        "co schedule machine --json  |  Back: co schedule --help")
+def schedule_machine(grep: str = typer.Option("", "--grep", metavar="TEXT", help="Only jobs with this text in their name, folder, command or prompt"),
+                     json_output: bool = typer.Option(False, "--json", help="The same jobs as JSON")):
+    """List everything set to run by itself on this computer, with its last activity and the command that stops it. Read-only.
+
+    Covers launchd or systemd, crontab, Codex automations, and the schedule.yaml
+    of each agent co keeps running. Jobs co did not start are listed apart.
+    """
+    from .commands.schedule_machine import handle_machine
+    handle_machine(grep, json_output)
 
 
 @schedule_app.command("check", epilog="Example:  co schedule check  |  Back: co schedule --help")
@@ -2526,6 +2540,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
                 if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} done {msg}'
                 if read_only else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
+    short = msg if "." in msg[-6:] else msg[-6:]      # the end of an id is enough, a dot aside
     def refuses(what: str) -> Optional[str]:
         return None if writes else (f"{what} Not implemented for {brand} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
@@ -2612,7 +2627,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     discord_reply = ("Sends a text reply immediately as the linked personal account or, if unlinked, "
                      "the bot. Check identity with co discord check. Prints the new message ID.")
     def _reply(
-        message_id: str = typer.Argument(..., help="Id of a received message"),
+        message_id: str = typer.Argument(..., help="Id of a received message; its last 4 or more characters are enough"),
         text: Optional[str] = typer.Argument(None, help="The text; omitted means stdin"),
         again: bool = typer.Option(False, "--again", help="Reply even if this message was already answered"),
         plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
@@ -2629,7 +2644,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
 
     if not read_only:
         group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
-                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')(_reply)
+                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {short} "One more thing" --again')(_reply)
 
     if name == "discord":
         from .commands import discord_admin, discord_local, discord_backfill
@@ -2640,7 +2655,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
                        epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
         def _edit(
-            message_id: str = typer.Argument(..., help="Id of a message this account sent"),
+            message_id: str = typer.Argument(..., help="Id of a message this account sent; its last 4 or more characters are enough"),
             text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
             plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
         ):
@@ -2649,7 +2664,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
             handle_edit(name, message_id, text, plain=plain)
 
         @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
-        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
+        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone; its last 4 or more characters are enough")):
             """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
             from .commands.listen_commands import handle_delete
             handle_delete(name, message_id)
@@ -2657,15 +2672,15 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
                        epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
         def _react(
-            message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
+            message_id: str = typer.Argument(..., help="Id of any message, received or sent; its last 4 or more characters are enough"),
             emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
         ):
             """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
             from .commands.listen_commands import handle_react
             handle_react(name, message_id, emoji)
 
-    @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}")
-    def _done(message_id: str = typer.Argument(..., help="Id of a taken message")):
+    @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}" + (f"  |  {co} done {short}" if short != msg else ""))
+    def _done(message_id: str = typer.Argument(..., help="Id of a taken message; its last 4 or more characters are enough")):
         """Mark a message you took with `receive` as handled without replying; otherwise it returns to the queue after an hour. Changes the local queue; sends nothing."""
         from .commands.listen_commands import handle_done
         handle_done(name, message_id)
@@ -3027,7 +3042,7 @@ _whatsapp_app.add_typer(_whatsapp_contacts, name="contacts")
 @_whatsapp_app.command(
     "download", epilog="Example:  co whatsapp download 3EB0C127D8F1A2B4E5F6  |  co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files --max-size 2G")
 def _whatsapp_download(
-    message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`"),
+    message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`; its last 4 or more characters are enough"),
     to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
     max_size: Optional[str] = typer.Option(None, "--max-size", metavar="SIZE",
                                            help="Refuse files larger than this, e.g. 500M or 2G (default 2G, WhatsApp's own ceiling)"),
@@ -3188,26 +3203,30 @@ def gmail_inbox(
 
 
 @gmail_app.command("read", cls=MailboxCommand,
-                   epilog="Example:  co gmail read <message-id>  |  co gmail read 3 --listing <listing-id>")
+                   epilog="Example:  co gmail read <message-id>  |  co gmail read 3 --listing <listing-id>  |  "
+                          "co gmail read <message-id> --thread")
 def gmail_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    mark_read: bool = typer.Option(False, "--mark-read", help="Mark the email as read after showing it"),
+    thread: bool = typer.Option(False, "--thread", help="Show the whole conversation the email belongs to, oldest first"),
+    mark_read: bool = typer.Option(False, "--mark-read", help="Mark what was shown as read"),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gmail inbox, sent or search; needed with a row number"),
     json_output: bool = typer.Option(False, "--json", help="Print JSON with full IDs and the account used"),
 ):
-    """Show one email's full body without changing its unread state. Read-only unless --mark-read."""
+    """Show one email with its Cc, attachment names and full body, without changing its unread state. Read-only unless --mark-read."""
     if json_output:
         from .commands.gmail_mailbox_commands import handle_mailbox
-        return handle_mailbox("read", json_output=json_output, email_id=email_id, mark_read=mark_read, listing=listing)
+        return handle_mailbox("read", json_output=json_output, email_id=email_id, mark_read=mark_read, listing=listing,
+                              thread=thread)
     from .commands.gmail_commands import handle_gmail_read
-    handle_gmail_read(email_id, mark_read=mark_read, listing=listing)
+    handle_gmail_read(email_id, mark_read=mark_read, listing=listing, thread=thread)
 
 
 @gmail_app.command("reply", epilog="Examples:  co gmail reply <message-id> \"Sounds good\"  |  "
                                     "co gmail reply 3 \"Sounds good\" --listing <listing-id>  |  "
                                     "co gmail reply <message-id> \"Signed copy attached\" --cc sam@example.com --attach signed.pdf  |  "
                                     "co gmail reply <message-id> \"Thanks both\" --all  |  "
-                                    "co gmail reply <message-id> \"Draft for review\" --draft")
+                                    "co gmail reply <message-id> \"Draft for review\" --draft  |  "
+                                    "co gmail reply <message-id> \"Good morning\" --at +12h")
 def gmail_reply(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
     message: str = typer.Argument(..., help="Reply body, or '-' to read stdin"),
@@ -3217,16 +3236,39 @@ def gmail_reply(
     attach: list[str] = typer.Option(None, "--attach", "-a", help="File to attach (repeat for several)"),
     reply_all: bool = typer.Option(False, "--all", help="Reply to everyone on the email (original To and Cc), not only the sender"),
     draft: bool = typer.Option(False, "--draft", help="Save the reply as a draft in the same thread instead of sending; "
-                                                       "finish it with co gmail draft attach, review and send. Gmail has no "
-                                                       "scheduled send, so this is the way to hold a reply before it goes"),
+                                                       "finish it with co gmail draft attach, review and send"),
+    at: Optional[str] = typer.Option(None, "--at", help="Send the reply later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
+                                     "This computer sends it, so it goes late if the computer is asleep; "
+                                     "see or take it back with co gmail scheduled and co gmail cancel <id>"),
 ):
-    """Reply to an email in its thread. Sends immediately, without a preview, unless --draft saves it for review first."""
+    """Reply to an email in its thread. Sends immediately, without a preview, unless --draft saves it for review or --at schedules it."""
     from .commands.gmail_commands import handle_gmail_reply
     handle_gmail_reply(email_id, message, listing=listing, cc=cc, bcc=bcc, attachments=attach,
-                       reply_all=reply_all, draft=draft)
+                       reply_all=reply_all, draft=draft, at=at)
+
+
+@gmail_app.command("forward", epilog="Examples:  co gmail forward <message-id> sam@example.com  |  "
+                                      "co gmail forward 3 sam@example.com \"For your review\" --listing <listing-id>  |  "
+                                      "co gmail forward <message-id> sam@example.com \"With our quote\" --attach quote.pdf  |  "
+                                      "co gmail forward <message-id> sam@example.com --draft")
+def gmail_forward(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
+    message: str = typer.Argument("", help="Optional note above the forwarded email, or '-' to read stdin"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gmail inbox, sent or search; needed with a row number"),
+    cc: str = typer.Option(None, "--cc", help="CC recipients (comma-separated)"),
+    bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
+    attach: list[str] = typer.Option(None, "--attach", "-a", help="File to add beside the original's own (repeat for several)"),
+    draft: bool = typer.Option(False, "--draft", help="Save the forward as a draft instead of sending; "
+                                                       "finish it with co gmail draft attach, review and send"),
+):
+    """Forward an email with all its attachments, your note on top. Sends immediately, without a preview, unless --draft saves it for review first. If the files are more than Gmail takes (25 MB), nothing is sent."""
+    from .commands.gmail_commands import handle_gmail_forward
+    handle_gmail_forward(email_id, to, message, listing=listing, cc=cc, bcc=bcc, attachments=attach, draft=draft)
 
 
 @gmail_app.command("send", epilog="Examples:  co gmail send a@b.com \"Hi\" \"Quick note\"  |  "
+                                  "co gmail send a@b.com \"Report\" \"Attached.\" --attach report.pdf --draft  |  "
                                   "cat body.txt | co gmail send a@b.com \"Report\" -")
 def gmail_send(
     to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
@@ -3239,22 +3281,24 @@ def gmail_send(
     at: Optional[str] = typer.Option(None, "--at", help="Send later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
                                      "This computer sends it, so it goes late if the computer is asleep; "
                                      "see or take it back with co gmail scheduled and co gmail cancel <id>"),
+    draft: bool = typer.Option(False, "--draft", help="Save it as a Gmail draft instead of sending; "
+                                                       "finish it in Gmail or with co gmail draft attach, review and send"),
 ):
-    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it."""
+    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it or --draft saves it."""
     from .commands.gmail_commands import handle_gmail_send
-    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at, draft=draft)
 
 
 @gmail_app.command("scheduled", epilog="Example:  co gmail scheduled")
 def gmail_scheduled():
-    """List emails waiting to be sent by co gmail send --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
+    """List emails waiting to be sent by co gmail send --at or reply --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
     from .commands.gmail_commands import handle_gmail_scheduled
     handle_gmail_scheduled()
 
 
 @gmail_app.command("cancel", epilog="Example:  co gmail cancel <id>")
 def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail scheduled")):
-    """Cancel an email scheduled with co gmail send --at. Removes it from this computer's queue, so it is never sent."""
+    """Cancel an email scheduled with co gmail send --at or reply --at. Removes it from this computer's queue, so it is never sent."""
     from .commands.gmail_commands import handle_gmail_cancel
     handle_gmail_cancel(job_id)
 
@@ -3840,13 +3884,13 @@ app.add_typer(jira_app, name="jira")
 # Obsidian: local Markdown notes with explicit folder selection.
 obsidian_app = _typer_app(
     help="Browse Obsidian vaults, find changed notes, and read or search selected notes. "
-         "Preview changes before creating or appending to notes.\n\n"
+         "Preview changes before creating, appending to or replacing text in notes.\n\n"
          "Run co obsidian on its own to list all registered vaults, including unavailable ones. "
          "If a vault is available, the output suggests a command to browse it. "
          "Use --folder to choose where to look for notes.\n\n"
          "Writes: Numbered lists save row numbers outside the vault for 15 minutes. "
          "JSON lists do not save row numbers. "
-         "create and append save a note only with --yes --expect from a preview.\n\n"
+         "create, append and replace save a note only with --yes --expect from a preview.\n\n"
          "All Obsidian commands work offline.\n\n"
          "Exit 0 means the list loaded, even if it is empty. "
          "Exit 1 means the list could not be read or its row numbers could not be saved. "
@@ -4059,7 +4103,7 @@ def _obsidian_create(
 
     The path is relative to the vault and must be inside the selected folders.
     An existing note stays as it is. Choose a folder that already exists.
-    Saving notes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     The command rejects paths in .obsidian, .trash and .git and paths through
     symbolic links.
     You can create an empty note. The command works offline.
@@ -4100,7 +4144,7 @@ def _obsidian_append(
     search. The list supplies the vault and folders for the preview.
     Note rows last 15 minutes. Use --listing to choose a specific list.
 
-    Saving changes is only supported on macOS and Linux.
+    On Windows, run the printed command in PowerShell.
     Keeps the original text and frontmatter. Adds a line break if needed,
     using CRLF if present, otherwise LF. Empty input changes nothing.
     Append replaces the file, keeping permission bits but not ownership,
@@ -4122,6 +4166,49 @@ def _obsidian_append(
     from .commands.obsidian_commands import handle_obsidian_write
     handle_obsidian_write("append", note_path, content, vault=vault, folders=folders or (),
                           yes=yes, expect=expect, json_output=json_output, listing=listing)
+
+
+@obsidian_app.command("replace", epilog='Example:\n\nco obsidian ls --vault Personal --folder Course\n\n'
+                                       'Example:  co obsidian replace 1 --old "Due Friday" --content "Due Monday"')
+def _obsidian_replace(
+    note_path: str = typer.Argument(..., help="Note row number for a preview, or a vault-relative path"),
+    old: str = typer.Option(..., "--old", help="Text in the note to replace: within one line, without tabs, and found exactly once"),
+    content: str = typer.Option(..., "--content", help="Exact UTF-8 text to put there; '-' reads standard input"),
+    vault: Optional[str] = typer.Option(None, "--vault", help="Vault name or path; omit for a numbered row or when one vault is available"),
+    folders: List[str] = typer.Option(None, "--folder", help="Vault-relative folder, required for a note path; repeat to select several; '.' selects the whole vault"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Use the rows from a specific ls or search list (lasts 15 minutes)"),
+    yes: bool = typer.Option(False, "--yes", help="Write to a note path. For a row, preview and run the command shown after Next"),
+    expect: Optional[str] = typer.Option(None, "--expect", help="Required with --yes: unchanged confirmation hash from the preview"),
+    json_output: bool = typer.Option(False, "--json", help="Print the preview or operation result as JSON; Next goes to stderr"),
+):
+    """Replace one passage in a Markdown note. It previews until --yes --expect. Writes one note.
+
+    Copy --old from the note as it is written there, for example from
+    co obsidian read. It must occur exactly once. If it occurs more often,
+    give more of the line. An empty --content removes the passage.
+    The rest of the note stays byte for byte as it was.
+
+    Pick a note number such as 1 from ls with --folder, or from
+    search. Note rows last 15 minutes. Use --listing to choose a list.
+
+    On Windows, run the printed command in PowerShell.
+    Replace writes a new file, keeping permission bits but not ownership,
+    extended attributes or ACLs. Pause other editors or sync tools while
+    confirming, because they can still write to the file and cause lost changes.
+
+    --yes requires --expect from a preview; neither flag alone writes.
+    The preview shows a command under Next to save the change. If you
+    used --content -, pipe the same text into the command again.
+    --content - requires a pipe; it never waits for interactive typing.
+
+    Exit 0 means the preview or write succeeded.
+    Exit 1 means the text was not found or was found more than once, the
+    write failed, or the preview no longer matches. See the error message.
+    Exit 2 means an argument or path is invalid. Check this help.
+    """
+    from .commands.obsidian_commands import handle_obsidian_write
+    handle_obsidian_write("replace", note_path, content, vault=vault, folders=folders or (),
+                          yes=yes, expect=expect, json_output=json_output, listing=listing, old=old)
 
 
 # OneNote (#1887): the notebooks `co auth microsoft` grants since 1.8.9.
@@ -4166,6 +4253,24 @@ def _onenote_read(page: Optional[str] = typer.Argument(None, help="Page number f
     handle_onenote_read(page, listing=listing)
 
 
+@onenote_app.command("search", epilog='Example:  co onenote search "week 5" && co onenote read 1')
+def _onenote_search(words: str = typer.Argument(..., help="Words to find in page titles, together and in any case"),
+                    limit: int = typer.Option(20, "--limit", min=1, max=100, help="At most this many pages"),
+                    show_ids: bool = typer.Option(False, "--ids", help="Also show full page IDs for scripts")):
+    """Find pages by words in their title, numbered for read and append. Page text is not searched. Read-only."""
+    from .commands.onenote_commands import handle_onenote_search
+    handle_onenote_search(words, limit, show_ids=show_ids)
+
+
+@onenote_app.command("append", epilog='Example:  co onenote append "Week 5" "One more result."')
+def _onenote_append(page: str = typer.Argument(..., help="Page number from co onenote pages or search, exact title or id"),
+                    text: Optional[str] = typer.Argument(None, help="Text to add; omitted means stdin"),
+                    listing: Optional[str] = typer.Option(None, "--listing", help="Optional listing ID to pin a page number")):
+    """Add text at the end of a page; what is already there stays as it is. Prints the page id. Writes to OneNote."""
+    from .commands.onenote_commands import handle_onenote_append
+    handle_onenote_append(page, text, listing=listing)
+
+
 @onenote_app.command("create", epilog='Example:  co onenote create 2 "Week 5" "Results went here."')
 def _onenote_create(section: str = typer.Argument(..., help="Section number from co onenote ls, exact name or id"),
                     title: str = typer.Argument(..., help="Page title"),
@@ -4180,39 +4285,88 @@ from .commands.onenote_source_commands import add_source_commands as _onenote_so
 _onenote_source_commands(onenote_app)  # changes / show --json: the REM source contract (DD-081)
 
 
-# OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
+# Your own OneDrive by path, and OneDrive / SharePoint folders shared by link (#3679), from the
+# `co auth microsoft` sign-in. A share link has "://" in it, which no OneDrive path can.
 onedrive_app = _typer_app(
-    help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "
-         "Works from a personal Microsoft account when the link grants access.",
-    epilog="Example:  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
+    help="Files in your own OneDrive, by path like Documents/report.pdf, or in a OneDrive or SharePoint folder someone "
+         "shared with you by link. ls and search read; put, mkdir, mv and rm change your OneDrive.",
+    epilog="Example:  co onedrive ls Documents  |  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
     no_args_is_help=True,
 )
 app.add_typer(onedrive_app, name="onedrive")
 
 
-@onedrive_app.command("ls", epilog="Example:  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
-def _onedrive_ls(link: str = typer.Argument(..., help="The share link, as the person sent it")):
-    """List what a shared folder holds (name, size, last change), or the one file a file link points at. Read-only."""
-    from .commands.onedrive_commands import handle_onedrive_ls
-    handle_onedrive_ls(link)
+@onedrive_app.command("ls", epilog="Example:  co onedrive ls  |  co onedrive ls \"Documents/2026\" --json  |  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
+def _onedrive_ls(where: str = typer.Argument("/", metavar="[PATH|LINK]", help="A folder in your OneDrive, like Documents/2026, or a share link as the person sent it; default is the top of your OneDrive"),
+                 as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """List a folder in your OneDrive or behind a share link (path or name, size, last change). Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_ls, handle_onedrive_own_ls
+    (handle_onedrive_ls if "://" in where else handle_onedrive_own_ls)(where, as_json=as_json)
 
 
-@onedrive_app.command("get", epilog="Example:  co onedrive get <share-link> report.pdf --to ~/Downloads")
-def _onedrive_get(link: str = typer.Argument(..., help="The share link, as the person sent it"),
-                  name: str = typer.Argument("", help="File name inside a shared folder, as co onedrive ls shows it; omit for a link to one file"),
+@onedrive_app.command("search", epilog="Example:  co onedrive search \"Q3 report\" -n 10  |  co onedrive search invoice --json")
+def _onedrive_search(words: str = typer.Argument(..., help="Words in the file's name or text"),
+                     last: int = typer.Option(20, "--last", "-n", min=1, help="At most this many results"),
+                     as_json: bool = typer.Option(False, "--json", help="One JSON object per item, with id, size and web link")):
+    """Search your own OneDrive and print each match's path. Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_search
+    handle_onedrive_search(words, last=last, as_json=as_json)
+
+
+@onedrive_app.command("get", epilog="Example:  co onedrive get \"Documents/2026/report.pdf\" --to ~/Downloads  |  co onedrive get <share-link> report.pdf")
+def _onedrive_get(where: str = typer.Argument(..., metavar="PATH|LINK", help="A file in your OneDrive, like Documents/report.pdf, or a share link as the person sent it"),
+                  name: str = typer.Argument("", help="With a link to a folder: the file's name, as co onedrive ls shows it"),
                   to: str = typer.Option(".", "--to", help="Folder or file path to save to; an existing file is never overwritten")):
-    """Download a shared file to this machine. Writes one new local file; the share is only read."""
-    from .commands.onedrive_commands import handle_onedrive_get
-    handle_onedrive_get(link, name, to)
+    """Download a file to this machine. Writes one new local file; OneDrive is only read."""
+    from .commands.onedrive_commands import handle_onedrive_get, handle_onedrive_own_get
+    if "://" in where:
+        return handle_onedrive_get(where, name, to)
+    if name:
+        print("A path names the whole file; put quotes around one with spaces. Next: co onedrive get --help")
+        raise typer.Exit(2)
+    handle_onedrive_own_get(where, to)
 
 
-@onedrive_app.command("put", epilog="Example:  co onedrive put signed-letter.pdf --to <share-link>  |  co onedrive put v2.pdf --to <share-link> --replace")
+@onedrive_app.command("put", epilog="Example:  co onedrive put report.pdf --in Documents/2026  |  co onedrive put signed-letter.pdf --to <share-link>")
 def _onedrive_put(file: str = typer.Argument(..., help="Local file to upload"),
-                  to: str = typer.Option(..., "--to", help="Share link to the folder to upload into"),
+                  folder: Optional[str] = typer.Option(None, "--in", metavar="PATH", help="Folder in your own OneDrive to put it in; / is the top"),
+                  to: Optional[str] = typer.Option(None, "--to", metavar="LINK", help="Share link to the folder to upload into"),
                   replace: bool = typer.Option(False, "--replace", help="Replace a file of the same name; without it, an existing file is kept and nothing is uploaded")):
-    """Upload a file into a folder shared by link. Writes to the shared folder; the link must allow editing. Undo by deleting it in OneDrive."""
-    from .commands.onedrive_commands import handle_onedrive_put
-    handle_onedrive_put(file, to, replace=replace)
+    """Upload a file into a folder of your OneDrive (--in) or one shared by link (--to). Writes there at once; a shared link must allow editing."""
+    from .commands.onedrive_commands import handle_onedrive_own_put, handle_onedrive_put
+    if bool(folder) == bool(to) or (to and "://" not in to):
+        print("Say where it goes: --in PATH for your own OneDrive, or --to LINK for a shared folder. Next: co onedrive put --help")
+        raise typer.Exit(2)
+    if to:
+        handle_onedrive_put(file, to, replace=replace)
+    else:
+        handle_onedrive_own_put(file, folder, replace=replace)
+
+
+@onedrive_app.command("mkdir", epilog="Example:  co onedrive mkdir Documents/2026")
+def _onedrive_mkdir(path: str = typer.Argument(..., help="The new folder, like Documents/2026; the folder it goes in must be there")):
+    """Create a folder in your OneDrive. Creates it at once; refuses a name that is already there."""
+    from .commands.onedrive_commands import handle_onedrive_mkdir
+    handle_onedrive_mkdir(path)
+
+
+@onedrive_app.command("mv", epilog="Example:  co onedrive mv Documents/draft.pdf --to Archive/2026  |  co onedrive mv Documents/draft.pdf --name final.pdf")
+def _onedrive_mv(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/draft.pdf"),
+                 folder: Optional[str] = typer.Option(None, "--to", metavar="FOLDER", help="Folder to move it into; / is the top"),
+                 name: Optional[str] = typer.Option(None, "--name", help="New name")):
+    """Move a file or folder in your OneDrive, rename it, or both. Changes it at once; people who can open the new folder can then open the file."""
+    if not folder and not name:
+        print("Say where to move it (--to FOLDER), what to call it (--name), or both. Next: co onedrive mv --help")
+        raise typer.Exit(2)
+    from .commands.onedrive_commands import handle_onedrive_mv
+    handle_onedrive_mv(path, folder=folder, name=name)
+
+
+@onedrive_app.command("rm", epilog="Example:  co onedrive rm Documents/old.pdf")
+def _onedrive_rm(path: str = typer.Argument(..., help="File or folder in your OneDrive, like Documents/old.pdf")):
+    """Move a file, or a folder with all it holds, to your OneDrive's recycle bin (recoverable). Removes it at once."""
+    from .commands.onedrive_commands import handle_onedrive_rm
+    handle_onedrive_rm(path)
 
 
 # Microsoft Teams (#1907): chats, joined teams and channels on work/school sign-ins.
@@ -4467,17 +4621,30 @@ def outlook_inbox(
     handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
 
-@outlook_app.command("read", rich_help_panel="Mail", epilog="Example:  co outlook read 3 --listing <listing-id>")
+@outlook_app.command("read", rich_help_panel="Mail", epilog="Examples:  co outlook read 3 --listing <listing-id>  |  co outlook read <message-id> --thread")
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
+    thread: bool = typer.Option(False, "--thread", help="The whole conversation, oldest first, sent mail included; each email with its ID"),
+    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link; with --thread, an array of them."),
     mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
-    """Show one email's body without changing its unread state. Read-only unless --mark-read."""
+    """Show one email or, with --thread, its conversation: headers, attachment names and text. Read-only unless --mark-read."""
     from .commands.outlook_commands import handle_outlook_read
-    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output)
+    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output, thread=thread)
+
+
+@outlook_app.command("attachments", rich_help_panel="Mail", epilog="Example:  co outlook attachments 3 --listing <listing-id>")
+def outlook_attachments(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    json_output: bool = typer.Option(False, "--json", help="Names, types, sizes and IDs as one JSON array"),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """List an email's attachments with their sizes, pictures inside the text included. Read-only; co outlook download saves them."""
+    from .commands.outlook_commands import handle_outlook_attachments
+    handle_outlook_attachments(email_id, listing=listing, mailbox=mailbox, json_output=json_output)
 
 
 @outlook_app.command("download", rich_help_panel="Mail", epilog="Example:  co outlook download 3 --listing <listing-id> --to ./attachments")
@@ -4494,6 +4661,84 @@ def outlook_download(
     """Save an email's attachments to disk. Writes files into --to (default: this directory)."""
     from .commands.outlook_commands import handle_outlook_download
     handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing, mailbox=mailbox)
+
+
+@outlook_app.command("mark", rich_help_panel="Mail", epilog="Example:  co outlook mark 3 --read --listing <listing-id>")
+def outlook_mark(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    read: bool = typer.Option(False, "--read", help="Mark the email read"),
+    unread: bool = typer.Option(False, "--unread", help="Mark the email unread"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Mark an email read or unread; choose exactly one. Changes the email in Outlook."""
+    if read == unread:
+        raise typer.BadParameter("Choose exactly one of --read and --unread.")
+    from .commands.outlook_commands import handle_outlook_mark
+    handle_outlook_mark(email_id, read, listing=listing)
+
+
+@outlook_app.command("archive", rich_help_panel="Mail", epilog="Example:  co outlook archive 3 --listing <listing-id>")
+def outlook_archive(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to your Archive folder. Changes the email in Outlook; co outlook move brings it back."""
+    from .commands.outlook_commands import handle_outlook_archive
+    handle_outlook_archive(email_id, listing=listing)
+
+
+@outlook_app.command("move", rich_help_panel="Mail",
+                     epilog="Examples:  co outlook move 3 --to Inbox/Quotes --listing <listing-id>  |  co outlook move <message-id> --to inbox")
+def outlook_move(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    folder: str = typer.Option(..., "--to", help="Path from co outlook folders, e.g. Inbox/Quotes; inbox works in every display language"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to a folder, or back to the inbox after archive or trash. Changes the email in Outlook."""
+    from .commands.outlook_commands import handle_outlook_move
+    handle_outlook_move(email_id, folder, listing=listing)
+
+
+@outlook_app.command("trash", rich_help_panel="Mail", epilog="Example:  co outlook trash 3 --listing <listing-id>")
+def outlook_trash(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+):
+    """Move an email to Deleted Items; never erases it. Changes the email in Outlook; co outlook move <message-id> --to inbox brings it back."""
+    from .commands.outlook_commands import handle_outlook_trash
+    handle_outlook_trash(email_id, listing=listing)
+
+
+outlook_folder_app = _typer_app(
+    help="Create, rename and delete mail folders. co outlook folders lists them.",
+    epilog="Example:  co outlook folder create Inbox/Quotes",
+    no_args_is_help=True,
+)
+outlook_app.add_typer(outlook_folder_app, name="folder", rich_help_panel="Mail")
+
+
+@outlook_folder_app.command("create", epilog="Example:  co outlook folder create Inbox/Quotes")
+def outlook_folder_create(path: str = typer.Argument(..., metavar="PATH", help="The new folder's path, e.g. Work or Inbox/Quotes; the folder above it must exist")):
+    """Create a mail folder; refuses a name that is taken. Changes your Outlook folders."""
+    from .commands.outlook_commands import handle_outlook_folder_create
+    handle_outlook_folder_create(path)
+
+
+@outlook_folder_app.command("rename", epilog="Example:  co outlook folder rename Inbox/Quotes \"Quotes 2026\"")
+def outlook_folder_rename(
+    path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders"),
+    new_name: str = typer.Argument(..., metavar="NEW_NAME", help="The new name alone, not a path"),
+):
+    """Rename a mail folder where it is; its mail stays in it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_rename
+    handle_outlook_folder_rename(path, new_name)
+
+
+@outlook_folder_app.command("delete", epilog="Example:  co outlook folder delete Inbox/Quotes")
+def outlook_folder_delete(path: str = typer.Argument(..., metavar="PATH", help="Path from co outlook folders")):
+    """Move a mail folder and all the mail in it to Deleted Items, where Outlook can restore it. Changes your Outlook folders; refuses Outlook's own, like Inbox."""
+    from .commands.outlook_commands import handle_outlook_folder_delete
+    handle_outlook_folder_delete(path)
 
 
 @outlook_app.command("reply", rich_help_panel="Send", epilog="Examples:  co outlook reply 3 \"Sounds good\" --listing <listing-id>  |  "
@@ -4517,6 +4762,25 @@ def outlook_reply(
     from .commands.outlook_commands import handle_outlook_reply
     handle_outlook_reply(email_id, message, attachments=attach, at=at, cc=cc, bcc=bcc, listing=listing,
                          reply_all=reply_all, draft=draft)
+
+
+@outlook_app.command("forward", rich_help_panel="Send", epilog="Examples:  co outlook forward <message-id> sam@example.com  |  "
+                                       "co outlook forward 3 sam@example.com \"For your review\" --listing <listing-id>  |  "
+                                       "co outlook forward <message-id> sam@example.com \"With our quote\" --attach quote.pdf  |  "
+                                       "co outlook forward <message-id> sam@example.com --draft")
+def outlook_forward(
+    email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
+    to: str = typer.Argument(..., help="Recipient address (comma-separated for several)"),
+    message: str = typer.Argument("", help="Optional note above the forwarded email (plain text, or '-' to read from stdin)"),
+    cc: Optional[str] = typer.Option(None, "--cc", help="CC recipients (comma-separated)"),
+    bcc: Optional[str] = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
+    attach: Optional[List[str]] = typer.Option(None, "--attach", "-a", help="File to add beside the original's own (repeat for multiple)"),
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
+    draft: bool = typer.Option(False, "--draft", help="Save the forward to your Outlook Drafts instead of sending, to finish and send yourself; prints a link that opens it"),
+):
+    """Forward an email with all its attachments, your note on top. Sends from your Outlook account now, or saves with --draft."""
+    from .commands.outlook_commands import handle_outlook_forward
+    handle_outlook_forward(email_id, to, message, attachments=attach, cc=cc, bcc=bcc, listing=listing, draft=draft)
 
 
 # Outlook as an inbox, beside co telegram and co whatsapp (#1733): the same
@@ -4629,15 +4893,18 @@ def outlook_sent(last: int = typer.Option(10, "--last", "-n", help="How many ema
     handle_outlook_sent(last=last)
 
 
-@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"")
+@outlook_app.command("search", rich_help_panel="Mail", epilog="Example:  co outlook search \"from:sam@example.com invoice\"  |  co outlook search invoice --folder Inbox/Quotes --unread --json")
 def outlook_search(
     query: str = typer.Argument(..., help="Words to find in subject and body; add from:<address>, "
                                         "to:<address> or participants:<address> to narrow by person"),
-    last: int = typer.Option(10, "--last", "-n", help="How many results to show"),
+    last: int = typer.Option(10, "--last", "-n", min=1, help="How many results to show"),
+    folder: Optional[str] = typer.Option(None, "--folder", help="Only in this folder, not its subfolders; a path from co outlook folders, e.g. Inbox/Quotes"),
+    unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails, among the newest 1,000 matches"),
+    json_output: bool = typer.Option(False, "--json", help="One JSON array with full IDs, like co outlook inbox --json"),
 ):
-    """Search your Outlook emails. Read-only."""
+    """Search your Outlook emails, newest first. Read-only."""
     from .commands.outlook_commands import handle_outlook_search
-    handle_outlook_search(query, last=last)
+    handle_outlook_search(query, last=last, folder=folder, unread=unread, json_output=json_output)
 
 
 # Subscription command group. `co sub` (no args) syncs every subscription.

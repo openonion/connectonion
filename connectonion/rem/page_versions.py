@@ -23,7 +23,7 @@ def _sha(text: str) -> str:
 def _path(root, kind: str, record: str) -> Path:
     if ".." in Path(record).parts or not record.endswith(".md"):
         raise RemError(f"{record} is not a notebook page path")
-    return state_path(Path(root), f"{kind}/{Path(record).with_suffix('.json')}")
+    return state_path(Path(root), f"{kind}/{Path(record).with_suffix('.json').as_posix()}")
 
 
 def keep_previous(root, record: str, before: str, after: str) -> None:

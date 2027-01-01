@@ -90,6 +90,10 @@ def handle_send(who: str, what: str, from_file: Optional[Path], agent: Optional[
             _fail(f"Nothing was drafted or sent: the report could not be read ({error}). Write JSON matching "
                   "the handoff report schema, then pass --report.",
                   f'co handoff send {shlex.quote(who)} "<what to hand off>" --report report.json')
+        if from_file and not no_code and sessions.code_at(Path.cwd()):
+            out.print(style.warn("No code goes with it: a notes file does not say which code it is about, and this folder "
+                                 "is a git repository. Push the code and name the branch in the notes, add --file <path> "
+                                 "for each file they need, or draft from the session that did the work (--session)."))
     if no_code:
         bundle = _without_code(bundle)
     if edit:
@@ -620,7 +624,20 @@ def _deliver(bundle: dict, via: str = "auto") -> None:
         out.print(style.warn(escape(f"The mail did not go: {result.get('error')}")))
     out.print("It is this prompt. To use another channel (chat, WhatsApp), send them the same block:")
     print(prompt)   # plain print: Rich would wrap the code and the commands
-    _next(f"co handoff status {bundle['id']} --wait  (in the background: it returns when they accept or ask)")
+    out.print(escape(_who_tells_you(record.get("owner", ""))))
+    _next(f"co handoff status {bundle['id']}  (when you want to know where it stands)")
+
+
+def _who_tells_you(owner: str) -> str:
+    """How the sender will hear back. Not from their coding agent: Codex starts no turn when a background
+    `status --wait` returns (#2507). Only the Host that reads this agent's inbox mails them, as it polls."""
+    from ...network.host.server import running_host
+    host = running_host({"address": transport.my_address(), "source": global_config_dir()})
+    if host and owner:
+        return f"The Host on this machine mails {owner} when they ask something or finish."
+    missing = ("no Host is running for this agent (co host shows how to start it)" if owner else
+               "there is no email address to mail (co auth google, or git config --global user.email)")
+    return f"Nothing will tell you when they ask something or finish: {missing}. Ask for the status when you want to know."
 
 
 def _meta(bundle: dict) -> dict:

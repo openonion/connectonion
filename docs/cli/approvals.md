@@ -83,7 +83,7 @@ next (#2408).
 | `authority` | `co trust add`, writing `host.yaml`, `admins.txt` or a trust list |
 | `money` | `co transfer`, `co server new` |
 | `irreversible` | `rm`, `git push --force`, `git reset --hard`, `git clean`. For now every `rm` counts, even of a file git could restore |
-| `as_owner` | `co gmail send`, `co outlook reply`, the Gmail/Outlook tools' `send` and `reply`, calendar invites |
+| `as_owner` | `co gmail send`, `co outlook reply`, the Gmail/Outlook tools' `send`, `reply` and `forward`, calendar invites |
 
 Not in any class: mail from the agent's **own** mailbox (`co email send`,
 `send_email`), `co server list`, an ordinary `git push`, tests, reads. Those
