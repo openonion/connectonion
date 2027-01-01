@@ -20,6 +20,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .midi import midi_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
@@ -72,6 +73,7 @@ APPS = {
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
+    "midi": midi_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,
