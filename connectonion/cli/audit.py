@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [subprocess, concurrent.futures, pydantic, llm_do] | imported by [cli/commands/audit_commands.py, tests/unit/test_cli_help_contract.py, tests/unit/test_co_audit_rules.py, tests/e2e/real_api/test_cli_discovery_journeys.py]
   Data flow: help_page(argv) runs `<argv> --help` (or -h) → pages() walks every subcommand a page lists → check() rules on each printed page → look() compares it with the same page in a terminal → score() per rule | review() → a model judges one page
   State/Effects: runs the program in a fresh empty HOME and cwd per page (as an agent, then as a person's terminal), stdin closed; review() calls a model
-  Integration: one engine for `co audit <program>` and for CI | knows nothing of any source: an agent only ever sees output, and neither does this
+  Integration: one engine for `co audit <program>` and for CI, which runs the rules and never review() | knows nothing of any source: an agent only ever sees output, and neither does this
   Errors: a finding names the rule and the fix; a page that hangs or fails to print is itself a finding
 
 The question is the one an agent harness asks of any CLI, `co` or any other:

@@ -77,6 +77,7 @@ $ pytest tests/ -m "not real_api and not network"
 ```
 
 - [ ] I have added tests for new functionality
+- [ ] If a `co` help page changed: the output of `co audit co <group> --review --model claude-code` (or `codex`) is above
 
 ## Scope
 

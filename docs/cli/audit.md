@@ -13,6 +13,7 @@ co audit co gmail            # one co group
 co audit co onenote          # OneNote help, including numbered pages and read
 co audit yt-dlp              # any program on PATH
 co audit gh pr --review      # then a model judges each page that passed
+co audit gh pr --review --model claude-code   # the same, on your own Claude Code
 co audit co --json
 ```
 
@@ -122,17 +123,28 @@ instead of copying a long provider ID or full title? Commands that do not
 select listed items pass the last question. It returns one concrete rewrite.
 Pin `--model` when comparing runs.
 
+`--model claude-code` and `--model codex` hand the question to the coding agent
+already signed in on your machine, through its own non-interactive command
+(`claude -p`, `codex exec`), so the review runs on that plan and needs no API
+key here. `claude-code/<model>` and `codex/<model>` choose one of its models.
+When the review cannot run (not installed, signed out, no credit), the command
+says so and exits 1 without a score: no verdict is not a pass.
+
+Whoever changes a `co` page runs this review on it and puts the result in the
+pull request:
+
+```bash
+co audit co gmail --review --model claude-code
+```
+
 ## In CI
 
 `tests/unit/test_cli_help_contract.py` runs the same engine on `co` on every
 PR and blocks on any problem, `look` included. It adds three house conventions of ours: a
 fixed "what it changes" word, a `Back:` line, and every command in
-`co commands` reachable from `co --help`. The `help-gate` workflow runs
-`co audit co --since base.json --review` on pages a PR changed, and reports
-without blocking, because a model's verdict varies between runs. When the
-model cannot run (no credit, provider error), the job summary says "review
-unavailable" and the check carries a warning, so a missing verdict never
-reads as a pass.
+`co commands` reachable from `co --help`. No model runs in CI. A model's
+verdict varies between runs, so it was never allowed to block, and a comment
+nobody had to read is worth less than a result the author ran and answered.
 
 `co rem` keeps its own reviewed pages (#1656), which are being rewritten
 (#1667); `co audit co` reports their missing examples. They are held to

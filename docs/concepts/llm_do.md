@@ -275,6 +275,22 @@ configuration problem", and then retrying later is the right move.
 - Explore [Tools](tools.md) for extending agents
 - See [xray](../debug/xray.md) for debugging
 
+## Claude Code or Codex as the model
+
+`model="claude-code"` or `model="codex"` asks the coding agent already signed
+in on this machine, through `claude -p` or `codex exec`. No API key is read or
+stored here. Add a model of theirs after a slash:
+
+```python
+llm_do("Is this page clear?", output=Verdict, model="claude-code")
+llm_do("Summarize this log", model="codex/<model>")
+```
+
+It answers one text question, with or without `output`. It takes no `api_key`,
+`temperature` or `max_tokens`, and it cannot be the model of an `Agent` with tools. A tool that
+is missing or signed out raises `LocalAgentError` naming the command that fixes it.
+`ANTHROPIC_API_KEY` is kept from Claude Code, so the call uses its sign-in.
+
 ## Local models (planned 1.8.6)
 
 Use `model="ollama/<model>:<tag>"` without cloud keys, or pass `base_url` with
