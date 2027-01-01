@@ -21,6 +21,7 @@ from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
+from .ncm import ncm_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
@@ -72,6 +73,7 @@ APPS = {
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
+    "ncm": ncm_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,
