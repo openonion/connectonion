@@ -45,7 +45,7 @@ Your agent can now read and manage Outlook emails and contacts.
 **Switch accounts?** Run `co auth microsoft` again to connect a different Microsoft account.
 
 **Prefer the terminal?** The same functions are available as
-[`co outlook`](../cli/outlook.md) commands (`inbox`, `read`, `send`, `reply`,
+[`co outlook`](../cli/outlook.md) commands (`inbox`, `read`, `send`, `reply`, `forward`,
 `sent`, `search`, `scheduled`, and `contact add/list/search`).
 
 ## Agent Methods
@@ -65,13 +65,25 @@ Your agent can now read and manage Outlook emails and contacts.
 **`get_sent_emails(max_results=10)`**
 - Get emails you sent
 
-**`get_email_body(email_id)`**
-- Get full email content with headers
+**`get_email_body(email_id, *, attachments=False)`**
+- Get full email content with headers, Cc included
+- `attachments`: Also name the attached files, which takes one more request
+
+**`get_email_thread(email_id)`**
+- The whole conversation an email belongs to, oldest first, each email with its
+  ID, headers, attachment names and content
+- `list_thread(email_id)` returns the same emails as Microsoft Graph messages
+
+**`list_attachments(email_id)`**
+- Attachments as dicts (`id`, `filename`, `mime_type`, `size`, `inline`) without
+  downloading them; `inline` marks pictures inside the text
 
 ### Search
 
-**`search_emails(query, max_results=10)`**
-- Search using Microsoft Graph search
+**`search_emails(query, max_results=10, *, folder=None, unread=False)`**
+- Search using Microsoft Graph search, newest first
+- `folder`: Only in this folder, by its path, e.g. `"Inbox/Quotes"`
+- `unread`: Only unread emails, among the newest 1,000 matches
 - Examples: `"quarterly report"`, `"meeting notes"`, `"invoice"`
 
 ### Contacts
@@ -124,6 +136,7 @@ outlook.send(
 
 **`reply(email_id, body, send_at=None, *, attachments=None, cc=None, bcc=None)`**
 - Reply to an existing email (threaded), now or scheduled
+- Replying to your own sent mail goes to its `To` recipients, not back to you
 - `body` is plain text — paragraphs (blank-line separated) convert to HTML
   `<p>` blocks and single newlines to `<br>`, with HTML characters escaped,
   so replies keep their formatting in Outlook
@@ -146,6 +159,13 @@ outlook.reply(
 )
 ```
 
+**`forward(email_id, to, body="", *, cc=None, bcc=None, attachments=None, draft=False)`**
+- Forward an email with `body` as a note above it. Exchange carries the
+  original's headers, formatting and attachments itself
+- `attachments` adds local files beside them, 25 MB together. This and `draft`
+  need the `Mail.ReadWrite` scope
+- `draft=True` saves the forward in Drafts and returns a link that opens it
+
 ### Scheduled sends
 
 **`get_scheduled(max_results=25)`**
@@ -167,6 +187,29 @@ outlook.reply(
 
 **`archive_email(email_id)`**
 - Move email to archive folder
+
+**`move_email(email_id, folder)`**
+- Move email to a folder, by its path from `list_folders()`, e.g. `"Inbox/Quotes"`
+- `"inbox"` brings archived or trashed email back, in every display language
+
+**`trash_email(email_id)`**
+- Move email to Deleted Items; it is never erased
+
+An email's ID can change when it moves. `archive_email`, `move_email` and
+`trash_email` end their answer with the ID it has now.
+
+### Folders
+
+**`list_folders()`**
+- Your folders with their `path`, including subfolders
+
+**`create_folder(path)`**, **`rename_folder(path, new_name)`**, **`delete_folder(path)`**
+- `create_folder` makes one level and refuses a name that is taken
+- `delete_folder` moves the folder and its mail to Deleted Items
+- Renaming or deleting one of Outlook's own folders, like Inbox, is refused
+
+Moving mail and changing folders need the `Mail.ReadWrite` scope, which
+`co auth microsoft` asks for.
 
 ### Stats
 

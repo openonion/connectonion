@@ -408,6 +408,7 @@ See [telegram.md](telegram.md) for setup, credential handling, and errors.
 co feishu listen                      # hold the connection; every message → ~/.co/inbox/feishu/
 co feishu receive                     # next message as one JSON line
 echo "done" | co feishu reply om_9f8e # back to where it was asked
+co feishu reply 21dcf "done"         # the end of a long id is enough (every inbox)
 co feishu consume -- claude -p          # one command per message, stdout is the reply
 co ai                                 # your own agent answers the channels in ~/.co/host.yaml
 ```
@@ -535,11 +536,15 @@ co gdrive put report.pdf               # upload
 **Subcommands:**
 
 - `co gmail` / `co gmail inbox` - list recent emails (`--last/-n`, `--unread/-u`)
-- `co gmail read <#>` - show one email; add `--mark-read` to consume it
-- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin)
-- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
+- `co gmail read <#>` - show one email with its Cc and attachment names; `--thread` shows the whole conversation, `--mark-read` consumes it
+- `co gmail reply <#> <message>` - threaded reply (`-` reads stdin); `--draft` saves it unsent, `--at +2h` sends it later
+- `co gmail forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
+- `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`; `--draft` saves it unsent, `--at +2h` sends it later
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail label create|rename|delete` - make, rename or delete a label; deleting one keeps its mail
+- `co gmail move <#> --to <label>` - file a message under a label; `--to inbox` brings it back, also from the trash
+- `co gmail trash <#>` - move a message to the trash (recoverable for 30 days)
 - `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
 - `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
 - `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
@@ -676,6 +681,9 @@ co notion db <database-link> --where "Status=In progress"
 co notion changes --since 2026-12-18T00:00:00Z --json
 co notion append <page-link> "Notes from today" --yes
 co notion replace <page-link> --old "Due Friday" --new "Due Monday"
+co notion update <row-link> --add "Owner=Ann Lee"
+co notion comment <page-link> "Done"
+co notion trash <page-link>        # to Notion's Trash; co notion restore brings it back
 ```
 
 See [notion.md](notion.md).
@@ -687,6 +695,8 @@ See [notion.md](notion.md).
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
+`co onenote search "week 5"` finds pages by title and
+`co onenote append "Week 5" "One more result."` adds to the end of one.
 The row list lasts 15 minutes; page and section IDs remain available for
 scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 `co onenote changes --since <ISO> --section <id> --json` and
@@ -695,7 +705,15 @@ scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
 
 ---
 
-#### `co onedrive` - A folder someone shared with you by link
+#### `co onedrive` - Your own OneDrive, and a folder someone shared with you by link
+
+- `co onedrive ls [path]` / `co onedrive search <words>` - list a folder / find files by name and content (`--json`)
+- `co onedrive get <path>` / `co onedrive put <file> --in <path>` - download / upload (`--replace` for a taken name)
+- `co onedrive mkdir <path>` - create a folder
+- `co onedrive mv <path>` - move (`--to <folder>`), rename (`--name`), or both
+- `co onedrive rm <path>` - move to the recycle bin (recoverable)
+
+The commands that change your OneDrive need `co auth microsoft --excel` once.
 
 After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
 uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
@@ -721,7 +739,7 @@ checks and Microsoft Graph limits.
 
 Run `co obsidian` to list registered vaults and `co obsidian ls --vault 1` to
 see the folders in the first vault. Choose a folder with `--folder`, then
-list, read or search its Markdown notes. `create` and `append` preview changes;
+list, read or search its Markdown notes. `create`, `append` and `replace` preview changes;
 writing requires `--yes --expect` from that preview. See the [Obsidian command guide](obsidian.md)
 for examples.
 
@@ -747,10 +765,15 @@ co outlook contact search nadia                       # find by name/email
 
 **Subcommands:**
 - `co outlook` / `co outlook inbox` - numbered inbox table (`--last/-n`, `--unread/-u`)
+- `co outlook read <#> --thread` - the whole conversation, oldest first
+- `co outlook attachments <#>` - names, sizes and types of what is attached
 - `co outlook read <#> --listing <listing-id>` - print one message's body; add `--mark-read` to consume it. Numbers need the token their listing printed (15 minutes, same account); full message IDs need none
+- `co outlook mark <#> --read|--unread`, `archive <#>`, `move <#> --to FOLDER`, `trash <#>` - organise your own mail; `trash` moves to Deleted Items and `move <message-id> --to inbox` brings it back
+- `co outlook folder create PATH`, `folder rename PATH NEW_NAME`, `folder delete PATH` - mail folders, by the paths `co outlook folders` prints
 - `co outlook send <to> <subject> <message>` - send, with `--cc`, `--bcc`, repeatable `--attach FILE` (25MB in total), and `--at` to schedule (`+30m`, `+2h`, or UTC ISO time — Exchange holds delivery)
+- `co outlook forward <#> <to> [message]` - forward with every attachment, with `--cc`, `--bcc`, `--attach` and `--draft`
 - `co outlook sent` - list recently sent emails
-- `co outlook search <query>` - search subject and body
+- `co outlook search <query>` - search sender, subject and body (`--last/-n`, `--folder PATH`, `--unread/-u`, `--json`)
 - `co outlook contact add <name> <email>` - save a contact
 - `co outlook contact list` - list saved contacts (`--last/-n`)
 - `co outlook contact search <query>` - find contacts by name or email
@@ -785,7 +808,9 @@ Full reference: [env.md](env.md).
 A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 `co schedule` lists them with next and last run, `co schedule check`
 validates the file, and `co schedule run|pause|resume <name>` control one
-entry without editing the file. Full reference: [schedule.md](schedule.md).
+entry without editing the file. `co schedule machine [--grep TEXT]` lists
+everything that runs by itself on this computer, co's or not, and how to stop
+it. Full reference: [schedule.md](schedule.md).
 
 ### `co project`: where a project stands, and what changed
 

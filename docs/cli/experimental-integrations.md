@@ -20,14 +20,14 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gdocs
 
-`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`. Read includes all document tabs; append writes plain text to the first tab. It does not replace or style the entire document.
+`co gdocs list`, `read ID`, `create TITLE`, `append ID --input-file body.txt`, `replace ID '{{NAME}}' Alice`. Read includes all document tabs; append writes plain text to the first tab. Replace changes every exact match in every tab and prints `occurrencesChanged`. If nothing matches it exits 1. It does not style text.
 
 [Docs get/create/batchUpdate](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents).
 
 
 ### gslides
 
-`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively. It does not generate slide layouts.
+`co gslides list`, `read ID`, `create TITLE`, `replace ID '{{NAME}}' Alice`. Create makes an empty presentation; replace edits matching text in an existing presentation, case-sensitively, and exits 1 if nothing matches. It does not generate slide layouts.
 
 [Slides API](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations).
 
@@ -93,13 +93,13 @@ Set `AIRTABLE_TOKEN` with access to the chosen base and the required record/sche
 
 ### todoist
 
-Set `TODOIST_TOKEN`. `projects`, `tasks [--project ID]`, `create TITLE [--project ID]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
+Set `TODOIST_TOKEN`. `today` prints your tasks due today or overdue, from every project. `projects`, `tasks [--project ID]`, `create TITLE [--project ID] [--due YYYY-MM-DD]`, `complete TASK_ID`. Uses current `/api/v1`, with `--cursor` from `next_cursor`.
 
 [Todoist API](https://developer.todoist.com/api/v1/).
 
 ### trello
 
-Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `create LIST_ID TITLE`, `move CARD_ID LIST_ID`. Lists/cards read the provider's collection response; this experiment does not support historical card paging or attachments.
+Set `TRELLO_API_KEY` and `TRELLO_TOKEN`. `boards`, `lists BOARD_ID`, `cards LIST_ID`, `read CARD_ID`, `create LIST_ID TITLE [--description TEXT] [--due YYYY-MM-DD]`, `comment CARD_ID TEXT`, `move CARD_ID LIST_ID`. `read` prints one card with its description, checklists, attachment links and latest 50 comments. `--due` means the end of that day where you are; Trello's JSON gives the same moment in UTC, so its date can differ by one. Lists/cards read the provider's collection response; this experiment does not support historical card paging or downloading attachments.
 
 [Trello REST API](https://developer.atlassian.com/cloud/trello/rest/api-group-cards/).
 

@@ -1,10 +1,10 @@
 """
-Purpose: Gmail scheduled send (`co gmail send --at`), held and sent by this computer (#934, #814)
+Purpose: Gmail scheduled send (`co gmail send --at`, `co gmail reply --at`), held and sent by this computer (#934, #814)
 LLM-Note:
   Dependencies: imports from [environment.global_config_dir, cli/browser_agent/transport.acquire_singleton_lock] | imported by [cli/commands/gmail_commands.py]
-  Data flow: schedule(gmail, ...) → gmail.compose_raw() → <id>.json (pending) | send_due(gmail) claims <id>.json → <id>.sending by rename → gmail.send_raw() → <id>.sent.json | cancel() renames <id>.json → <id>.cancelled.json
+  Data flow: schedule(gmail, ...) → gmail.compose_raw(), or schedule_reply(gmail, ...) → gmail._compose_reply() → <id>.json (pending) | send_due(gmail) claims <id>.json → <id>.sending by rename → gmail.send_raw() → <id>.sent.json | cancel() renames <id>.json → <id>.cancelled.json
   State/Effects: ~/.co/gmail-scheduled/ (mode 0700); a pending job holds the whole message, so attachments are read when it is scheduled; a sent or cancelled record keeps who, what and when but drops the message
-  Integration: Gmail has no server-side scheduled send, so co holds the message; `python -m connectonion.useful_tools.gmail_scheduled [--env-file PATH]` is the background sender, started by send --at and scheduled
+  Integration: Gmail has no server-side scheduled send, so co holds the message; `python -m connectonion.useful_tools.gmail_scheduled [--env-file PATH]` is the background sender, started by send --at, reply --at and scheduled
   Errors: a job for another account is never sent from this one | a crash while sending leaves <id>.sending and a lost answer <id>.stuck.json, both reported as "may have been sent", never sent twice | offline before the send: waits, uncounted | 5 refusals end in <id>.failed.json
 """
 
@@ -57,8 +57,17 @@ def schedule(gmail, to: str, subject: str, body: str, due: str, *, cc=None, bcc=
              attachments=None) -> dict:
     """Store the message `send` would send now, to go out at `due` (UTC ISO)."""
     raw = gmail.compose_raw(to, subject, body, cc=cc, bcc=bcc, attachments=attachments)
+    return _hold(gmail, due, to=to, subject=subject, raw=raw)
+
+
+def schedule_reply(gmail, email_id: str, body: str, due: str, **options) -> dict:
+    """Store the reply `reply` would send now, to go out in its thread at `due` (UTC ISO)."""
+    return _hold(gmail, due, **gmail._compose_reply(email_id, body, **options))
+
+
+def _hold(gmail, due: str, **message) -> dict:
     job = {"id": uuid.uuid4().hex[:12], "account": gmail.get_account_email(), "due": due,
-           "created": _iso(time.time()), "to": to, "subject": subject, "tries": 0, "raw": raw}
+           "created": _iso(time.time()), "tries": 0, **message}
     _write(directory() / f"{job['id']}.json", job)
     return job
 
@@ -128,7 +137,7 @@ def send_due(gmail, now: float = None) -> list:
             results.append({**job, "state": "failed"})
             continue
         try:
-            sent_id = gmail.send_raw(record["raw"])
+            sent_id = gmail.send_raw(record["raw"], record.get("thread_id"))
         except Exception as error:
             if isinstance(error, HttpError) and error.resp.status < 500:  # refused: keep it and try again
                 results.append({**job, "state": _retry(claimed, record, error, now)})

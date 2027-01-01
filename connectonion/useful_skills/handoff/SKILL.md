@@ -23,7 +23,7 @@ Route first:
 | The user wants to hand work to someone | 1 Recipient → 2 Prepare → 3 Audit → 4 Approve → 5a Send |
 | You know the recipient's full agent address and their agent accepts you | 5b Send to their agent |
 | A handoff prompt was pasted here, or a handoff arrived by email or agent message | 6 Receive |
-| The user asks whether a handoff was accepted, or about its questions | `co handoff status <id>` (`--wait` in the background returns on news) |
+| The user asks whether a handoff was accepted, or about its questions | `co handoff status <id>` |
 
 ## 1. Find the recipient
 
@@ -204,8 +204,14 @@ address:
 1. tell the user;
 2. after the user confirms it is that person, run `co trust add <0xaddress>`.
 
-Tell the user it went, and run `co handoff status <id> --wait` in the background:
-it returns when their agent accepts, asks or finishes. `co handoff status <id>` starts with one line on where it stands
+Tell the user it went, and how they will hear back: `send` prints that line
+(the Host on this machine mails them, or nothing will). **Do not say you will
+notice or let them know.** A background command that ends may not start a new
+turn (in Codex it does not), so you would stay silent. Say "ask me and I'll
+check", and when they ask, or when they next write and the handoff is still
+open, run `co handoff status <id>`. Only in Claude Code, where a finished
+background command does start a turn, also run `co handoff status <id> --wait
+--timeout 7200` in the background. Status starts with one line on where it stands
 ("bob finished it · their file saved · 2 questions (you answered 1)"), then their
 questions and "Done, …" with any file they sent back (saved under
 `~/.co/handoff/results/<id>/`; for a patch the Next line is the `git apply` to run); a hosted agent (`co host`, `co ai`, a

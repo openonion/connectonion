@@ -409,7 +409,9 @@ def _queue(root, *, records=None, contexts=None, states=None, as_of=None, found=
             pages.add(row['record'])
             if len(morning) == 3:
                 break
-    ordered = due[:5] + morning + due[5:] + [row for row in rows if row not in due and row not in morning]
+    rest = [row for row in rows if row not in due and row not in morning]
+    # Live threads before the ones that went quiet: the night drafts in this order (#2974).
+    ordered = due[:5] + morning + due[5:] + sorted(rest, key=lambda row: row['bucket'] in ('backlog', 'quiet'))
     # An item carries its record's tags and its people's, so Waiting can filter and close by tag (#3093).
     from .tags import item_tags
     texts = {record['path']: record['text'] for record in records}

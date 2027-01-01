@@ -1,9 +1,9 @@
 """
-Purpose: `co onenote` — list, read and create OneNote pages from the terminal (#1887)
+Purpose: `co onenote` — list, search, read, create and add to OneNote pages from the terminal (#1887)
 LLM-Note:
   Dependencies: imports from [sys, rich, useful_tools/onenote.OneNote, gmail_listings, command_tips.print_tip] | imported by [cli/main.py] | tested by [tests/unit/test_onenote.py]
-  Data flow: ls and pages save short-lived account-bound section/page ID lists → pages/read resolve displayed row numbers, while names and IDs still work → each handler builds OneNote(), prints the result and names the next command
-  State/Effects: list commands save ID-only row maps under ~/.co; create writes one new page, confirming a bare number's target; other verbs only read OneNote
+  Data flow: ls, pages and search save short-lived account-bound section/page ID lists → pages/read resolve displayed row numbers, while names and IDs still work → each handler builds OneNote(), prints the result and names the next command
+  State/Effects: list commands save ID-only row maps under ~/.co; create writes one new page and append adds to one, both confirming a bare number's target; other verbs only read OneNote
   Errors: ValueError, credential and HTTP transport errors print a short recovery hint, exit 1; a failed create never suggests blind retry because the page may already exist
 """
 
@@ -98,7 +98,11 @@ def _listed_notebooks(note, show_ids: bool = False) -> tuple[str, str]:
 def _listed_pages(note, section: str | None, limit: int,
                   listing: str | None, show_ids: bool = False) -> tuple[str, str]:
     selected = _resolve_row(note, section, "sections", listing) if section else None
-    pages = note.page_items(selected, max_results=limit)
+    return _page_rows(note, note.page_items(selected, max_results=limit), show_ids)
+
+
+def _page_rows(note, pages: list[dict], show_ids: bool) -> tuple[str, str]:
+    """Numbered pages, saved so that read and append can take the number."""
     ids = [page["id"] for page in pages]
     token = _store_rows(note, "pages", ids)
     lines = []
@@ -169,6 +173,11 @@ def handle_onenote_pages(section: Optional[str] = None, limit: int = 20,
          "Next: co onenote read 1", retry)
 
 
+def handle_onenote_search(words: str, limit: int = 20, *, show_ids: bool = False) -> None:
+    _run(lambda n: _page_rows(n, n.search_items(words, max_results=limit), show_ids),
+         "Next: co onenote read 1", f"co onenote search {shlex.quote(words)}")
+
+
 def handle_onenote_read(page: Optional[str] = None, *, listing: str | None = None) -> None:
     if page is None:
         handle_onenote_pages()
@@ -176,17 +185,32 @@ def handle_onenote_read(page: Optional[str] = None, *, listing: str | None = Non
         retry = f"co onenote read {shlex.quote(page)}"
         if listing:
             retry += f" --listing {shlex.quote(listing)}"
-        if re.fullmatch(r"#?[0-9]{1,4}", page):
-            call = lambda n: n.read_page(_resolve_row(n, page, "pages", listing))
-        elif re.match(r"^\d+-[^\s]+!", page):
-            call = lambda n: n.read_page(page)
-        else:
-            call = lambda n: n.read_page_by_title(page)
-        _run(call, "Next: co onenote pages", retry, lookup_command="co onenote pages")
+        _run(lambda n: n.read_page(_page_id(n, page, listing)), "Next: co onenote pages", retry, lookup_command="co onenote pages")
+
+
+def _page_id(note, page: str, listing: str | None) -> str:
+    """A page by its number in the last list, its id, or its exact title."""
+    if re.fullmatch(r"#?[0-9]{1,4}", page):
+        return _resolve_row(note, page, "pages", listing)
+    if re.match(r"^\d+-[^\s]+!", page):
+        return page
+    return note._page_id(page)
 
 
 def _can_confirm() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _confirm(question: str, prompt: str, refused: str) -> None:
+    """Show what a bare number points at and ask; anything but yes stops here with exit 1."""
+    errors.print(question, markup=False)
+    try:
+        confirmed = typer.confirm(prompt, default=False)
+    except (typer.Abort, KeyboardInterrupt, EOFError):
+        confirmed = False
+    if not confirmed:
+        errors.print(refused, markup=False)
+        raise typer.Exit(1)
 
 
 def handle_onenote_create(section: str, title: str, text: Optional[str] = None,
@@ -200,15 +224,24 @@ def handle_onenote_create(section: str, title: str, text: Optional[str] = None,
                 raise ValueError("A numbered create needs an interactive terminal or --listing from co onenote ls.")
             found = note._section(selected)
             target = f"{found['notebook']} / {found['displayName']}"
-            errors.print(f"Create '{title}' in {target}?", markup=False)
-            try:
-                confirmed = typer.confirm("Create this OneNote page?", default=False)
-            except (typer.Abort, KeyboardInterrupt, EOFError):
-                confirmed = False
-            if not confirmed:
-                errors.print("Not created. Next: co onenote ls", markup=False)
-                raise typer.Exit(1)
+            _confirm(f"Create '{title}' in {target}?", "Create this OneNote page?",
+                     "Not created. Next: co onenote ls")
         return note.create_page(selected, title, body), \
             f"Next: co onenote pages {shlex.quote(selected)}"
 
     _run(create, "Next: co onenote ls", f"co onenote pages {shlex.quote(section)}", write=True)
+
+
+def handle_onenote_append(page: str, text: Optional[str] = None, *, listing: str | None = None) -> None:
+    body = text if text is not None else ("" if sys.stdin.isatty() else sys.stdin.read())
+
+    def append(note):
+        selected = _page_id(note, page, listing)
+        if re.fullmatch(r"#?[0-9]{1,4}", page) and listing is None:
+            if not _can_confirm():
+                raise ValueError("A numbered append needs an interactive terminal or --listing from co onenote pages.")
+            title = note._json(f"/me/onenote/pages/{selected}?$select=title").get("title") or "(untitled)"
+            _confirm(f"Add to the end of '{title}'?", "Add this text?", "Nothing added. Next: co onenote pages")
+        return note.append_page(selected, body), f"Next: co onenote read {shlex.quote(selected)}"
+
+    _run(append, "Next: co onenote pages", "co onenote pages", lookup_command="co onenote pages")

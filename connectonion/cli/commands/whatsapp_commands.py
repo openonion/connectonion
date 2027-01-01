@@ -1,7 +1,7 @@
 """
 Purpose: `co whatsapp lookup`, `co whatsapp contacts add|ls|rm` (#2964), `co whatsapp group ls` (#3419) and `co whatsapp download` (#2853)
 LLM-Note:
-  Dependencies: imports from [json, sys, inbox/whatsapp_contacts.py, cli/commands/listen_commands.py (_configured, errors), command_tips] | imported by [cli/main.py (the whatsapp group)] | tested by [tests/unit/test_whatsapp_contacts.py]
+  Dependencies: imports from [json, sys, inbox/whatsapp_contacts.py, cli/commands/listen_commands.py (_configured, _full_id, errors), command_tips] | imported by [cli/main.py (the whatsapp group)] | tested by [tests/unit/test_whatsapp_contacts.py]
   Data flow: lookup → phone_digits() for each number → WhatsApp.lookup() through the listener's outbox → one JSON object per number on stdout | contacts add/rm → contacts.json | contacts ls → one line per contact
   State/Effects: lookup asks WhatsApp's servers and sends nothing to the person | contacts touch only <inbox>/whatsapp/contacts.json
   Integration: exit 0 every number is on WhatsApp, 4 at least one is not, 2 a number that is not a number, 1 the listener could not answer, 3 the listener cannot start
@@ -14,7 +14,7 @@ from typing import List, Optional
 
 from ...inbox.whatsapp_contacts import add_contact, phone_digits, read_contacts, remove_contact
 from .command_tips import print_tip
-from .listen_commands import _configured, _refused, errors
+from .listen_commands import _configured, _full_id, _refused, errors
 
 EXIT_NOT_ON_WHATSAPP = 4
 
@@ -145,6 +145,7 @@ def handle_download(message_id: str, to: Optional[str] = None, max_size: Optiona
         errors.print(str(exc), style="red")
         sys.exit(2)
     inbox = Inbox("whatsapp")
+    message_id = _full_id("whatsapp", inbox, message_id)
     message = inbox.lookup(message_id)
     if message is None:
         errors.print(f"no message {message_id} in {inbox.received}. Next: co whatsapp log", style="red")

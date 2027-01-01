@@ -17,3 +17,11 @@ Without a folder, `put` behaves as before and does not check. Scripts already de
 The answer now includes the new file's id, its size and its md5, a short fingerprint of the contents that Drive works out for itself. If it matches the file on your disk, the upload is whole.
 
 We tried it on a real Drive: one small file up, the second try refused, the fingerprint equal, the file in the trash. We have not tried it on a shared drive yet.
+
+### A drop on the second chunk
+
+We tested the two choices together. A caller gives the upload a new name
+and picks a team folder. Our test server keeps half the second chunk and
+drops the connection. The client asks how many bytes arrived and finishes
+the upload. We check the bytes, the name and the parent folder. Checking
+only the bytes would miss a complete file sitting in the wrong folder.

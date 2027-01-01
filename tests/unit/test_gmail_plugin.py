@@ -129,6 +129,23 @@ class TestCheckEmailApproval:
 
     @patch.object(gmail_plugin_module, 'pick')
     @patch.object(gmail_plugin_module, '_console')
+    def test_forward_asks_and_shows_who_gets_which_email(self, mock_console, mock_pick):
+        mock_pick.return_value = "not to them"
+        agent = FakeAgent()
+        agent.current_session['pending_tool'] = {
+            'name': 'forward',
+            'arguments': {'email_id': 'M1', 'to': 'bob@example.com', 'cc': 'sam@example.com', 'body': 'FYI'}
+        }
+
+        with pytest.raises(ValueError, match="not to them"):
+            check_email_approval(agent)
+
+        shown = mock_console.print.call_args_list[-1].args[0].renderable.plain
+        assert shown == "To: bob@example.com\nCC: sam@example.com\nForwards, with its attachments: M1\n\nFYI"
+        assert mock_pick.call_args.args[0] == "Send this forward?"
+
+    @patch.object(gmail_plugin_module, 'pick')
+    @patch.object(gmail_plugin_module, '_console')
     def test_approval_yes_allows_send(self, mock_console, mock_pick):
         """Test that 'Yes, send it' allows email to be sent."""
         mock_pick.return_value = "Yes, send it"

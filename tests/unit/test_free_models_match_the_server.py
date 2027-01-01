@@ -65,7 +65,11 @@ def _status_error(status, detail):
 class TestARetiredModelSaysWhatToUse:
 
     @pytest.fixture
-    def error(self, llm):
+    def error(self):
+        """A model the server retired after this client was released."""
+        from connectonion.core.llm import OpenOnionLLM
+
+        llm = OpenOnionLLM(api_key="fake_token", model="co/gemini-9-old")
         detail = {"error": "model_retired", "event_id": "abc123", "message": "Gemini 4 is discontinued."}
 
         def send():
@@ -77,9 +81,18 @@ class TestARetiredModelSaysWhatToUse:
 
     def test_it_names_the_model_and_the_replacement(self, error):
         message = str(error)
-        assert "co/gemini-4-hydrogen" in message
+        assert "co/gemini-9-old" in message
         assert DEFAULT_MODEL in message
         assert error.replacement == DEFAULT_MODEL
+
+    def test_a_known_retired_model_is_never_sent(self, llm, monkeypatch):
+        """Seen live on 2026-12-28: chat completions answers 200, and the notice
+        in the message reads like the model's own reply."""
+        sent = []
+        monkeypatch.setattr(llm.client.chat.completions, "create", lambda **kw: sent.append(kw))
+        with pytest.raises(ModelRetiredError, match="co/gemini-3.6-flash"):
+            llm.complete([{"role": "user", "content": "hi"}])
+        assert sent == []
 
     def test_it_keeps_the_reference_for_support(self, error):
         assert error.event_id == "abc123"
@@ -89,8 +102,11 @@ class TestARetiredModelSaysWhatToUse:
         assert "'detail'" not in str(error)
         assert "model_retired" not in str(error)
 
-    def test_another_410_is_not_mistaken_for_it(self, llm):
+    def test_another_410_is_not_mistaken_for_it(self):
         import openai
+        from connectonion.core.llm import OpenOnionLLM
+
+        llm = OpenOnionLLM(api_key="fake_token", model=DEFAULT_MODEL)
 
         def send():
             raise _status_error(410, {"error": "something_else"})
@@ -102,7 +118,10 @@ class TestARetiredModelSaysWhatToUse:
 
 class TestARefusedPaidModelOffersOnlyTheFreeOne:
 
-    def test_the_message_names_only_what_works(self, llm):
+    def test_the_message_names_only_what_works(self):
+        from connectonion.core.llm import OpenOnionLLM
+
+        llm = OpenOnionLLM(api_key="fake_token", model="co/gemini-3.8-flash")
         detail = {
             "error": "paid_account_required",
             "message": "Free credits only cover co/gemini-3.6-flash.",
@@ -119,3 +138,4 @@ class TestARefusedPaidModelOffersOnlyTheFreeOne:
         assert "co/gemini-3.6-flash" in message
         assert "co/gemini-4-hydrogen" not in message
         assert "co/llama" not in message
+        assert "Your balance may be above $0" in message
