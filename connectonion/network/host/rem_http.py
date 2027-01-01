@@ -155,6 +155,8 @@ async def handle_rem_http(scope, receive, send, routes):
     if scope["method"] == "OPTIONS":
         await _reply(send, 405, "method not allowed")
         return
+    from ...rem.trigger import CURRENT
+    CURRENT.set({"kind": "reader", "via": f"{scope['method']} {scope['path']}", "by": "owner"})
     if not _allowed_origin(scope, headers):
         await _reply(send, 403, "cross-origin request refused")
         return
