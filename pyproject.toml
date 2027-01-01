@@ -156,6 +156,10 @@ mujoco = [
     "mujoco>=3.3,<5",
     "numpy>=1.26",
 ]
+# Game controllers for `co gamepad`: SDL, which knows the buttons of a few thousand controllers, as pygame-ce ships it.
+gamepad = [
+    "pygame-ce>=2.5.5,<2.6",
+]
 # The extra's name before 1.9.0, kept so `connectonion[wiki]` still installs.
 wiki = [
     "openpyxl>=3.1.0",
@@ -165,6 +169,8 @@ dev = [
     "openpyxl>=3.1.0",
     # The mujoco extra, for the same reason.
     "mujoco>=3.3,<5",
+    # The gamepad extra too: the tests press the buttons of SDL's own virtual controller.
+    "pygame-ce>=2.5.5,<2.6",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
