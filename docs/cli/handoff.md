@@ -11,7 +11,7 @@ co handoff contact corin corin@example.com          # once per person
 co handoff send corin "the login token task" --report report.json  # preview; nothing is sent
 co handoff send corin "the quote" --report report.json --file quote.pdf   # with a file, as it is
 co handoff send corin --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
-co handoff status ho-98fb1cb3 --wait            # returns when they accept or ask
+co handoff status ho-98fb1cb3                   # where it stands, and their questions
 co handoff answer ho-98fb1cb3 "30 days"
 co handoff status ho-98fb1cb3                   # "Done, …" and any file they sent back
 ```
@@ -208,7 +208,7 @@ handoffs each acceptor took.
 
 | who | command | what it does |
 |---|---|---|
-| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code) |
+| recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code). Files and code that came with it are saved, and accept prints where. `--no-thread` adds no conversation to Codex or Claude Code; `co handoff open` uses it, because it has made one |
 | recipient | `co handoff ask <code> "<question>"` | sends a question about this handoff |
 | recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed; hand a larger one back with `co handoff send … --file`). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
 | sender | `co handoff status <id>` | one line first, such as "bob finished it · their file saved · 2 questions (you answered 1)", then who accepted, each question with how it was answered ("You answered", "Answered automatically", or "Waiting on you"), and "Done, …". A file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>`, and when it is a patch the Next line is the `git apply` (or `git am`) that applies it. `--verbose` adds agent addresses and the content hash |
@@ -358,7 +358,8 @@ never tool calls or their output.
 
 `--session <thread id | session id | path>` picks any session;
 `--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
-`--from-file notes.md` sends a notes file as the one message instead.
+`--from-file notes.md` sends a notes file as the one message instead. No code goes
+with notes; in a git repository, send says so and names the ways to send it.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
@@ -489,8 +490,10 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
 - **Claude Code** (`--agent claude`) gets the same two turns, without the
   replayed thread. (Accept, run inside Claude Code, does write one.)
 
-Both turns run with full access in that folder (`codex exec -s danger-full-access`,
-`claude --permission-mode bypassPermissions`). Opening the same handoff again
+Both turns work inside that folder and co's own records, not the whole machine
+(`codex exec -s workspace-write`, `claude --permission-mode acceptEdits`).
+Claude Code may also read the files and session that came with this handoff.
+`--full-access` lifts that. Opening the same handoff again
 prints the existing session and creates no second one.
 
 The replay is written in Codex's own session format
@@ -505,6 +508,8 @@ the whole brief on stdin.
 - Finding someone's agent by email (#2353); today you exchange addresses once.
 - Scoped auto-approval grants (#2351). The send approval is the preview; an agent
   running with full auto-approval can still pass `--yes` itself.
-- A notification pushed into a running Codex or Claude Code session. Today the
-  agent runs `co handoff status <id> --wait` in the background, which returns when
-  an acceptance, question or answer arrives; the Host also prints them.
+- A notification pushed into a running Codex or Claude Code session.
+  Codex starts no turn when a background `co handoff status <id> --wait` returns,
+  so the sender's agent stays silent until asked. What reaches you is a mail from
+  the Host on your machine, for each question and for the result; `co handoff send`
+  says whether that Host is running and which address it mails.

@@ -1571,18 +1571,21 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
         except WorkspaceUnavailable:
             raise
         except RunFailed as error:
-            result = {"usage": error.usage, "refused": str(error)}
+            result = {"usage": error.usage, "refused": str(error), "instructions_chars": error.instructions_chars}
         shrunk = shrinkage(before, notebook.read(record)) if record in result.get("changed", []) else ""
         if shrunk:
             notebook.write(record, before)
-            result = {"usage": result.get("usage"), "refused": f"Candidate rejected: {shrunk}"}
+            result = {**{key: result.get(key) for key in ("usage", "instructions_chars")},
+                      "refused": f"Candidate rejected: {shrunk}"}
+        # A refused turn cost the same instructions and left the page at its size (#2016).
+        sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
         if result.get("refused"):
+            growth[record] = [len(before), len(before)]
             refusals.append({"record": record, "errors": [result["refused"][:400]]})
         else:
             changed += result.get("changed", [])
             reviews += result.get("review_candidates", [])
             answers += result.get("item_answers", [])
-            sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
             if result.get("page_chars"):
                 growth[record] = result["page_chars"]
             for key, rows in (result.get("quotes") or {}).items():
@@ -1831,10 +1834,16 @@ def _safe_read_error(name: str, error: str, *, code: str = "", next_command: str
 
 
 def _collection_failure(name: str, error: Exception) -> dict:
-    """Only structured recovery or the exception class may reach the notebook."""
+    """Only structured recovery, an HTTP status or the exception class may reach the notebook."""
+    from .mail import error_status
+    status = error_status(error)
+    # `provider_unavailable` with a status is the mail server's own answer (Graph 429, 500),
+    # not the sign-in service failing: `co status` has nothing to say about it (#2876).
     if isinstance(error, ProviderCredentialError) and error.code in CREDENTIAL_FAILURES:
-        return _credential_failure(name, error.code, scoped=True)
-    return {"source": name, "error": f"{name.title()} read failed: {type(error).__name__}"}
+        if error.code != "provider_unavailable" or error.status is None:
+            return _credential_failure(name, error.code, scoped=True)
+    detail = f"HTTP {status} {_http_reason(status)}" if status is not None else type(error).__name__
+    return {"source": name, "error": f"{name.title()} read failed: {detail}"}
 
 
 def _record_source_read(root: Path, name: str, error: str = "", *, dropped_missing: int = 0, failure: dict | None = None) -> None:

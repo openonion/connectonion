@@ -72,10 +72,13 @@ def provider_reason(response, secrets) -> str:
         detail = data.get("detail")
         candidates += [data.get("message"), data.get("error_description"), data.get("err"),
                        detail.get("message") if isinstance(detail, dict) else detail,
-                       data.get("description"), error if isinstance(error, str) else None]
+                       data.get("description"), data.get("error_summary"), error if isinstance(error, str) else None]
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
             candidates += [errors[0].get("message"), errors[0].get("detail"), errors[0].get("title")]
+        details = data.get("details")  # Calendly and Typeform name the wrong field here, below a general message
+        if isinstance(details, list) and details and isinstance(details[0], dict):
+            candidates.insert(0, details[0].get("message") or details[0].get("description"))
     reason = next((str(value) for value in candidates if value), "")
     reason = " ".join(reason.split())[:300]
     for secret in secrets:

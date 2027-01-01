@@ -78,7 +78,7 @@ def test_managed_reasoning_models_drop_it():
     reasoning = OpenOnionLLM(api_key="test-token", model="co/o4-mini")
     assert "temperature" not in _sent_chat(reasoning, temperature=0)
 
-    other = OpenOnionLLM(api_key="test-token", model="co/gemini-4-hydrogen")
+    other = OpenOnionLLM(api_key="test-token", model="co/gemini-3.6-flash")
     assert _sent_chat(other, temperature=0)["temperature"] == 0
 
 

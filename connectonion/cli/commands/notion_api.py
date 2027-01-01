@@ -3,7 +3,7 @@ Purpose: Notion's REST API for `co notion` — one client for reads and writes, 
 LLM-Note:
   Dependencies: imports from [json, re, time, urllib.parse, httpx, environment.py (setting: process, env file, then the --secret store)] | imported by [cli/commands/notion_commands.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: credential() = a NOTION_API_KEY exported in the shell, else the `co auth notion` sign-in record (renewed through the OpenOnion broker when expired), else NOTION_API_KEY from the selected env file or the --secret store → call(method, path, body) sends https://api.notion.com/v1/<path> with `Authorization: Bearer <key>` and `Notion-Version: 2025-09-03` → JSON dict | parse_target() turns a link or id into {id, block, view} | data_source() resolves a database link to the one data source it means | read_page() returns properties (typed, paginated), the block tree (nested, bounded) and an explicit coverage record
-  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Reads are GET and the read-only POSTs search and data_sources/<id>/query; writes (create, append, add, update) are POST and PATCH, sent only with --yes
+  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Reads are GET and the read-only POSTs search and data_sources/<id>/query; writes (create, append, replace, add, update, comment) are POST and PATCH, sent only with --yes
   Integration: row() is the one shape search/db lists print and --json returns | the 2025-09-03 model: a database is a container of data sources; schema, query and rows belong to a data source
   Errors: NotionError(message, next_step, kind, detail). A read's 429, 5xx or transport failure is retried a bounded number of times (attempts and seconds), then reported; a write is retried only on 429, and after a timeout or 5xx it is reported as unknown_outcome, never re-sent
 """
@@ -246,7 +246,8 @@ def _error(data: dict, status: int, *, write: bool = False, request: str = "",
                            "unauthorized")
     if status == 403 or code == "restricted_resource":
         return NotionError(f"Notion refused this for the key: {message}. The page may be readable, but the "
-                           f"key lacks the capability this needs (read, insert or update content); for an internal connection, "
+                           f"key lacks the capability this needs (read, insert or update content, or read or insert "
+                           f"comments, which are off by default); for an internal connection, "
                            f"turn it on under "
                            f"Capabilities in {KEY_PAGE.split(' → ')[0]}", "co notion check --target <link>", "forbidden")
     if status == 404 or code == "object_not_found":
@@ -501,9 +502,12 @@ def query(ds_id: str, *, filter: dict | None = None, sorts: list | None = None, 
 
 
 WRITABLE = ("title", "rich_text", "number", "select", "status", "multi_select", "date", "checkbox",
-            "url", "email", "phone_number")
-# Read but never written by `add`/`update`: they need ids, are computed, or are owned by Notion.
-READ_ONLY = ("people", "relation", "files", "formula", "rollup", "created_time", "created_by",
+            "url", "email", "phone_number", "people", "relation")
+# Columns that point at people or pages. One write takes at most 100 pages; it replaces the whole list.
+REFERENCES = ("people", "relation")
+MAX_RELATED = 100
+# Read but never written by `add`/`update`: they need an upload, are computed, or are owned by Notion.
+READ_ONLY = ("files", "formula", "rollup", "created_time", "created_by",
              "last_edited_time", "last_edited_by", "unique_id", "verification", "button", "place")
 
 
@@ -605,6 +609,15 @@ def _property_items(page_id_: str, prop_id: str) -> list:
         if not data.get("has_more"):
             return items
         cursor = data.get("next_cursor") or ""
+
+
+def _reference_ids(page_id_: str, prop: dict) -> list:
+    """Every id in a people or relation property, past the 25 a page object carries."""
+    kind = prop["type"]
+    found = prop.get(kind) or []
+    if prop.get("has_more") or len(found) >= _REFERENCE_CAP:
+        found = [item.get(kind) or {} for item in _property_items(page_id_, prop["id"])]
+    return [entry.get("id", "") for entry in found]
 
 
 # A page object returns at most 25 references in these; more means the list was cut.
@@ -1123,6 +1136,56 @@ def append(target_id: str, blocks: list, *, start_at: int = 0) -> int:
     return written
 
 
+def find_passage(page_id_: str, old: str) -> tuple[dict, int]:
+    """The one block of a page that holds `old`, and where in its text it starts; anything but one is an error."""
+    flat, coverage = block_tree(page_id_, max_blocks=10_000, max_depth=20)
+    if not coverage["complete"]:
+        raise NotionError("This page is too large to read whole, so co cannot tell that the text is there only once; "
+                          "nothing was changed", f"co notion page {page_id_}", "invalid")
+    found = [(block, match.start()) for _, block in flat
+             for match in re.finditer(f"(?={re.escape(old)})", plain((block.get(block["type"]) or {}).get("rich_text")))]
+    if len(found) != 1:
+        says = "is not on this page. Give it as Notion shows it, without Markdown marks, and within one block" \
+            if not found else f"is on this page {len(found)} times. Give more of the text around it"
+        raise NotionError(f"That text {says}; nothing was changed", f"co notion page {page_id_}", "invalid")
+    return found[0]
+
+
+def _as_written(part: dict) -> dict:
+    """A rich-text item read from Notion, as Notion takes it back: its styling, link or mention kept."""
+    kind = part["type"]
+    inner = part[kind]
+    if inner.get("type") == "user":     # read with the person's name and email; written by id alone
+        inner = {"type": "user", "user": {"id": inner["user"]["id"]}}
+    return {"type": kind, kind: inner, **({"annotations": part["annotations"]} if "annotations" in part else {})}
+
+
+def replaced(rich_text: list, start: int, length: int, new: str) -> list:
+    """rich_text with that passage replaced; `new` takes the style of the text it starts in, the rest keeps its own."""
+    out, position, end, pending = [], 0, start + length, new
+    for part in rich_text:
+        text, begins = plain([part]), position
+        position += len(text)
+        if position <= start or begins >= end:
+            out.append(_as_written(part))
+            continue
+        if part["type"] != "text":
+            raise NotionError("That text includes a mention or an equation, which co does not rewrite; nothing was "
+                              "changed. Give only the words beside it", "co notion replace --help", "invalid")
+        text = text[:max(0, start - begins)] + pending + text[end - begins:]
+        pending = ""
+        out += [_as_written({**part, "text": {**part["text"], "content": piece}}) for piece in split_text(text) if piece]
+    if len(out) > MAX_RICH_ITEMS:
+        raise NotionError("The changed block would be longer than Notion allows; nothing was changed",
+                          "co notion replace --help", "invalid")
+    return out
+
+
+def update_block_text(block: dict, rich_text: list) -> dict:
+    """PATCH one block's text; what is left out (a to-do's tick, a color, the blocks inside) stays as it is."""
+    return call("PATCH", f"blocks/{block['id']}", {block["type"]: {"rich_text": rich_text}})
+
+
 def create_page(parent_id: str, title: str, blocks: list, *, data_source_id: str = "",
                 properties: dict | None = None) -> dict:
     """A new page under a page (or a row in a data source), its first batch in the create call, the rest appended."""
@@ -1166,6 +1229,72 @@ def _write_option(column: dict, given: str, ds_id: str) -> str:
         raise NotionError(f"{column['name']} option names cannot contain a comma: {given!r}",
                           f"co notion columns {ds_id}", "invalid")
     return name
+
+
+def user_name(user_id: str) -> str | None:
+    """A person's name, when Notion lets this key read users; None otherwise, never a guess."""
+    if not user_id:
+        return None
+    try:
+        return call("GET", f"users/{user_id}").get("name")
+    except NotionError:
+        return None
+
+
+def _person_id(given: str) -> tuple[str, str]:
+    """(id, name) of the one member with this name or email, or of the user id given."""
+    if _UUID.fullmatch(given):
+        return given.lower(), user_name(given.lower()) or given.lower()
+    members, cursor = [], ""
+    while True:
+        data = call("GET", "users", params={"page_size": 100, **({"start_cursor": cursor} if cursor else {})})
+        members += [_person(u) for u in data.get("results", []) if u.get("type") == "person"]
+        cursor = data.get("next_cursor") or ""
+        if not (data.get("has_more") and cursor):
+            break
+    wanted = given.casefold()
+    found = [m for m in members if wanted in ((m["name"] or "").casefold(), (m["email"] or "").casefold())]
+    if len(found) == 1:
+        return found[0]["id"], found[0]["name"] or found[0]["email"]
+    if found:
+        raise NotionError(f"{len(found)} people are called {given!r}: " + ", ".join(
+            f"{m['email'] or 'no email'} ({m['id']})" for m in found) + ". Give the email or the id",
+            "co notion update --help", "invalid")
+    raise NotionError(f"No member of this workspace is called {given!r}. Give the exact name or email; Notion does "
+                      "not list guests, so give a guest's user id", "co notion update --help", "invalid")
+
+
+def references(column: dict, raw: str, ds_id: str, *, read: bool = True) -> dict:
+    """{id: name} for the people or pages in `a,b`. A page is read first, so a wrong link is refused here."""
+    found = {}
+    for part in filter(None, (p.strip() for p in raw.split(","))):
+        if column["type"] == "people":
+            id_, name = _person_id(part)
+        else:
+            id_ = page_id(part)
+            name = one_line(title_of(page(id_))) or id_ if read else id_
+        found[id_] = name
+    if not found:
+        raise NotionError(f"{column['name']} takes " + ("names, emails or user ids" if column["type"] == "people"
+                          else "page links or ids") + "; to empty it use --clear", f"co notion columns {ds_id}",
+                          "invalid")
+    return found
+
+
+def _reference_value(column: dict, ids: list) -> dict:
+    if column["type"] == "relation" and len(ids) > MAX_RELATED:
+        raise NotionError(f"{column['name']} would hold {len(ids)} pages; one write can set at most {MAX_RELATED}. "
+                          "Change it in Notion", "co notion update --help", "invalid")
+    person = {"object": "user"} if column["type"] == "people" else {}
+    return {column["type"]: [{**person, "id": id_} for id_ in ids]}
+
+
+def written(column: dict, raw: str, ds_id: str) -> tuple[dict, str]:
+    """(the property object Notion takes, the value as the preview shows it) for one `Name=value`."""
+    if column["type"] in REFERENCES:
+        found = references(column, raw, ds_id)
+        return _reference_value(column, list(found)), ", ".join(found.values())
+    return write_value(column, raw, ds_id), shown_value(column, raw)
 
 
 def shown_value(column: dict, raw: str) -> str:
@@ -1215,7 +1344,8 @@ def write_value(column: dict, raw: str, ds_id: str) -> dict:
 EMPTY = {"title": {"title": []}, "rich_text": {"rich_text": []}, "number": {"number": None},
          "select": {"select": None}, "status": None, "multi_select": {"multi_select": []},
          "date": {"date": None}, "checkbox": {"checkbox": False}, "url": {"url": None},
-         "email": {"email": None}, "phone_number": {"phone_number": None}}
+         "email": {"email": None}, "phone_number": {"phone_number": None}, "people": {"people": []},
+         "relation": {"relation": []}}
 
 
 def _split_assignment(assignment: str, flag: str, ds: dict) -> tuple[str, str]:
@@ -1238,17 +1368,30 @@ def row_properties(ds: dict, title: str, assignments: list) -> tuple[dict, dict]
         if column["type"] == "title":
             raise NotionError(f"{column['name']} is the title; give it as the second argument, not --set",
                               "co notion add --help", "invalid")
-        properties[column["name"]] = write_value(column, raw, ds["id"])
-        shown[column["name"]] = shown_value(column, raw)
+        properties[column["name"]], shown[column["name"]] = written(column, raw, ds["id"])
     return properties, shown
 
 
-def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = (), add: list = (),
+def _changed_references(column: dict, page_id_: str, prop: dict | None, added: list, removed: list) -> tuple[dict, str]:
+    """The whole list Notion must be sent to add and remove some, and what the preview says about it."""
+    before = _reference_ids(page_id_, prop) if prop else []
+    for id_, name in removed:
+        if id_ not in before:
+            raise NotionError(f"{column['name']} does not have {name}, so it cannot be removed",
+                              f"co notion page {page_id_}", "invalid")
+    gone = {id_ for id_, _ in removed}
+    new = {id_: name for id_, name in added if id_ not in before}
+    after = [id_ for id_ in before if id_ not in gone] + list(new)
+    words = [f"add {name}" for name in new.values()] + [f"remove {name}" for _, name in removed]
+    return _reference_value(column, after), f"{', '.join(words) or 'no change'} ({len(before)} → {len(after)})"
+
+
+def property_changes(ds: dict, current: dict, *, page_id_: str = "", set_: list = (), clear: list = (), add: list = (),
                      remove: list = ()) -> tuple[dict, dict]:
     """The PATCH for exactly the named fields, and {column: "old → new"} for the preview.
 
     --set replaces, --clear empties, --add/--remove change a multi_select's
-    options and leave the others. Every value is checked first; a field named
+    options, or the people or pages of a column, and leave the others. Every value is checked first; a field named
     twice is refused rather than resolved by order.
     """
     properties, shown, touched = {}, {}, set()
@@ -1267,8 +1410,8 @@ def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = 
         name, raw = _split_assignment(assignment, "--set", ds)
         column = _column(ds, name)
         claim(column)
-        properties[column["name"]] = write_value(column, raw, ds["id"])
-        shown[column["name"]] = f"{old(column) or '(empty)'} → {shown_value(column, raw)}"
+        properties[column["name"]], new = written(column, raw, ds["id"])
+        shown[column["name"]] = f"{old(column) or '(empty)'} → {new}"
     for name in clear:
         column = _column(ds, name)
         claim(column)
@@ -1282,17 +1425,24 @@ def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = 
         for assignment in entries:
             name, raw = _split_assignment(assignment, flag, ds)
             column = _column(ds, name)
-            if column["type"] != "multi_select":
-                raise NotionError(f"{flag} changes a multi_select column; {column['name']} is {column['type']}. "
+            if column["type"] not in ("multi_select", *REFERENCES):
+                raise NotionError(f"{flag} changes a multi_select, people or relation column; {column['name']} is {column['type']}. "
                                   "Use --set", "co notion update --help", "invalid")
             if column["name"] in touched:
                 claim(column)   # already set or cleared: refused
             entry = changes.setdefault(column["name"], (column, [], []))
+            if column["type"] in REFERENCES:
+                entry[1 if flag == "--add" else 2].extend(
+                    references(column, raw, ds["id"], read=flag == "--add").items())
+                continue
             pick = _write_option if flag == "--add" else _option   # only an option that exists can be removed
             entry[1 if flag == "--add" else 2].extend(
                 pick(column, part, ds["id"]) for part in raw.split(",") if part.strip())
     for name, (column, added, removed) in changes.items():
         touched.add(name)
+        if column["type"] in REFERENCES:
+            properties[name], shown[name] = _changed_references(column, page_id_, current.get(name), added, removed)
+            continue
         before = property_value(current[name]) if name in current else []
         after = [v for v in before if v not in removed] + [v for v in dict.fromkeys(added) if v not in before]
         properties[name] = {"multi_select": [{"name": v} for v in after]}
@@ -1303,3 +1453,35 @@ def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = 
 def update_page(page_id_: str, properties: dict) -> dict:
     """PATCH exactly these properties. Values are absolute, so rerunning the same command sets the same values."""
     return call("PATCH", f"pages/{page_id_}", {"properties": properties})
+
+
+# -- comments --------------------------------------------------------------
+
+def comments(target_id: str) -> list:
+    """Every open comment on one page or one block, oldest first. Notion never returns resolved ones."""
+    found, cursor = [], ""
+    while True:
+        data = call("GET", "comments", params={"block_id": target_id, "page_size": 100,
+                                               **({"start_cursor": cursor} if cursor else {})})
+        found += data.get("results", [])
+        cursor = data.get("next_cursor") or ""
+        if not (data.get("has_more") and cursor):
+            return [_comment(c) for c in found]
+
+
+def _comment(obj: dict) -> dict:
+    by = (obj.get("created_by") or {}).get("id", "")
+    return {"id": obj.get("id", ""), "thread": obj.get("discussion_id", ""), "time": obj.get("created_time", ""),
+            "author": (obj.get("display_name") or {}).get("resolved_name"), "author_id": by,
+            "text": plain(obj.get("rich_text"))}
+
+
+def add_comment(text: str, *, page: str = "", block: str = "", thread: str = "") -> dict:
+    """One comment on a page or a block, or a reply in a thread."""
+    where = ({"discussion_id": thread} if thread else {"parent": {"block_id": block} if block else {"page_id": page}})
+    return call("POST", "comments", {**where, "rich_text": rich(text)})
+
+
+def set_trashed(page_id_: str, trashed_: bool) -> dict:
+    """Move a page to Notion's Trash or back. Notion's API has no way to delete one for good."""
+    return call("PATCH", f"pages/{page_id_}", {"in_trash": trashed_})

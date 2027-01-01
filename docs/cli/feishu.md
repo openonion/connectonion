@@ -228,6 +228,7 @@ co feishu receive -t 300         # give up after 5 minutes (exit 124, like timeo
 co feishu send oc_a1b2 "all green"
 echo "all green" | co feishu send oc_a1b2          # text from stdin, like mail
 co feishu reply om_9f8e "fixed"                     # back to the chat and thread that message came from
+co feishu reply 21dcf "fixed"                       # the last 4 or more characters of a long id; two matches: nothing is sent
 co feishu done om_9f8e           # took it, decided not to answer; do not bring it back
 co whatsapp edit om_9f8e "the corrected text"   # replace a message this account sent
 co whatsapp delete om_9f8e       # delete a message for everyone

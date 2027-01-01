@@ -857,7 +857,7 @@ def test_follow_feeds_the_senders_own_answer_back_into_the_opened_session_until_
     _invoke("handoff", "accept", code)
     turns = []
 
-    def turn(agent, session, cwd, prompt, full_access=False):
+    def turn(agent, session, cwd, prompt, handoff_id, full_access=False):
         turns.append(prompt)
         if len(turns) == 1:                                          # the work turn asks, the sender answers
             _invoke("handoff", "ask", code, "Suffix inside the limit?")
@@ -1176,12 +1176,12 @@ def test_an_opened_handoff_runs_in_the_recipients_agent_without_full_access_unle
     runs = []
     monkeypatch.setattr(opener.subprocess, "run", lambda argv, **kw: runs.append(argv) or type("D", (), {"returncode": 0})())
     for agent in ("codex", "claude"):
-        opener.turn(agent, "s1", tmp_path, "go")
+        opener.turn(agent, "s1", tmp_path, "go", "ho-1a2b3c4d")
     assert not any("bypassPermissions" in a or "danger-full-access" in a for a in runs), runs
     assert "workspace-write" in runs[0] and "acceptEdits" in runs[1]
     runs.clear()
     for agent in ("codex", "claude"):
-        opener.turn(agent, "s1", tmp_path, "go", full_access=True)
+        opener.turn(agent, "s1", tmp_path, "go", "ho-1a2b3c4d", full_access=True)
     assert "danger-full-access" in runs[0] and "bypassPermissions" in runs[1]
 
 
@@ -1245,3 +1245,40 @@ def test_a_handoff_with_no_repository_keeps_what_it_makes_out_of_the_project_her
     accepted = " ".join(_invoke("handoff", "accept", code).output.split())
     assert "put what you make in a new folder here, handoff-ho-1a2b3c4d/" in accepted
     assert "handoff-ho-1" not in " ".join(hc._rules("coh4.x", "ho-1", repo=True).split())
+
+
+def _host_answers(monkeypatch, who):
+    """A live Host that serves `who`, recorded where the real one records itself."""
+    from connectonion.network.host import server
+    home = Path(os.environ["AGENT_CONFIG_PATH"])
+    home.mkdir(parents=True, exist_ok=True)
+    (home / server.SERVED_BY_FILE).write_text(json.dumps({"address": who["address"], "port": 8123, "pid": 1}))
+    monkeypatch.setattr(server, "_answers_as", lambda port, address: address == who["address"])
+
+
+def _told(world):
+    drafts = Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "drafts"
+    drafts.mkdir(parents=True, exist_ok=True)
+    (drafts / "ho-1a2b3c4d.json").write_text(json.dumps(_bundle(RECIPIENT["mail"])))
+    result = _invoke("handoff", "send", RECIPIENT["mail"], "--draft", "ho-1a2b3c4d", "--yes")
+    assert result.exit_code == 0, result.output
+    return " ".join(result.output.split())
+
+
+def test_send_names_the_host_and_the_address_only_when_that_host_will_mail(world, monkeypatch):
+    # #2507: the sender's Codex was told to wait in the background, and never noticed the result.
+    monkeypatch.setattr("connectonion.cli.commands.handoff_commands._my_email", lambda: "alice@example.com")
+    world["be"](SENDER)
+    said = _told(world)
+    assert "Nothing will tell you" in said and "no Host is running" in said and "--wait" not in said
+    _host_answers(monkeypatch, RECIPIENT)   # another agent's Host does not read this inbox
+    assert "no Host is running for this agent" in _told(world)
+    _host_answers(monkeypatch, SENDER)
+    assert "The Host on this machine mails alice@example.com" in _told(world)
+
+
+def test_send_says_when_the_host_has_nobody_to_mail(world, monkeypatch):
+    monkeypatch.setattr("connectonion.cli.commands.handoff_commands._my_email", lambda: "")
+    world["be"](SENDER)
+    _host_answers(monkeypatch, SENDER)
+    assert "there is no email address to mail" in _told(world)

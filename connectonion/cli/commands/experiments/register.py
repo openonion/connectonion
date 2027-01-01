@@ -16,18 +16,22 @@ from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
-from .meetings import meet_app, teams_meeting_app
 from .media import dropbox_app, figma_app, shopify_app
+from .pcb import pcb_app
+from .meituan import meituan_app
+from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
-from .phone import android_app, iphone_app, watch_app
 from .octoprint import octoprint_app
-from .pcb import pcb_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .paypal import paypal_app
+from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
 from .printer import print_app
 from .ros import ros_app
+from .light import light_app
+from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
@@ -37,6 +41,7 @@ from .wecom import wecom_app
 from .zapier import zapier_app
 
 APPS = {
+    "sandbox": sandbox_app,
     "gdocs": gdocs_app,
     "gslides": gslides_app,
     "gforms": gforms_app,
@@ -44,6 +49,7 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "meituan": meituan_app,
     "amap": amap_app,
     "baidumap": baidumap_app,
     "android": android_app,
@@ -51,6 +57,7 @@ APPS = {
     "watch": watch_app,
     "screen": screen_app,
     "print": print_app,
+    "light": light_app,
     "scan": scan_app,
     "hass": hass_app,
     "sharepoint": sharepoint_app,
@@ -90,7 +97,6 @@ APPS = {
     "ros": ros_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
-    "pcb": pcb_app,
     "ticktick": ticktick_app,
     "grokbot": grokbot_app,
     "muse": muse_app,
@@ -98,8 +104,10 @@ APPS = {
     "dots": dots_app,
     "zapier": zapier_app,
     "quickbooks": quickbooks_app,
+    "paypal": paypal_app,
     "kakaotalk": kakaotalk_app,
     "icloud": icloud_app,
+    "pcb": pcb_app,
 }
 
 

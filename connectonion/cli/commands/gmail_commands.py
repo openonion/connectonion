@@ -10,7 +10,9 @@ LLM-Note:
 
 import json
 import os
+import re
 import sys
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -18,7 +20,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
-from .google_errors import google_errors
+from .google_errors import google_errors, google_refusal
 from .mail_window import numbered_window
 from .command_tips import print_tip
 from .gmail_listings import save_listing, resolve_reference, ListingError
@@ -92,7 +94,7 @@ def _print_page_status(gmail, attribute: str, count: int) -> None:
         print(f'Page: {count} items; more available: {more}. Use --json for continuation context.')
 
 
-def _print_listing(gmail, emails: list, title: str):
+def _print_listing(gmail, emails: list, title: str, *, sent: bool = False):
     """Render emails as a numbered table (or plain ID-bearing text when piped) and freeze an account-bound listing for read/reply."""
     token = save_listing(INBOX_CACHE.parent / "gmail-listings", gmail.get_account_email(),
                          "messages", [email["id"] for email in emails])
@@ -106,19 +108,20 @@ def _print_listing(gmail, emails: list, title: str):
         # Scripts and agents get the untruncated format with full message ids —
         # and the same next-step tip: piped callers are exactly the AI audience
         # the tip exists for.
-        console.print(gmail._format_dicts(emails), markup=False, highlight=False, soft_wrap=True)
+        console.print(gmail._format_dicts(emails, sent=sent), markup=False, highlight=False, soft_wrap=True)
         print_tip(f"Read one with: co gmail read {next_id}")
         return
 
     table = Table(title=escape(title), show_header=True, header_style="bold cyan")
     table.add_column("#", justify="right")
-    table.add_column("From", max_width=28, no_wrap=True)
+    table.add_column("To" if sent else "From", max_width=28, no_wrap=True)
     table.add_column("Subject", overflow="ellipsis", no_wrap=True)
     table.add_column("Received")
 
     for i, email in enumerate(emails, 1):
         unread_mark = "[bold green]●[/bold green] " if email["unread"] else ""
-        table.add_row(str(i), escape(email["from"]), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
+        person = ", ".join(email["to"]) if sent else email["from"]
+        table.add_row(str(i), escape(person), f"{unread_mark}{escape(email['subject'])}", _when(email["date"]))
 
     console.print()
     console.print(table)
@@ -133,9 +136,9 @@ def handle_gmail_inbox(last: int | None = None, unread: bool = False,
     `last=None` is 10 without a window and the whole window with one (#4048).
     """
     gmail = _gmail()
-    if since:
+    if since or until:
         try:
-            emails = numbered_window(gmail, since, until, last)
+            emails = numbered_window(gmail, since, until, last, inbox=True, unread=unread)
         except ValueError as error:
             console.print(f"[red]{escape(str(error))}[/red]")
             raise typer.Exit(2) from None
@@ -162,8 +165,8 @@ def _resolve_email_id(gmail, email_id: str, listing: str | None = None) -> str:
 
 
 @google_errors("co gmail inbox")
-def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | None = None):
-    """Show one Gmail message; mark it read only with explicit opt-in."""
+def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | None = None, thread: bool = False):
+    """Show one Gmail message, or its whole conversation; mark it read only with explicit opt-in."""
     gmail = _gmail()
     resolved = _resolve_email_id(gmail, email_id, listing)
     if not resolved:
@@ -171,16 +174,21 @@ def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | 
         print_tip("Refresh the listing: co gmail inbox")
         raise typer.Exit(1)
 
-    body = gmail.get_email_body(resolved)
-    header, _, content = body.partition("\n--- Email Body ---\n")
-    console.print()
-    console.print(Panel.fit(escape(header).replace("From:", "[cyan]From:[/cyan]")
-                            .replace("To:", "[cyan]To:[/cyan]", 1)
-                            .replace("Subject:", "[cyan]Subject:[/cyan]")
-                            .replace("Date:", "[cyan]Date:[/cyan]"),
-                            title=f"✉️  Email {email_id}", border_style="cyan"))
-    console.print()
-    console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False)
+    if thread:
+        shown = [(message["id"], gmail._message_text(message)) for message in gmail._thread_messages(resolved)]
+    else:
+        shown = [(resolved, gmail.get_email_body(resolved))]
+    with_files = []
+    for number, (message_id, text) in enumerate(shown, 1):
+        header, _, content = text.partition("\n--- Email Body ---\n")
+        console.print()
+        console.print(Panel.fit(re.sub(r"^(\w+:)", r"[cyan]\1[/cyan]", escape(header), flags=re.MULTILINE),
+                                title=f"✉️  Email {number} of {len(shown)}: {message_id}" if thread else f"✉️  Email {email_id}",
+                                border_style="cyan"))
+        console.print()
+        console.print(content.strip() or "[dim](empty body)[/dim]", markup=False, highlight=False, soft_wrap=True)
+        if "\nAttachments: " in header:
+            with_files.append(message_id)
 
     marked = "Unread state unchanged. "
     if mark_read:
@@ -188,21 +196,26 @@ def handle_gmail_read(email_id: str, mark_read: bool = False, *, listing: str | 
         if scopes and not scopes.intersection({"gmail.modify", "https://mail.google.com/"}):
             print_tip("Not marked read: gmail.modify permission missing.\nNext: co auth google")
             raise typer.Exit(1)
-        gmail.mark_read(resolved)
+        for message_id, _ in shown:
+            gmail.mark_read(message_id)
         marked = "Marked read. "
-    print_tip(f"\n{marked}Reply with: co gmail reply {resolved} <message>")
+    for message_id in with_files:
+        print_tip(f"\nSave the attachments: co gmail download {message_id} --all --to .")
+    print_tip(f"\n{marked}Reply with: co gmail reply {shown[-1][0]} <message>")
 
 
 @google_errors("co gmail sent")
 def handle_gmail_reply(email_id: str, message: str, *, listing: str | None = None, cc: str = None,
-                       bcc: str = None, attachments: list = None, reply_all: bool = False, draft: bool = False):
-    """Reply in the email's thread; --draft saves it there unsent. A message of '-' reads stdin."""
+                       bcc: str = None, attachments: list = None, reply_all: bool = False, draft: bool = False,
+                       at: str = None):
+    """Reply in the email's thread; --draft saves it there unsent, --at sends it there later. A message of '-' reads stdin."""
+    due = _due(at, "co gmail reply", draft)
     if message == "-":
         message = sys.stdin.read()
     if attachments:
         _check_attachments(attachments)
 
-    gmail = _gmail(require_draft_write=draft)
+    gmail = _gmail(send=True) if due else _gmail(require_draft_write=draft)
     resolved = _resolve_email_id(gmail, email_id, listing)
     if not resolved:
         console.print(f"\nNo email #{email_id} in your last listing.", markup=False)
@@ -215,15 +228,43 @@ def handle_gmail_reply(email_id: str, message: str, *, listing: str | None = Non
     if draft:
         saved = _draft_call(lambda: gmail.reply(resolved, message, draft=True, **options),
                             f"co gmail reply {email_id} <message> --draft")
-        console.print(f"\n[green]✓ Reply saved as a draft[/green] in the thread of email {email_id}: {saved['id']}")
-        console.print(f"  To: {saved['to']}" + (f"  Cc: {saved['cc']}" if saved['cc'] else ""), markup=False)
-        if saved['attachments']:
-            console.print("  Attached: " + ", ".join(item['name'] for item in saved['attachments']), markup=False)
-        print_tip(f"Review it, then send: co gmail draft review {saved['id']}  ·  co gmail draft send {saved['id']}")
+        _print_saved_draft(f"Reply saved as a draft[/green] in the thread of email {email_id}", saved)
         return
+    if due:
+        from ...useful_tools import gmail_scheduled
+
+        return _print_scheduled(gmail_scheduled.schedule_reply(gmail, resolved, message, due, **options))
 
     gmail.reply(resolved, message, **options)
     console.print(f"\n[green]✓ Replied[/green] to email {email_id}\n")
+    print_tip("Check sent mail: co gmail sent")
+
+
+def _print_saved_draft(done: str, saved: dict) -> None:
+    console.print(f"\n[green]✓ {done}: {saved['id']}")
+    console.print(f"  To: {saved['to']}" + (f"  Cc: {saved['cc']}" if saved['cc'] else ""), markup=False)
+    if saved['attachments']:
+        console.print("  Attached: " + ", ".join(item['name'] for item in saved['attachments']), markup=False)
+    print_tip(f"Review it, then send: co gmail draft review {saved['id']}  ·  co gmail draft send {saved['id']}")
+
+
+@google_errors("co gmail sent")
+def handle_gmail_forward(email_id: str, to: str, message: str = "", *, listing: str | None = None, cc: str = None,
+                         bcc: str = None, attachments: list = None, draft: bool = False):
+    """Forward an email with its attachments; --draft saves it unsent. A message of '-' reads stdin."""
+    if message == "-":
+        message = sys.stdin.read()
+    if attachments:
+        _check_attachments(attachments)
+
+    gmail = _gmail(require_draft_write=draft)
+    forward = partial(gmail.forward, _resolve_email_id(gmail, email_id, listing), to, message,
+                      cc=cc, bcc=bcc, attachments=attachments)
+    if draft:
+        saved = _draft_call(lambda: forward(draft=True), f"co gmail forward {email_id} {to} --draft")
+        _print_saved_draft(f"Forward saved as a draft[/green] in the thread of email {email_id}", saved)
+        return
+    console.print(f"\n[green]✓[/green] {escape(forward())}\n", highlight=False, soft_wrap=True)
     print_tip("Check sent mail: co gmail sent")
 
 
@@ -232,9 +273,8 @@ def _check_attachments(attachments: list):
 
     Mirrors the Outlook precheck deliberately, including doing it here rather
     than in the tool: a missing file should cost a message, not a traceback
-    after the encode. The limit differs because the services do -- Gmail takes
-    25MB where Graph stops at 3MB -- so borrowing Outlook's number would refuse
-    mail Gmail would have accepted.
+    after the encode. Each service has its own limit, so neither borrows the
+    other's number.
     """
     from ...useful_tools.gmail import GMAIL_ATTACHMENT_LIMIT
 
@@ -252,17 +292,28 @@ def _check_attachments(attachments: list):
 
 @google_errors("co gmail sent")
 def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
-                      bcc: str = None, attachments: list = None, at: str = None):
-    """Send an email from the connected Gmail account. A message of '-' reads the body from stdin."""
+                      bcc: str = None, attachments: list = None, at: str = None, draft: bool = False):
+    """Send an email from the connected Gmail account, or save it unsent with --draft. A message of '-' reads the body from stdin."""
+    due = _due(at, "co gmail send", draft)
     if message == "-":
         message = sys.stdin.read()
 
     if attachments:
         _check_attachments(attachments)
 
+    if draft:
+        gmail = _gmail(require_draft_write=True)
+        saved = _draft_call(lambda: gmail.create_draft(to, subject, message, cc=cc, bcc=bcc, attachments=attachments),
+                            "co gmail send <to> <subject> <message> --draft")
+        _print_saved_draft("Email saved as a draft[/green]", saved)
+        return
+
     gmail = _gmail(send=True)
-    if at:
-        return _schedule_send(gmail, to, subject, message, at, cc=cc, bcc=bcc, attachments=attachments)
+    if due:
+        from ...useful_tools import gmail_scheduled
+
+        return _print_scheduled(gmail_scheduled.schedule(gmail, to, subject, message, due, cc=cc, bcc=bcc,
+                                                         attachments=attachments))
     gmail.send(to, subject, message, cc=cc, bcc=bcc, attachments=attachments)
 
     console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
@@ -274,25 +325,30 @@ def handle_gmail_send(to: str, subject: str, message: str, cc: str = None,
         print_tip("Check sent mail: co gmail sent")
 
 
-def _schedule_send(gmail, to, subject, message, at, *, cc, bcc, attachments):
-    """Hold the message on this computer and send it at `at` (#934).
+def _due(at: str | None, command: str, draft: bool) -> str | None:
+    """When --at says to send, in UTC. Exits 1 on a time that is past or unreadable, or beside --draft."""
+    from datetime import datetime, timezone
+    from .outlook_commands import _parse_send_at, _refuse_draft_at
+
+    _refuse_draft_at(draft, at)
+    if not at:
+        return None
+    due = _parse_send_at(at, command)
+    if datetime.fromisoformat(due.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+        console.print(f"\n❌ [bold red]--at {at} is in the past.[/bold red] Send now without --at.\n")
+        raise typer.Exit(1)
+    return due
+
+
+def _print_scheduled(job: dict) -> None:
+    """Start the sender and say where the message waits (#934).
 
     Gmail's API has no scheduled send, so co keeps the message and a
     background sender on this computer sends it. Say so: Gmail itself is not
     holding it, and a computer that is asleep sends late.
     """
-    from datetime import datetime, timezone
-    from .outlook_commands import _parse_send_at
-    from ...useful_tools import gmail_scheduled
-
-    due = _parse_send_at(at, "co gmail send")
-    if datetime.fromisoformat(due.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
-        console.print(f"\n❌ [bold red]--at {at} is in the past.[/bold red] Send now without --at.\n")
-        raise typer.Exit(1)
-    job = gmail_scheduled.schedule(gmail, to, subject, message, due, cc=cc, bcc=bcc,
-                                   attachments=attachments)
     _start_sender()
-    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{escape(to)}[/cyan] for [bold]{due}[/bold] (id {job['id']})")
+    console.print(f"\n[green]✓ Scheduled[/green] to [cyan]{escape(job['to'])}[/cyan] for [bold]{job['due']}[/bold] (id {job['id']})")
     console.print("  This computer sends it, not Gmail: if it is asleep or off at that time, "
                   "the email goes out when co runs again, late.")
     print_tip("Next: co gmail scheduled")
@@ -380,8 +436,8 @@ def run_scheduled_sender(env_file=None):
 def handle_gmail_sent(last: int = 10):
     """List recently sent Gmail emails."""
     gmail = _gmail()
-    emails = gmail.list_search("in:sent", max_results=last)
-    _print_listing(gmail, emails, "Gmail sent")
+    emails = gmail.list_search("in:sent", max_results=last, recipients=True)
+    _print_listing(gmail, emails, "Gmail sent", sent=True)
     if not emails:
         print_tip("No sent mail returned. Next: co gmail inbox")
 
@@ -416,6 +472,8 @@ def _draft_call(action, retry_command: str):
     try:
         return action()
     except HttpError as exc:
+        if google_refusal(exc):
+            raise    # google_errors says why
         status = getattr(exc.resp, "status", None)
         if status in (401, 403):
             cause = "Google rejected the Gmail/Drive permission."

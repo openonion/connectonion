@@ -41,6 +41,8 @@ ADMIN = "0x" + "1" * 64
     ("bash", {"command": "git push --prune origin"}, "irreversible"),
     ("bash", {"command": "co gmail send --to bob@x.com"}, "as_owner"),
     ("bash", {"command": "co outlook reply 3"}, "as_owner"),
+    ("bash", {"command": "co outlook forward 3 bob@x.com"}, "as_owner"),
+    ("bash", {"command": "co gmail forward 3 bob@x.com"}, "as_owner"),
     # The body of a mail is ordinary text, apostrophes included.
     ("bash", {"command": """co gmail send --to bob --body "It's ready" """}, "as_owner"),
     ("bash", {"command": "sudo timeout 60 co server new prod"}, "money"),
@@ -73,6 +75,10 @@ class Gmail(Mailbox):
     def send(self, to: str, subject: str, body: str) -> str:
         """Send as the owner."""
         return "sent"
+
+    def forward(self, email_id: str, to: str) -> str:
+        """Forward as the owner."""
+        return "forwarded"
 
 
 def send_email(to: str) -> str:
@@ -178,6 +184,7 @@ def test_a_subclass_of_the_owners_mailbox_still_sends_as_the_owner(project):
     agent = _turn(project, [WorkGmail()], {"address": "feishu:ou_1", "level": "open"}, plugins=())
 
     assert "as_owner" in _call(agent, "send", {"to": "b", "subject": "s", "body": "b"})["result"]
+    assert "as_owner" in _call(agent, "forward", {"email_id": "1", "to": "b"})["result"]
 
 
 def test_with_someone_connected_the_approval_flow_still_asks(project):

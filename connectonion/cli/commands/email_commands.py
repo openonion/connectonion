@@ -46,6 +46,13 @@ def _err(response) -> str:
 
 
 def _read_failure(exc, mailbox: str):
+    """Say why mail could not be read, name the next command and exit 1."""
+    _explain(exc, mailbox)
+    console.print(f"Next: co email {'sent' if mailbox == 'sent' else 'inbox'}", markup=False)
+    raise typer.Exit(1) from exc
+
+
+def _explain(exc, mailbox: str):
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         status = exc.response.status_code
         if status in (401,403):
@@ -84,7 +91,7 @@ def handle_email_send(
     if result.get("success"):
         console.print(f"\n[green]✓ Sent[/green] to [cyan]{escape(to)}[/cyan]")
         console.print(f"  From:       {result.get('from', '')}")
-        console.print(f"  Message ID: {result.get('message_id', '')}")
+        console.print(f"  Message ID: {result.get('message_id', '')}", soft_wrap=True)
         if result.get('charged_usd') is not None:
             from decimal import Decimal
             charged=Decimal(str(result['charged_usd']))
@@ -182,7 +189,10 @@ def handle_email_inbox(
         return
 
     from ...useful_tools.get_emails import get_emails
-    emails = get_emails(last=last, offset=offset, address=address)
+    try:
+        emails = get_emails(last=last, offset=offset, address=address)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "received")
     page_is_full = len(emails) == last
     # Empty is also what /received returns for an address this account cannot
     # read. Only that case is an error; a local --unread filter of a real page
@@ -233,8 +243,15 @@ def handle_email_inbox(
         ]
         table.add_row(*row)
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        # In a pipe Rich squeezes a table into 80 columns and cuts the addresses.
+        # Plain print, not console.print: Rich expands \t into spaces.
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('from', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t"
+                  f"{str(e.get('timestamp', ''))[:19]}\t{'read' if e.get('read') else 'unread'}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email read <#>[/bold]")
     if show_to:
         console.print(
@@ -246,7 +263,8 @@ def handle_email_inbox(
         address_flag = f" --address {address}" if address else ""
         console.print(
             "[dim]Next page:[/dim] "
-            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]"
+            f"[bold]co email inbox --last {last} --offset {next_offset}{address_flag}[/bold]",
+            soft_wrap=True,
         )
     console.print()
 
@@ -296,8 +314,12 @@ def handle_email_sent(last: int = 10, to: str = None):
             str(email.get("timestamp", ""))[:19],
         )
 
-    console.print()
-    console.print(table)
+    if console.is_terminal:
+        console.print()
+        console.print(table)
+    else:
+        for e in emails:
+            print(f"{e.get('id', '')}\t{e.get('to', '')}\t{e.get('subject', '')}\t{e.get('status', '')}\t{str(e.get('timestamp', ''))[:19]}")
     console.print("\n[dim]Read one with:[/dim] [bold]co email sent read <#>[/bold]\n")
 
 
@@ -311,8 +333,6 @@ def handle_email_sent_read(email_id: str):
         match = get_sent_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "sent")
-        console.print("Next: co email sent", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]To:[/cyan]         {escape(str(match.get('to', '')))}\n"
@@ -339,8 +359,6 @@ def handle_email_read(email_id: str, mark_read: bool = False):
         match = get_email(email_id)
     except (requests.RequestException, ValueError) as exc:
         _read_failure(exc, "received")
-        console.print("Next: co email inbox", markup=False)
-        raise typer.Exit(1) from exc
 
     header = (
         f"[cyan]From:[/cyan]    {escape(str(match.get('from', '')))}\n"
@@ -617,7 +635,10 @@ def _print_shares_table(title: str, rows: list, other_key: str):
             name for name, key in _CAPABILITIES.items() if row.get(key)
         )
         table.add_row(str(row.get("address", "")), str(row.get(other_key, "")), capabilities)
-    console.print(table)
+        if not console.is_terminal:
+            print(f"{row.get('address', '')}\t{row.get(other_key, '')}\t{capabilities}")
+    if console.is_terminal:
+        console.print(table)
     console.print()
 
 
@@ -756,16 +777,26 @@ def handle_email_upgrade(
 def handle_email_attachments(email_id: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import get_email_attachments
-    files = get_email_attachments(email_id, sent)
-    table = Table("ID", "Filename", "Type", "Bytes")
-    for file in files:
-        table.add_row(str(file["id"]), escape(str(file["filename"])), escape(str(file["content_type"])), str(file["size"]))
-    console.print(table if files else "No attachments saved for this email.")
+    try:
+        files = get_email_attachments(email_id, sent)
+    except (requests.RequestException, ValueError) as exc:
+        _read_failure(exc, "sent" if sent else "received")
+    if files and not console.is_terminal:
+        for file in files:
+            print(f"{file['id']}\t{file['filename']}\t{file['content_type']}\t{file['size']}")
+    else:
+        table = Table("ID", "Filename", "Type", "Bytes")
+        for file in files:
+            table.add_row(str(file["id"]), escape(str(file["filename"])), escape(str(file["content_type"])), str(file["size"]))
+        console.print(table if files else "No attachments saved for this email.")
     console.print(f"Download: co email download {email_id} <attachment-id> --to <directory>" + (" --sent" if sent else ""))
 
 
 def handle_email_download(email_id: str, attachment_id: str, to: str, sent: bool = False):
     _require_auth()
     from ...useful_tools.email_attachments import download_email_attachment
-    result = download_email_attachment(email_id, attachment_id, to, sent)
+    try:
+        result = download_email_attachment(email_id, attachment_id, to, sent)
+    except (OSError, ValueError) as exc:    # OSError: offline, or a file of that name is already there
+        _read_failure(exc, "sent" if sent else "received")
     console.print(f"Saved {result['path']} ({result['size']} bytes; SHA256 verified)", markup=False)

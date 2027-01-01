@@ -56,9 +56,11 @@ back beside it.
 
 - Sites you signed in to with `co browser` before are in the installed Chrome's
   profile. The WTF Browser has its own, so it starts signed out. Use
-  `--engine system` to go on with the old one, or carry a site over:
+  `--engine system` to go on with the old one, or carry a site over. Close the
+  WTF Browser first if it is open, because one browser runs at a time:
 
   ```bash
+  co browser close
   co browser --engine system tab open old --who me --for "carry a login over"
   co browser -t old go_to https://example.com
   co browser -t old cookies save /tmp/example.json
@@ -84,7 +86,7 @@ version. An Apple Silicon release can arrive before an Intel or Windows release.
 An open session keeps its browser until you close it. When everyone has finished
 using the shared browser, run `co browser close` to end that session.
 
-The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.19 on macOS and 0.0.18 elsewhere).
+The CLI installs or upgrades Onionwright from PyPI when needed (minimum 0.0.20 on Windows, 0.0.19 on macOS and 0.0.18 on Linux).
 To install the driver separately without starting a paid session, run
 `co browser install-onion`. For Python code, install the `connectonion[wtf]` extra.
 
@@ -142,8 +144,17 @@ signed catalogue for the newest compatible build. Finder and `co` use the same
 `/Applications/WTF Browser.app`. When the installer lacks permission there,
 it uses `~/Applications/WTF Browser.app`. Run `co browser status` to see the
 actual path and version. By default, Finder and `co` share the WTF Browser
-profile and its logins. Set `CO_BROWSER_PROFILE_DIR` before starting a new
-daemon to isolate automation in its own profile.
+profile and its logins. To keep automation apart, name
+a folder for it:
+
+```bash
+co browser --profile-dir ~/robot -t work go_to example.com
+co browser --profile-dir ~/robot close
+```
+
+That starts a second browser beside the usual one, with its own logins and tabs.
+Give `--profile-dir` on every command for it, `close` included: without it a
+command reaches the usual browser. Each open WTF Browser is billed.
 
 Close a running older app and retry the command to update it. The driver
 verifies the replacement before launch and restores the previous app if the
@@ -294,6 +305,8 @@ Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e
 ```
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
+
+A page that never finishes loading is captured as it stands after 10 seconds, so text in a web font that has not arrived yet may be missing or in another font.
 
 > **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 

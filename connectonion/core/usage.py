@@ -219,8 +219,7 @@ FREE_MANAGED_MODELS = ("co/gemini-3.6-flash",)
 # Real and reachable, once the account has a purchase. The other Gemini models,
 # llama and gemma moved here when free access narrowed to one model. The
 # rollback, co/gemini-3.8-flash, stays one name away for a paying account.
-# Gemini 4 (carbon, hydrogen, argon) is on neither list: the backend answers
-# every account 410 model_retired.
+# Gemini 4 (carbon, hydrogen, argon) is on neither list: no account can call it.
 PAID_MANAGED_MODELS = (
     "co/gemini-3.8-flash",
     "co/gemini-3.7-flash",
@@ -234,8 +233,9 @@ PAID_MANAGED_MODELS = (
     "co/claude-sonnet-4",
 )
 
-# Retired managed models: the backend refuses them for every account with
-# 410 error='model_retired'. ModelRetiredError names the default instead.
+# Retired managed models, refused for every account. OpenOnionLLM raises
+# ModelRetiredError without sending: /v1/responses answers 410 model_retired,
+# but /v1/chat/completions answers 200 with a notice as the assistant's text.
 RETIRED_MANAGED_MODELS = ("co/gemini-4-carbon", "co/gemini-4-hydrogen", "co/gemini-4-argon")
 
 

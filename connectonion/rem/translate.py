@@ -972,6 +972,13 @@ def languages(root):
     return list(dict.fromkeys(filter(None, [owner_language(root), *requested, *owner_languages(root)['languages']])))
 
 
+def untranslated(root, language) -> int:
+    """How many pages do not read in `language` yet; one count per status (tags.held), which asks for it twice."""
+    from .tags import once
+    return once(root, f"untranslated:{language}",
+                lambda: sum(not current(root, record, language) for record in readable(root)))
+
+
 def coverage(root, *, next_run=None):
     """Current coverage and what is queued: every missing page of a requested language (D-104)."""
     records, targets = readable(root), languages(root)
@@ -982,9 +989,9 @@ def coverage(root, *, next_run=None):
     for language in dict.fromkeys([*targets, *saved, "zh"]):
         if language.split("-")[0].lower() == "en":
             continue
-        done = sum(current(root, record, language) for record in records)
-        report[language] = {"total": len(records), "translated": done,
-                            "requested": language in targets, "queued": len(records) - done if language in targets else 0}
+        missing = untranslated(root, language)
+        report[language] = {"total": len(records), "translated": len(records) - missing,
+                            "requested": language in targets, "queued": missing if language in targets else 0}
     return report
 
 

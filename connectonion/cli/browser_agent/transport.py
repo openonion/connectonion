@@ -186,6 +186,16 @@ def default_address() -> str:
     return str(_sidecar_dir() / "browser.sock")
 
 
+def use_profile(folder: Path) -> None:
+    """`co browser --profile-dir`: this command, and a daemon it starts, use `folder` and an endpoint of its own.
+
+    One daemon serves one profile. On the usual endpoint a running browser would answer from its own
+    profile and the folder asked for would be ignored without a word (#1662)."""
+    profile = Path(folder).expanduser().resolve()
+    os.environ["CO_BROWSER_PROFILE_DIR"] = str(profile)
+    os.environ["CO_BROWSER_SOCK"] = namespaced_address(f"profile:{profile}")
+
+
 def namespaced_address(namespace: str) -> str:
     """Return a short, per-user endpoint for an explicitly isolated daemon.
 
