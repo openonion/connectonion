@@ -29,6 +29,7 @@ from .planes import planes_app
 from .printer import print_app
 from .ros import ros_app
 from .sandbox import sandbox_app
+from .router import router_app
 from .scanner import scan_app
 from .screen import screen_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "router": router_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
