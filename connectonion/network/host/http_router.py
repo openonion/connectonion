@@ -146,6 +146,21 @@ def sessions_handler(storage: SessionStorage, caller: str | None = None,
     return {"sessions": [s.model_dump() for s in mine]}
 
 
+def live_sessions_handler(registry, trust_agent, caller: str) -> dict:
+    """GET /sessions?live=1 — which sessions run, wait for their owner, or are done and still open.
+
+    From memory and without a word of any conversation, so a lamp or a menu bar can ask every few seconds. An
+    admin's answer covers the turns of all this agent's admins, the way its phones do; an id is given only for a
+    session the caller may read.
+    """
+    is_admin = trust_agent.is_admin(caller)
+    return {"admin": is_admin, "sessions": [
+        {"session_id": s.session_id if _readable_by(s.owner, caller, is_admin) else None, "status": s.status,
+         "waiting": registry.waiting(s.session_id)}
+        for s in registry.live()
+        if _readable_by(s.owner, caller, is_admin) or is_admin and trust_agent.is_admin(s.owner)]}
+
+
 def health_handler(agent_name: str, start_time: float) -> dict:
     """GET /health"""
     return {"status": "healthy", "agent": agent_name, "uptime": int(time.time() - start_time)}
@@ -493,8 +508,14 @@ async def _route_http(
             await send_json(send, {"error": "forbidden: blocked"}, 403)
             return
 
-        if path == "/sessions":
-            await send_json(send, route_handlers["sessions"](storage, caller, is_admin=is_admin))
+        registry = route_handlers.get("registry")
+        if path == "/sessions" and scope.get("query_string") == b"live=1" and registry and trust_agent:
+            await send_json(send, live_sessions_handler(registry, trust_agent, caller))
+        elif path == "/sessions":
+            result = route_handlers["sessions"](storage, caller, is_admin=is_admin)
+            for row in result.get("sessions", []):
+                row["waiting"] = bool(registry and registry.waiting(row["session_id"]))
+            await send_json(send, result)
         else:
             result = route_handlers["session"](storage, path[10:], caller, is_admin=is_admin)
             await send_json(send, result or {"error": "not found"},

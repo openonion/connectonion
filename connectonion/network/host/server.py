@@ -1548,6 +1548,7 @@ def host(
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
         configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
+    route_handlers["registry"] = registry
     # Where the local reader's token lives (rem_http.py): beside this Host's key. The Host co init leaves
     # running has its own .co and speaks with the key in ~/.co, where `co rem open` reads the token (#4788).
     route_handlers["identity_dir"] = Path(addr_data.get("source") or co_dir)
@@ -1735,6 +1736,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
         project_dir=replay_dir.parent,
     )
     _configure_admin_home(trust_agent, sample)
+    route_handlers["registry"] = registry
     balance_startup, balance_shutdown = _create_balance_lifespan(
         sample, agent_metadata
     )

@@ -66,6 +66,8 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
+- **Lighting** · [`co light`](light.md) uses a Home Assistant lamp to show when an agent needs your answer.
+
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
 For payments and disputes, see [`co paypal`](paypal.md). It also drafts invoices and sends them after confirmation.

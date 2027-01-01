@@ -156,6 +156,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/audit.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/audit.svg" width="80" height="80" alt="CLI audit" title="CLI audit · co audit"></a></p>
 
 <p><b>Agents &amp; servers</b><br>
+<a href="docs/cli/light.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/light.svg" width="80" height="80" alt="Agent lamp" title="Agent lamp · co light"></a>
 <a href="docs/cli/experimental-integrations.md#iphone"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/iphone.svg" width="80" height="80" alt="iPhone" title="iPhone · co iphone"></a>
 <a href="docs/cli/experimental-integrations.md#android"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/android.svg" width="80" height="80" alt="Android" title="Android · co android"></a>
 <a href="docs/cli/experimental-integrations.md#watch"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/watch.svg" width="80" height="80" alt="Apple Watch" title="Apple Watch · co watch"></a>
