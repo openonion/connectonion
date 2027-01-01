@@ -47,7 +47,7 @@ The CLI automatically:
 
 Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
-- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales; also [with Apple Maps](apple-maps.md))
 - **Maps in China:** `co amap` (高德地图), `co baidumap` (百度地图)
 - **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`

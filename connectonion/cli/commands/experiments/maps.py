@@ -1,22 +1,24 @@
 """Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322).
 
 Places and routes use Google's Places API (New) and Routes API with the user's own
-API key. Both bill per request on the key's Google Cloud project. Buses and trains
-come from the providers in transit.py.
+API key. Both bill per request on the key's Google Cloud project. With --with apple
+they come from Apple Maps (apple_maps.py, #4297). Buses and trains come from the
+providers in transit.py.
 """
 
 from typing import Optional
 
 import typer
 
-from . import transit
+from . import apple_maps, transit
 from .api import ExperimentError, emit, group, key, request
 
 maps_app = group(
     "maps",
     "Maps: look up a place, the travel time between two places, live buses, and when to leave.",
     "for place and route, save GOOGLE_MAPS_API_KEY with co env set --secret (Places API (New) and Routes API enabled; "
-    "requests bill to that key's project). For stops and departures choose a --provider: kmb needs no key; nsw needs "
+    "requests bill to that key's project), or for Apple Maps save APPLE_MAPS_TOKEN, a Server API token from your Apple "
+    "developer account. For stops and departures choose a --provider: kmb needs no key; nsw needs "
     "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs)",
     'place "Marina Bay Sands"',
 )
@@ -28,6 +30,23 @@ MODES = {"drive": "DRIVE", "transit": "TRANSIT", "walk": "WALK", "bicycle": "BIC
 PROVIDER = typer.Option(..., "--provider", help=(
     "kmb: Hong Kong's KMB and Long Win buses, no key, free to reuse if you credit DATA.GOV.HK; "
     "nsw: buses, trains, ferries and light rail in New South Wales, free key, CC BY licence"))
+
+
+WITH = typer.Option(None, "--with", help=(
+    "google or apple. By default CO_MAPS, or else the one whose key is saved. Apple's licence allows its maps only in "
+    "connection with your own apps and websites"))
+
+
+def _service(chosen: Optional[str]) -> str:
+    from ....environment import load_environment, setting
+
+    load_environment()
+    name = chosen or setting("CO_MAPS")
+    if name and name not in ("google", "apple"):
+        raise ExperimentError(f"There is no map service called {name}: it is google or apple. Next: co env set CO_MAPS google")
+    if name:
+        return name
+    return "apple" if apple_maps.configured(setting) and not setting("GOOGLE_MAPS_API_KEY") else "google"
 
 
 def _transit_provider(name: str, allowed: tuple) -> str:
@@ -44,8 +63,12 @@ def _headers(fields: str) -> dict:
 def place(
     query: str = typer.Argument(..., help="What to look for: an address, a name, or 'thing near place'"),
     limit: int = typer.Option(3, "--limit", "-n", min=1, max=20, help="How many places"),
+    service: Optional[str] = WITH,
 ):
-    """Find places by text, with address, location, rating and opening hours. Read-only."""
+    """Find places by text, with address, location, and from Google also rating and opening hours. Read-only."""
+    if _service(service) == "apple":
+        emit(apple_maps.place(query, limit))
+        return
     fields = ("places.id,places.displayName,places.formattedAddress,places.location,places.rating,"
               "places.currentOpeningHours.openNow,places.googleMapsUri")
     emit(request(PLACES, method="POST", body={"textQuery": query, "pageSize": limit}, headers=_headers(fields)))
@@ -72,6 +95,7 @@ def route(
                                                     "2027-01-05T15:00. nsw reads it as Sydney time, google as this computer's"),
     provider: str = typer.Option("google", help="google, or for --mode transit also nsw: live buses, trains and ferries "
                                                 "in New South Wales, free key, CC BY licence"),
+    service: Optional[str] = WITH,
 ):
     """Travel time and distance between two places, with current traffic when driving. With --mode transit: which bus or train to take and when to leave, each time marked live or scheduled. Read-only."""
     if mode not in MODES:
@@ -83,6 +107,9 @@ def route(
         by = transit.arrival(arrive, transit.SYDNEY) if arrive else None
         search, places = transit.nsw_search(origin, destination)
         emit(transit.plain(transit.choose("nsw", search, by, places)))
+        return
+    if _service(service) == "apple":
+        emit(apple_maps.route(origin, destination, mode))
         return
     body = {"origin": {"address": origin}, "destination": {"address": destination}, "travelMode": MODES[mode]}
     if mode == "transit":
