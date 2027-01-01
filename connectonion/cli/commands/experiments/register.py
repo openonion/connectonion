@@ -26,6 +26,7 @@ from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
+from .postgres import postgres_app
 from .printer import print_app
 from .ros import ros_app
 from .sandbox import sandbox_app
@@ -83,6 +84,7 @@ APPS = {
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
+    "postgres": postgres_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
