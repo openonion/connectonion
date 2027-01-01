@@ -41,6 +41,22 @@ either the CA certificate or the NAS certificate itself. Every supported Python
 version accepts the same file. It must still be valid and name the host in the
 URL; the error says which of the two failed (`reason` is
 `certificate_untrusted`, `hostname_mismatch` or `certificate_expired`).
+
+A NAS with its factory certificate passes neither check: no public authority
+signed it, and it does not name the LAN address. Login then shows the SHA-256
+fingerprint of the certificate and asks once whether to trust it. Without a
+terminal it stops and prints the fingerprint; after comparing it with the NAS,
+pass it on:
+
+```bash
+co syno login --url https://192.0.2.10:5001 --username alice --trust-cert AB:CD:...
+```
+
+Only that certificate is accepted, and only for that profile (`co syno nas list`
+shows it as `certificate_sha256`). If the NAS later shows another one, commands
+stop with the reason `certificate_changed` before any password is sent. Run
+`co syno login` again after renewing the certificate in DSM.
+
 `--quickconnect ID` discovers and probes HTTPS candidates within a bounded
 budget; a certificate mismatch does not enable an insecure fallback. A verified
 LAN endpoint may stop working after changing networks; explicitly log in using
@@ -118,7 +134,7 @@ separate from provider waiting.
 
 | Command after `co syno` | Arguments and options |
 | --- | --- |
-| `login` | `--name`, `--url` or `--quickconnect`, `--username`, `--password-stdin`, `--ca-cert`, `--credential-store`, `--monitoring`, `--snmp-secrets-file` |
+| `login` | `--name`, `--url` or `--quickconnect`, `--username`, `--password-stdin`, `--ca-cert`, `--trust-cert`, `--credential-store`, `--monitoring`, `--snmp-secrets-file` |
 | `logout` | Retain connection settings; clear authentication |
 | `nas list` | List saved profiles and the default |
 | `nas use NAME` | Select the saved default |

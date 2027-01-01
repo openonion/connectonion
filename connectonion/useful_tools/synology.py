@@ -24,7 +24,7 @@ class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, Fil
 
     def __init__(self, url: str | None = None, account: str | None = None,
                  password: str | None = None, *, nas: str | None = None,
-                 sid: str = '', ca_cert: str | None = None, timeout: float | None = None,
+                 sid: str = '', ca_cert: str | None = None, trusted_cert: str | None = None, timeout: float | None = None,
                  store: ProfileStore | None = None, dry_run: bool = False,
                  otp_callback=None):
         self.store=store or ProfileStore()
@@ -38,6 +38,7 @@ class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, Fil
             url,account=self.profile['url'],self.profile['account']
             password,sid=self.secret.get('password',''),self.secret.get('sid','')
             ca_cert=self.profile.get('ca_cert')
+            trusted_cert=self.profile.get('trusted_cert')
             identity=self.profile['id']
         else:
             if not account:
@@ -46,7 +47,7 @@ class Synology(InspectionMixin, TransferMixin, SharingMixin, OperationMixin, Fil
             self.profile={'url':url,'account':account,'name':None,'id':identity}
             self.secret={'password':password or '', 'sid':sid}
         self.state=SynologyState(identity)
-        super().__init__(url,account,password or '',sid=sid,ca_cert=ca_cert,timeout=timeout,
+        super().__init__(url,account,password or '',sid=sid,ca_cert=ca_cert,trusted_cert=trusted_cert,timeout=timeout,
                          persist=not dry_run,otp_callback=otp_callback)
 
     def _login(self) -> None:

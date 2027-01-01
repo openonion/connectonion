@@ -26,7 +26,7 @@ moving and stop after 60 seconds of nothing; with it, the whole transfer must fi
 
 | Command | Arguments/options |
 | --- | --- |
-| `co syno login` | `--name NAME`, `--url HTTPS_URL` or `--quickconnect ID`, `--username USER`, `--password-stdin`, `--ca-cert FILE`, `--credential-store keyring\|file`, `--monitoring FILE`, `--snmp-secrets-file FILE` |
+| `co syno login` | `--name NAME`, `--url HTTPS_URL` or `--quickconnect ID`, `--username USER`, `--password-stdin`, `--ca-cert FILE`, `--trust-cert SHA256` (only a fingerprint the user has compared with the NAS; show it to them, never accept it yourself), `--credential-store keyring\|file`, `--monitoring FILE`, `--snmp-secrets-file FILE` |
 | `co syno logout` | Clear local auth; keep profile settings |
 | `co syno nas list` | Saved profiles/default |
 | `co syno nas use NAME` | Select default |
