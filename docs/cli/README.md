@@ -60,7 +60,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Your phone:** `co android`, `co iphone`, `co watch` (Apple Watch: screenshot and live view)
 - **Voice:** `co elevenlabs`, `co minimax` (read text aloud, in a copy of your own voice too)
 - **Your home:** `co hass` (Home Assistant)
-- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), `co meituan` (美团, read-only)
+- **Personal:** `co ticktick`, `co anki`, `co icloud` (iCloud Drive on a Mac), `co kakaotalk` (messages to yourself), [`co kindle`](kindle.md) (saved articles as one book on your Kindle), `co meituan` (美团, read-only)
 - **Robots:** `co ros` (read a ROS 2 robot, move it, stop it)
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
