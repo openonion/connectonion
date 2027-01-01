@@ -11,6 +11,7 @@ from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
+from .godot import godot_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
@@ -68,6 +69,7 @@ APPS = {
     "zendesk": zendesk_app,
     "dropbox": dropbox_app,
     "figma": figma_app,
+    "godot": godot_app,
     "jianying": jianying_app,
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
