@@ -45,8 +45,6 @@ The CLI automatically:
 
 ### Experimental integrations
 
-- **Circuit boards:** `co pcb` ([check a KiCad board and pack it for the factory](pcb.md))
-
 Small, new connectors. Each one's `--help` starts with "Experimental:". If one doesn't work for you, write to aaron@openonion.ai or open a [GitHub issue](https://github.com/openonion/connectonion/issues).
 
 - **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps` (places, routes, and live buses in Hong Kong and New South Wales)
@@ -69,6 +67,8 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
 
 - **Lighting** · [`co light`](light.md) uses a Home Assistant lamp to show when an agent needs your answer.
+
+- **Circuit boards** · [`co pcb`](pcb.md) checks a KiCad board and prepares the files for the factory.
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
