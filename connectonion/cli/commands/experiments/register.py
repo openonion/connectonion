@@ -20,6 +20,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .monday import monday_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
@@ -62,6 +63,7 @@ APPS = {
     "airtable": airtable_app,
     "todoist": todoist_app,
     "trello": trello_app,
+    "monday": monday_app,
     "hubspot": hubspot_app,
     "stripe": stripe_app,
     "confluence": confluence_app,
