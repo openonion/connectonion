@@ -22,10 +22,12 @@ Usage:
     co trust remove <address>        # Remove from all lists
     co trust block <address>         # Block an address
     co trust unblock <address>       # Unblock an address
+    co trust steps                   # Steps a yes covered that have not run
     co trust admin add <address>     # Add admin (super admin only)
     co trust admin remove <address>  # Remove admin (super admin only)
 """
 
+import time
 import re
 import shlex
 from pathlib import Path
@@ -398,3 +400,48 @@ def handle_admin_remove(address: str, co_dir=None):
     _report(said, said.endswith("removed from admins."), "yellow")
     _print_updated(resolved, "admins")
     _print_targeted_tip("See every list: co trust list", co_dir)
+
+
+def handle_trust_request(host: str, question: str, options=None, wait: int = 120, json_output: bool = False) -> None:
+    """Put a question to the Trust Agent of an agent on another computer. Exit 0 yes, 1 no, 3 no answer."""
+    import json
+
+    from ...handoff import transport
+    from ...network.trust import elsewhere
+    if not ADDRESS.match(host):
+        console.print(f"\n[red]✗ {host!r} is not an agent address.[/red] It is 0x followed by 64 hex digits; "
+                      "the owner finds it with co status.\n")
+        raise typer.Exit(2)
+    said = elsewhere.request(host.lower(), question, options or ["Yes", "No"], wait) or {"answer": "", "by": "waiting"}
+    answer, by = str(said.get("answer") or ""), said.get("by")
+    if json_output:
+        print(json.dumps({"answer": answer, "by": by}, ensure_ascii=False))
+    else:
+        me = transport.my_address()
+        why = {"rule": "a rule of the owner's settles it", "owner": "the owner answered",
+               "list": f"this agent may not ask there. The owner can allow it: co trust add {me} --whitelist (for co ai, add --global)",
+               "nobody": "the owner didn't answer. That is not a yes",
+               "waiting": "no answer yet, and that is not a yes. The same command again, later, picks it up. If none "
+                          f"comes: the owner's agent has to run, with {me} on its whitelist"}.get(by, "")
+        console.print(f"{answer or 'none'}  {why}", markup=False, soft_wrap=True)
+    raise typer.Exit(3 if not answer else 1 if answer == "No" else 0)
+
+
+def handle_trust_steps(stop: bool = False, co_dir=None):
+    """The steps a yes covered that have not run, or take them all back."""
+    from ...network.trust import steps
+    resolved = _resolved(co_dir)
+    if stop:
+        count = steps.stop(resolved)
+        console.print(f"{count} step{'' if count == 1 else 's'} taken back. What ran already is in: co approvals")
+        _print_targeted_tip("See every list: co trust list", co_dir)
+        return
+    rows = steps.waiting(resolved)
+    if not rows:
+        console.print("No step is waiting to run.")
+        _print_targeted_tip("See what ran, and who allowed it: co approvals", co_dir)
+        return
+    for row in rows:
+        until = time.strftime("%H:%M", time.localtime(row["until"]))
+        console.print(f"{row['place']}  until {until}  {row['command']}", markup=False, soft_wrap=True)
+    _print_targeted_tip("Take them all back: co trust steps --stop", co_dir)

@@ -1816,6 +1816,30 @@ def trust_ask(
     handle_trust_ask(question, options=option, who=who, json_output=json_output, co_dir=trust_target(co_dir, global_))
 
 
+@trust_app.command("request", epilog=f'Example:  co trust request {EXAMPLE_ADDRESS} "May I send Mira the demo schedule?"  |  co trust request {EXAMPLE_ADDRESS} "Which report?" --option Short --option Long --wait 600')
+def trust_request(
+    host: str = typer.Argument(..., help="The full 0x address of the owner's agent"),
+    question: str = typer.Argument(..., help="The question, with everything needed to decide it: what, to whom, when"),
+    option: Optional[List[str]] = typer.Option(None, "--option", help="An answer to choose from; repeat it for each (default: Yes, No)"),
+    wait: int = typer.Option(120, "--wait", help="Seconds to wait for the answer"),
+    json_output: bool = typer.Option(False, "--json", help="Print answer and by as JSON; an empty answer is no answer yet"),
+):
+    """From another computer, ask the owner's Trust Agent whether you may do something, and wait. Only a rule of the owner's or the owner answers. Sends one encrypted message; the same question asked again before it is answered sends nothing. Exit code 0 for yes or a chosen option, 1 for no, 3 for no answer, which is not a yes."""
+    from .commands.trust_commands import handle_trust_request
+    handle_trust_request(host, question, options=option, wait=wait, json_output=json_output)
+
+
+@trust_app.command("steps", epilog="Example:  co trust steps --global  |  co trust steps --stop --global")
+def trust_steps(
+    stop: bool = typer.Option(False, "--stop", help="Take them all back. What has run already is not undone"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the steps a yes covered that have not run yet, and until when they may. Read-only; --stop writes .co/steps.db."""
+    from .commands.trust_commands import handle_trust_steps, trust_target
+    handle_trust_steps(stop=stop, co_dir=trust_target(co_dir, global_))
+
+
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
     address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
@@ -1932,6 +1956,51 @@ def phone_remove(
     from .commands.phone_commands import handle_phone_remove
     from .commands.trust_commands import trust_target
     handle_phone_remove(phone, co_dir=trust_target(co_dir, global_))
+
+
+# Invite subcommand group. `co trust invite` (no args) makes one.
+invite_app = _typer_app(help="Invite one person, at a level you choose. Bare 'co trust invite' makes a one-time code.",
+                        epilog='Example:  co trust invite --global  |  co trust invite --level whitelist --name "Mira" --global  |  co trust invite list  |  co trust invite remove 1')
+trust_app.add_typer(invite_app, name="invite")
+
+
+@invite_app.callback(invoke_without_command=True)
+def invite_callback(
+    ctx: typer.Context,
+    level: str = typer.Option("contact", "--level", help="contact: may use this agent in their own chat. whitelist: may also have it act in your accounts, such as your mail"),
+    name: str = typer.Option("", "--name", help="Whom it is for; the record of who came in says so"),
+    days: int = typer.Option(7, "--days", help="Days until an unused code stops working"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Make a code that lets one person in, once, at a level. Prints the code on the first line. Writes .co/invites.db."""
+    if ctx.invoked_subcommand is None:
+        from .commands.invite_commands import handle_invite
+        from .commands.trust_commands import trust_target
+        handle_invite(level, name, days, co_dir=trust_target(co_dir, global_))
+
+
+@invite_app.command("list", epilog="Example:  co trust invite list  |  co trust invite list --global")
+def invite_list(
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """List the invites nobody has used yet. Read-only."""
+    from .commands.invite_commands import handle_invite_list
+    from .commands.trust_commands import trust_target
+    handle_invite_list(co_dir=trust_target(co_dir, global_))
+
+
+@invite_app.command("remove", epilog="Example:  co trust invite remove 1  |  co trust invite remove 1 --global")
+def invite_remove(
+    row: int = typer.Argument(..., help="Row number from 'co trust invite list'"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Take back an invite nobody has used yet. Whoever came in already is removed with 'co trust remove'. Writes .co/invites.db."""
+    from .commands.invite_commands import handle_invite_remove
+    from .commands.trust_commands import trust_target
+    handle_invite_remove(row, co_dir=trust_target(co_dir, global_))
 
 
 # SMS command group. `co sms` (no args) shows the inbox without changing state.

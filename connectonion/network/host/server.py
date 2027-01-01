@@ -81,7 +81,16 @@ from .session import ActiveSessionRegistry, SessionStorage, SessionViewers, star
 from .session.mode import HostPermissionPolicy
 from .ws_router import run_ws_session
 
-EXEC_REQUIRES = ("admin", "whitelist", "contact")
+# Who may use this computer directly: EXEC and Remote Browser. A contact talks to the agent (#2506); the owner gives
+# more with a whitelist invite (#3559) or `co trust add <address> --whitelist`.
+EXEC_REQUIRES = ("admin", "whitelist")
+
+
+def _how_to_allow(address: str, level: str) -> str:
+    """For whoever was refused: what they are, and what the owner can do about it."""
+    if level != "contact":
+        return f"you are {level}"
+    return f"you are a contact, who may talk to this agent. Its owner can allow it: co trust add {address} --whitelist"
 
 
 def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
@@ -101,9 +110,8 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
 
     EXEC is the terminal-style fast path: no LLM, no session, and no approval
     hook. It remains limited to the operator's server-side permission whitelist.
-    An invite grants contact status, so a contact may use those pre-authorised
-    tools just like an admin; it does not grant permission to anything absent
-    from that whitelist.
+    That list holds `Bash(co *)`, which reaches the owner's own accounts and
+    signed-in browser, so an invite to talk is not enough for it (#2506).
     """
     def handle_ws_exec(tool_name, args, requester_address=None):
         result = gated_exec(tool_name, args, requester_address)
@@ -135,8 +143,8 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
         level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {"status": "error",
-                    "error": f"forbidden: exec requires a contact or admin, "
-                             f"you are {level}"}
+                    "error": f"forbidden: exec requires a whitelisted caller or an admin; "
+                             f"{_how_to_allow(requester_address, level)}"}
 
         return exec_handler(create_agent, exec_permissions, tool_name, args,
                             owner=(level == "admin"))
@@ -145,7 +153,7 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
 
 
 def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
-    """Bind Remote Browser to authenticated contact-or-admin authority."""
+    """Bind Remote Browser to the callers EXEC accepts."""
     def handle_remote_browser(request, requester_address=None, transport="unknown"):
         reply = gated_browser(request, requester_address, transport)
         if record_dir:
@@ -185,8 +193,8 @@ def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
                 "request_id": request.get("request_id", ""),
                 "code": "FORBIDDEN",
                 "message": (
-                    "Remote Browser requires a contact or admin; "
-                    f"the authenticated caller is {level}."
+                    "Remote Browser requires a whitelisted caller or an admin; "
+                    f"{_how_to_allow(requester_address, level)}"
                 ),
                 "retryable": False,
                 "retry_after_seconds": None,
@@ -393,6 +401,21 @@ def _build_agent_profile(agent_metadata: dict, directory: str | None = None) -> 
     return profile
 
 
+def _with_trust(create_agent: Callable, trust_agent) -> Callable:
+    """The factory, with the Host's Trust Agent on every agent it makes: ask_user and tool approvals put their question
+    to it first. Scheduled and channel turns need it as much as a socket does, because nobody is there to ask."""
+    from .session.turn import session_agent
+
+    def create(session_id=None):
+        agent = session_agent(create_agent, session_id)
+        agent._host_trust_dir = trust_agent._co_dir
+        agent._host_trust = trust_agent
+        return agent
+
+    create.per_session = getattr(create_agent, "per_session", False) is True
+    return create
+
+
 def _create_route_handlers(
     create_agent: Callable,
     agent_metadata: dict,
@@ -439,15 +462,12 @@ def _create_route_handlers(
             return controller.attach(session_agent(base_factory, session_id))
         create_agent.per_session = getattr(base_factory, "per_session", False) is True
 
-    agent_factory = create_agent
+    agent_factory = _with_trust(create_agent, trust_agent)
 
     stop_if_revoked = stop_turn_when_revoked(trust_agent)
 
     def create_agent(session_id=None):
         agent = session_agent(agent_factory, session_id)
-        agent._host_trust_dir = trust_agent._co_dir
-        # ask_user puts its question to this first, and to the owner when no rule settles it.
-        agent._host_trust = trust_agent
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
         # host(agent) hands back the same Agent for every turn: install once.
@@ -1008,8 +1028,9 @@ def _create_cleanup_lifespan(registry):
 
     return on_startup, on_shutdown
 
-def _create_handoff_lifespan(identity_dir: Path):
-    """Only the Host that answers as the configured identity, which sent the handoffs, watches them.
+def _create_handoff_lifespan(identity_dir: Path, trust_agent=None):
+    """Only the Host that answers as the configured identity, which sent the handoffs, watches them, and takes the
+    questions agents elsewhere send to that identity's inbox.
 
     By identity and not by co_dir: the Host co init leaves running keeps its own .co under ~/.co/runtime
     and speaks with the key in ~/.co, so by co_dir it never watched and no question was mailed (#2470).
@@ -1018,10 +1039,13 @@ def _create_handoff_lifespan(identity_dir: Path):
     if Path(identity_dir).resolve() != global_config_dir():
         return None, None
     from ...handoff import watch
+    from ..trust import elsewhere
     stop = []
 
     async def on_startup():
         stop.append(watch.start())
+        if trust_agent is not None:
+            stop.append(elsewhere.start(trust_agent))
 
     async def on_shutdown():
         for event in stop:
@@ -1544,6 +1568,8 @@ def host(
     )
     _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    from ...rem.pairing import own_browser
+    route_handlers["own_browser"] = own_browser(co_dir)
     if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
         from .rem_http import configure_bot_sessions
         route_handlers["bot_engine_restricted"] = getattr(create_agent, "bot_engine_restricted", False)
@@ -1604,8 +1630,9 @@ def host(
     # it happens to be announced would make "it stopped running at night" a
     # networking question.
     from .rem_http import approval_tick
+    unattended = _with_trust(create_agent, trust_agent)
     sched_startup, sched_shutdown = create_schedule_lifespan(
-        co_dir, create_agent, storage, result_ttl, console=Console(),
+        co_dir, unattended, storage, result_ttl, console=Console(),
         extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
                                  route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
@@ -1617,14 +1644,14 @@ def host(
     # session_results.jsonl beside the interactive turns. The listener that
     # fills the directory is still its own process (DD-063 and #1478).
     inbox_startup, inbox_shutdown = create_inbox_lifespan(
-        co_dir, create_agent, storage, result_ttl, console=Console(), channels=listen)
+        co_dir, unattended, storage, result_ttl, console=Console(), channels=listen)
     on_startup = _both(on_startup, inbox_startup)
     on_shutdown = _both(inbox_shutdown, on_shutdown)
 
     on_startup = _both(on_startup, cleanup_startup)
     on_shutdown = _both(cleanup_shutdown, on_shutdown)
     # Handoffs this agent sent get their questions answered whichever command started the host (#2453).
-    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir))
+    handoff_startup, handoff_shutdown = _create_handoff_lifespan(Path(addr_data.get("source") or co_dir), trust_agent)
     on_startup = _both(on_startup, handoff_startup)
     on_shutdown = _both(handoff_shutdown, on_shutdown)
     rem_startup, rem_shutdown = _create_rem_upgrade_lifespan(route_handlers.get("rem_root"))
@@ -1740,7 +1767,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     )
     if route_handlers['control_center'] is not None:
         sched_startup, sched_shutdown = create_schedule_lifespan(
-            replay_dir, create_agent, storage, result_ttl,
+            replay_dir, _with_trust(create_agent, trust_agent), storage, result_ttl,
             extra_tick=route_handlers['control_center'].tick)
         balance_startup = _both(balance_startup, sched_startup)
         balance_shutdown = _both(sched_shutdown, balance_shutdown)

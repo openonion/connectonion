@@ -502,15 +502,19 @@ NEXT = {
     "co telegram consume": "co telegram ls",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
+    "co trust steps": HANDLER,  # handler retains the selected trust directory
     "co trust ask": HANDLER,  # a verdict for a script: one line and an exit code, no tip
     "co trust add": HANDLER,  # handler retains the selected trust directory
     "co trust remove": HANDLER,  # handler retains the selected trust directory
     "co trust block": HANDLER,  # handler retains the selected trust directory
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
+    "co trust request": HANDLER,  # an answer for a script: one line that says what it is worth, and an exit code
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
     "co trust phone list": HANDLER,  # handler retains the selected trust directory
     "co trust phone remove": HANDLER,  # handler retains the selected trust directory
+    "co trust invite list": HANDLER,  # handler retains the selected trust directory
+    "co trust invite remove": HANDLER,  # handler retains the selected trust directory
     # co vault: the first entry that can be filled, or the tab that was signed in.
     "co vault find": HANDLER,
     "co vault fill": HANDLER,

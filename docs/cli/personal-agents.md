@@ -16,6 +16,9 @@ Every `send` works the same way:
 3. The report arrives in your agent's inbox. `co handoff status <id>` shows it, and `--wait` returns when it
    comes. `co ai` prints it while it runs.
 
+An agent that can run `co` may also ask you before it does something in your name, with
+[`co trust request`](trust.md#ask-from-another-computer-co-trust-request).
+
 `send` prints the task ID. "Sent" or "accepted" means the vendor has the task, not that it is finished. Nothing
 is resent by itself.
 

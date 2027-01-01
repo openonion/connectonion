@@ -220,7 +220,7 @@ def info_handler(agent_metadata: dict, trust, trust_config: dict | None = None,
     from ..trust.ws_admin import doors_that_open
 
     offered = doors_that_open((trust_config or {}).get("onboard", {}),
-                              trust.get_self_address()) if trust_config else None
+                              trust.get_self_address(), getattr(trust, "_co_dir", None)) if trust_config else None
     if offered:
         result["onboard"] = {
             "invite_code": "invite_code" in offered["methods"],

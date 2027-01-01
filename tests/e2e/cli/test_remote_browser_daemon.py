@@ -49,7 +49,7 @@ class ContactTrust:
         return False
 
     def get_level(self, owner):
-        return "contact"
+        return "whitelist"
 
 
 async def _signed_start(service, monkeypatch):

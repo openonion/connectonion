@@ -376,3 +376,25 @@ def test_bot_question_precedes_correspondence(browser, tmp_path, monkeypatch, wi
     question.wait_for(timeout=3000)
     assert question.bounding_box()["y"] < page.locator(".bau-dirs").bounding_box()["y"]
     page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_what_an_agent_asked_while_nobody_was_there_is_on_the_to_do_page(browser, tmp_path, monkeypatch, width):
+    from connectonion.rem import asked_later, reader as rem_reader
+    monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
+    root = _notebook(tmp_path, True)
+    asked_later.ask(root, "Send the demo time?\n\nA yes lets exactly this run, once each:\n1. `co gmail send mira@example.com`",
+                    ["Yes", "No"])
+    path = tmp_path / "reader.html"
+    path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
+    page = _page(browser, path.as_uri(), width, 844, "#view=open")
+    page.evaluate("setPrivacy('cover')", isolated_context=False)
+    card = page.locator(".agent-question")
+    card.wait_for(timeout=3000)
+
+    assert card.locator("strong").inner_text() == "Send the demo time?"
+    steps, buttons = card.locator("p").first, card.locator(".task-question-choices button")
+    assert steps.inner_text().startswith("A yes lets exactly this run") and "co gmail send mira@example.com" in steps.inner_text()
+    assert buttons.all_inner_texts() == ["Yes", "No"]
+    assert buttons.first.bounding_box()["y"] > steps.bounding_box()["y"], "the commands are read before the yes"
+    page.close()
