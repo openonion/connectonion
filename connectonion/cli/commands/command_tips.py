@@ -136,6 +136,11 @@ NEXT = {
     "co screen shot": HANDLER,        # the path stands alone: with a tip under it co ai would not look at the picture
     "co screen record": HANDLER,      # in the background it names co screen stop
     "co screen stop": HANDLER,        # the video is the answer
+    "co obs status": 'co obs scene "<name>"',
+    "co obs screenshot": HANDLER,     # the path stands alone, as for co screen shot
+    "co obs record start": "co obs record stop",
+    "co obs stream start": HANDLER,   # the preview names --yes and how to stop
+    "co obs *": "co obs status",
     # -- top level --
     "co ai": HANDLER,                 # the answer is the output
     "co asr": HANDLER,                # transcript is the answer; failed/partial results name recovery
