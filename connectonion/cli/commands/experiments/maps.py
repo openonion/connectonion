@@ -1,4 +1,5 @@
-"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322).
+"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322), free
+spaces at commuter car parks (#4374, parking.py).
 
 Places and routes use Google's Places API (New) and Routes API with the user's own
 API key. Both bill per request on the key's Google Cloud project. Buses and trains
@@ -11,15 +12,17 @@ import typer
 
 from . import transit
 from .api import ExperimentError, emit, group, key, request
+from .parking import parking_app
 
 maps_app = group(
     "maps",
-    "Maps: look up a place, the travel time between two places, live buses, and when to leave.",
+    "Maps: look up a place, the travel time between two places, live buses, when to leave, and car parks.",
     "for place and route, save GOOGLE_MAPS_API_KEY with co env set --secret (Places API (New) and Routes API enabled; "
     "requests bill to that key's project). For stops and departures choose a --provider: kmb needs no key; nsw needs "
-    "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs)",
+    "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs, and Car Park API for parking)",
     'place "Marina Bay Sands"',
 )
+maps_app.add_typer(parking_app, name="parking")
 
 PLACES = "https://places.googleapis.com/v1/places:searchText"
 ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
