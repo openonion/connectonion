@@ -1,4 +1,5 @@
-"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322).
+"""Maps: find a place, how long the trip takes (#2643), when the bus comes and when to leave (#4322), car
+chargers (#4369, chargers.py).
 
 Places and routes use Google's Places API (New) and Routes API with the user's own
 API key. Both bill per request on the key's Google Cloud project. Buses and trains
@@ -11,15 +12,17 @@ import typer
 
 from . import transit
 from .api import ExperimentError, emit, group, key, request
+from .chargers import charge_app
 
 maps_app = group(
     "maps",
-    "Maps: look up a place, the travel time between two places, live buses, and when to leave.",
-    "for place and route, save GOOGLE_MAPS_API_KEY with co env set --secret (Places API (New) and Routes API enabled; "
+    "Maps: look up a place, the travel time between two places, live buses, when to leave, and car chargers.",
+    "for place, route and charge, save GOOGLE_MAPS_API_KEY with co env set --secret (Places API (New) and Routes API enabled; "
     "requests bill to that key's project). For stops and departures choose a --provider: kmb needs no key; nsw needs "
     "TFNSW_API_KEY, free from opendata.transport.nsw.gov.au (an application with Trip Planner APIs)",
     'place "Marina Bay Sands"',
 )
+maps_app.add_typer(charge_app, name="charge")
 
 PLACES = "https://places.googleapis.com/v1/places:searchText"
 ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
