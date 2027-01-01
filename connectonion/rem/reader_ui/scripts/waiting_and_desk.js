@@ -81,20 +81,40 @@ function openHref(overrides = {}) {
   if (item) params.set("item", item);
   return "#" + params.toString();
 }
-const openSessionStates = new Map();
+// Bind feedback to this exact write. A retry after a busy Host uses the same object.
+// A later click on the same task owns a different write, even when its state matches.
+const inPlaceRefusals = new WeakMap();
+const refusedMarks = new Set();
+function markFeedback(entry) {
+  if (!refusedMarks.has(doneKey(entry))) return null;
+  return el("span", { class: "waiting-state mark-refused", "data-item": openItemId(entry),
+    role: "alert", text: t("Not saved") });
+}
 function bauCloseEntry(entry, done, state = "done", until = null) {
+  if (!liveHere()) return;
   const key = doneKey(entry);
-  if (done) {
-    openSessionDone.add(key);
-    openSessionStates.set(key, state);
-  } else {
-    openSessionDone.delete(key);
-    openSessionStates.delete(key);
-  }
-  if (liveHere()) {
-    const members = entry.members || [entry];
-    markThread(entry, done, state, members, until);
-  }
+  const returnTo = openHref({ dir: entry.t.dir, item: openItemId(entry) });
+  const mark = markThread(entry, done, state, entry.members?.length ? entry.members : [entry], until);
+  refusedMarks.delete(key);
+  document.querySelector(".mark-return")?.remove();
+  if (done) openSessionDone.add(key);
+  else openSessionDone.delete(key);
+  inPlaceRefusals.set(pendingThreads[key], () => {
+    mark.restore();
+    if (isDone(entry)) openSessionDone.add(key);
+    else openSessionDone.delete(key);
+    refusedMarks.add(key);
+    redrawKeepingScroll();
+    // The detail view may already have advanced. Return to the refused item without replaying a stale action.
+    const feedback = [...document.querySelectorAll(".mark-refused")].find(node => node.dataset.item === openItemId(entry));
+    if (feedback?.getBoundingClientRect().top >= 0 && feedback.getBoundingClientRect().bottom <= innerHeight) return;
+    const back = el("a", { class: "done-notice mark-return", role: "alert",
+      href: returnTo, text: t("Not saved") + " · " + t("Back to to-do") });
+    back.onclick = () => back.remove();
+    document.querySelector(".mark-return")?.remove();
+    document.body.appendChild(back);
+    noticeLeaves(back);
+  });
   redrawKeepingScroll();
 }
 function waitingVisible(entry) {
@@ -103,6 +123,11 @@ function waitingVisible(entry) {
 }
 function inBacklog(entry) {
   return entry.row?.bucket === "backlog";
+}
+function projectQueueDirection(entry) {
+  if (inBacklog(entry)) return entry.t.dir;
+  if (waitingOnYou(entry)) return "mine";
+  return entry.row?.bucket === "theirs" ? "theirs" : "";
 }
 function waitingOrder(a, b) {
   return (a.t.due || "9999").localeCompare(b.t.due || "9999")
@@ -126,10 +151,11 @@ function orderWaiting(entries) {
 function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
-  const snooze = el("button", { type: "button", text: t("Snooze") });
+  const readOnly = snapshotWhy("This is an offline snapshot; open REM to mark it.");
+  const snooze = el("button", { type: "button", text: t("Snooze"), ...readOnly });
   const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
-  const remove = el("button", { type: "button", text: t("Delete") });
+  const remove = el("button", { type: "button", text: t("Delete"), ...readOnly });
   remove.onclick = () => bauCloseEntry(entry, true, "ignored");
   more.appendChild(menu);
   menu.insertBefore(remove, menu.children[1] || null);
@@ -152,7 +178,7 @@ function closeWaiting(entry, done, state = "done", home = false) {
 }
 function waitingRow(entry, home = false) {
   const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
-  const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
+  const detail = openHref({ dir: entry.t.dir, item: openItemId(entry) });
   const draft = preparedReply(entry), until = entry.t.due ? dueLabel(entry.t) : age(entry.t.since);
   const title = waitingTitle(entry);
   const subject = waitingSubject(entry, title, detail);
@@ -170,13 +196,13 @@ function waitingRow(entry, home = false) {
     el("div", { class: "waiting-meta" }, [
       recheck ? el("span", { class: "waiting-state", "data-recheck": recheck.kind, text: t("Recheck") }) : null,
       task ? el("span", { class: "waiting-state", text: task.bot ? taskStatus(task, entry) : t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
-      el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
+      markFeedback(entry) || el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
     home && !liveHere() ? null : waitingMore(entry, detail)]);
   return dressTodoRow(row, {
     done,
-    why: home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {},
+    why: snapshotWhy("This is an offline snapshot; open REM to mark it."),
     onComplete: () => closeWaiting(entry, true, "done", home),
     onUndo: () => closeWaiting(entry, false, "done", home),
     onDelete: () => closeWaiting(entry, true, "ignored", home)
@@ -211,6 +237,8 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   ]));
 
   const paper = el("article", { class: "bau-paper" });
+  const feedback = markFeedback(current);
+  if (feedback) paper.appendChild(feedback);
   const whoOrg = who.category === "people" ? personOrg(who)?.name || "" : "";
   paper.appendChild(el("div", { class: "bau-phead" }, [
     el("div", {}, [el("a", { class: "bau-pwho", href: href(who), text: threadWho(who) }),
@@ -249,7 +277,20 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 
   const side = el("aside", { class: "bau-dside" });
   const mailLink = mailboxLink(current);
-  const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
+  const readOnly = snapshotWhy("This is an offline snapshot; open REM to mark it.");
+  if (!done && !draft && queuedReply(current)?.state === "replied") {
+    const correction = notDoneAction({ entry: current, step: cardStep(current) });
+    if (correction) {
+      correction.className = "bau-dact";
+      paper.appendChild(el("div", { class: "bau-reply-state" }, [
+        el("span", { text: t("Your later mail looks like it settled this.") }), correction]));
+    } else if (notDoneKeys.has(key)) {
+      // Keep Done below the previous tap target even after a quick second tap.
+      paper.appendChild(el("div", { class: "bau-reply-state corrected", role: "status",
+        text: t(unsavedCorrections.has(key) ? "Kept open for this session only" : "Kept open on this device") }));
+    }
+  }
+  const cta = el("button", { type: "button", class: "bau-cta", ...(draft ? {} : readOnly), text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
   if (draft) cta.onclick = () => {
     const review = paper.querySelector(".mail-review");
     if (review) review.scrollIntoView({block:"start"});
@@ -260,11 +301,11 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   side.appendChild(cta);
 
   const statusBox = el("div", { class: "bau-dbox" }, [el("span", { class: "bau-dbox-k", text: t("Status actions") })]);
-  const doneBtn = el("button", { type: "button", class: "bau-dact" }, [el("span", { text: "✓ " + t(done ? "Undo" : "Mark done") }), el("span", { text: "E" })]);
+  const doneBtn = el("button", { type: "button", class: "bau-dact", ...readOnly }, [el("span", { text: "✓ " + t(done ? "Undo" : "Mark done") }), el("span", { text: "E" })]);
   doneBtn.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
-  const laterBtn = el("button", { type: "button", class: "bau-dact" }, [el("span", { text: t("Put off until tomorrow") || t("Not now") }), el("span", { text: "S" })]);
+  const laterBtn = el("button", { type: "button", class: "bau-dact", ...readOnly }, [el("span", { text: t("Put off until tomorrow") || t("Not now") }), el("span", { text: "S" })]);
   laterBtn.onclick = () => laterChooser(statusBox, until => () => { bauCloseEntry(current, true, "skipped", until); advanceAfter(); });
-  const ignoreBtn = el("button", { type: "button", class: "bau-dact soft" }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
+  const ignoreBtn = el("button", { type: "button", class: "bau-dact soft", ...readOnly }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
   ignoreBtn.onclick = () => { bauCloseEntry(current, true, "ignored"); advanceAfter(); };
   if (mailLink) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
   if (draft) statusBox.appendChild(doneBtn);
@@ -340,17 +381,23 @@ function taskView(kind) {
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);
   main.append(...whyNotes());
-  const all = threadEntries().filter(waitingVisible);
+  const curRoute = route(), tag = curRoute.tag || "", activeItem = curRoute.item;
+  const scoped = tag.startsWith("project:");
+  const all = threadEntries().filter(entry => waitingVisible(entry) && (!scoped || openTagged(entry, tag)));
   const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
-  const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: waitingEntries(visible) },
     { id: "theirs", title: "Waiting on others", items: visible.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting) }
   ];
+  if (scoped) {
+    for (const group of dirDefs) {
+      group.items = group.items.concat(visible.filter(entry => inBacklog(entry) && projectQueueDirection(entry) === group.id));
+    }
+  }
   const counts = threadCounts();
   const dir = dirDefs[curRoute.dir === "theirs" ? 1 : 0];
-  const backlog = visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
-  const entries = tag ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
+  const backlog = scoped ? [] : visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
+  const entries = tag && !scoped ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
   if (activeItem) {
     const list = [entries, backlog].find(group => group.some(entry => matchesOpenItem(entry, activeItem)))
       || all.filter(entry => matchesOpenItem(entry, activeItem));
@@ -372,17 +419,25 @@ function taskView(kind) {
   }
   const setup = connectionTasks();
   const setupRows = dir.id === "mine" && !tag ? setup.map(connectionTaskRow) : [];
+  if (scoped) {
+    const project = all.find(entry => entry.r.category === "projects")?.r;
+    const label = t("Clear this filter");
+    const clear = el("a", { class: "chip control-choice on", href: openHref({ dir: dir.id, tag: "" }),
+      "aria-current": "true", "aria-label": project ? label + " · " + pageName(project) : label,
+      title: label, text: (project ? pageName(project) : label) + " ×" });
+    main.appendChild(el("nav", { class: "open-chips", "aria-label": t("Filter the open items") }, [clear]));
+  }
   const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
-      href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
-        text: waitingCount(d.id, counts[d.id]) })])));
+    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": scoped ? null : hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
+      href: openHref({ dir: d.id, tag: scoped ? tag : "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
+        text: scoped ? String(d.items.filter(entry => !isDone(entry)).length) : waitingCount(d.id, counts[d.id]) })])));
   // Pending Bot replies come before the correspondence queue.
   if (dir.id === "mine" && !tag && privacyLevel !== "public") {
     const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
     if (questions) main.appendChild(questions);
   }
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
-    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(!scoped && hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
@@ -396,7 +451,7 @@ function taskView(kind) {
 
   const done = markedDone(all);
   if (done) main.appendChild(done);
-  if (!REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
+  if (!scoped && !REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
   if (backlog.length) main.appendChild(waitingBacklog(backlog));
 }
 function waitingBacklog(entries, home = false) {
@@ -454,7 +509,15 @@ function openTags(entry) {
   const replied = queuedReply(entry)?.state === "replied";
   return [{ id: replied ? "state:replied" : "state:owe", label: t(replied ? "I replied, waiting on them" : "I still owe a reply or an action") }, ...place, ...pageTags];
 }
-function openTagged(entry, tag) { return openTags(entry).some(({ id }) => id === tag); }
+function openTagged(entry, tag) {
+  if (tag.startsWith("project:")) {
+    const key = tag.slice("project:".length);
+    // Current links use the stable record path. Keep title-based bookmarks working.
+    return entry.r.category === "projects" && (entry.r.path === key ||
+      (!key.startsWith("projects/") && (entry.r.title || "").toLowerCase() === key.toLowerCase()));
+  }
+  return openTags(entry).some(({ id }) => id === tag);
+}
 function openChips(entries, active) {
   const found = new Map();
   for (const entry of entries.filter(row => !row.t.quiet && !staleEntry(row)))

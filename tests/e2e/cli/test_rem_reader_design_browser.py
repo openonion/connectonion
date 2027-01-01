@@ -121,22 +121,24 @@ def test_mobile_record_keeps_freshness_and_primary_navigation_in_reach(reader):
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
     assert page.locator('h1').bounding_box()['y'] <= 140
     assert page.locator('#mobile-status').count() == 0
-    for selector in ('#tabbar .tab-search', '.nav-toggle'):
+    for selector in ('.top .tab-search', '.nav-toggle'):
         assert page.locator(selector).bounding_box()['height'] >= 44
     assert page.locator('#crumb a').first.is_visible()  # People, in the top bar
     assert page.get_by_role('heading', name='Full memory and sources').is_visible()
     assert page.locator('details.deep-note').get_attribute('open') is not None  # open on arrival (#3104)
     memory_open(page)
     assert page.locator('.deep-note .note').is_visible()
-    assert page.locator('.deep-note .note').bounding_box()['y'] < page.locator('.deep-note .side').bounding_box()['y']
+    assert page.locator('.deep-note .note').bounding_box()['y'] < page.locator('.deep-sources').bounding_box()['y']
     page.locator('.nav-toggle').click()
     page.locator('.settings-open').click()
+    page.locator('.settings-advanced:not([open]) summary').first.click()
     assert 'Updated ' in page.locator('#foot').inner_text()  # the render time (2026-11-09; was "Snapshot")
     assert 'Nightly updates are off.' in page.locator('.reader-settings').inner_text()  # D-60 (build 3b review): Reader settings states things in words, never a command to copy.
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.reload()
     page.locator('.settings-open').click()
+    page.locator('.settings-advanced:not([open]) summary').first.click()
     assert 'Nightly updates are off.' in page.locator('#foot').inner_text()  # D-60: words, no command
     assert 'Not started' not in page.locator('#foot').inner_text()
     assert '`' not in page.locator('#foot').inner_text()
@@ -152,14 +154,18 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     boxes = """nodes => nodes.filter(n => n.getClientRects().length).map(n => { const b = n.getBoundingClientRect();
       return [b.top, b.bottom, b.width, n.getAttribute('href')]; })"""
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
-    # #3669: three places at most (this notebook has no bot), no 更多, no Agenda (#3152).
-    assert every == ['#', '#view=memory'] and not page.locator('.nav.more').is_visible()
-    for height in (700, 540):
+    # Match the three places in design/tests/reader_navigation.py.
+    assert every == ['#view=open', '#view=bots', '#view=memory'] and not page.locator('.nav.more').is_visible()
+    for height in (700, 540, 320, 196, 180, 200):
         page.set_viewport_size({'width': 960, 'height': height})
         cells = page.locator('#nav > a.nav').evaluate_all(boxes)
         assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost
-        assert all(width == 56 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
+        assert all(width == 64 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
         assert all(a[1] <= b[0] for a, b in zip(cells, cells[1:])), cells
+        nav = page.locator('#nav').bounding_box()
+        assert nav['height'] >= 56
+        if height >= 320:
+            assert cells[0][0] >= nav['y'] and cells[-1][1] <= nav['y'] + nav['height']
         foot = page.locator('.rail-end .nav').evaluate_all(boxes)
         assert len(foot) == 2 and all(top >= 0 and bottom <= height for top, bottom, _, _ in foot), foot  # settings and you stay in the window
         assert page.locator('.rail').evaluate('rail => [rail.scrollHeight, rail.clientHeight, rail.getBoundingClientRect().width]') == [height, height, 72]
@@ -170,18 +176,25 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
     assert page.locator('.rail .tip').count() == 0
     words = page.locator('.rail .nav .w').evaluate_all("""words => words.map(w => { const s = getComputedStyle(w), b = w.getBoundingClientRect(),
       cell = w.parentElement.getBoundingClientRect(), picture = w.parentElement.querySelector('.ic').getBoundingClientRect();
-      return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: b.height,
+      return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: Math.round(b.height),
         inside: b.left >= cell.left && b.right <= cell.right && b.bottom <= cell.bottom, under: b.top >= picture.bottom}; })""")
     words = [w for w in words if w['height']]
-    assert [w['word'] for w in words] == ['Home', 'Memory', 'Settings']  # #3669; no Agenda (#3152), no More (#3604)
-    expected = {'shown': True, 'size': '11px', 'height': 14, 'inside': True, 'under': True}
+    assert [w['word'] for w in words] == ['To Do', 'Bot', 'Memory', 'Settings']  # #3669; no Agenda (#3152), no More (#3604)
+    expected = {'shown': True, 'size': '13px', 'height': 18, 'inside': True, 'under': True}
     failures = [{'word': w['word'], **{key: w[key] for key, value in expected.items() if w[key] != value}}
                 for w in words if any(w[key] != value for key, value in expected.items())]
     assert not failures, failures
-    memory.click()  # raw material closes Memory (#3669)
+    memory.click()
+    page.locator("#main .memory-history > summary").click()
     assert page.locator('#main .hub a[href="#view=changes"]').is_visible()
     page.locator('.settings-open').click()
-    assert page.locator('#settings').evaluate('d => d.open') and 'Updated ' in page.locator('#foot').inner_text()
+    settings = page.locator('#settings')
+    assert settings.evaluate('d => d.open')
+    assert settings.bounding_box()['height'] >= 170
+    settings.locator('.settings-advanced > summary').click()
+    assert 'Updated ' in settings.locator('#rendered-at').inner_text()
+    page.keyboard.press('Escape')
+    assert page.locator('.settings-open').evaluate('n => n === document.activeElement')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -199,11 +212,28 @@ def test_mobile_browse_privacy_control_remains_a_full_touch_target(reader):
     privacy.focus()
     privacy.press('Enter')
     item = page.get_by_role('menuitemradio', name=re.compile('Public only'))
-    assert item.evaluate('(node) => node === document.activeElement') or page.locator('.display-pop [data-level]').count() == 3
-    item.press('Enter')
+    assert page.locator('.display-pop [data-level]').count() == 4
+    current = page.locator('.display-pop [data-level][aria-checked=true]')
+    assert current.evaluate('(node) => node === document.activeElement')
+    page.keyboard.press('Escape')
+    assert privacy.evaluate('(node) => node === document.activeElement')
+    assert not page.locator('.display-pop').count()
+    privacy.press('Enter')
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('ArrowDown')
+    assert item.evaluate('(node) => node === document.activeElement')
+    page.keyboard.press('Enter')
     assert page.evaluate('privacyLevel', isolated_context=False) == 'public'
     assert privacy.evaluate('(node) => node === document.activeElement')
     assert privacy.get_attribute('aria-label').endswith('Public only')
+    page.set_viewport_size({'width': 568, 'height': 320})
+    privacy.press('Enter')
+    assert item.evaluate('(node) => node === document.activeElement')
+    assert item.evaluate('n => n.getBoundingClientRect().bottom <= innerHeight && n.getBoundingClientRect().top >= 0')
+    page.keyboard.press('End')
+    assert page.locator('.display-pop .dp-cmd').evaluate('n => n === document.activeElement && n.getBoundingClientRect().bottom <= innerHeight')
+    page.keyboard.press('Escape')
+    assert privacy.evaluate('node => node === document.activeElement')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -251,7 +281,7 @@ def reader(tmp_path, monkeypatch):
         page.on("request", lambda request: requests.append(request.url) if request.url.startswith("http") else None)
         page.route("http*://**/*", lambda route: route.abort())
         page.goto(path.as_uri())
-        page.locator("#main h1").first.wait_for()
+        page.locator("#main > *").first.wait_for(state="attached")
         yield page, path.as_uri()
         browser.close()
         assert not errors, errors
@@ -293,6 +323,7 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     page.set_viewport_size({'width': width, 'height': 900})
     page.evaluate("""() => {
       const start = new Date(REM.as_of).getTime() - 4 * HOUR;
+      REM.night_runs = []; // Replace the fixture’s summary as well as its detailed log.
       REM.logs = Array.from({length: 22}, (_, n) => {
         const at = start + (n < 20 ? n * 90e3 : HOUR + (n - 20) * 90e3);
         return {started_at: new Date(at).toISOString(), finished_at: new Date(at + 60e3).toISOString(),
@@ -304,15 +335,24 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     page.evaluate('() => { location.hash = "#view=activity"; render(); }', isolated_context=False)
     band = page.locator('.night').first
     hypno = band.locator('.hypno')
+    assert band.locator('.night-head .when').evaluate('''n => {
+      const style = getComputedStyle(n);
+      return style.color === getComputedStyle(n.closest(".night").querySelector(".stages .stat .k")).color;
+    }''')
     assert hypno.locator('.dot.changed').count() == 2
-    assert hypno.locator('.dot.woke').count() == 1
+    # Short failed runs stay at the top. Only a long stuck run gets an amber marker.
+    assert hypno.locator('.dot.woke').count() == 0
     assert hypno.locator('.dot.dawn').count() == 1
     assert re.fullmatch(r'\d{2}:\d{2}–\d{2}:\d{2} · 20 runs · 20 pages changed',
                         hypno.locator('.dot.changed').first.get_attribute('title'))
-    assert '2 runs stopped early' in hypno.locator('.dot.woke').get_attribute('title')
+    assert page.evaluate('lastPass().failed.length', isolated_context=False) == 2
     assert '22 runs in 2 stretches' in hypno.get_attribute('aria-label')
-    # A sleep chart since sprint T3: each dense stretch is one step to its stage and back, never a comb of 20 runs.
-    assert hypno.locator('.trace').get_attribute('d').count(' L') <= 10
+    # Two short failures split the first cluster into three successful groups.
+    assert page.evaluate('''() => {
+      const asOf = Date.parse(REM.as_of);
+      const {segments, x} = hypnoScale(asOf);
+      return segments.map(s => sleepSteps(s.list, asOf, x).map(step => step.band === "awake"));
+    }''', isolated_context=False) == [[False, True, False, True, False], [False]]
     dots = [dot.bounding_box() for dot in hypno.locator('.dot').all()]
     for n, a in enumerate(dots):
         for b in dots[n + 1:]:
@@ -326,6 +366,12 @@ def test_night_hypnogram_clusters_dense_runs(reader, width):
     assert '2 stopped early' in stages.inner_text()
     assert stages.locator('.stat').count() == 4
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # With no failures the same 22 runs draw just two dense stretches.
+    page.evaluate("""() => {
+      REM.logs.forEach(run => run.outcome = 'completed');
+      render();
+    }""", isolated_context=False)
+    assert hypno.locator('.trace').get_attribute('d').count(' L') <= 10
 
 
 def test_home_opens_on_what_to_remember_and_what_is_owed(reader):
@@ -825,10 +871,16 @@ def test_owner_next_step_keeps_its_source_and_private_label(reader):
     }""", isolated_context=False)
     step = page.locator('.focus-next')
     assert step.locator('.private').is_visible()
+    assert not step.locator('a.cite').count()
+    step.get_by_role('button', name='Sensitive · tap to show').click()
     assert step.locator('a.cite').count() == 1
     page.evaluate('togglePrivate()', isolated_context=False)
     assert not step.locator('.private').is_visible()
-    assert 'confidential draft' not in step.inner_text()
+    assert not step.count()
+    assert 'confidential draft' not in page.locator('#main').text_content()
+    page.evaluate('togglePrivate()', isolated_context=False)
+    assert 'confidential draft' in step.inner_text()
+    assert step.locator('a.cite').count() == 1
 
 
 def test_focus_connects_project_people_org_and_archived_conversation(reader):
@@ -948,9 +1000,16 @@ def test_empty_mail_keeps_private_header_evidence_without_inventing_a_body_excer
         assert 'mara@example.org' in dialog.locator('.msg-head').inner_text()
         assert dialog.locator('.evidence-participants .msg-person').count() == 1
         page.evaluate('togglePrivate()', isolated_context=False)
-        assert not dialog.locator('.evidence-original').is_visible()
-        assert not dialog.locator('.evidence-subject').is_visible()
+        # Changing privacy closes the source so its previous sender cannot stay on screen.
+        assert not dialog.is_visible()
+        trigger.click()
+        assert dialog.locator('.private-hidden-notice').is_visible()
+        assert not dialog.locator('.evidence-original').count()
+        assert not dialog.locator('.evidence-subject').count()
+        assert 'Accepted: Workshop' not in dialog.inner_text()
         page.evaluate('togglePrivate()', isolated_context=False)
+        assert not dialog.is_visible()
+        trigger.click()
         assert dialog.locator('.evidence-empty-body').is_visible()
         page.get_by_role('button', name='Close source context').click()
         assert trigger.evaluate('e => e === document.activeElement')
@@ -1108,9 +1167,9 @@ def test_private_mode_hides_raw_sources_and_conversations_already_open(reader):
     page.get_by_role('button', name='Close conversation').click()
     page.locator("a.cite[href*='src-5'] >> visible=true").first.click()
     original = page.locator('#evidence-panel .evidence-original')
-    assert original.count() == 1 and not original.is_visible()
+    assert original.count() == 0
     assert page.locator('#evidence-panel .private-hidden-notice').is_visible()
-    page.evaluate('togglePrivate()', isolated_context=False)
+    page.locator('#evidence-panel').get_by_role('button', name='Show this original only').click()
     assert original.is_visible() and 'I will send the usage export' in original.inner_text()
 
 
@@ -1138,9 +1197,25 @@ def test_private_project_summary_is_clear_on_desktop_and_phone(reader):
         page.evaluate('togglePrivate()', isolated_context=False)
         # Privacy may redraw records when the notebook contains private topics.
         page.locator('details.deep-note').evaluate('node => node.open = true')
-        assert page.locator('.focus-statement').inner_text() == 'Hidden labelled passage'
+        assert not page.locator('.focus-statement').count()
+        assert not page.locator('.project-decided').count()
+        assert not page.locator('a[href$="&h=what-was-decided"]').count()
+        assert 'What was decided' not in page.locator('.jump summary').inner_text()
+        for phrase in ('A hidden decision', 'A hidden finding', 'A hidden description'):
+            assert phrase not in page.locator('#main').text_content()
         assert page.locator('.project-purpose-preview').inner_text() == 'Hidden labelled passage'
         assert page.locator('.deep-note .block-insight').get_by_text('Hidden labelled passage').is_visible()
+        page.emulate_media(reduced_motion='reduce')
+        if width < 800:
+            page.locator('.jump summary').click()
+        nav = '.jump' if width < 800 else '.toc'
+        page.locator(nav + ' a[href$="&h=full-memory-heading"]:visible').first.click()
+        page.wait_for_function("""() => {
+          const h = document.getElementById('full-memory-heading');
+          const r = h.getBoundingClientRect();
+          return location.hash.endsWith('&h=full-memory-heading')
+            && document.elementFromPoint(r.left + 5, r.top + r.height / 2) === h;
+        }""", timeout=2500)
         page.evaluate("() => { location.hash = '#c=projects'; render(); }", isolated_context=False)
         # The directory never quotes a page's purpose, so nothing private can leak into a row.
         assert page.locator('#main').get_by_role('link', name='Harbour', exact=True).first.is_visible()
@@ -1151,6 +1226,31 @@ def test_private_project_summary_is_clear_on_desktop_and_phone(reader):
         page.evaluate('togglePrivate()', isolated_context=False)
         page.locator('details.deep-note').evaluate('node => node.open = true')
         assert 'A hidden finding' in page.locator('.deep-note .block-insight').inner_text()
+        assert 'A hidden decision' in page.locator('.project-decided').inner_text()
+        assert page.locator('.jump a[href$="&h=what-was-decided"]').count() == 1
+
+    page.evaluate("""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('## Key decisions', '## Key decisions\\n- Keep the public plan.');
+      KNOWN.clear(); FACTS.clear(); setPrivacy('passages');
+    }""", isolated_context=False)
+    decisions = page.locator('.project-decided')
+    assert 'Keep the public plan' in decisions.inner_text()
+    assert 'A hidden decision' not in decisions.text_content()
+    assert page.locator('.jump a[href$="&h=what-was-decided"]').count() == 1
+
+
+def test_single_remaining_public_section_does_not_need_a_jump_menu(reader):
+    page, uri = reader
+    page.goto(uri + '#r=projects%2Fharbour.md')
+    assert page.evaluate("""() => {
+      const project = byPath('projects/harbour.md');
+      const jump = pageJumpBar(project, [{id:'kept-1', title:'Open'}, {id:'gone-1', title:'Hidden'}]);
+      const section = el("section", {class:"project-decided"}, [el("h2", {id:"gone-1", text:"Hidden"})]);
+      document.body.append(jump, section);
+      pruneEmptyPublicSections(section);
+      return !section.isConnected && !jump.isConnected;
+    }""", isolated_context=False)
 
 
 def test_project_without_current_insight_keeps_purpose_and_input_limit_folded(reader):
@@ -1421,7 +1521,7 @@ def test_source_and_conversation_show_input_limits_and_hide_them_with_private_co
     assert note.is_visible() and 'Transcription may contain errors.' in note.inner_text() and 'transcript delta' not in note.inner_text()
     page.evaluate('togglePrivate()', isolated_context=False)
     assert not note.is_visible()
-    page.get_by_role('button', name='Close source context').click()
+    assert not page.locator('#evidence-panel').is_visible()
     page.evaluate('togglePrivate()', isolated_context=False)
     page.locator('details.deep-note').evaluate('d => d.open = true')
     page.locator('.conversation-open').first.click()
@@ -1460,11 +1560,19 @@ def test_recovered_mail_shows_participants_and_separate_archive_clock_privately(
     assert 'Retrieved ' not in dialog.inner_text()
     assert 'provider-rendered text, not original MIME' in dialog.inner_text()
     assert not participants.locator('mentor').count()
-    for private in (True, False):
-        page.evaluate('togglePrivate()', isolated_context=False)
-        assert participants.is_visible() == (not private)
-        assert dialog.locator('blockquote').is_visible() == (not private)
-        assert dialog.locator('.evidence-input-scope').is_visible() == (not private)
+    # A stricter privacy level closes cards built with the previous identities.
+    page.evaluate('togglePrivate()', isolated_context=False)
+    assert not dialog.is_visible()
+    page.locator('details.deep-note').evaluate('d => d.open = true')
+    cite.click()
+    assert dialog.is_visible()
+    assert 'guest@example.org' not in dialog.inner_text()
+    for item in (participants, dialog.locator('blockquote'), dialog.locator('.evidence-input-scope')):
+        assert not item.is_visible()
+    dialog.get_by_role('button', name='Show this original only', exact=True).click()
+    assert participants.is_visible()
+    assert dialog.locator('blockquote').is_visible()
+    assert dialog.locator('.evidence-input-scope').is_visible()
     assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth')
     dialog.locator('blockquote').scroll_into_view_if_needed()
     close = page.get_by_role('button', name='Close source context')
@@ -1700,9 +1808,30 @@ def test_instruction_excerpt_is_not_a_verified_result_and_respects_privacy(reade
     page.evaluate('togglePrivate()', isolated_context=False)
     assert not dialog.locator('blockquote').is_visible()
     assert not dialog.locator('.evidence-input-scope').is_visible()
+    assert not dialog.is_visible()
     page.evaluate('togglePrivate()', isolated_context=False)
+    assert not dialog.is_visible()
+    page.locator('a.cite').first.click()
     assert dialog.locator('blockquote').is_visible()
+    assert 'not a verified result' in dialog.inner_text()
     page.get_by_role('button', name='Close source context').click()
+    for level in ('public', 'passages'):
+        page.evaluate('level => setPrivacy(level)', level, isolated_context=False)
+        page.locator('a.cite').first.click()
+        assert dialog.is_visible()
+        assert not dialog.locator('blockquote').count()
+        assert 'Check the actual artifact before claiming success.' not in dialog.inner_text()
+        reveal = dialog.get_by_role('button', name='Show this original only')
+        if level == 'public':
+            assert not reveal.count()
+            assert 'Original hidden in Public only.' in dialog.inner_text()
+        else:
+            assert reveal.is_visible()
+        page.evaluate("setPrivacy('cover')", isolated_context=False)
+        assert not dialog.is_visible()
+        page.locator('a.cite').first.click()
+        assert dialog.locator('blockquote').is_visible()
+        page.get_by_role('button', name='Close source context').click()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -1755,8 +1884,12 @@ def test_long_skill_source_find_reaches_passages_and_keeps_original(reader):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.evaluate('togglePrivate()', isolated_context=False)
         assert not find.is_visible()
+        assert not dialog.is_visible()
         page.evaluate('togglePrivate()', isolated_context=False)
+        assert not dialog.is_visible()
+        cite.click()
         assert find.is_visible()
+        assert dialog.locator('blockquote').inner_text() == original
         page.get_by_role('button', name='Close source context').click()
         assert cite.evaluate('e => e === document.activeElement')
 
@@ -1992,14 +2125,21 @@ def test_completed_delivery_is_conversation_instead_of_a_commitment(reader):
     assert page.locator('.r4-person .activity-filters').count() == 0
 
 
-def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(reader):
+@pytest.mark.parametrize("width", [390, 1440])
+def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(reader, width):
     page, uri = reader
+    page.set_viewport_size({"width": width, "height": 844})
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
     page.evaluate(r"""() => {
       const r = byPath('people/mara-ostrowski.md');
       r.text += '\n\n## Private context\nPublic setup. [Quinn](quinn-alder.md) shared confidential details in `case.txt` [sensitive] [1]. Public follow-up.\n';
       KNOWN.delete(r.path); render();
     }""", isolated_context=False)
+    memory_open(page)
+    covered = page.locator('.deep-note').inner_text()
+    assert 'Public setup.' in covered
+    assert all(value not in covered for value in ('Quinn', 'confidential details', 'case.txt'))
+    page.evaluate("setPrivacy('all')", isolated_context=False)
     memory_open(page)
     sentence = page.locator('.deep-note .private').filter(has_text='confidential details')
     assert sentence.locator('.privacy-tag.sensitive').is_visible()
@@ -2018,8 +2158,10 @@ def test_marked_sentence_with_a_markdown_link_and_code_respects_private_mode(rea
     assert sentence.is_visible()
 
 
-def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader):
+@pytest.mark.parametrize("width", [390, 1440])
+def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader, width):
     page, uri = reader
+    page.set_viewport_size({"width": width, "height": 844})
     page.goto(uri + '#r=orgs%2Ffernhill-labs.md')
     page.evaluate(r"""() => {
       const r = byPath('orgs/fernhill-labs.md');
@@ -2031,6 +2173,12 @@ def test_consecutive_marked_sentences_hide_in_the_lead_and_full_note(reader):
       r.text = r.text.replace('## Who they are', paragraph + '## Who they are');
       KNOWN.delete(r.path); render();
     }""", isolated_context=False)
+    memory_open(page)
+    covered = page.locator('.deep-note').inner_text()
+    assert 'Public result.' in covered
+    assert 'confidential finding' not in covered
+    assert 'secret-value' in covered  # Cover sensitive shows personal passages until Hide labelled is chosen.
+    page.evaluate("setPrivacy('all')", isolated_context=False)
     memory_open(page)
     # The first line may carry a labelled sentence, but only inside its own labelled span.
     sub = page.locator('.ov-sub')
@@ -2207,28 +2355,26 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     page, _ = reader
     rows = page.locator('#nav > a')
     names = rows.evaluate_all("rows => rows.map(row => row.getAttribute('aria-label'))")
-    # #2961: each name starts with the word you see (Orgs · Organisations)
-    # #3669: the places are Home, Bots and Memory (this notebook has no bot yet).
-    assert names == ['Home', 'Memory']
-    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == ['Home', 'Memory']
+    assert names == ['To Do', 'Bot', 'Memory']
+    assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == names
     more = [text.strip() for text in page.locator('#rail-more a').all_inner_texts()]
     assert more == [] and not page.locator('.nav.more').is_visible()  # the rail is filled before anything folds
     assert not {'Graph', 'Activity', 'Questions & connections'} & set(names + more)  # D-02, D-03
-    # Only what waits on you carries a number, on Home (#3669); a category's size is not a task.
+    # Only what waits on you carries a number, on To Do (#3669); a category's size is not a task.
     counted = page.locator('#nav a').evaluate_all("rows => rows.filter(row => row.querySelector('.n')).map(row => row.getAttribute('href'))")
-    assert counted == ['#']
+    assert counted == ['#view=open']
     assert int(page.locator('#nav a[href="#view=open"] .n.waiting').inner_text()) > 0
     style = rows.evaluate_all("""rows => rows.map(row => {
       const s = getComputedStyle(row);
-      return {current: row.getAttribute('aria-current'), color: s.color, shadow: s.boxShadow, width: row.getBoundingClientRect().width};
+      return {current: row.getAttribute('aria-current'), color: s.color, weight: getComputedStyle(row.querySelector('.w')).fontWeight, shadow: s.boxShadow, width: row.getBoundingClientRect().width};
     })""")
     tokens = page.evaluate("""() => { const paint = name => { const probe = document.createElement('i'); probe.style.color = 'var(' + name + ')';
         document.body.append(probe); const value = getComputedStyle(probe).color; probe.remove(); return value; };
       return {ink: paint('--ink'), grey: paint('--grey')}; }""")
-    assert {row['width'] for row in style} == {56}
+    assert {row['width'] for row in style} == {64}
     current = [row for row in style if row['current'] == 'page']
-    assert len(current) == 1 and current[0]['color'] == tokens['ink'] and current[0]['shadow'] != 'none'  # the raised one
-    assert all(row['color'] == tokens['grey'] and row['shadow'] == 'none' for row in style if row['current'] != 'page')
+    assert len(current) == 1 and current[0]['color'] == tokens['ink'] and current[0]['weight'] == '600'
+    assert all(row['color'] == tokens['grey'] and row['weight'] == '400' and row['shadow'] == 'none' for row in style if row['current'] != 'page')
 
 
 def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
@@ -2237,6 +2383,7 @@ def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
     assert page.evaluate('REM.version', isolated_context=False) == __version__
     page.locator('.settings-open').click()
     foot = page.locator('#foot')
+    foot.locator('.settings-advanced > summary').click()
     version = foot.locator('.version')
     assert version.inner_text() == 'co ' + __version__
     assert 'Updated ' in foot.locator('.foot-line').inner_text()  # the render time (fast-open)
@@ -2561,7 +2708,11 @@ def test_project_focus_and_deep_note_do_not_repeat_purpose_or_threads(reader):
     assert in_full_memory(page, '#what-it-is')
     assert page.locator('.deep-note .note #what-it-is').count() == 0
     memory_open(page)
-    assert page.locator('.deep-note .person-threads li').count() == 5  # every thread, as written, and no buttons
+    # Project actions live in Today (#3096). Keep all five in the original note.
+    assert page.locator('.deep-note .person-threads li').count() == 0
+    assert page.evaluate("byPath('projects/harbour.md').text", isolated_context=False).count('You owe Mara obligation') == 5
+    link = page.locator('.record-focus.projects .project-today a')
+    assert link.get_attribute('href', timeout=3000) == '#view=open&tag=project%3Aprojects%2Fharbour.md'
     assert page.locator('.deep-note .thread-actions').count() == 0
     assert page.locator('.deep-note #what-it-is').count() == 1
     page.goto(uri + '#r=projects%2Fharbour.md&h=what-it-is')
@@ -3020,6 +3171,7 @@ def test_reader_settings_disclose_private_controls_and_wrap_command(reader, widt
     page.locator('.settings-open').click()
     assert settings.locator('code, .cmd').count() == 0  # D-60 (build 3b review): Reader settings states things in words, never a command to copy.
     assert settings.locator('#privacy-toggle').count() == 0  # no second privacy control in the sheet
+    settings.locator('.settings-advanced > summary').click()
     assert 'Nightly updates are off.' in settings.inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
@@ -3498,11 +3650,20 @@ def test_cjk_citation_tethers_do_not_bind_a_whole_sentence(reader):
 @pytest.mark.parametrize('notebook_languages, owner, browser_language', [(['zh', 'en'], 'zh', 'en-AU'), (['en', 'zh'], 'zh', 'en-AU'), ([], None, 'zh-CN')])
 def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monkeypatch, width, notebook_languages, owner, browser_language):
     from connectonion.rem import reader as rem_reader
+    from connectonion.rem.config import set_config
+    from connectonion.rem.languages import owner_language
+    from patchright.sync_api import expect
+
     page, _ = reader
-    data = rem_reader.snapshot(tmp_path / 'rem', local=True)
-    data['your_languages'], data['owner_language'] = notebook_languages, owner
+    root = tmp_path / 'rem'
+    if notebook_languages:
+        set_config(root, ['languages', ','.join(notebook_languages)])
+    else:
+        # No detected writing yet. Let the real reader pick the browser language.
+        monkeypatch.setattr('connectonion.rem.languages.owner_languages',
+                            lambda root: {'languages': [], 'from': 'not detected yet', 'english_terms': []})
+    assert owner_language(root) == owner
     page.add_init_script("Object.defineProperty(navigator, 'language', {value: " + repr(browser_language) + "});")
-    monkeypatch.setattr(rem_reader, 'snapshot', lambda root, local=False, today=False: data)
     path = tmp_path / 'chinese-reader.html'
     path.write_text(rem_reader.render(tmp_path / 'rem', local=True), encoding='utf-8')
     page.evaluate(r'''() => localStorage.removeItem('co-rem-ui-language')''')
@@ -3521,7 +3682,11 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
     assert page.locator('.r4-said h2').inner_text().startswith('对方说过的话')  # never assumes the person's gender
     page.locator('.settings-open').click()
     page.locator('.language-switch').get_by_role('button', name='EN', exact=True).click()
-    page.keyboard.press('Escape')
+    if width < 600:
+        page.locator('#settings .settings-close').click(timeout=3000)
+    else:
+        page.keyboard.press('Escape')
+    expect(page.locator('#settings')).not_to_be_visible()
     assert page.locator('#nav a[href="#view=memory"]').get_attribute('aria-label') == 'Memory'
     page.locator('details.deep-note').evaluate('d => d.open = true')
     assert page.locator('.deep-note .note > p').first.inner_text() != ''
@@ -3533,12 +3698,25 @@ def test_chinese_interface_default_switch_and_persistence(reader, tmp_path, monk
         page.locator('.nav-toggle').click()
     page.locator('.settings-open').click()
     page.locator('.language-switch').get_by_role('button', name='中文', exact=True).click()
-    page.keyboard.press('Escape')
-    assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     if width < 600:
-        page.locator('.nav-toggle').click()
-    page.locator('#nav a[href="#view=memory"]').click()
-    page.locator('#main .hub a[href="#c=people"]').click()
+        page.locator('#settings .settings-close').click(timeout=3000)
+    else:
+        page.keyboard.press('Escape')
+    expect(page.locator('#settings')).not_to_be_visible()
+    assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
+    # Closing Settings returns to the already open rail. Toggling again would hide the destination.
+    if width < 600:
+        expect(page.locator('.nav-toggle')).to_have_attribute('aria-expanded', 'true')
+    memory = page.locator('#nav a[href="#view=memory"]')
+    expect(memory).to_have_accessible_name('记忆')
+    memory.click(timeout=3000)
+    people = page.locator('#main .hub a[href="#c=people"]')
+    expect(people).to_be_visible()
+    if (folder := os.getenv('CO_REM_SHOTS')) and notebook_languages == ['en', 'zh']:
+        page.screenshot(path=Path(folder) / f'language-{width}.png')
+    people.click()
+    expect(page).to_have_url(re.compile(r'#c=people$'))
+    expect(page.locator('#main a[href*="mara-ostrowski"]').first).to_be_visible()
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
     # Avoid sharing this deliberate preference with another file:// fixture test.
     page.evaluate(r'''() => localStorage.removeItem('co-rem-ui-language')''')
@@ -3593,20 +3771,58 @@ def test_hidden_excerpt_keeps_identity_claim_and_inline_reveal(reader, width):
     page, uri = reader
     page.set_viewport_size({'width': width, 'height': 844})
     page.goto(uri + '#r=people%2Fmara-ostrowski.md')
-    page.evaluate(r'''() => document.documentElement.classList.add('hide-private')''')
+    # Give both messages a verified provider thread so an unrestricted card would include its neighbour.
+    page.evaluate("""() => {
+        for (const key of ['outlook:e4a2c1907bd3', 'outlook:77c09ad1e3f0'])
+            REM.source_context[key].thread = 'mail:outlook:renewal';
+    }""", isolated_context=False)
+    page.evaluate("setPrivacy('passages')", isolated_context=False)
     page.locator('details.deep-note').evaluate('d => d.open = true')
     page.locator('.block-insight a.cite[href$="src-4"]').first.click()
     panel = page.locator('#evidence-panel')
-    assert panel.locator('.evidence-claim').is_visible()
-    assert panel.locator('.evidence-identity').is_visible()
-    identity = panel.locator('.evidence-identity').inner_text()
-    assert 'Outlook' in identity
-    assert 'Mara' in identity
+    claim = panel.locator('.evidence-claim')
+    assert claim.is_visible()
+    assert "the pilot's renewal" in claim.inner_text() and 'Now' not in claim.inner_text()
+    picker = panel.get_by_role('combobox', name='Source for this line')
+    identity = picker.locator('option:checked').inner_text()
+    assert 'Outlook' in identity and 'Mara' in identity
     assert not panel.locator('.evidence-original').is_visible()
-    panel.get_by_role('button', name='Show labelled passages', exact=True).click()
+    assert 'Please sign the addendum' not in panel.inner_text()
+    reveal = panel.get_by_role('button', name='Show this original only', exact=True)
+    for target in (picker, reveal, panel.get_by_role('button', name='Show in sources'),
+                   panel.get_by_role('button', name='Close source context')):
+        box = target.bounding_box()
+        assert min(box['width'], box['height']) >= (44 if width == 390 else 40)
+    above = panel.get_by_role('button', name='Show in sources').bounding_box()
+    assert reveal.bounding_box()['y'] >= above['y'] + above['height'] + 8
+    box = reveal.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.click(x, y)
+    assert not page.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('a,button')", [x, y])
+    page.mouse.click(x, y)
     assert panel.locator('.evidence-original').is_visible()
+    assert 'Please sign the addendum' in panel.inner_text()
+    assert 'Mara Ostrowski' in panel.locator('.msg-head').inner_text()
     assert not panel.locator('.private-hidden-notice').is_visible()
     assert page.evaluate(r'document.documentElement.scrollWidth <= innerWidth')
+
+    assert page.evaluate('privacyScope()', isolated_context=False) == 'passages'
+    assert not panel.locator('.source-neighbour').count()
+    assert 'I will send the usage export' not in panel.text_content()
+    picker.select_option('5')
+    assert 'Please sign the addendum' not in panel.inner_text()
+    assert not panel.locator('.evidence-original').is_visible()
+    picker.select_option('4')
+    assert not panel.locator('.evidence-original').is_visible()
+    reveal.press('Enter')
+    assert 'Please sign the addendum' in panel.inner_text()
+    panel.locator('.evidence-close').click()
+    assert page.evaluate("document.activeElement.matches('a.cite')")
+    page.locator('.block-insight a.cite[href$="src-4"]').first.click()
+    assert not panel.locator('.evidence-original').is_visible()
+    page.reload()
+    page.wait_for_function("document.documentElement.classList.contains('hide-private')", timeout=3000)
+    assert page.evaluate('privacyScope()', isolated_context=False) == 'passages'
 
 
 @pytest.mark.parametrize('width', [1440, 375])
@@ -4051,19 +4267,25 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
     def frozen_snapshot(root, local=False, today=False, **kwargs):
         data = snapshot(root, local, today=today, **kwargs)
         data['as_of'] = now.isoformat()
-        data['shared'] = True  # Default hidden-labelled mode, without a local storage override.
         return data
 
     monkeypatch.setattr(rem_reader, 'snapshot', frozen_snapshot)
     html = tmp_path / 'reader.html'
     html.write_text(rem_reader.render(root, local=True))
+    public = rem_reader.render(root, public_only=True)
+    assert 'Mara Ostrowski' in public and 'Fernhill Labs' in public
+    assert 'secret@example.test' in html.read_text()
+    assert '秘密' not in public and 'secret@example.test' not in public
+    assert 'Secret proposed dates' not in public and 'Secret history' not in public
+    shared = tmp_path / 'shared.html'
+    shared.write_text(rem_reader.render(root, local=False))
     with sync_playwright() as api:
         browser = api.chromium.launch(channel='chrome', headless=True)
         page = browser.new_page(viewport={'width': width, 'height': 900})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(html.as_uri())
-        page.locator('#main h1').first.wait_for()
+        page.set_default_timeout(4000)
+        person = '#r=people%2Fmara-ostrowski.md'
 
         def no_private_words():
             visible = page.locator('body').inner_text()
@@ -4072,27 +4294,29 @@ Investigation: mapped 2026-09-01 · investigated 2026-10-01 (outlook)
             assert '[sensitive]' not in visible and '［sensitive］' not in visible
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
+        # Shared permits personal passages. Hide labelled removes them as well.
+        page.goto(shared.as_uri() + person)
+        assert page.evaluate("REM.shared && privacyScope() === 'cover'", isolated_context=False)
+        context = page.locator('.deep-note').inner_text()
+        assert '公开开头' in context and '秘密问句' in context and '秘密引语' not in context
+        page.evaluate("setPrivacy('passages', {save:false})", isolated_context=False)
+        no_private_words()
+        page.goto(html.as_uri())
+        page.evaluate("setPrivacy('passages')", isolated_context=False)
         assert page.evaluate("document.documentElement.classList.contains('hide-private')")
-        assert '公开试点' in page.locator('.today-brief').text_content()  # every card, raised or waiting behind its face
+        # The owner lands on To Do. Labelled tasks contribute to the hidden count.
+        home = page.locator('#main').inner_text()
+        assert '件已隐藏' in home and 'Fernhill Labs' in home
+        assert 'Mara Ostrowski' not in home  # the translated thread contains labelled text
+        assert page.locator('#main .waiting-subject').count() > 0
+        assert page.locator('#main .lang-status').count() == 0
+        assert '尚无中文译文，显示原文' not in page.locator('#main').inner_text()
         no_private_words()
-        # A translated page's rows carry no 原文 (Today's rows of untranslated pages do: sprint 15, language);
-        # the week has no note at all.
-        page.locator('.week-details > summary').click()
-        no_private_words()
-        assert page.locator('.today-brief .qcard[data-path="people/mara-ostrowski.md"] .lang-status').count() == 0
-        assert page.locator('.week .lang-status').count() == 0
-        for selector in ('.today-brief', '.week'):
-            # Missing archived mail is useful context, not a translation badge.
-            assert '尚无中文译文，显示原文' not in page.locator(selector).inner_text()
-        page.goto(html.as_uri() + '#view=open')
-        page.locator('.task-band').first.wait_for()
-        assert '公开试点' in page.locator('.task-band').first.inner_text()
-        assert page.locator('.task-band .lang-status').count() == 0
-        no_private_words()
-        page.goto(html.as_uri() + '#r=people%2Fmara-ostrowski.md')
+        page.goto(html.as_uri() + person)
+        assert '公开试点背景' in page.locator('.deep-note').inner_text()
         memory_open(page)
         assert '公开历史' in page.locator('.timeline').inner_text()
-        # Public only (a shared snapshot, #2840) takes the labelled entry out of the page rather than hiding it.
+        # Hidden passages are removed from the timeline.
         assert page.locator('.timeline .private-entry').count() == 0
         assert page.locator('.page-head .lang-bar').count() == 0
         assert page.locator('.page-foot .lang-bar select').is_visible()
@@ -4367,7 +4591,7 @@ def test_round_nine_ledger_and_record_threads_align_ages(reader, tmp_path, width
     page.evaluate(r'''({theme, language}) => {
       setTheme(theme); setInterfaceLanguage(language);
     }''', {'theme': theme, 'language': language}, isolated_context=False)
-    waiting_colour = page.locator('.qage').first.evaluate(r'''node => getComputedStyle(node).color''')
+    waiting_colour = page.locator('.waiting-age').first.evaluate(r'''node => getComputedStyle(node).color''')
     page.goto(path.as_uri() + '#r=people%2Fmara-ostrowski.md')
     # The person page is a record with no open rows to align (owner, 2026-11-08, D-30).
     assert page.locator('#open-threads .owe').count() == 0
@@ -4388,7 +4612,11 @@ def test_round_nine_ledger_and_record_threads_align_ages(reader, tmp_path, width
         assert re.search(r'\d', line.inner_text()), line.inner_text()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         line.click()
-        page.wait_for_function("() => !location.hash.includes('r=') && document.querySelector('.qage')")  # Today, where the work is done
+        row = page.locator('.waiting-row[data-path="projects/harbour.md"]')
+        row.wait_for(timeout=3000)
+        assert page.locator('.waiting-row').count() == 1
+        assert row.locator('.waiting-age').is_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 @pytest.mark.parametrize('width', [390, 1440])
@@ -4884,8 +5112,9 @@ def test_conversation_dialog_closes_on_page_navigation(reader):
     assert page.locator('.page-head h1').inner_text() == 'Harbour'
 
 
-@pytest.mark.parametrize('width', [1440, 390])
+@pytest.mark.parametrize('width', [1440, 390, 320])
 def test_mail_header_stays_visible_when_opening_and_finding_a_deep_highlight(reader, width):
+    from patchright.sync_api import expect
     page, uri = reader
     page.set_viewport_size({'width': width, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
@@ -4916,6 +5145,66 @@ def test_mail_header_stays_visible_when_opening_and_finding_a_deep_highlight(rea
         assert mark['y'] + mark['height'] <= bounds['y'] + bounds['height']
         assert head['y'] + head['height'] <= bounds['y'] + bounds['height']
         assert panel.evaluate('e => e.scrollWidth <= e.clientWidth')
+        envelope = panel.locator('.msg-envelope').bounding_box()
+        assert envelope['y'] + envelope['height'] <= mark['y']
+    # The same open message must still leave space for its text after rotation.
+    page.set_viewport_size({'width': 844, 'height': 390})
+    search = panel.get_by_role('searchbox', name='Find in archived source')
+    search.fill('usage export')
+    envelope = panel.locator('.msg-envelope')
+    expect(envelope).to_have_css('position', 'static')
+    mark = panel.locator('.msg-body mark').first
+    assert mark.evaluate("""m => {
+      const p = m.closest('#evidence-panel'), r = m.getBoundingClientRect();
+      return r.top >= p.querySelector('.evidence-find').getBoundingClientRect().bottom
+        && r.bottom <= p.getBoundingClientRect().bottom;
+    }""")
+    page.set_viewport_size({'width': width, 'height': 844})
+    search.fill('Example footer')
+    expect(envelope).to_have_css('position', 'sticky')
+    assert envelope.bounding_box()['y'] >= panel.bounding_box()['y']
+    assert panel.locator('.evidence-top').evaluate(
+        "e => getComputedStyle(e, '::before').content !== 'none'")
+    panel.locator('.msg-subject').evaluate("e => e.textContent = 'Long subject '.repeat(40)")
+    search.fill('usage export')
+    expect(envelope).to_have_css('position', 'static')
+    assert mark.evaluate("""m => {
+      const r = m.getBoundingClientRect();
+      return document.elementFromPoint(r.left + 2, r.top + 2) === m;
+    }""")
+    page.keyboard.press('Escape')
+    assert not panel.is_visible()
+
+
+@pytest.mark.parametrize('width', [390, 1440])
+def test_mail_search_from_source_list_tracks_the_selected_message(reader, width):
+    page, uri = reader
+    page.set_viewport_size({'width': width, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(uri + '#r=people%2Fmara-ostrowski.md&h=src-5')
+    page.evaluate("""() => {
+      for (const key of ['outlook:e4a2c1907bd3', 'outlook:77c09ad1e3f0']) {
+        const mail = REM.source_context[key];
+        mail.thread = 'mail:outlook:renewal';
+        mail.excerpt = 'Earlier text.\\n'.repeat(220) + 'Final commitment.';
+      }
+    }""", isolated_context=False)
+    page.locator('#src-5 .src-title').click()
+    panel = page.locator('#evidence-panel')
+    assert not panel.locator('.evidence-claim').count()
+    current = panel.locator('.evidence-original[aria-current=true]')
+    assert panel.locator('.source-neighbour').count() == 1
+    current.get_by_role('searchbox').fill('Final commitment')
+    assert not errors
+    assert current.evaluate("""card => {
+      const hit = card.querySelector('mark').getBoundingClientRect();
+      const head = card.querySelector('.msg-envelope').getBoundingClientRect();
+      const find = card.querySelector('.evidence-find').getBoundingClientRect();
+      const area = card.closest('#evidence-panel').getBoundingClientRect();
+      return find.bottom <= head.top + 1 && head.bottom <= hit.top && hit.bottom <= area.bottom;
+    }""")
     page.keyboard.press('Escape')
     assert not panel.is_visible()
 
@@ -5079,7 +5368,7 @@ def test_person_page_leads_with_the_record_one_today_link_timeline_and_rail(read
     # The person page is her record; what you owe her is done from Today (owner, 2026-11-08).
     assert _green_primaries(page) == []
     today = page.locator(".r4-today")
-    assert re.fullmatch(r"今天里有 \d+ 件", today.inner_text()) and today.get_attribute("href") == "#"
+    assert re.fullmatch(r"今天里有 \d+ 件", today.inner_text()) and today.get_attribute("href").startswith("#view=open&item=")
     assert today.bounding_box()["y"] + today.bounding_box()["height"] <= 844, "the Today link is on the first screen"
     assert page.locator(".r4-stats > div").count() >= 1  # mails, reply time, last word, as known (the first exchange is under the rhythm)
     assert page.locator(".r4-person #open-threads, .owe").count() == 0
@@ -5220,28 +5509,204 @@ def test_a_person_page_carries_no_open_topics_and_leads_with_what_happened(reade
     assert page.evaluate(GREEN, isolated_context=False) == 0
 
 
-def test_today_not_done_yet_keeps_a_looks_handled_item_open_everywhere(today):
-    # The live reader: a snapshot shows Not done yet disabled, as it does its closes (#2990 review).
-    page, _, _ = today
-    uri = BASE
-    page.evaluate("""() => {
-      REM.live = true;
-      // Your later mail looks like it settled her ask: REM would call it handled.
+def _reply_in_current_queue(page, live):
+    page.evaluate("""live => {
+      REM.live = live;
       const row = REM.today_queue.find(row => row.record === 'people/mara-ostrowski.md' && row.dir === 'mine');
       row.reply = {state: 'replied', since: REM.as_of.slice(0, 10), promise: 'Signed and attached.'};
-      threadEntries.cached = null; render();
-    }""", isolated_context=False)
-    card = page.locator('.qcard[data-path="people/mara-ostrowski.md"]')
-    assert card.get_attribute("data-step") == "done"
-    page.locator('.deal[data-path="people/mara-ostrowski.md"]').click()  # N3: her face deals her card onto the desk
-    card.get_by_role("button", name="Not done yet", exact=True).click()
+      threadEntries.cached = null;
+      render();
+    }""", live, isolated_context=False)
+
+
+@pytest.mark.parametrize('width', [390, 1440])
+def test_today_not_done_yet_keeps_a_looks_handled_item_open_everywhere(today, width):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = lambda body: (200, {**body, 'at': '2026-10-01T12:00:00+00:00'})
+    page.set_viewport_size({'width': width, 'height': 844})
+    _reply_in_current_queue(page, True)
+    page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-subject').click()
+    page.locator('.bau-detail').wait_for(timeout=3000)
+    button = page.get_by_role('button', name='Not done yet', exact=True)
+    expect(button).to_be_visible(timeout=1500)
+    assert button.bounding_box()['height'] >= 44
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'detail-{width}.png')
+    box = button.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] - 2
+    page.mouse.dblclick(x, y, delay=30)
+    expect(button).to_have_count(0)
+    expect(page.locator('.bau-reply-state')).to_contain_text('Kept open')
+    assert not page.evaluate('(p) => Boolean(document.elementFromPoint(...p)?.closest("button,a"))', [x, y])
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'kept-{width}.png')
     assert page.evaluate("notDoneKeys.size", isolated_context=False) == 1
     assert page.evaluate("readerStorage(notDoneStorageKey())", isolated_context=False)
-    card = page.locator('.qcard[data-path="people/mara-ostrowski.md"]')
-    assert card.get_attribute("data-step") != "done" and card.get_by_role("button", name="Not done yet").count() == 0
-    page.goto(uri + "#c=people")
-    row = page.locator(".people-table tbody tr").filter(has_text="Mara Ostrowski")
-    assert int(row.locator("td.c-open").inner_text()) >= 1, "still open in the People table"
+    page.reload()
+    page.locator('.bau-detail').wait_for(timeout=3000)
+    _reply_in_current_queue(page, True)
+    expect(button).to_have_count(0)
+    expect(page.locator('.bau-reply-state')).to_contain_text('Kept open')
+    page.locator('.bau-pwho').first.click()
+    link = page.locator('.r4-today')
+    expect(link).to_be_visible(timeout=2500)
+    link.click()
+    expect(page.locator('.bau-ptitle')).to_contain_text('Data-sharing addendum')
+    assert not calls
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => { await threadWrite; return Object.values(notebookThreads).some(t => t.state === "done"); }',
+                         isolated_context=False)
+    assert [path for path, _ in calls] == ['/rem/thread']
+    page.goto(BASE + '#r=people%2Fmara-ostrowski.md')
+    expect(page.locator('.r4-person')).to_be_visible()
+    expect(link).to_have_count(0)
+
+
+@pytest.mark.parametrize('width', [390, 1440])
+def test_refused_in_place_mark_restores_the_same_row(today, width):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.set_viewport_size({'width': width, 'height': 844})
+    answers['/rem/thread'] = [(403, {'error': 'read only'})]
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    check = row.locator('.waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    if folder := os.getenv('CO_REM_SHOTS'):
+        page.screenshot(path=Path(folder) / f'refused-{width}.png')
+    expect(check).to_have_attribute('aria-pressed', 'false', timeout=1500)
+    expect(page.locator('.bau-toast')).to_have_count(0)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 1
+
+
+def test_refused_undo_keeps_confirmed_completion(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = lambda body: (403, {}) if body['state'] == 'open' else (200, body)
+    check = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is True
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    expect(check).to_have_attribute('aria-pressed', 'true', timeout=1500)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 2
+
+
+def test_busy_then_refused_on_reconnect_restores_row(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = [(409, {}), (200, {}), (403, {})]
+    check = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-check')
+    check.click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is False
+    expect(check).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#done-notice')).to_have_count(0)
+    page.evaluate('async () => { await reconcileThreads(); render(); }', isolated_context=False)
+    expect(check).to_have_attribute('aria-pressed', 'false', timeout=1500)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 3
+
+
+def test_refused_in_place_row_without_members_keeps_primary_key(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = [(403, {})]
+    page.evaluate("""() => {
+      REM.live = true;
+      const entry = threadEntries().find(item => item.r.path === 'people/mara-ostrowski.md');
+      bauCloseEntry({...entry, members: []}, true);
+    }""", isolated_context=False)
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    body = calls[0][1]
+    assert body['key'] in body['keys']
+    assert page.evaluate('() => !Object.keys(threadStates).length', isolated_context=False)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+
+
+def test_refused_in_place_return_preserves_the_project(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    answers['/rem/thread'] = [(403, {})]
+    page.evaluate("""() => {
+      REM.live = true;
+      const record = 'projects/harbour.md', text = 'Review the pilot schedule';
+      const key = record + String.fromCharCode(10) + text;
+      REM.today_queue.push({record, text, key, keys: [key], dir:'mine', bucket:'mine'});
+      threadEntries.cached = null;
+      render();
+    }""", isolated_context=False)
+    page.goto(BASE + '#r=projects%2Fharbour.md')
+    page.locator('.project-today-link').click()
+    page.locator('.waiting-subject').first.click()
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    page.locator('.mark-return').click(timeout=2000)
+    expect(page.locator('.bau-detail .mark-refused')).to_have_text('Not saved')
+    page.locator('a.bau-back').click()
+    expect(page.locator('.open-chips .chip.on')).to_contain_text('Harbour')
+    expect(page.locator('.waiting-row')).to_have_count(2)
+    expect(page.locator('.waiting-row .mark-refused')).to_have_text('Not saved')
+    assert len(calls) == 1
+
+
+def test_newer_mark_wins_after_a_refused_ignore(today):
+    from patchright.sync_api import expect
+    page, calls, answers = today
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)
+    answers['/rem/thread'] = lambda body: (403, {}) if body['state'] == 'ignored' else (200, body)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    row.locator('.waiting-subject').click()
+    page.locator('button.bau-dact.soft').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) == 'refused'
+    expect(page.locator('.mark-return')).to_be_visible()
+    page.locator('.mark-return').click()
+    expect(page.locator('.bau-ptitle')).to_contain_text('Data-sharing addendum')
+    expect(page.locator('.mark-refused')).to_have_text('Not saved')
+    page.locator('.bau-cta').click()
+    assert page.evaluate('async () => await threadWrite', isolated_context=False) is True
+    page.goto(BASE + '#view=open')
+    expect(row.locator('.waiting-check')).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.mark-refused, .mark-return, #done-notice')).to_have_count(0)
+    assert [body['state'] for _, body in calls] == ['ignored', 'done']
+
+
+def test_reply_correction_storage_denied_is_session_only(today):
+    from patchright.sync_api import expect
+    page, calls, _ = today
+    _reply_in_current_queue(page, True)
+    page.evaluate("""() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === notDoneStorageKey()) throw new DOMException('Storage blocked');
+        return write.call(this, key, value);
+      };
+    }""", isolated_context=False)
+    page.locator('.waiting-row[data-path="people/mara-ostrowski.md"] .waiting-subject').click()
+    page.get_by_role('button', name='Not done yet').click(timeout=2500)
+    expect(page.locator('.bau-reply-state')).to_contain_text('this session only')
+    assert not calls
+
+
+def test_snapshot_detail_prevents_temporary_completion(today):
+    from patchright.sync_api import expect
+    page, calls, _ = today
+    _reply_in_current_queue(page, False)
+    row = page.locator('.waiting-row[data-path="people/mara-ostrowski.md"]')
+    expect(row.locator('.waiting-check')).to_be_disabled(timeout=1500)
+    expect(row.locator('.todo-delete')).to_be_disabled()
+    row.locator('.waiting-subject').click()
+    expect(page.locator('.bau-cta')).to_be_disabled()
+    expect(page.get_by_role('button', name='Not done yet')).to_be_disabled()
+    for button in page.locator('button.bau-dact').all():
+        expect(button).to_be_disabled()
+    expect(page.locator('a.bau-back')).to_be_visible()
+    assert not calls
 
 
 def test_person_fuse_does_not_burn_once_today_has_it_handled(reader):
@@ -6349,3 +6814,46 @@ def test_skill_line_reads_regional_chinese_and_windows_paths(reader):
     }''', isolated_context=False)
     assert _skill_row(page, 'lark-sheets').locator('td.c-what').inner_text() == '从表格填写飞书电子表格'
     assert page.evaluate(r"skillHome('C:\\Users\\u\\.codex\\skills\\x\\SKILL.md')", isolated_context=False) == 'Codex'
+
+
+def test_single_project_update_has_one_linkable_section_and_no_empty_date(reader):
+    page, uri = reader
+    page.goto(uri + '#r=projects%2Fharbour.md')
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = '# Harbour\n\n## Where it stands\n- 2026-10-14: Ready for planting.\n\n## Notes\nKeep the map.';
+      r.updated = '';
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    for width in (390, 1280):
+        page.set_viewport_size({'width': width, 'height': 900})
+        text = page.locator('#main').inner_text()
+        assert text.count('Ready for planting.') == 1
+        assert 'Keep the map.' in text
+        assert page.locator('.deep-hint').inner_text() == '2 sections'  # Notes and Related pages
+        assert 'File updated' not in text
+        assert page.locator('#where-it-stands').count() == 1
+    page.evaluate("""() => {
+      const r = byPath('projects/harbour.md');
+      r.updated = 'invalid'; r.relations = []; render();
+    }""", isolated_context=False)
+    assert page.locator('.deep-hint').inner_text() == '1 section'
+    page.evaluate("""() => {
+      byPath('projects/harbour.md').updated = '2026-01-12'; render();
+    }""", isolated_context=False)
+    assert re.search(r'File updated \S', page.locator('#main').inner_text())
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('planting.', 'planting. [1]') + '\n\n## Sources\n- [1] Orchard journal';
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    assert page.locator('#main').inner_text().count('Ready for planting.') == 1
+    page.locator('.project-stands a.cite').first.click(timeout=3000)
+    page.locator('#src-1').wait_for(state='visible', timeout=3000)
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('## Notes', '- 2026-10-13: Soil tested.\n\n## Notes');
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    assert 'Soil tested.' in page.locator('.deep-note').inner_text()
+    assert page.locator('.deep-note .cite').count() >= 1

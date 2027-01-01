@@ -134,6 +134,8 @@ def _summary(history: list[dict], *, settled=frozenset()) -> dict:
             task.update(title=one.get('title', ''), about=[v for k, v in keys if k == 'about'],
                         source=[v for k, v in keys if k == 'source'])
             _change(task, [pair for pair in keys if pair[0] in ('status', *PROJECT_FIELDS)])
+        elif verb == 'context' and line['who'] == 'owner' and one.get('replace_refs') == '1':
+            task['about'] = [v for k, v in keys if k == 'about']
         elif verb == 'hand' and one.get('bot'):
             task['bot'] = one['bot']
         elif verb == 'ask':

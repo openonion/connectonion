@@ -20,6 +20,11 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "Never mention": "Never", "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
+    "The last background run did not finish.": "上次后台整理未完成。",
+    "The last background run could not connect to the workspace.": "上次后台整理未完成，未能连接工作区。",
+    "Run interrupted. Workspace still unreachable after one retry.": "后台整理中断，重试一次仍未连接。",
+    "The background run is retrying the workspace connection.": "后台正在重新连接工作区。",
+    "The last run ended. Task pickup was not confirmed.": "上次后台整理已结束，无法确认是否领取了任务。",
     "No model calls recorded": "没有记录到模型调用", "{n} run · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "{n} runs · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "not started yet": "还没开始",
     "Token count unavailable": "暂无 token 用量",
     "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
@@ -73,6 +78,8 @@ const UI = {
     "In their words": "对方说过的话",
     "Open topics": "还没结的话题",
     "Not done yet": "还没办完",
+    "Kept open on this device": "已在本机保留为待办",
+    "Kept open for this session only": "本次打开期间保留为待办，未能保存到本机",
     "Original · newest first": "原文 · 最新在前",
     "Review REM's draft": "看 REM 起草的回信",
     "Write to {name}": "给 {name} 回信",
@@ -604,6 +611,9 @@ const UI = {
     "Light": "浅色",
     "Dark": "深色",
     "Menu": "菜单",
+    "Original hidden in Public only.": "只看公开时隐藏原文。",
+    "Only this original is visible.": "仅本次显示这条原文。",
+    "Show this original only": "仅查看这条原文",
     "Show labelled passages": "显示已标记段落",
     "Hide labelled passages": "隐藏已标记段落",
     "Also hides raw excerpts; other details stay visible.": "也会隐藏原始摘录，其他信息仍可见。",
@@ -1560,6 +1570,27 @@ function toggleDisplayMenu(open) {
     el("p", { class: "dp-h", text: t("Privacy") }), ...levels, cmdBtn].filter(Boolean));
   host.appendChild(pop);
   button.setAttribute("aria-expanded", "true");
+  const items = [...lang, ...levels, cmdBtn];
+  function focusItem(item) {
+    item.focus({ preventScroll: true });
+    const box = item.getBoundingClientRect(), menu = pop.getBoundingClientRect();
+    if (box.bottom > menu.bottom - 6) pop.scrollTop += box.bottom - menu.bottom + 6;
+    else if (box.top < menu.top + 6) pop.scrollTop -= menu.top + 6 - box.top;
+  }
+  pop.onkeydown = event => {
+    const index = items.indexOf(document.activeElement);
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (next === undefined && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      toggleDisplayMenu(false);
+      button.focus({ preventScroll: true });
+    } else {
+      focusItem(items[(next + items.length) % items.length]);
+    }
+  };
+  focusItem(levels.find(item => item.getAttribute("aria-checked") === "true") || levels[0]);
 }
 function renderLangToggle() {
   const button = document.getElementById("lang-toggle");

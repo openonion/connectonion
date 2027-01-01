@@ -109,9 +109,18 @@ function liveReaderAction(cls) {
 }
 // "Not done yet": REM decided the item looks handled by your reply; you say it is not. Kept on this device,
 // it stays in Today and on the People list until it is marked done.
+const unsavedCorrections = new Set();
 function keepOpen(entry) {
-  notDoneKeys.add(doneKey(entry));
-  readerStorage(notDoneStorageKey(), JSON.stringify([...notDoneKeys]));
+  if (!liveHere()) return;
+  const key = doneKey(entry);
+  notDoneKeys.add(key);
+  readerStorage(notDoneStorageKey(), JSON.stringify([...notDoneKeys])).then(result => {
+    // Storage.setItem returns undefined. readerStorage returns null for blocked storage.
+    if (result === null) unsavedCorrections.add(key);
+    else if (unsavedCorrections.size) unsavedCorrections.clear();
+    else return;
+    redrawKeepingScroll();
+  });
   const scroll = window.scrollY;
   render();
   window.scrollTo(0, scroll);

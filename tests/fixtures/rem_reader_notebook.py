@@ -508,3 +508,19 @@ def build(root: Path, now: datetime | None = None, zh: bool = False) -> Path:
                        (source, source.split(":")[0], "mail:fixture:harbour-renewal", sender,
                         json.dumps(["Avery"]), day + "T09:00:00+00:00", "Harbour renewal"))
     return root
+
+
+def open_live_todo(page, html_path):
+    """Exercise live-only controls over a fully intercepted origin, never a file snapshot."""
+    def serve(route):
+        request = route.request
+        if request.url == 'http://rem.test/':
+            return route.fulfill(path=html_path, content_type='text/html')
+        if request.url == 'http://rem.test/rem/thread' and request.method == 'POST':
+            return route.fulfill(json=request.post_data_json)
+        return route.abort()
+
+    page.route('http://rem.test/**', serve)
+    page.goto('http://rem.test/#view=open')
+    page.locator('.quiet-todo .waiting-row').first.wait_for(timeout=3000)
+    page.evaluate('() => { REM.live = true; render(); }', isolated_context=False)

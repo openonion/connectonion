@@ -273,9 +273,7 @@ async function reconcileThreads() {
   threadStates = { ...notebookThreads, ...pendingThreads };
   REM.threads = threadStates;
   for (const [key, value] of Object.entries(pendingThreads)) {
-    // A mark kept from before #2936 holds the whole table, too much to send: it is cut to the mail this page can
-    // place. A mark that fits goes as it is, placed or not: its versions are what its reader saw, and a Skip
-    // returns on anything newer. 32768 is half of what the Host reads for one mark.
+    // Trim oversized pre-#2936 version tables to cited mail. Reserve half the Host limit for other fields.
     const cited = (value.keys || [key]).map(keyEntry).filter(entry => entry.r);
     if (JSON.stringify(value.versions || {}).length > 32768) value.versions = citedVersions(cited, value.versions);
     await saveThreadState(key, value);
@@ -309,6 +307,8 @@ async function sendThreadState(key, value) {
   if (pendingThreads[key] !== value) return true;
   delete pendingThreads[key];
   showNotebookThreads(keys);
+  // Only a final refusal of the current write can undo its in-place feedback.
+  if (!response.ok && typeof inPlaceRefusals !== "undefined") inPlaceRefusals.get(value)?.();
   await readerStorage(threadStorageKey(), JSON.stringify({ states: threadStates, pending: pendingThreads }));
   return response.ok || "refused";
 }
@@ -327,7 +327,7 @@ async function saveThreadState(key, value) {
 function threadMark(key, members, done, state, until = null) {
   const value = { state: done ? state : "open", at: new Date(clockNow()).toISOString(), device: navigator.platform || "browser" };
   if (done && state === "skipped" && until) value.until = until;
-  value.keys = [...new Set([...members.map(doneKey), ...(threadStates[key]?.keys || [])])];
+  value.keys = [...new Set([...members.map(doneKey), key, ...(threadStates[key]?.keys || [])])];
   value.versions = citedVersions(members, REM.mail_versions || {});
   value.draft_statuses = Object.assign({}, ...value.keys.map(item => threadStates[item]?.draft_statuses || {}));
   return value;
@@ -349,7 +349,7 @@ function markDrafts(related, value, done, state) {
 // to the other, so a "saved on this device" there was a promise nobody kept (#2990 review). null: nothing marked.
 function markThread(entry, done, state = "done", entries = [entry], until = null) {
   if (!liveHere()) return null;
-  const key = doneKey(entry), members = entries.flatMap(item => item.members || [item]);
+  const key = doneKey(entry), members = entries.flatMap(item => item.members?.length ? item.members : [item]);
   const value = threadMark(key, members, done, state, until);
   const related = (REM.drafts || []).filter(d => d.thread && members.some(item => obligationEvidence(item).ids.has("thread:" + d.provider + ":" + d.thread)));
   const statuses = related.map(draft => draft.status);
@@ -1335,17 +1335,28 @@ function sourceRow(r, s) {
   title.onclick = () => openEvidence(r, s.n, title, { fromList: true });
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.unnamed ? "" : s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
-  const message = REM.source_context?.[s.id];
-  if (message?.source === "wechat" && message.excerpt && !s.unnamed) {
+  li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
+  if (s.unnamed) {
+    privacyRemoved = true;
+    li.removeAttribute("title");
+    return li;
+  }
+  // Late originals must keep the same button, focus target and position in the list.
+  li.showWechat = (id, message) => {
+    if (id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
     li.classList.add("wechat-preview");
+    chip.classList.remove("missing");
+    chip.title = t("Source: {label}", { label: t("WeChat") });
+    chip.setAttribute("aria-label", chip.title);
+    cited.hidden = true;
     title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
       el("span", { class: "private" }, [
         el("small", { text: [sourceChannel("wechat"), sourceSender(message), message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }),
         el("span", { text: message.excerpt.slice(0, 200) })]));
-    li.querySelector(".src-meta").remove();
-  }
-  // An attachment's id ends in its file name.
-  li.search = [s.title, s.who, s.channel, s.unnamed ? "" : s.id, meta].join(" ").toLowerCase();
+    li.querySelector(".src-meta")?.remove();
+    li.search = [s.title, s.id, t("WeChat"), sourceSender(message)].join(" ").toLowerCase();
+  };
+  li.showWechat(s.id, REM.source_context?.[s.id]);
   return li;
 }
 // The page's sources as a full-width band: kind chips, a filter above 20, the first 10 and "Show all N".
@@ -2021,8 +2032,10 @@ function hypnogram(asOf, size = "") {
     if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: Y.awake, title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
     const wrote = segment.list.filter(run => (run.changed || []).length);
     const wroteAt = wrote.length ? (x(runTime(wrote[0])) + x(Math.min(asOf, runEnd(wrote[wrote.length - 1])))) / 2 : (x0 + x1) / 2;
-    // It sits just over the run that changed pages, at that run's depth, not on a fixed band (#3504).
-    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.min(H - 2, Y[runBand(wrote[0])] + (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
+    // A 6px change dot needs clearance from the 15px run count at this depth.
+    const depth = wrote.length ? Y[runBand(wrote[0])] : 0;
+    const changeY = short ? Math.min(H - 2, depth + 3) : depth + (depth + 15 <= H ? 12 : -12);
+    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: changeY, title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
   }
   go(W - 4, AWAKE);
   // The shade fills what the night slept: between the 清醒 line and the curve below it.

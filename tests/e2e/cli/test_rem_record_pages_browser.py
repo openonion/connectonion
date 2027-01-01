@@ -522,6 +522,7 @@ def test_a_citation_to_mail_rem_indexed_but_never_kept_opens_its_header(reader):
     time of. The card shows those and says, in words, that the body was not kept."""
     open_page, _ = reader
     page = open_page("r=" + MARA.replace("/", "%2F"), language="en")
+    page.evaluate("setPrivacy('passages')", isolated_context=False)
     chip = page.locator("#main a.cite[href*='src-'] >> visible=true").first
     number = chip.get_attribute("data-sources") or chip.get_attribute("href").split("h=src-")[-1]
     page.evaluate("""n => { const r = byPath('people/mara-ostrowski.md'), src = sourceList(r).find(s => s.n === n.split(' ')[0]);
@@ -531,7 +532,7 @@ def test_a_citation_to_mail_rem_indexed_but_never_kept_opens_its_header(reader):
                   number, isolated_context=False)
     chip.click()
     page.locator("#evidence-panel").wait_for(state="visible")
-    page.locator("#evidence-panel").get_by_role("button", name="Show labelled passages").click()
+    page.locator("#evidence-panel").get_by_role("button", name="Show this original only").click()
     text = page.locator("#evidence-panel").inner_text()
     assert "Pilot kickoff notes" in text and "Mara" in text
     assert "REM kept who wrote this and when, not the message itself." in text

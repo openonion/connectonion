@@ -88,6 +88,7 @@ VIEWS = {
     "agenda": View,
     # Live, not pinned to a generation: an answer leaves To Do in the same request (#3765).
     "todo": Empty,
+    "reply_previews": Empty,
     "history": History,
 }
 FIELDS = {
@@ -207,7 +208,8 @@ def _inbox(full: dict) -> dict:
                  "connections ignored_senders task_questions release version")
     return dict(data, mobile_inbox=True, page_query=True, today_queue=active, queue_more=len(rows) > len(active),
                 records=[_stub(r) for r in full["records"] if r["path"] in paths],
-                source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[], status={})
+                source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[],
+                status=_pick(full.get("status") or {}, "night_outcome"))
 
 
 def _section(full: dict, name: str, params: View) -> dict:
@@ -286,12 +288,19 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         raise APIError(400, "invalid", "Invalid REM query parameters.") from error
     if name == "capabilities":
         return {"version": 1, "resources": list(VIEWS), "read_only": True}
-    if name in ("todo", "history"):
+    if name in ("todo", "history", "reply_previews"):
         from . import todo, work
         from .service import now
-        result = ({"cards": todo.todo(root), "personal": work.rows(root),
-                   "actions": ["compose", "create", "finish", "followup", "reopen", "review", "transcribe"]} if name == "todo"
-                  else {"items": todo.history(root, validated.before or None, validated.limit)})
+        if name == "reply_previews":
+            result = {"items": todo.reply_previews(root)}
+        elif name == "todo":
+            cards = todo.todo(root)
+            result = {"cards": cards, "personal": work.rows(root),
+                      "actions": ["compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "transcribe", "outline_task"]}
+            if any(c.get("draft") for c in cards):
+                result["reply_previews"] = True
+        else:
+            result = {"items": todo.history(root, validated.before or None, validated.limit)}
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
         return {**result, "generation": token, "as_of": now().isoformat()}
@@ -363,7 +372,7 @@ def _response_schema(name: str) -> dict:
     }
     if name == "todo":
         return _object(generation=text, as_of=text, cards=items, personal=items)
-    if name == "history":
+    if name in ("history", "reply_previews"):
         return _object(generation=text, as_of=text, items=items)
     listing = {"items": {"type": "array", "items": row}, "total": {"type": "integer"}}
     return _object(generation=text, as_of=text, **fields.get(name, listing))

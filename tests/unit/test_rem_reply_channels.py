@@ -132,6 +132,12 @@ def test_reviewed_mail_binds_envelope_and_file_to_revision(mail_only, monkeypatc
     with pytest.raises(drafts.RemError, match="changed"):
         drafts.send(mail_only, ID, revision=edit["revision"])
     assert not sent
+    from connectonion.rem import todo
+    _, wire = todo._draft(mail_only, dict(draft_id=ID, version="v1"))
+    assert wire["attachments"] == [{"name": "note.txt", "size": 3, "type": "text/plain"}]
+    drafts.open_provider(mail_only, ID)
+    assert sent.pop() == ("m1", "Confirmed", dict(to=edit["to"], cc=edit["cc"], bcc=edit["bcc"],
+                                                  subject="New plan", draft=True))
     drafts.send(mail_only, ID, revision=reviewed["revision"])
     assert sent == [("m1", "Confirmed", {k: edit[k] for k in ("to", "cc", "bcc", "subject")})]
 

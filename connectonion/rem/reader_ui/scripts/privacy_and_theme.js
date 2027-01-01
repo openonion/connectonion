@@ -81,7 +81,7 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
   // The source card is outside the page that is drawn again, so one left open would keep the names it was built with.
-  if (publicClosing() && !closedBefore && typeof closeEvidence === "function") closeEvidence();
+  if ((publicClosing() !== closedBefore || isPublic !== wasPublic) && typeof closeEvidence === "function") closeEvidence();
   if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();
@@ -314,6 +314,16 @@ function applyPrivacy(root) {
 function pruneEmptyPublicSections(root) {
   if (!(root instanceof Element) || typeof document === "undefined") return;
   const within = selector => [...(root.matches(selector) ? [root] : []), ...root.querySelectorAll(selector)];
+  function removeHeadingLinks(id) {
+    if (!id) return;
+    const suffix = "&h=" + encodeURIComponent(id);
+    for (const link of document.querySelectorAll(".toc a, .jump a")) {
+      if (!link.getAttribute("href")?.endsWith(suffix)) continue;
+      const jump = link.closest(".jump");
+      link.closest("li")?.remove();
+      if (jump) refreshJumpSummary(jump);
+    }
+  }
   const emptyText = node => {
     const clone = node.cloneNode(true);
     clone.querySelectorAll(".heading-anchor, .privacy-count, .private-history-notice, .private-hidden-notice").forEach(n => n.remove());
@@ -337,19 +347,19 @@ function pruneEmptyPublicSections(root) {
         cur = cur.nextElementSibling;
       }
       if (!hasContent) {
-        if (h.id) document.querySelectorAll(`.toc a[href$="&h=${encodeURIComponent(h.id)}"], .jump a[href$="&h=${encodeURIComponent(h.id)}"]`).forEach(a => a.closest("li")?.remove());
+        removeHeadingLinks(h.id);
         h.remove();
         privacyRemoved = true;
       }
     }
   }
-  for (const sec of within(".entry-sec, .focus-section, .widget:not(.others):not(.tnext), .ov-page section:not(.ov-stage)")) {
+  for (const sec of within(".focus-next, .project-decided, .entry-sec, .focus-section, .widget:not(.others):not(.tnext), .ov-page section:not(.ov-stage)")) {
     if (!sec.isConnected) continue;
     const clone = sec.cloneNode(true);
-    clone.querySelectorAll("h1, h2, h3, h4, .wt, .activity-head, .activity-filters, .activity-more, .relation-description, .privacy-count, .private-history-notice, .private-hidden-notice").forEach(n => n.remove());
+    clone.querySelectorAll("h1, h2, h3, h4, .focus-next > .k, .wt, .activity-head, .activity-filters, .activity-more, .relation-description, .privacy-count, .private-history-notice, .private-hidden-notice").forEach(n => n.remove());
     if (!/[\p{L}\p{N}]/u.test(clone.textContent || "")) {
       const id = sec.id || sec.querySelector("h2[id], h3[id]")?.id;
-      if (id) document.querySelectorAll(`.toc a[href$="&h=${encodeURIComponent(id)}"], .jump a[href$="&h=${encodeURIComponent(id)}"]`).forEach(a => a.closest("li")?.remove());
+      removeHeadingLinks(id);
       sec.remove();
       privacyRemoved = true;
     }

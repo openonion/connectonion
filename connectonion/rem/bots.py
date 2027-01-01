@@ -89,12 +89,19 @@ def _bot_lock(root, slug_, *, shared=False):
         yield path
 
 
+def legacy_instance(info):
+    """Freeze a legacy file identity before the first atomic session rewrite."""
+    return hashlib.sha256(json.dumps([info.st_dev, info.st_ino, info.st_ctime_ns]).encode()).hexdigest()
+
+
 def update_bot(root, slug_: str, change) -> dict:
     """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
     with _bot_lock(root, slug_) as path:
         current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         data = change(current)
         if data is not current or not path.is_file():
+            if current and not data.get("delivery_instance"):
+                data = dict(data, delivery_instance=current.get("delivery_instance") or legacy_instance(path.stat()))
             temp = path.with_name(f".{slug_}.json.tmp")
             temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             temp.replace(path)
@@ -273,8 +280,22 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
     from .bot_files import visible
-    messages = [{"role": m["role"], "text": m["content"], **({"files": files} if (files := visible(m)) else {})}
-                for m in session.get("messages", [])
+
+    def visible_message(m):
+        note = m.get("rem_consultation")
+        if isinstance(note, dict) and m["role"] == "user":
+            return {"role": "assistant", "text": f"↪ {note.get('from')} · {note.get('text')}",
+                    "from_bot": note.get("from"), "message_id": note.get("id")}
+        item = {"role": m["role"], "text": m["content"]}
+        if m["role"] == "user" and m.get("rem_client_message_id"):
+            item["client_message_id"] = m["rem_client_message_id"]
+        if files := visible(m):
+            item["files"] = files
+        if m.get("rem_receipt") and m["role"] == "assistant":
+            item["consultation"] = m["rem_receipt"]
+        return item
+
+    messages = [visible_message(m) for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
     from . import tasks
@@ -302,6 +323,10 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     view = {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
     if not running and getattr(record, "status", None) in ("failed", "interrupted"):
         view["failed"] = True
+        if record.status == "interrupted":
+            view["interrupted"] = True
+        elif (getattr(record, "metadata", None) or {}).get("bot_connection_failed") is True:
+            view["connection_failed"] = True
     return view
 
 

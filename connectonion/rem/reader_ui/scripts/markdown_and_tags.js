@@ -391,6 +391,8 @@ function sourceSender(context) {
 // WeChat contact by the owner's own remark or a nickname, a WhatsApp or Lark id can hold a phone number or an account, and a
 // mail's sender and subject say as much.
 function sourceUnnamed(id, context) {
+  // WeChat previews are hidden in both restrictive scopes, including tooltips.
+  if (privacyLevel === "public" && (id?.startsWith("wechat:") || context?.source === "wechat")) return true;
   return publicClosing() && (/^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap):/.test(id || "") || /^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap|attachment)$/.test(context?.source || ""));
 }
 function chipLabel(r, n) {
@@ -402,6 +404,7 @@ function chipLabel(r, n) {
   const when = day ? fmtDate(day) : "";
   // A link is named by its site ("duckduckgo.com, Nov 17"), never "Https".
   if (isWebSource(id)) return [webSource(id, context).site, when].filter(Boolean).join(", ");
+  // Inline citation labels are outside the private message container.
   if (sourceUnnamed(id, context)) return [sourceChannel(id.split(":")[0]), when].filter(Boolean).join(", ");
   const label = [context && sourceSender(context), sourceChannel(kind), when].filter(Boolean);
   return label.join(", ") || t("source {n}", { n });

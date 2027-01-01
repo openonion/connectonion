@@ -243,6 +243,21 @@ def snapshot(root: Path, local: bool = False, *, today: bool = False, public_onl
         return _snapshot(root, local=local, today=today, public_only=public_only)
 
 
+def _night_outcome(status: dict) -> str | None:
+    """Only a fixed state may travel to another reader. Never copy the worker's reason."""
+    turn = status.get("last_turn") or {}
+    failure = status.get("schedule_failure")
+    if failure:
+        if failure.get("failure_code") == "workspace_routing":
+            return "route_failed_again" if turn.get("route_retry") else "route_failed"
+        return "failed"
+    if turn.get("result") == "running" and turn.get("route_retry"):
+        return "retrying"
+    if turn.get("result") == "completed" and turn.get("reason") == "No co rem next was recorded in this turn":
+        return "unconfirmed"
+    return None
+
+
 def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_only: bool = False) -> dict:
     """Everything the page shows, read once; no model, no writes into the notebook.
 
@@ -517,9 +532,24 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     )
     candidates, contact_coverage = ([], {}) if today else contact_candidates(root)
     current_status = status(root, include_coverage=False) if today else status(root)
-    # A status plan contains private meetings too; shared snapshots carry neither projection.
+    if not public_only and (outcome := _night_outcome(current_status)):
+        current_status["night_outcome"] = outcome
+    # Both the day plan and failure evidence can quote private notebook content.
     if not local:
         current_status.pop('day_plan', None)
+        failure = current_status.pop('schedule_failure', None)
+        if failure and not public_only:
+            safe = ('code', 'failure_code', 'failures', 'empty', 'code_error', 'same_error')
+            shared = {key: failure[key] for key in safe if key in failure}
+            if stuck := failure.get("stuck"):
+                flags = ("kind", "skipped", "not_installed", "handled")
+                shared["stuck"] = {key: stuck[key] for key in flags if key in stuck}
+            if failure.get("since"):
+                try:
+                    shared["since"] = datetime.fromisoformat(failure["since"]).isoformat()
+                except (TypeError, ValueError):
+                    shared["since"] = ""
+            current_status["schedule_failure"] = shared
     logs = run_logs(root)
     if strip_public:
         # Runner reports and claim diffs may quote a line from before the owner tagged it.
@@ -1028,7 +1058,7 @@ def reader_version(root: Path) -> list:
     """
     from .files import CHANGED
     state = root / ".state"
-    paths = [root, *(root / name for name in CATEGORIES), state / CHANGED,
+    paths = [root, *(root / name for name in CATEGORIES), state / CHANGED, state / "last-turn.json",
              state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE,
              Path(bots.host_binding(root).get("directory", root.parent)) / "session_results.bot-previews"]
     from .service import notebook_today

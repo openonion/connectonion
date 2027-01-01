@@ -31,12 +31,15 @@ const uiLanguage = 'en', t = (words, values = {}) => words.replace(/\{(\w+)\}/g,
 class Node {
   constructor(tag, attrs = {}, children = []) {
     this.tag = tag; this.attrs = { ...attrs }; this.children = []; this.dataset = { kind: attrs['data-kind'] };
-    this.classList = { add: () => {}, contains: () => false }; this.hidden = false; this.append(...children);
+    const classes = new Set((attrs.class || '').split(' '));
+    this.classList = { add: (...names) => names.forEach(name => classes.add(name)),
+      remove: name => classes.delete(name), contains: name => classes.has(name) }; this.hidden = false; this.append(...children);
   }
   appendChild(node) { this.append(node); return node; }
   append(...nodes) { this.children.push(...nodes.filter(node => node !== null && node !== undefined && node !== '')); }
   replaceChildren(...nodes) { this.children = []; delete this.attrs.text; this.append(...nodes); }
   setAttribute(name, value) { this.attrs[name] = value; }
+  removeAttribute(name) { delete this.attrs[name]; }
   remove() {}
   querySelector() { return new Node('i'); }
   querySelectorAll() { return []; }
@@ -123,8 +126,14 @@ def test_public_only_shows_a_message_source_as_its_channel_and_date():
 @pytest.mark.parametrize("scope", ["all", "cover", "passages"])
 def test_the_other_levels_still_name_the_sender_and_search_the_note(scope):
     seen = _run(SOURCE_VIEW + f"console.log(JSON.stringify(view('{scope}')));")
-    assert "Source: Zephyrine, WeChat, 2026-12-20" in seen["marks"][0] and "Zephyrine" in seen["rows"][0]
-    assert "tangerine" in seen["search"][0] and "marmalade" in seen["search"][2]
+    if scope == "passages":
+        # The private WeChat preview also disappears from titles, search and accessible labels.
+        for word in ("Zephyrine", "Tangerine", "Marmalade", "Meet at the kiln", "000000000001"):
+            assert word.lower() not in json.dumps(seen).lower()
+        assert "Source: WeChat, 2026-12-20" in seen["marks"][0]
+    else:
+        assert "Source: Zephyrine, WeChat, 2026-12-20" in seen["marks"][0] and "Zephyrine" in seen["rows"][0]
+        assert "tangerine" in seen["search"][0] and "marmalade" in seen["search"][2]
     assert "Isolde" in seen["marks"][3] and "clementine" in seen["search"][3]
     assert "Quillon" in seen["marks"][1] and "Harbour maps" in seen["marks"][1] and "quillon" in seen["search"][1]
 
@@ -135,13 +144,14 @@ def test_a_source_card_left_open_closes_when_public_only_is_chosen():
     assert _run("""
       const PRIVACY_LEVELS = ['all', 'cover', 'passages', 'public'];
       let closed = 0, revealedPage = '';
+      document.documentElement = { classList: { contains: name => name === 'hide-private' && privacyLevel === 'public' } };
       const closeEvidence = () => { closed += 1; }, applyPrivacyClasses = () => {}, privacyDefault = () => 'cover';
       """ + setter + """
       const steps = ['passages', 'public', 'public', 'cover'].map(scope => {
         setPrivacy(scope, { save: false, redraw: false });
         return closed;
       });
-      console.log(JSON.stringify(steps));""") == [0, 1, 1, 1]
+      console.log(JSON.stringify(steps));""") == [1, 2, 2, 3]
 
 
 PLACES = """

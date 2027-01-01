@@ -1,6 +1,7 @@
 """Owner-only co rem snapshot and store queries over the existing authenticated OIP session."""
 
 import asyncio
+import base64
 import hashlib
 import json
 
@@ -37,6 +38,12 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
         return f"{len(rows)}.{hashlib.sha256(visible.encode()).hexdigest()}"
 
     if paged is True:
+        view["attachment_upload"] = 1
+
+        from .bot_mail import consult_targets
+        if not view.get("running"):
+            view["consult_targets"] = consult_targets(routes, bot)
+        view["client_message_ids"] = True
         view["message_count"] = len(messages)
     current = revision(messages)
     count = cursor.partition(".")[0] if len(cursor) <= 80 else ""
@@ -117,6 +124,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
                     raise APIError(400, "version", "Expected REM API version 1.")
                 result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
                 if data.get("resource") == "settings":
+                    from ....rem.connections import owner_inventory
+                    try:
+                        inventory = await asyncio.to_thread(owner_inventory, root)
+                    except (OSError, ValueError, RuntimeError):
+                        inventory = None
+                    result = {**result, "connections": inventory}
+
                     from ....rem.files import RemError
                     from ....rem.policy_own import owner_devices
                     try:
@@ -217,6 +231,40 @@ async def handle_rem_draft(data, send_msg, conn, routes):
     await asyncio.to_thread(reader.owner_changed, root)
 
 
+def _attachment_piece(conn, owner, data):
+    """One bounded batch per authenticated socket, discarded on disconnect or expiry."""
+    from ....rem import bots
+
+    bot = data.get("bot")
+    if not _text(bot, 128) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
+        raise ValueError
+    previous = conn.pop("rem_upload", None)
+    saved = None
+    if previous:
+        (who, target, total, saved), expiry = previous
+        expiry.cancel()
+        if who != owner or target != bot:
+            raise ValueError
+    if data["action"] == "bot_commit":
+        if not saved or len(saved) != total:
+            raise ValueError
+        return saved.decode("utf-8")
+
+    offset, size, part = data.get("offset"), data.get("total"), data.get("part")
+    if (type(offset) is not int or type(size) is not int or not 0 < size <= 4_020_000
+            or not isinstance(part, str) or not 0 < len(part) <= 349528):
+        raise ValueError
+    if saved is None:
+        saved, total = bytearray(), size
+    chunk = base64.b64decode(part, validate=True)
+    if offset != len(saved) or size != total or not 0 < len(chunk) <= min(262144, total - offset):
+        raise ValueError
+    saved.extend(chunk)
+    expiry = asyncio.get_running_loop().call_later(60, conn.pop, "rem_upload", None)
+    conn["rem_upload"] = ((owner, bot, total, saved), expiry)
+    return len(saved)
+
+
 async def handle_rem_answer(data, send_msg, conn, routes):
     """Explicit signed writes only. Never dispatch a write through WIKI_READ."""
     from ....rem import reader, task_questions
@@ -237,6 +285,16 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
         if error:
             return await send_msg({**reply, "error": "Signature required"})
+    if (data.get("type") == "REM_WORK" and data.get("request_id") == request
+            and data.get("action") in ("bot_upload", "bot_commit")):
+        try:
+            staged = _attachment_piece(conn, owner, data)
+        except ValueError:
+            return await send_msg({**reply, "error": "Invalid attachment transfer"})
+        if isinstance(staged, int):
+            return await send_msg({**reply, "ok": True, "result": {"received": staged}})
+        # Only the explicit, single-use commit can reach the usual Bot owner and file checks.
+        data = {**data, "type": "REM_BOT_SAY", "files": staged}
     if data.get("type") == "REM_WORK" and data.get("request_id") == request:
         from ....rem import work
         try:
@@ -244,10 +302,19 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             result = await asyncio.to_thread(work.command, root, data, submit, requester=owner,
                                              storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
                                              host=routes.get("initial_delivery_host", ""))
-        except (RemError, OSError, ValueError):
+        except (RemError, OSError, ValueError) as exc:
+            if data.get("action") == "transcribe":
+                from ....audio_asr import ASRLoginRequired, ASRUnavailable
+                # Send only the recovery class, never provider details or recording data.
+                code = "asr_invalid"
+                if isinstance(exc, ASRUnavailable):
+                    code = "asr_unavailable"
+                elif isinstance(exc, ASRLoginRequired):
+                    code = "asr_login"
+                return await send_msg({**reply, "code": code, "error": "Transcription failed"})
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})
-        if data.get("action") not in ("review", "transcribe"):
+        if data.get("action") not in ("review", "mail_status", "transcribe", "outline_task"):
             await asyncio.to_thread(reader.owner_changed, root)
         return
     if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
@@ -260,8 +327,19 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         if "edit" in data:
             await asyncio.to_thread(reader.owner_changed, root)
         return
+    if data.get("type") == "REM_BOT_STOP" and data.get("request_id") == request:
+        from ..rem_http import stop_bot
+        try:
+            result = stop_bot(routes, data.get("bot"), data.get("turn_id"))
+        except RemError:
+            return await send_msg({**reply, "error": "Turn unavailable"})
+        return await send_msg({**reply, "ok": True, "result": result})
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
+        import re
+        client_id = data.get("client_message_id")
+        if "client_message_id" in data and not (isinstance(client_id, str) and re.fullmatch("[a-f0-9]{32}", client_id)):
+            return await send_msg({**reply, "error": "Invalid message ID"})
         bot, text = data.get("bot"), data.get("text")
         if (not _text(bot, 128) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:])
                 or not _text(text, 16000) or not text.strip() or not routes.get("ensure_bot_owner")):
@@ -272,7 +350,9 @@ async def handle_rem_answer(data, send_msg, conn, routes):
                 raise RemError("Unknown Bot")
             from ....rem.work import with_files
             prompt = await asyncio.to_thread(with_files, root, text.strip(), data.get("files"))
-            result = await asyncio.to_thread(task_questions.say, root, sid, prompt, local_bot_sender(routes))
+            sender = local_bot_sender(routes, client_message_id=client_id,
+                                      chat_text=text if not data.get("files") else None)
+            result = await asyncio.to_thread(task_questions.say, root, sid, prompt, sender)
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Message unavailable"})
         return await send_msg({**reply, "ok": True, "result": result})

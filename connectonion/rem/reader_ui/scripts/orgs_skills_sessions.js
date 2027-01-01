@@ -1443,10 +1443,14 @@ function projectSessions(r) {
 // A project's record is knowledge (#3096, the designer's review in #3085): what it is, where it stands, how
 // active it has been, what was decided, who is involved and its sessions by date. What is still open is one
 // line that counts it and leads to Today; nothing on a record is marked done.
+function singleProjectUpdate(r, part) {
+  return part && !part.text.trim().includes("\n") && !!newestStanding(r);
+}
 function projectProse(r, name, limit) {
   const part = section(r, name);
+  const complete = name === "where it stands" && singleProjectUpdate(r, part);
   return part ? listItems(part.text).filter(item => !/^(?:Unknown\b|未知)/i.test(item)).slice(0, limit)
-    .map(item => privateFallback(el("p", { html: inline(stripCites(item), r.path) }))) : [];
+    .map(item => privateFallback(el("p", { html: inline(complete ? item : stripCites(item), r.path) }))) : [];
 }
 function projectLinked(r, category) {
   const seen = new Set();
@@ -1483,8 +1487,8 @@ function projectRecent(r) {
     sessions.length > 6 ? el("a", { class: "project-more", href: sessionHash({ project: r.path }), text: t("All {n} sessions", { n: sessions.length }) }) : null]);
 }
 function projectTodayLine(r) {
-  const n = projectTodayCount(r);
-  return n ? el("p", { class: "project-today" }, [projectTodayLink(r, pdT(n === 1 ? "1 open item is in Today" : "{n} open items are in Today", { n }))]) : null;
+  const queue = projectQueues().get(r.path), n = queue?.count;
+  return n ? el("p", { class: "project-today" }, [projectTodayLink(r, queue, pdT(n === 1 ? "1 open item is in Today" : "{n} open items are in Today", { n }))]) : null;
 }
 function projectLead(r) {
   const what = projectProse(r, "what it is", 1), stands = projectProse(r, "where it stands", 2);

@@ -421,6 +421,26 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
+def stop_bot(routes, bot: str, turn_id: str) -> dict:
+    """An authenticated owner can interrupt only the exact live Bot IO."""
+    from ...rem import bots
+    from ...rem.files import RemError
+    from .ws_router.agent_io import BotApprovalIO
+
+    if not isinstance(bot, str) or len(bot) > 128 or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    sid = "bot-" + bot[5:]
+    registry = routes.get("bot_registry")
+    active = registry.get(sid) if registry is not None else None
+    # Snapshot one IO. Even if the registry advances, never stop the next turn.
+    io = getattr(active, "io", None)
+    if (not isinstance(io, BotApprovalIO) or active.status != "running"
+            or io.root != routes["rem_root"] or io.session_id != sid or io.turn_id != turn_id):
+        raise RemError("Turn unavailable")
+    io.request_interrupt()
+    return {"requested": True}
+
+
 def _bot_view(routes, bot: str) -> dict:
     from ...rem import bots
     from ...rem.files import RemError
@@ -437,6 +457,12 @@ def _bot_view(routes, bot: str) -> dict:
     io = getattr(active, "io", None)
     if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
         view["progress"] = io.bot_progress()
+        # History can lag until the model finishes. Keep an identical cursor prefix
+        # across that handoff, including when storage wins the race with cleanup.
+        accepted = io.accepted_message
+        if accepted and not any(row.get("client_message_id") == accepted["client_message_id"]
+                                for row in view["messages"]):
+            view["messages"].append(accepted.copy())
     return view
 
 
@@ -456,25 +482,36 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": events, "bot": bot}
 
 
-def local_bot_sender(routes, *, retry=False):
+def local_bot_sender(routes, *, retry=False, client_message_id=None, chat_text=None):
+    # Web and older signed chat clients can address a peer without minting
+    # their own receipt. Task answers and background jobs never set chat_text.
+    if not client_message_id and chat_text and chat_text.lstrip().startswith("@"):
+        from uuid import uuid4
+        client_message_id = uuid4().hex
     loop = asyncio.get_running_loop()
 
-    async def submit(session_id, prompt, verify, acknowledge):
+    async def submit(session_id, prompt, verify, acknowledge, message_id):
         if not routes.get("bot_turn"):
             from ...rem.files import RemError
             raise RemError("Bot sessions require a configured Host admin.")
         ensure = routes.get("ensure_bot_owner")
         if verify and not ensure:
             return False
-        if (retry or verify) and ensure and not ensure(session_id):
+        owner = ensure(session_id) if (retry or verify) and ensure else None
+        if (retry or verify) and ensure and not owner:
             return False
         registry = routes.get("bot_registry")
-        if retry and registry and (active := registry.get(session_id)) and active.status != "connected":
+        if (retry or (verify and message_id)) and registry and (active := registry.get(session_id)) and active.status != "connected":
+            if (verify and message_id and active.status == "running" and getattr(active, "owner", None) == owner
+                    and verify(routes.get("initial_delivery_host", ""), getattr(routes.get("trust_agent"), "is_admin", None))):
+                from ...rem.task_clarification import BusyBeforeAdmission
+                raise BusyBeforeAdmission("Turn not admitted")
             return False
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
             return False
-        accepted = routes["bot_turn"](session_id, prompt, local=True)
+        extra = {"client_message_id": message_id} if message_id else {}
+        accepted = routes["bot_turn"](session_id, prompt, local=True, **extra)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.
             # Default workers can all be waiting for this event loop.
@@ -482,8 +519,8 @@ def local_bot_sender(routes, *, retry=False):
                 await loop.run_in_executor(writer, acknowledge)
         return accepted
 
-    def send(session_id, prompt, verify=None, acknowledge=None):
-        operation = submit(session_id, prompt, verify, acknowledge)
+    def send(session_id, prompt, verify=None, acknowledge=None, *, message_id=None):
+        operation = submit(session_id, prompt, verify, acknowledge, message_id or client_message_id)
         return asyncio.run_coroutine_threadsafe(operation, loop).result()
     return send
 
@@ -505,12 +542,14 @@ async def _action(scope, receive, send, root, headers, routes):
     bot_turn = local_bot_sender(routes)
     if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
         operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "stop":
+        operation = lambda: stop_bot(routes, body.get("bot"), body.get("turn_id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "file":
         operation = lambda: bot_file(routes, body.get("bot"), body.get("id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
-    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "transcribe"):
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "edit_task", "finish", "followup", "reopen", "review", "revise_mail", "mail_status", "transcribe", "outline_task"):
         from ...rem import work
         operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
                                          storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
@@ -721,7 +760,8 @@ async def _action(scope, receive, send, root, headers, routes):
                 if not isinstance(text, str) or not text.strip():
                     await _reply(send, 400, json.dumps({"error": "Write a message first"}), "application/json")
                     return
-                say = local_bot_sender(routes)
+                plain = not any(body.get(key) for key in ("task", "revision", "files"))
+                say = local_bot_sender(routes, chat_text=text if plain else None)
                 from ...rem import task_questions
                 from ...rem.work import with_files
                 operation = lambda: task_questions.say(root, session_id, with_files(root, text.strip(), body.get("files")), say,
@@ -783,7 +823,7 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
             or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
-            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "transcribe") and not result.get("answered")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "mail_status", "transcribe", "outline_task") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request",
                              "/rem/task-mark", "/rem/todo-mark") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
@@ -936,6 +976,8 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, r
                 from ...rem.tasks import retry_bot_queue
                 from ...rem.work import InitialSender, retry_initial
                 try:
+                    from ...rem.work_supervisor import after_turn
+                    await asyncio.to_thread(after_turn, routes)
                     await asyncio.to_thread(retry_chat_answers, root)
                     if registry := routes.get("bot_registry"):
                         await asyncio.to_thread(expire_runtime_asks, root, registry)

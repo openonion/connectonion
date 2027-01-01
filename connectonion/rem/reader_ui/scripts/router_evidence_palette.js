@@ -171,10 +171,10 @@ function sourceFind(excerpt, quote) {
     matches = [];
     quote.textContent = excerpt;
     next.disabled = true;
-    if (!term) { quote.innerHTML = original; status.textContent = ""; return; }
+    if (!term) { quote.innerHTML = original; status.textContent = ""; evidenceLayout(); return; }
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     matches = [...excerpt.matchAll(new RegExp(escaped, "gi"))].map(match => match.index);
-    if (!matches.length) { status.textContent = t("No match in the archived excerpt"); return; }
+    if (!matches.length) { status.textContent = t("No match in the archived excerpt"); evidenceLayout(); return; }
     current = 0;
     next.disabled = matches.length < 2;
     show();
@@ -272,7 +272,7 @@ function evidenceText(range) {
 // The words a quote shows: no chips, labels or a copy button's hidden "Copied" (rc35 hunt: a profile-card row
 // quoted as "mara@…Copiedworkmara@…Copiedpersonal"), and each value and its qualifier apart.
 function evidenceWords(copy) {
-  copy.querySelectorAll(".cite, .privacy-tag, .dir, .age, .when, .pc-done, .pc-cites").forEach(node => node.remove());
+  copy.querySelectorAll(".cite, .badge.reader-tag, .privacy-tag, .dir, .age, .when, .pc-done, .pc-cites").forEach(node => node.remove());
   copy.querySelectorAll(".pc-item + .pc-item").forEach(node => node.before(" · "));
   copy.querySelectorAll(".pc-after, .qual").forEach(node => node.before(" "));
   return copy.textContent.replace(/\u2060/g, "").replace(/[ \t]+/g, " ").trim();
@@ -324,27 +324,42 @@ function evidenceLine(trigger) {
   return { text: sentence || evidenceWords(copy), numbers: [...new Set(numbers.filter(Boolean))] };
 }
 function scrollEvidenceSpan(panel, mark = panel.querySelector(".evidence-original mark.span")) {
-  evidenceLayout();
+  const headerHeight = evidenceLayout(mark?.closest(".evidence-original"));
   if (!mark || !mark.getClientRects().length) return;
   const bounds = mark.getBoundingClientRect(), claim = panel.querySelector(".evidence-claim");
   const origin = panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
-  const markTop = bounds.top - origin, claimTop = claim.getBoundingClientRect().top - origin;
-  const headerHeight = panel.querySelector(".evidence-top").offsetHeight
-    + (panel.querySelector(".evidence-find")?.offsetHeight || 0)
-    + (panel.querySelector(".msg-envelope")?.offsetHeight || 0);
+  const markTop = bounds.top - origin;
   // Keep the claim below the header unless the source would stay off-screen.
-  const preferred = Math.min(markTop - claimTop - claim.offsetHeight - 16, claimTop - headerHeight - 16);
+  let preferred = 0;
+  if (claim) {
+    const claimTop = claim.getBoundingClientRect().top - origin;
+    preferred = Math.min(markTop - claimTop - claim.offsetHeight - 16, claimTop - headerHeight - 16);
+  }
   const reveal = Math.min(markTop - headerHeight - 16, bounds.bottom - origin - panel.clientHeight + 16);
   panel.scrollTo({ top: Math.max(0, preferred, reveal),
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 let evidenceTrigger = null;
-function evidenceLayout() {
+function evidenceLayout(active) {
   const panel = document.getElementById("evidence-panel"), narrow = innerWidth < 1100;
   document.querySelector(".app").inert = !!panel && !panel.parentElement.hidden && narrow;
   panel?.setAttribute("aria-modal", String(narrow));
-  panel?.style.setProperty("--evidence-top-height", panel.querySelector(".evidence-top").offsetHeight + "px");
-  panel?.style.setProperty("--evidence-find-height", (panel.querySelector(".evidence-find")?.offsetHeight || 0) + "px");
+  if (!panel) return 0;
+  const top = panel.querySelector(".evidence-top").offsetHeight;
+  panel.style.setProperty("--evidence-top-height", top + "px");
+  // A thread can contain several search fields and envelopes of different heights.
+  let headerHeight = top;
+  for (const card of panel.querySelectorAll(".evidence-original")) {
+    const find = card.querySelector(".evidence-find")?.offsetHeight || 0;
+    const envelope = card.querySelector(".msg-envelope");
+    const height = envelope?.offsetHeight || 0;
+    // Only pin mail when the controls together fit the reader's mobile header budget.
+    const pin = top + find + height <= panel.clientHeight * 0.36;
+    card.style.setProperty("--evidence-find-height", find + "px");
+    envelope?.classList.toggle("unpinned", !pin);
+    if (card === active) headerHeight += find + (pin ? height : 0);
+  }
+  return headerHeight;
 }
 function closeEvidence() {
   const layer = document.getElementById("evidence-layer");
@@ -352,6 +367,7 @@ function closeEvidence() {
   layer.hidden = true;
   const openPanel = document.getElementById("evidence-panel");
   openPanel?.cancelSourceRead?.();
+  openPanel?.querySelector(".revealed-source")?.remove();
   if (openPanel) openPanel.onscroll = null;
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
@@ -511,8 +527,10 @@ function citedMessages(record, context, quote, anchor) {
     const card = evidenceOriginal(message, body);
     if (current) card.setAttribute("aria-current", "true");
     if (!current) {
-      return el("details", { class: "private source-neighbour" }, [
+      const neighbour = el("details", { class: "private source-neighbour" }, [
         el("summary", { text: [sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
+      neighbour.ontoggle = () => evidenceLayout();
+      return neighbour;
     }
     return card;
   });
@@ -550,11 +568,15 @@ function sourceIdentity(context) {
 function openEvidence(r, number, trigger, { fromList = false, missing = false, refresh = false } = {}) {
   const source = sourceList(r).find(item => item.n.toLowerCase() === number.toLowerCase()) || { n: number.toUpperCase(), text: "" };
   // From the Sources list there is no line of the page to quote: the card is the source alone (#3134).
-  const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
+  const sourceKey = sourceId(source.text, source.plain);
+  const saved = REM.source_context?.[sourceKey];
+  const chat = sourceKey?.startsWith("wechat:") || saved?.source === "wechat";
+  const hiddenChat = chat && privacyLevel === "public";
+  const context = hiddenChat ? null : saved;
+  const line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), sourceKey = sourceId(source.text, source.plain);
-  const chat = sourceKey?.startsWith("wechat:") || context?.source === "wechat";
+  const panel = evidencePanel();
   const heading = chat ? (context ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : t("WeChat"))
     : fromList ? t("Source {n}", { n: source.n })
     : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length });
@@ -595,28 +617,52 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
     context && !unnamed && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
   // From a line to its row in the page's source list, and back with the row's "Cited N×" (#3104).
   const band = trigger?.closest?.(".deep-sources") ? null : document.getElementById?.("sources")?.closest?.(".deep-sources");
-  if (context?.source !== "wechat" && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
+  if (!chat && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
     const show = el("button", { type: "button", class: "btn-action evidence-in-sources", text: t("Show in sources") });
     show.onclick = () => { closeEvidence(); band.closest("details")?.setAttribute("open", ""); band.reveal(numbers); };
     panel.appendChild(show);
   }
   const sessionSource = sourceId(source.text, source.plain);
   const session = (REM.records || []).find(record => record.category === "sessions" && record.session_messages?.some(message => message.source === sessionSource));
-  if (session && session.path !== r.path) {
+  if (!hiddenChat && session && session.path !== r.path) {
     const message = session.session_messages.find(message => message.source === sessionSource);
     const link = el("a", { class: "evidence-session-link", href: href(session) + "&h=" + message.id, text: t("Open session transcript →") });
     link.onclick = closeEvidence;
     panel.appendChild(link);
   }
-  if (context) {
-    const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
-    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
-    panel.appendChild(el("div", { class: "private-hidden-notice" }, [
-      el("p", { text: t("Original excerpts are hidden until you show labelled passages.") }), reveal]));
+  if (hiddenChat) {
+    panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original excerpts are hidden until you show labelled passages.") }));
+  } else if (context) {
     // `co fetch`'s own URL:/Title: lines repeat what the card's head already says.
     const shown = web ? excerpt.replace(/^(?:(?:URL|Title|Status):[^\n]*\n)+\s*/, "") : excerpt;
     const text = shown + (context.truncated ? "…" : ""), quote = el("blockquote", { html: markedSpan(text, span?.source) });
-    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote, sessionSource));
+    const original = web ? { ...context, source: "", captured_at: "" } : context;
+    if (privacyLevel !== "public") {
+      panel.appendChild(citedMessages(r, original, quote, sessionSource));
+    } else if (publicClosing()) {
+      panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original hidden in Public only.") }));
+    } else {
+      // Reveal just this citation. Never switch the notebook to Show all or hydrate nearby mail.
+      const reveal = el("button", { class: "btn-action", type: "button", text: t("Show this original only") });
+      const notice = el("div", { class: "private-hidden-notice" });
+      if (numbers.length < 2 && /^(gmail|outlook)$/.test(context.source))
+        notice.appendChild(el("p", { class: "evidence-meta", text: chipLabel(r, source.n) }));
+      notice.appendChild(reveal);
+      reveal.onclick = () => {
+        if (!notice.isConnected || !panel.contains(notice) || panel.parentElement.hidden || publicClosing()) return;
+        const card = evidenceOriginal(original, quote);
+        card.classList.add("revealed-source");
+        // Keep the next tap off the sender link that would otherwise replace this button.
+        const status = el("p", { class: "evidence-meta", role: "status", text: t("Only this original is visible.") });
+        status.style.minHeight = "var(--control-size)";
+        reveal.replaceWith(status);
+        notice.className = "source-reveal-status";
+        notice.after(card);
+        close.focus({ preventScroll: true });
+        scrollEvidenceSpan(panel);
+      };
+      panel.appendChild(notice);
+    }
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
@@ -698,7 +744,10 @@ function missingOriginal(r, number, trigger, options, id) {
   if (id && onlineReader && !options.missing) {
     const status = el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") });
     readOriginal(status, id, context => {
-      if (context) (REM.source_context = REM.source_context || {})[id] = context;
+      if (context) {
+        (REM.source_context = REM.source_context || {})[id] = context;
+        document.getElementById("src-" + number.toLowerCase())?.showWechat?.(id, context);
+      }
       openEvidence(r, number, trigger, { ...options, missing: !context, refresh: true });
     });
     return [status];
@@ -799,34 +848,50 @@ function openMissingSource(number, trigger) {
 
 const qInput = document.getElementById("q");
 const qClear = document.getElementById("q-clear");
-let qTimer = null, preSearchHash = "#view=memory";
-qInput.addEventListener("focus", () => {
-  const cur = location.hash;
-  if (!/^#?q=/.test(cur)) preSearchHash = cur;
-});
+let qTimer = null;
+let returningFromSearch = false;
+// Keep the record (including its directory return link) below a single search
+// entry. A pasted search URL has no known in-reader predecessor.
+function updateReaderSearch(query) {
+  clearTimeout(qTimer);
+  const searching = !!route().query;
+  if (!query) {
+    if (!searching) return;
+    if (history.state?.remSearch) {
+      // Two clears can arrive before the first history traversal completes.
+      if (returningFromSearch) return;
+      returningFromSearch = true;
+      window.addEventListener("popstate", () => { returningFromSearch = false; }, { once: true });
+      history.back();
+      return;
+    }
+    history.replaceState(null, "", "#view=memory");
+  } else {
+    const next = "#q=" + encodeURIComponent(query);
+    if (location.hash === next) return;
+    if (searching) history.replaceState(history.state?.remSearch ? { remSearch: true } : null, "", next);
+    else history.pushState({ remSearch: true }, "", next);
+  }
+  render();
+}
 qInput.addEventListener("input", e => {
   clearTimeout(qTimer);
   if (e.isComposing) return;
   const origin = location.hash;
   qTimer = setTimeout(() => {
     if (location.hash !== origin) return;
-    const q = e.target.value.trim();
-    const next = q ? "#q=" + encodeURIComponent(q) : (preSearchHash || "#");
-    if (location.hash !== next) {
-      history.replaceState(null, "", next);
-      render();
-    }
+    updateReaderSearch(e.target.value.trim());
   }, 90);
 });
 qInput.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.isComposing) {
     clearTimeout(qTimer);
     const q = qInput.value.trim();
-    if (q) { history.replaceState(null, "", "#q=" + encodeURIComponent(q)); render(); }
+    updateReaderSearch(q);
     if (innerWidth <= 640) { qInput.blur(); document.body.classList.remove("searching"); }
   }
 });
-qClear.addEventListener("click", () => { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); qInput.focus(); });
+qClear.addEventListener("click", () => { qInput.value = ""; updateReaderSearch(""); qInput.focus(); });
 
 const rail = document.querySelector(".rail");
 // The rail refits when the window changes height, and when it crosses to or from the phone's sheet (#3091).
@@ -854,7 +919,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (document.activeElement === qInput) {
-      if (qInput.value) { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); } else qInput.blur();
+      if (qInput.value) { qInput.value = ""; updateReaderSearch(""); } else qInput.blur();
       return;
     }
     if (rail.dataset.open === "true") {

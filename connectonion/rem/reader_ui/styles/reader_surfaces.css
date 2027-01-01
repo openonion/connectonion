@@ -130,6 +130,7 @@
 .hub .hub-name { font-size:var(--s-body); overflow-wrap:anywhere }
 .hub .hub-n { font-size:var(--s-ui); line-height:var(--lh-ui) }
 .memory-stamp { width:56px; height:56px; background-position:0 0; background-size:1200% 100%; background-repeat:no-repeat }
+.gx-topics > [role=status].reader-empty + .gx-rows { margin-top:var(--u2) }
 .memory-history { margin-top:16px; border-top:1px solid var(--rule) }
 .memory-history summary { cursor:pointer; padding:14px 0; color:var(--grey) }
 .memory-history a { padding:12px 0; display:flex; gap:8px }
@@ -151,6 +152,9 @@
   #main .hub>h1 {position:static; clip-path:none; height:auto; width:auto; font:var(--w-bold) var(--s-head)/var(--lh-head) var(--font)}
   .top:has(+ #main :is(.todo-title,.hub)) .crumb:not(:has(a)){visibility:hidden}
   .hub .hub-section {gap:4px}
+  .hub:has(> .reader-empty) .hub-section {padding-block:2px}
+  .hub:has(> .reader-empty) .hub-link {padding-block:4px}
+  .hub:has(> .reader-empty) .memory-history {margin-top:4px}
   .hub .hub-name {font-size:var(--s-ui)}
   .memory-stamp {width:48px;height:48px}
   #tabbar {
