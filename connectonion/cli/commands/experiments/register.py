@@ -15,6 +15,7 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
+from .lego import lego_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
@@ -91,6 +92,7 @@ APPS = {
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,
+    "lego": lego_app,
     "anki": anki_app,
     "octoprint": octoprint_app,
     "ticktick": ticktick_app,
