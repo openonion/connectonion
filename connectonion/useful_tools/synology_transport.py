@@ -17,6 +17,8 @@ DEFAULT_TIMEOUT = 60
 # Asking again cannot change anything on the NAS. Login is not here: repeating one
 # can spend a one-time password or count towards DSM's lockout.
 REPEATABLE = {'list', 'list_share', 'getinfo', 'get', 'query', 'status'}
+# Their 'start' and 'stop' run a job on the NAS that changes no file.
+READ_ONLY_TASKS = {'SYNO.FileStation.Search', 'SYNO.FileStation.MD5'}
 READ_ATTEMPTS = 3
 FIRST_READ_SECONDS = 20
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -220,14 +222,14 @@ class SynologyTransport:
 
     @staticmethod
     def _is_mutation(api: str, method: str) -> bool:
-        return method in {'start','create','delete','rename','upload','set','stop'} and api != 'SYNO.FileStation.Search'
+        return method in {'start','create','delete','rename','upload','set','stop'} and api not in READ_ONLY_TASKS
 
     def _call(self, api: str, method: str, version: int, params: dict) -> dict:
         path, version = self._api(api, version)
         values = {'api':api, 'version':version, 'method':method, '_sid':self.sid}
         for key, value in params.items():
             if value is not None:
-                encoded = isinstance(value, (dict,list,bool)) or (isinstance(value,str) and key in {'folder_path','dest_folder_path','taskid'})
+                encoded = isinstance(value, (dict,list,bool)) or (isinstance(value,str) and key in {'folder_path','dest_folder_path','file_path','taskid'})
                 values[key] = json.dumps(value, separators=(',', ':')) if encoded else value
         return self._json_request('POST', f'/webapi/{path}', data=values,
                                   mutation=self._is_mutation(api, method), repeatable=method in REPEATABLE)

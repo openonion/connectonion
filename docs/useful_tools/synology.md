@@ -15,8 +15,8 @@ result = nas.download("/home/docs/report.pdf", "./Downloads/")
 ```
 
 Public operations receive one waiting budget per call, shared by their nested
-requests: 60 seconds unless you pass `timeout`. Without a `timeout`, `upload` and
-`download` stop only after 60 seconds in which nothing moved. Synchronous SNMP inspection in an async application must run in a
+requests: 60 seconds unless you pass `timeout`. Without a `timeout`, `upload`,
+`download`, `verify` and `md5` stop only after 60 seconds in which nothing moved. Synchronous SNMP inspection in an async application must run in a
 worker thread. The CLI uses one fixed budget per invocation.
 
 | Method | Result |
@@ -32,7 +32,9 @@ worker thread. The CLI uses one fixed budget per invocation.
 | `search_page(query, path, glob=False, kind="all", limit=20, cursor=None)` | Completed and cleaned search snapshot |
 | `search_files(query, path, last=20)` | First search page as a list |
 | `download(path, dest=".", recursive=False, overwrite=False, skip_existing=False, dry_run=False)` | Transfer plan and completed/skipped/failed evidence |
-| `upload(local_path, path, overwrite=False, recursive=False, skip_existing=False, dry_run=False)` | Transfer into an existing NAS directory |
+| `upload(local_path, path, overwrite=False, recursive=False, skip_existing=False, dry_run=False, verify=False)` | Transfer into an existing NAS directory |
+| `md5(path)` | MD5 of one file, computed by the NAS |
+| `verify(local_path, path, recursive=False)` | `match`/`differs`/`missing` per local file, by size then MD5 |
 | `mkdir(path, parents=False, dry_run=False)` | Ordinary directory plan/completions |
 | `copy(source, destination, recursive=False, overwrite=False, dry_run=False)` | Durable copy workflow |
 | `move(source, destination, overwrite=False, dry_run=False)` | Durable move/rename workflow |

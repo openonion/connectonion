@@ -1,4 +1,4 @@
-"""The twenty-command NAS parser and inherited common options."""
+"""The NAS parser and inherited common options."""
 
 from typing import Optional
 import typer
@@ -17,7 +17,7 @@ def common_params():
     return [typer.core.TyperOption(param_decls=['--nas'],type=str,default=None,help='Select a saved NAS for this invocation.'),
             typer.core.TyperOption(param_decls=['--json'],is_flag=True,default=False,help='Emit one JSON result; never prompt.'),
             typer.core.TyperOption(param_decls=['--non-interactive'],is_flag=True,default=False,help='Never prompt.'),
-            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Limit for the whole command in seconds (0 < seconds <= 3600). Default 60; without it, upload and download stop only after 60 seconds with no progress.')]
+            typer.core.TyperOption(param_decls=['--timeout'],type=float,default=60,help='Limit for the whole command in seconds (0 < seconds <= 3600). Default 60; without it, upload, download, verify and info --md5 stop only after 60 seconds with no progress.')]
 
 
 class SynologyCommand(typer.core.TyperCommand):
@@ -241,8 +241,26 @@ def ls(path:str=typer.Argument('/',help='Full NAS folder path, such as /home/doc
 
 
 @command(syno_app,'info','co syno info /home/docs/report.pdf','Inspect a complete NAS file or directory path. Read-only.')
-def info(path:str=typer.Argument(...,help='Full NAS path, such as /home/docs/report.pdf.')):
-    commands.execute('info',lambda o:commands._syno(o).info(path))
+def info(path:str=typer.Argument(...,help='Full NAS path, such as /home/docs/report.pdf.'),
+         md5:bool=typer.Option(False,'--md5',help='Also have the NAS compute the MD5 of a file. It reads the whole file: minutes for tens of GB.')):
+    def run(o):
+        client=commands._syno(o)
+        result=client.info(path)
+        if md5:
+            if result['type']!='file':
+                commands._error('invalid_input','--md5 needs a file, not a folder.')
+            result['md5']=client.md5(path)
+        return result
+    commands.execute('info',run)
+
+
+@command(syno_app,'verify','co syno verify ./data /home/archive/data --recursive',
+         'Check that NAS copies are identical to local files, by size and then MD5. Read-only. Each file is match, differs or '
+         'missing, and the command fails unless every one matches. Run it before deleting the local copy.')
+def verify(local:str=typer.Argument(...,help='File or folder on this computer.'),
+           path:str=typer.Argument(...,help='Full NAS path of its copy, not the folder that contains it.'),
+           recursive:bool=typer.Option(False,'--recursive',help='Required to check a folder and everything in it.')):
+    commands.execute('verify',lambda o:commands._syno(o).verify(local,path,recursive=recursive))
 
 
 @command(syno_app,'search','co syno search invoice --in /home/docs --type file',
@@ -261,7 +279,7 @@ def search(query:str=typer.Argument(...,help='Part of the name to find; a patter
     commands.execute('search',run)
 
 
-def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listing=None):
+def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listing=None,verify=False):
     def run(o):
         if overwrite and skip_existing:
             commands._error('invalid_input','Choose --overwrite or --skip-existing.')
@@ -269,7 +287,7 @@ def transfer(direction,path,dest,recursive,overwrite,skip_existing,dry_run,listi
         if direction=='download':
             return client.download(client.state.resolve(path,listing),dest,recursive=recursive,overwrite=overwrite,
                                    skip_existing=skip_existing,dry_run=dry_run)
-        return client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run)
+        return client.upload(path,dest,recursive=recursive,overwrite=overwrite,skip_existing=skip_existing,dry_run=dry_run,verify=verify)
     commands.execute(direction,run)
 
 
@@ -294,8 +312,9 @@ def upload(local:str=typer.Argument(...,help='File or folder on this computer.')
            recursive:bool=typer.Option(False,'--recursive',help=RECURSIVE_HELP),
            overwrite:bool=typer.Option(False,'--overwrite',help='Replace NAS files that already exist; existing folders are merged.'),
            skip_existing:bool=typer.Option(False,'--skip-existing',help='Keep NAS files that already exist and upload only the rest.'),
+           verify:bool=typer.Option(False,'--verify',help='After each file, compare its MD5 on the NAS with the local file and stop at a mismatch. Skipped files are not checked.'),
            dry_run:bool=typer.Option(False,'--dry-run',help=TRANSFER_DRY_RUN_HELP)):
-    transfer('upload',local,directory,recursive,overwrite,skip_existing,dry_run)
+    transfer('upload',local,directory,recursive,overwrite,skip_existing,dry_run,verify=verify)
 
 
 @command(syno_app,'mkdir','co syno mkdir /home/docs/archive --parents --dry-run','Create a folder inside an existing shared folder on the NAS. Creates it on the NAS; --parents also creates missing folders '

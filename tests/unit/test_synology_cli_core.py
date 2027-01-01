@@ -11,7 +11,7 @@ from connectonion.cli.commands import synology_commands as commands
 
 runner=CliRunner()
 LEAVES=['login','logout','nas list','nas use','status','network status','storage status','storage disks',
-        'service list','ls','info','search','download','upload','mkdir','copy','move','share create','share list','share revoke']
+        'service list','ls','info','search','download','upload','verify','mkdir','copy','move','share create','share list','share revoke']
 
 
 @pytest.mark.parametrize('leaf',LEAVES+['get','put','shares'])
