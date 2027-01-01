@@ -17,6 +17,7 @@ from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
+from .pcb import pcb_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
@@ -106,6 +107,7 @@ APPS = {
     "paypal": paypal_app,
     "kakaotalk": kakaotalk_app,
     "icloud": icloud_app,
+    "pcb": pcb_app,
 }
 
 
