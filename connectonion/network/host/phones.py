@@ -178,7 +178,7 @@ def _body(event: dict, session_id: str, agent: str) -> dict:
         presentation = event.get("providerApproval") or {}
         if presentation.get("files"):
             arguments.setdefault("files", presentation["files"])
-        body.update(kind="approval", question=event.get("description") or "", tool=event.get("tool") or "",
+        body.update(kind="approval", question=event.get("description") or event.get("summary") or "", tool=event.get("tool") or "",
                     arguments=arguments)
         # The Host refuses this one whatever the owner says, so no yes is offered.
         if presentation and not presentation.get("allowOnce"):
