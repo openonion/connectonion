@@ -806,7 +806,7 @@ def _browser_verb(args: List[str]) -> Optional[str]:
     for token in args:
         if skip_next:
             skip_next = False
-        elif token == "--engine":
+        elif token in ("--engine", "--profile-dir"):
             skip_next = True
         elif not token.startswith("-"):
             return token
@@ -851,6 +851,11 @@ def browser(
              "or auto (the default: WTF Browser, or your Chrome when it cannot start). "
              "Wins over the default set with `co browser config`.",
     ),
+    profile_dir: Optional[Path] = typer.Option(
+        None, "--profile-dir", metavar="DIR",
+        help="Keep logins and tabs in this folder, in a browser of its own beside the usual one. "
+             "Give it on every command for that browser, close included.",
+    ),
     args: List[str] = typer.Argument(None, help="Browser function + args, or: \"<instruction>\""),
 ):
     """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: the WTF Browser, billed while it is open, or your installed Chrome (free) with --engine system.
@@ -863,6 +868,9 @@ def browser(
     cookies · close. Local Chrome data: {history,import} — history lists visits;
     import carries Chrome logins into this browser.
     `co browser help` shows how to use each one."""
+    if profile_dir:
+        from .browser_agent.transport import use_profile
+        use_profile(profile_dir)
     if args and args[0] == "history":
         from .commands.browser_history import handle_browser_history
         raise typer.Exit(handle_browser_history(args[1:]))
