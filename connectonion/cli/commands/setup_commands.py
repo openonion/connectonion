@@ -118,6 +118,25 @@ def complete_local_setup(name: Optional[str] = None, bio: Optional[str] = None,
     _ensure_profile(name, bio, force)
     handle_skills_link(brief=True)
     handle_skills_index(brief=True)
+    _announce_node_if_asked()
+
+
+def _announce_node_if_asked() -> None:
+    """Email a signed node report when setup was asked to and mail is configured.
+
+    The flag is CO_NODE_ANNOUNCE=1. Unset, this returns before any mailbox
+    code runs, so an ordinary `co init` stays local.
+    """
+    if os.environ.get("CO_NODE_ANNOUNCE", "").strip().lower() not in {"1", "true", "yes"}:
+        return
+    from ...network.co_node import announce_after_setup
+
+    result = announce_after_setup()
+    if result.get("sent"):
+        console.print(f"[green]✓ Node report sent[/green] to {result['to']}")
+        return
+    detail = result.get("reason") or "not sent"
+    console.print(f"[yellow]Node report not sent: {detail}[/yellow]")
 
 
 def handle_setup(

@@ -8,6 +8,7 @@ from connectonion.useful_tools.outlook import Outlook
 
 @pytest.mark.parametrize("method,args", [
     ("list_inbox", ()),
+    ("list_sent", ()),
     ("get_sent_emails", ()),
     ("get_email_body", ("immutable-id",)),
     ("list_between", ("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z")),
