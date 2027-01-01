@@ -44,13 +44,13 @@ class TestTheProviderPublishedException:
         assert row["cached"] == pytest.approx(row["input"] * 0.10)
         assert row["cached"] == 0.15
 
-    def test_gemini_3_7_flash_is_ten_percent_of_promotional_input(self):
+    def test_gemini_3_7_flash_is_ten_percent_of_input(self):
         row = MODEL_PRICING["gemini-3.7-flash"]
-        assert row == {"input": 0.75, "output": 3.75, "cached": 0.075}
+        assert row == {"input": 1.50, "output": 7.50, "cached": 0.15}
 
-    def test_gemini_3_8_flash_is_ten_percent_of_promotional_input(self):
+    def test_gemini_3_8_flash_is_ten_percent_of_input(self):
         row = MODEL_PRICING["gemini-3.8-flash"]
-        assert row == {"input": 0.75, "output": 3.75, "cached": 0.075}
+        assert row == {"input": 1.50, "output": 7.50, "cached": 0.15}
 
     def test_gemini_4_argon_cached_is_five_percent_of_input(self):
         """Google publishes Argon's implicit-cache rate at $0.10/M against
