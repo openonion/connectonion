@@ -65,6 +65,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **3D printing:** `co octoprint`
 - **Business records:** `co hostaway`, `co guesty`, `co xero`, `co quickbooks` (read-only)
 - **Social:** `co bluesky`, `co mastodon`, `co reddit` (browse, post, comment and manage subscriptions), `co linkedin`
+- **Chats, profiles and posts:** `co instagram` (your own account, against Instagram's terms; read its page first)
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
