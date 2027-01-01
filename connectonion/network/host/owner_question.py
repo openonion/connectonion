@@ -138,22 +138,46 @@ class Asked:
                               (json.dumps(given), self.id, time.time())).rowcount == 1
 
 
-def open_questions(co_dir) -> list[tuple]:
-    """(Asked, event) for every row a phone may answer now. Reading them for a phone marks them as shown.
+class Questions:
+    """Every row a phone may answer now, as the running Host shows them.
 
     The Host looks twice a second, on the loop that serves everybody. So a file that is busy or broken holds it up
-    for a moment only, and doesn't hide the questions of running turns.
+    for a moment only, and doesn't hide the questions of running turns. While the file is busy, what was read last
+    stands: a question that vanished for one look would close on the phone. A question that this Host took an answer
+    for, or whose time is over, is left out of that too.
     """
-    if not (Path(co_dir) / FILE).is_file():
-        return []
-    try:
-        with _open(co_dir, wait=0.2) as db:
+
+    def __init__(self, co_dir):
+        self.co_dir, self._last, self._answered = co_dir, [], set()
+
+    def open(self) -> list[tuple]:
+        """(Asked, event) for each. Reading them for a phone marks them as shown."""
+        if not (Path(self.co_dir) / FILE).is_file():
+            return []
+        try:
+            self._last = self._read()
+        except sqlite3.Error as error:
+            logger.exception("Could not read what co commands ask the owner")
+            if not _is_busy(error):
+                self._last = []
+        oldest = time.time() - OPEN_FOR
+        return [(Asked(self.co_dir, event["id"]), event) for event in self._last
+                if event["ts"] >= oldest and event["id"] not in self._answered]
+
+    def take_signed(self, asked: Asked, given: dict) -> bool:
+        taken = asked.take_signed(given)
+        self._answered.add(asked.id)
+        return taken
+
+    def _read(self) -> list[dict]:
+        with _open(self.co_dir, wait=0.2) as db:
             rows = db.execute("select event, shown from question where answer is null and until >= ?",
                               (time.time(),)).fetchall()
             if any(not shown for _, shown in rows):
                 db.execute("update question set shown = 1 where answer is null")
-    except sqlite3.Error:
-        logger.exception("Could not read what co commands ask the owner")
-        return []
-    events = [json.loads(event) for event, _ in rows]
-    return [(Asked(co_dir, event["id"]), event) for event in events]
+        return [json.loads(event) for event, _ in rows]
+
+
+def _is_busy(error: sqlite3.Error) -> bool:
+    """Another process is writing: the file is fine and will be free in a moment."""
+    return getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY

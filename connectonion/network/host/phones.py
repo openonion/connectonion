@@ -199,6 +199,7 @@ class Phones:
         self.co_dir, self.registry, self.trust = Path(co_dir), registry, trust_agent
         self.address, self.name, self._push = address, name, push
         self._lock = threading.Lock()
+        self._commands = owner_question.Questions(self.co_dir)
 
     def paired(self, phone: str) -> dict | None:
         return load(self.co_dir).get(phone)
@@ -241,7 +242,7 @@ class Phones:
             if event and active.owner and self.trust.is_admin(active.owner):
                 found.append((active, event))
         # What a co command asks (`co vault fill`) is asked by the owner's own computer.
-        found += owner_question.open_questions(self.co_dir)
+        found += self._commands.open()
         return sorted(found, key=lambda pair: pair[1].get("ts") or 0)
 
     def questions(self) -> list[dict]:
@@ -274,8 +275,8 @@ class Phones:
         else:
             response = {"type": "ASK_USER_RESPONSE", "request_id": question, "answer": answer}
         if isinstance(active, owner_question.Asked):
-            taken = active.take_signed({"phone": phone, "body": body, "answer": answer,
-                                        "signature": data.get("signature")})
+            taken = self._commands.take_signed(active, {"phone": phone, "body": body, "answer": answer,
+                                                        "signature": data.get("signature")})
         else:
             taken = not active.io.answer_request(response)
         if not taken:
