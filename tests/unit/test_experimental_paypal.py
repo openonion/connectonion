@@ -120,11 +120,22 @@ def test_what_is_wrong_in_an_invoice_is_refused_before_anything_is_asked(account
     assert account.hosts == set()
 
 
+def test_invoice_output_protects_billing_details(account):
+    made = paypal(*CREATE, "--yes")
+    assert made["to"] == ["s***@example.com"]
+    invoice = account.invoices["INV2-1"]
+    invoice["primary_recipients"][0]["billing_info"]["business_name"] = "Personal billing name"
+    invoice["additional_recipients"] = ["x@example.com"]
+    for result in (paypal("invoice", "show", "INV2-1"), paypal("invoice", "send", "INV2-1")):
+        assert result.get("body", result)["copy_to"] == ["***@example.com"]
+        assert not any(value in str(result) for value in ("sam@example.com", "x@example.com", "Personal billing name"))
+
+
 def test_send_previews_everybody_who_gets_it_then_sends_once(account):
     paypal(*CREATE, "--yes")
     account.invoices["INV2-1"]["additional_recipients"] = ["books@example.com"]
     preview = paypal("invoice", "send", "INV2-1")
-    assert preview["target"] == {"email": ["sam@example.com", "books@example.com"]}
+    assert preview["target"] == {"email": ["s***@example.com", "b***@example.com"]}
     assert account.invoices["INV2-1"]["status"] == "DRAFT"
     assert paypal("invoice", "send", "INV2-1", "--yes")["result"] == "Sent."
     assert "no second email" in paypal("invoice", "send", "INV2-1", "--yes")["result"]

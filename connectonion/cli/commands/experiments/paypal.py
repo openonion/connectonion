@@ -84,15 +84,27 @@ def _amount(amount: str, currency: str) -> str:
     return f"{whole}.{part.ljust(2, '0')}" if places else whole
 
 
+def _masked_email(address: Optional[str]) -> Optional[str]:
+    """Give a hint for checking the recipient without printing the billing record."""
+    if not address:
+        return None
+    local, _, domain = address.rpartition("@")
+    if not local or not domain or "@" in local:
+        return None
+    initial = local[0] if len(local) > 1 else ""
+    return f"{initial}***@{domain}"
+
+
 def _invoice(raw: dict) -> dict:
     detail = raw["detail"]
-    bill = [one.get("billing_info") or {} for one in raw.get("primary_recipients") or []]
+    recipients = raw.get("primary_recipients") or []
+    copies = [_masked_email(address) for address in raw.get("additional_recipients") or []]
     more = {"items": [{"item": one["name"], "quantity": one["quantity"], "price": _money(one["unit_amount"])}
                       for one in raw["items"]]} if raw.get("items") else {}
     return {
         "invoice": raw["id"], "number": detail.get("invoice_number"), "status": raw["status"],
-        "to": [{"name": _name(one), "email": one.get("email_address")} for one in bill],
-        **({"copy_to": raw["additional_recipients"]} if raw.get("additional_recipients") else {}), **more,
+        "to": [_masked_email((one.get("billing_info") or {}).get("email_address")) for one in recipients],
+        **({"copy_to": copies} if copies else {}), **more,
         "total": _money(raw.get("amount")), "to_pay": _money(raw.get("due_amount")),
         "date": detail.get("invoice_date"), "due": (detail.get("payment_term") or {}).get("due_date"),
         "link": (detail.get("metadata") or {}).get("recipient_view_url"),
@@ -231,18 +243,19 @@ def create(
 
 @invoice_app.command("send", epilog="Example: co paypal invoice send <invoice-id> --yes")
 def send(invoice: str = InvoiceId, yes: bool = Yes, sandbox: bool = Sandbox):
-    """Sends a draft invoice to its customer by email, only with --yes. The preview shows who gets it, the total and the due date."""
+    """Sends a draft invoice to its customer by email, only with --yes. The preview shows masked addresses, the total and the due date."""
     path = f"{INVOICES}/{segment(invoice)}"
     raw = _paypal(path, sandbox)
-    who = [one["email"] for one in _invoice(raw)["to"]] + (raw.get("additional_recipients") or [])
+    summary = _invoice(raw)
+    who = summary["to"] + summary.get("copy_to", [])
     if raw["status"] in STATUSES["unpaid"]:
         return emit({"result": "Already sent, so no second email went out.", **_invoice(raw)})
-    if raw["status"] != "DRAFT" or not any(who):
+    if raw["status"] != "DRAFT" or not any(summary["to"]):
         problem = "it has no email address on it" if raw["status"] == "DRAFT" else f"it is {raw['status'].lower()}, not a draft"
         raise ExperimentError(f"Invoice {invoice} cannot be sent: {problem}. Next: " + _again(f"invoice show {invoice}", sandbox))
     note = ("This asks a person for money. The email goes out at once, or on the invoice's date if that is still to come. "
             "It cannot be taken back; an unpaid invoice can be cancelled on paypal.com.")
-    if not mutation(yes, f"Send this invoice by email ({'sandbox' if sandbox else 'live'})", _invoice(raw),
+    if not mutation(yes, f"Send this invoice by email ({'sandbox' if sandbox else 'live'})", summary,
                     target={"email": who}, note=note):
         return
     _paypal(f"{path}/send", sandbox, method="POST", body={"send_to_recipient": True, "send_to_invoicer": False})

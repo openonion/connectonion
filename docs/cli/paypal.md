@@ -38,7 +38,7 @@ PayPal reads at most 31 days at a time. For a longer time, `co` reads the first 
 ## An invoice in two steps
 
 1. **`create`** makes a draft with one item. The customer gets nothing.
-2. **`send`** shows everybody who gets it, the total and the due date. With `--yes` PayPal emails it. The email cannot be taken back; an unpaid invoice can be cancelled on paypal.com.
+2. **`send`** shows masked recipient addresses, the total and the due date. Check the full addresses in PayPal before sending. With `--yes` PayPal emails it. The email cannot be taken back; an unpaid invoice can be cancelled on paypal.com.
 
 If the connection breaks, run the same `create` again. For a day, it finds the draft it already made, by a private memo on the invoice, and gives you that one instead of a second. To make a second, identical invoice on purpose, add `--another 2`. `send` on an invoice that is already out sends nothing.
 
