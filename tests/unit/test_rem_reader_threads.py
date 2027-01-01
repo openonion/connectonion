@@ -329,11 +329,12 @@ def crowd_the_version_table(root):
     from connectonion.rem.mail_archive import retain_message
     from connectonion.rem.store import refresh
     mails = [f'{n:03d}' + 'k' * 150 for n in range(260)]
-    with maintenance_lock(root):  # once for all: each taking writes its owner to disk, and waits for the disk (#4443)
+    # One lock for all of them: each lock syncs two files to disk, and 520 of those passed the 60 second limit on CI (#4443).
+    with maintenance_lock(root):
         for mail in mails:
             retain_message(root, 'outlook', {'id': mail, 'from': 'juniper@example.test', 'to': ['owner@example.test'],
-                'subject': 'Orchard note', 'date': '2026-10-01T01:00:00+00:00', 'thread': mail[::-1]},
-                'An orchard note.', fetched_at='2026-10-01T01:00:00+00:00', lock_held=True)
+                'subject': 'Orchard note', 'date': '2026-10-01T01:00:00+00:00', 'thread': mail[::-1]}, 'An orchard note.',
+                fetched_at='2026-10-01T01:00:00+00:00', lock_held=True)
     Notebook(root).write('people/juniper-hale.md', '# Juniper Hale\n\n## Facts\n- Juniper sends orchard notes. '
         + ' '.join(f'[{n}]' for n in range(1, 261)) + '\n\n## Sources\n'
         + ''.join(f'- [{n}] outlook:{mail}\n' for n, mail in enumerate(mails, 1)) + '\nInvestigation: 2026-11-01\n')
