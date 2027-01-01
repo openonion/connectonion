@@ -608,7 +608,17 @@ Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAM
 
 Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
 
-`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+| Command | What it does |
+| --- | --- |
+| `co wecom check`, `contacts NAME` | whether you are signed in; colleagues, with their user IDs |
+| `co wecom calendar [--from DAY] [--to DAY]` | events, the next 30 days by default |
+| `co wecom event-create TITLE --start "2027-01-05 14:00" --end "2027-01-05 15:00" [--invite USER_ID] [--location PLACE] [--input-file notes.txt]` | creates an event |
+| `co wecom todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`, `todo-done TODO_ID [--everyone]` | to-dos; creates one; finishes one |
+| `co wecom docs WORDS`, `doc LINK_OR_ID` | searches documents; reads one as Markdown |
+| `co wecom meetings [--search WORDS] [--from DAY] [--to DAY]`, `meeting MEETING_ID [--sub ID] [--transcript]` | meetings; one meeting's details and AI notes, or its transcript |
+| `co wecom chats`, `send TEXT --chat CHAT_ID` | the last 20 chats your bot is in; sends a message there as the bot |
+
+`event-create`, `todo-create`, `todo-done` and `send` print a preview and act only with `--yes`. Your company's administrator decides what the bot may read.
 
 [wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
