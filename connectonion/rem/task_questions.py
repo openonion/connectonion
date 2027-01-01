@@ -37,7 +37,9 @@ def _card(task):
     fields = dict(event["keys"])
     request = fields.get("request")
     draft = {"kind": "email", "id": fields["draft_id"], "version": fields["version"]} if fields.get("draft_id") else None
+    # An agent that ran while nobody was there (asked_later.py) has no conversation to answer in: To Do is the place.
     return {**({"draft": draft} if draft else {}), **({"request": request} if request else {}),
+            **({"from_agent": True} if event["who"] == "agent" else {}),
             "session": session, "bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
             "title": task["title"], "question": ask["text"], "options": ask["options"],
             "revision": hashlib.sha256(line.encode("utf-8")).hexdigest()}
