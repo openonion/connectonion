@@ -129,7 +129,6 @@ def command(app,name,example,help_text=None,hidden=False):
 
 
 # Help shared by options that mean the same thing on several commands.
-REFRESH_HELP='Accepted for compatibility; this command always checks live.'
 LIMIT_HELP='How many results to show per page.'
 CURSOR_HELP='next_cursor printed by the previous page, to show the next page.'
 LISTING_HELP='listing_id printed by ls or search; needed when PATH is a row number from that output.'
@@ -192,38 +191,36 @@ def nas_use(name:str=typer.Argument(...,help='Name of a saved NAS, as shown by c
          'Check that the NAS is reachable and summarise its device, network, storage, disks and services. Read-only. '
          'Exits 1 when some of those checks could not run. With --operation, shows the progress of an earlier copy or move '
          'and never starts it again.')
-def status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP+' Cannot be combined with --operation.'),
-           operation:Optional[str]=typer.Option(None,'--operation',help='operation_id printed by an earlier copy or move; shows its progress.'),
+def status(operation:Optional[str]=typer.Option(None,'--operation',help='operation_id printed by an earlier copy or move; shows its progress.'),
            wait:bool=typer.Option(False,'--wait',help='With --operation, keep checking until it finishes or --timeout runs out.')):
     def run(o):
-        if (wait and not operation) or (operation and refresh):
-            commands._error('invalid_input','--wait requires --operation; --operation cannot be combined with --refresh.')
+        if wait and not operation:
+            commands._error('invalid_input','--wait requires --operation.')
         client=commands._syno(o)
         return client.operation_status(operation,wait=wait) if operation else client.status()
     commands.execute('status',run)
 
 
-@command(network_app,'status','co syno network status --refresh','Show each NAS network interface (up or down, speed, IPv4 addresses) and how long this computer takes to reach the NAS. '
+@command(network_app,'status','co syno network status --json','Show each NAS network interface (up or down, speed, IPv4 addresses) and how long this computer takes to reach the NAS. '
          'Read-only. Reads the NAS over SNMP, so it needs co syno login --monitoring. Always checks live.')
-def network_status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def network_status():
     commands.execute('network status',lambda o:commands._syno(o).network_status())
 
 
 @command(storage_app,'status','co syno storage status --json','Show each storage volume with its health, free and total space, exactly as the NAS reports them. Read-only. '
          'Does not show which disks make up a volume; see co syno storage disks. Needs co syno login --monitoring.')
-def storage_status(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def storage_status():
     commands.execute('storage status',lambda o:commands._syno(o).storage_status())
 
 
-@command(storage_app,'disks','co syno storage disks --refresh','Show each disk with its model, status, and the health and temperature readings the NAS reports; a missing reading means the NAS did not provide it. Read-only. Needs co syno login --monitoring.')
-def storage_disks(refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+@command(storage_app,'disks','co syno storage disks --json','Show each disk with its model, status, and the health and temperature readings the NAS reports; a missing reading means the NAS did not provide it. Read-only. Needs co syno login --monitoring.')
+def storage_disks():
     commands.execute('storage disks',lambda o:commands._syno(o).storage_disks())
 
 
 @command(service_app,'list','co syno service list --running','List NAS system services and whether each is running; --running shows only running ones. Read-only. '
          'Connects over SSH with the key and known-hosts file set in co syno login --monitoring.')
-def service_list(running:bool=typer.Option(False,'--running',help='Show only services that are running.'),
-                 refresh:bool=typer.Option(False,'--refresh',help=REFRESH_HELP)):
+def service_list(running:bool=typer.Option(False,'--running',help='Show only services that are running.')):
     commands.execute('service list',lambda o:commands._syno(o).service_list(running=running))
 
 

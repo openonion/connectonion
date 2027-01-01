@@ -39,7 +39,8 @@ def test_common_flags_route_to_same_profile(args,monkeypatch):
 @pytest.mark.parametrize('args',[
     ['--nas','home','status','--nas','office','--json'],
     ['--timeout','10','status','--timeout','20','--json'],
-    ['status','--wait','--json'],['status','--operation','abc','--refresh','--json'],
+    ['status','--wait','--json'],['status','--refresh','--json'],['network','status','--refresh','--json'],
+    ['storage','status','--refresh','--json'],['storage','disks','--refresh','--json'],['service','list','--refresh','--json'],
     ['search','a','--json'],['download','/home/a','--overwrite','--skip-existing','--json'],
     ['share','create','/home/a','--json'],['share','revoke','link','--json']])
 def test_invalid_inputs_produce_one_json_usage_or_declined_result(args):

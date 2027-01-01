@@ -30,11 +30,11 @@ moving and stop after 60 seconds of nothing; with it, the whole transfer must fi
 | `co syno logout` | Clear local auth; keep profile settings |
 | `co syno nas list` | Saved profiles/default |
 | `co syno nas use NAME` | Select default |
-| `co syno status` | `--refresh`, or `--operation ID [--wait]` |
-| `co syno network status` | `--refresh` |
-| `co syno storage status` | `--refresh` |
-| `co syno storage disks` | `--refresh` |
-| `co syno service list` | `--running`, `--refresh` |
+| `co syno status` | `--operation ID [--wait]` |
+| `co syno network status` | common options only |
+| `co syno storage status` | common options only |
+| `co syno storage disks` | common options only |
+| `co syno service list` | `--running` |
 | `co syno ls [PATH]` | `--limit N`, `--cursor TOKEN`, `--sort name\|modified\|size`, `--order asc\|desc` |
 | `co syno info PATH` | Full NAS path |
 | `co syno search QUERY --in PATH` | `--glob`, `--type file\|directory\|all`, `--limit N`, `--cursor TOKEN` |
