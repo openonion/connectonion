@@ -72,6 +72,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <p><b>Browser &amp; files</b><br>
 <a href="docs/cli/browser.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/chrome.svg" width="80" height="80" alt="Your Chrome" title="Your Chrome · co browser"></a>
 <a href="docs/cli/youtube.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/youtube.svg" width="80" height="80" alt="YouTube" title="YouTube · co youtube"></a>
+<a href="docs/cli/film.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/film.svg" width="80" height="80" alt="Films (Wikidata)" title="Tonight's film (Wikidata) · co film"></a>
 <a href="docs/cli/gdrive.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/gdrive.svg" width="80" height="80" alt="Google Drive" title="Google Drive · co gdrive"></a>
 <a href="docs/cli/experimental-integrations.md#maps"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/maps.svg" width="80" height="80" alt="Google Maps" title="Google Maps · co maps"></a>
 <a href="docs/cli/experimental-integrations.md#amap"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/amap.svg" width="80" height="80" alt="Amap 高德地图" title="Amap 高德地图 · co amap"></a>
