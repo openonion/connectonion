@@ -20,6 +20,7 @@ from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
+from .monitoring import datadog_app, grafana_app, posthog_app, sentry_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
@@ -83,6 +84,10 @@ APPS = {
     "linkedin": linkedin_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
+    "sentry": sentry_app,
+    "grafana": grafana_app,
+    "posthog": posthog_app,
+    "datadog": datadog_app,
     "clickup": clickup_app,
     "servicenow": servicenow_app,
     "salesforce": salesforce_app,
