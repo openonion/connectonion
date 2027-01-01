@@ -492,24 +492,20 @@ async def test_malformed_or_ambiguous_requests_never_resolve_or_dial(raw_request
 async def test_header_timeout_and_size_limits_are_bounded_and_zero_dial():
     resolver = RecordingResolver()
     dialer = RecordingDialer()
-    limits = GatewayLimits(
-        header_bytes=128,
-        request_line_bytes=64,
-        header_timeout=0.02,
-    )
-    gateway = EgressGateway(
-        resolver=resolver, dialer=dialer, limits=limits, password="secret"
-    )
-    async with gateway:
+
+    def gateway(**limits):
+        return EgressGateway(resolver=resolver, dialer=dialer, limits=GatewayLimits(**limits), password="secret")
+
+    async with gateway(header_timeout=0.02) as impatient:
         reader, writer = await asyncio.open_connection(
-            gateway.endpoint.host, gateway.endpoint.port
+            impatient.endpoint.host, impatient.endpoint.port
         )
-        timeout_response = await asyncio.wait_for(
-            reader.read(), timeout=limits.header_timeout + 5
-        )
+        timeout_response = await asyncio.wait_for(reader.read(), timeout=5)
         writer.close()
         await writer.wait_closed()
-        oversized = await _exchange(gateway.endpoint, b"X" * 256 + b"\r\n\r\n")
+    # Its own gateway, with the normal time limit: 0.02 s was too short for a busy machine to send the header at all.
+    async with gateway(header_bytes=128, request_line_bytes=64) as small:
+        oversized = await _exchange(small.endpoint, b"X" * 256 + b"\r\n\r\n")
 
     assert f"X-ConnectOnion-Error: {HEADER_TIMEOUT}".encode() in timeout_response
     assert f"X-ConnectOnion-Error: {HEADER_TOO_LARGE}".encode() in oversized
