@@ -68,6 +68,8 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 
 Setup and every command: [experimental-integrations.md](experimental-integrations.md).
 
+For payments and disputes, see [`co paypal`](paypal.md). It also drafts invoices and sends them after confirmation.
+
 ### Jira Cloud
 
 Read your Jira issues and their comments with `co jira`: `co jira changes` lists the issues you

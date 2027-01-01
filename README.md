@@ -113,6 +113,7 @@ For enterprise internal development and FDE deployments, ConnectOnion is a new a
 <a href="docs/cli/canny.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/canny.svg" width="80" height="80" alt="Canny" title="Canny · co canny"></a></p>
 
 <p><b>Business</b><br>
+<a href="docs/cli/paypal.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/paypal.svg" width="80" height="80" alt="PayPal" title="PayPal · co paypal"></a>
 <a href="docs/cli/experimental-integrations.md#shopify"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/shopify.svg" width="80" height="80" alt="Shopify" title="Shopify · co shopify"></a>
 <a href="docs/cli/experimental-integrations.md#stripe"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/stripe.svg" width="80" height="80" alt="Stripe" title="Stripe · co stripe"></a>
 <a href="docs/cli/experimental-integrations.md#salesforce"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/salesforce.svg" width="80" height="80" alt="Salesforce" title="Salesforce · co salesforce"></a>

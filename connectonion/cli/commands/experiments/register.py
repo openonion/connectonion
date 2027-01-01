@@ -24,6 +24,7 @@ from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
+from .paypal import paypal_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
 from .printer import print_app
@@ -100,6 +101,7 @@ APPS = {
     "dots": dots_app,
     "zapier": zapier_app,
     "quickbooks": quickbooks_app,
+    "paypal": paypal_app,
     "kakaotalk": kakaotalk_app,
     "icloud": icloud_app,
 }
