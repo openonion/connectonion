@@ -7,8 +7,11 @@ ConnectOnion supports the latest models from OpenAI, Google Gemini, and Anthropi
 **Easiest Way: Use Managed Keys** - No API key setup required!
 
 ```bash
-# Authenticate once (includes 100K free tokens)
+# Authenticate once
 co auth
+
+# Free credit for signing in with GitHub (also: gmail, outlook)
+co credit github
 ```
 
 ```python
@@ -18,8 +21,6 @@ from connectonion import Agent
 agent = Agent("assistant", model="co/gpt-5")
 response = agent.input("Hello!")
 ```
-
-⭐ **Bonus**: [Star our repo](https://github.com/openonion/connectonion) for +100K tokens!
 
 **Alternative: Bring Your Own Keys**
 
@@ -301,11 +302,6 @@ All prices are **per 1M tokens** and match official provider pricing:
 # gpt-5:           $0.00125 + $0.005 = $0.00625 (~$6.25 per 1000 requests)
 # gemini-3.8-flash: $0.00075 + $0.001875 = $0.002625 (~$2.63 per 1000 requests)
 # claude-sonnet-4-5: $0.003 + $0.0075 = $0.0105 (~$10.50 per 1000 requests)
-
-# With 100K free tokens, you can make approximately:
-# - 66 requests with gpt-5 (1500 tokens each)
-# - 66 requests with gemini-3.8-flash
-# - 66 requests with claude-sonnet-4-5
 ```
 
 ### Structured Output Support
@@ -380,10 +376,9 @@ agent = Agent("assistant", model="co/claude-sonnet-4")
 ```
 
 **Includes:**
-- 100K free tokens to start
+- Free credit for connecting an account: `co credit github`
 - Access to all providers (OpenAI, Google, Anthropic, Groq, Grok, OpenRouter)
 - No API key management needed
-- ⭐ Bonus: [Star our repo](https://github.com/openonion/connectonion) for +100K tokens
 
 **Note:** Mistral AI models require your own API key and are not available through managed keys.
 

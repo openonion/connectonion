@@ -14,7 +14,8 @@ Then `cd my-agent && co host --agent agent.py`.
 
 **Auth first** if they haven't set up:
 ```bash
-co auth          # get managed API key (free credits)
+co auth          # get managed API key
+co credit github # free credit, once per account; also gmail, outlook
 co status        # check balance and config
 ```
 

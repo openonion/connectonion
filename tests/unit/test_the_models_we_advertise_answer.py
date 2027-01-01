@@ -1,7 +1,7 @@
 """What a new user is told to spend their free tokens on must work.
 
-After `co auth` verifies a GitHub star, the CLI grants 100k tokens and prints the
-managed models to spend them on. Two of the four did not work:
+The CLI used to print the managed models a free account could spend its tokens on
+(the menu that did so is gone). Two of the four did not work:
 
     co/gemini-3.7-flash        ok
     co/gemini-3-pro-preview    404  This model is no longer available
@@ -18,15 +18,13 @@ Free credits are precisely what the surrounding message is handing out, so the
 list has to be what a free account can call. It now is, with the paid ones named
 on a separate line rather than dropped, since they are real.
 
-The list was also written out twice, in two branches of the same auth flow, with
-both copies naming the retired model — the shape that has caused most of this
-release's bugs. It is now one tuple, and this asserts against that tuple rather
-than against a copy of it.
+The list is core.usage's tuple, which PaidModelRequiredError also offers, and this
+asserts against it rather than against a copy.
 """
 
 import pytest
 
-from connectonion.cli.commands.project_cmd_lib import MANAGED_MODELS, PAID_MODELS
+from connectonion.core.usage import FREE_MANAGED_MODELS as MANAGED_MODELS, PAID_MANAGED_MODELS as PAID_MODELS
 
 
 RETIRED = ("gemini-3-pro-preview", "gemini-2.0-flash-exp", "gemini-2.0-flash-thinking-exp")
@@ -54,17 +52,6 @@ class TestTheListIsUsable:
         from connectonion.core.usage import DEFAULT_MODEL
 
         assert DEFAULT_MODEL in MANAGED_MODELS
-
-    def test_there_is_only_one_copy_of_the_list(self):
-        """Both call sites must render the tuple, not their own literal."""
-        import inspect
-
-        from connectonion.cli.commands import project_cmd_lib
-
-        source = inspect.getsource(project_cmd_lib)
-        # The only place a bare "  • co/..." string may be built is the helper.
-        assert source.count('console.print(f"  • {model}")') == 1
-        assert 'console.print("  • co/' not in source
 
 
 @pytest.mark.network

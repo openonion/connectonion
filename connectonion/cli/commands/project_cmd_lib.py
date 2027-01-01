@@ -2,11 +2,11 @@
 Purpose: Shared utility functions for CLI project commands including validation, API key detection, template generation, and Rich UI helpers
 LLM-Note:
   Dependencies: imports from [os, re, sys, time, shutil, rich.console, rich.prompt, rich.progress, rich.table, rich.panel, datetime, pathlib, __version__, address] | imported by [cli/commands/init.py, cli/commands/create.py] | calls LLM APIs for custom template generation | tested indirectly via test_cli_init.py and test_cli_create.py
-  Data flow: provides utility functions called by init.py and create.py → validate_project_name() checks regex patterns → check_environment_for_api_keys() scans env vars for OpenAI/Anthropic/Google/Groq/Grok/OpenRouter keys → detect_api_provider() inspects key format to identify provider → api_key_setup_menu() displays interactive menu for key selection → generate_custom_template_with_name() calls LLM API with custom prompt to generate agent.py code → show_progress() displays Rich spinner → LoadingAnimation context manager for long operations → get_special_directory_warning() warns about home/root dirs
+  Data flow: provides utility functions called by init.py and create.py → validate_project_name() checks regex patterns → check_environment_for_api_keys() scans env vars for OpenAI/Anthropic/Google/Groq/Grok/OpenRouter keys → detect_api_provider() inspects key format to identify provider → generate_custom_template_with_name() calls LLM API with custom prompt to generate agent.py code → show_progress() displays Rich spinner → LoadingAnimation context manager for long operations → get_special_directory_warning() warns about home/root dirs
   State/Effects: reads from environment variables | writes to stdout via rich.Console | calls LLM APIs (OpenAI/Anthropic/Google) when generating custom templates | creates Rich UI elements (tables, panels, progress bars, prompts) | create_host_yaml() writes .co/host.yaml | copy_control_center_template() copies the bundled full Web app once without overwriting user work
   Integration: exposes 16+ utility functions and 1 class (LoadingAnimation) | used by init.py and create.py for shared logic | validate_project_name() enforces naming conventions for the project/directory name (starts with letter, no spaces, max 50 chars) | normalize_deploy_name()/DEPLOY_NAME_PATTERN cover the separate, stricter rule for the deploy name written into host.yaml (a DNS label and Docker tag: lowercase, digits, hyphens), applied by create_host_yaml() and re-checked by deploy_commands.py | check_environment_for_api_keys() scans OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GOOGLE_API_KEY, GROQ_API_KEY, XAI_API_KEY, OPENROUTER_API_KEY | detect_api_provider() identifies provider by key prefix (sk- for OpenAI, sk-ant- for Anthropic, AIzaSy for Google, gsk- for Groq, xai- for Grok, sk-or- for OpenRouter) | generate_custom_template_with_name() uses LLM to create agent.py from natural language description
   Performance: environment scanning is O(n) env vars | regex validation is fast (<1ms) | LLM API calls for custom templates (5-15s) | Rich UI rendering is lightweight | LoadingAnimation runs in main thread (non-blocking spinner)
-  Errors: validate_project_name() returns (False, error_msg) for invalid names | detect_api_provider() returns ("openai", "unknown") for unrecognized keys | generate_custom_template_with_name() may fail if LLM API unreachable | api_key_setup_menu() catches KeyboardInterrupt and returns ("", "", None) | no try-except blocks (follows fail-fast principle)
+  Errors: validate_project_name() returns (False, error_msg) for invalid names | detect_api_provider() returns ("openai", "unknown") for unrecognized keys | generate_custom_template_with_name() may fail if LLM API unreachable | no try-except blocks (follows fail-fast principle)
 """
 
 import os
@@ -21,34 +21,14 @@ from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
-from rich.prompt import Confirm, IntPrompt, Prompt
+from rich.prompt import IntPrompt
 from rich.table import Table
 
 from ... import address
-
-# What a new user may spend free credits on. The list lives in core.usage with
-# the other model facts, and PaidModelRequiredError offers the same tuple when a
-# free account picks a paid model. It used to be written out twice in this file,
-# and both copies had gone stale.
-from ...core.usage import (
-    DEFAULT_DIRECT_GEMINI_MODEL,
-    DEFAULT_MODEL,
-    FREE_MANAGED_MODELS as MANAGED_MODELS,
-    PAID_MANAGED_MODELS as PAID_MODELS,
-)
+from ...core.usage import DEFAULT_DIRECT_GEMINI_MODEL, DEFAULT_MODEL
 from ...credentials import account_in_token
 
 console = Console()
-
-
-def _print_managed_models() -> None:
-    console.print("\n[cyan]You can use ConnectOnion models with the 'co/' prefix:[/cyan]")
-    for model in MANAGED_MODELS:
-        console.print(f"  • {model}")
-    console.print(
-        f"\n[dim]{', '.join(PAID_MODELS)} need purchased credits: "
-        "https://o.openonion.ai[/dim]"
-    )
 
 
 def record_creator_as_admin(project_dir: Path) -> None:
@@ -235,218 +215,6 @@ def get_template_suggested_name(template: str) -> str:
         'custom': None  # Will be generated by AI
     }
     return suggestions.get(template, 'my-agent')
-
-
-def api_key_setup_menu(temp_project_dir: Optional[Path] = None) -> Tuple[str, str, Path]:
-    """Show API key setup options to the user.
-
-    Args:
-        temp_project_dir: Optional temporary project directory to use for auth
-
-    Returns:
-        Tuple of (api_key, provider, temp_dir) where temp_dir is the temporary project created for auth
-    """
-    from ... import address  # Import address module for key generation
-
-    try:
-        import questionary
-        from questionary import Style
-
-        custom_style = Style([
-            ('question', 'fg:#00ffff bold'),
-            ('pointer', 'fg:#00ff00 bold'),
-            ('highlighted', 'fg:#00ff00 bold'),
-            ('selected', 'fg:#00ffff'),
-            ('separator', 'fg:#808080'),
-            ('instruction', 'fg:#808080'),
-        ])
-
-        choices = [
-            questionary.Choice(
-                title="🔑 BYO API key (OpenAI, Anthropic, Gemini)",
-                value="own_key"
-            ),
-            questionary.Choice(
-                title="⭐ Star for $1 OpenOnion credit (100k free tokens)",
-                value="star"
-            ),
-            questionary.Choice(
-                title="⏭️  Skip (get $0.1 OpenOnion credit 10k free tokens)",
-                value="skip"
-            ),
-        ]
-
-        result = questionary.select(
-            "How would you like to set up API access?",
-            choices=choices,
-            style=custom_style,
-            instruction="(Use ↑/↓ arrows, press Enter to confirm)",
-        ).ask()
-
-        if result == "own_key":
-            # Ask for their API key
-            console.print("\n[cyan]Paste your API key (we'll detect the provider)[/cyan]")
-            api_key = questionary.password("API key:").ask()
-            if api_key:
-                provider, key_type = detect_api_provider(api_key)
-                console.print(f"[green]✓ {provider.title()} API key configured[/green]")
-                return api_key, provider, None  # No temp dir for own keys
-            return "", "", None
-
-        elif result == "star":
-            # Star for free credits - create temp project and authenticate immediately
-            import shutil
-            import webbrowser
-            from pathlib import Path
-
-            console.print("\n[cyan]⭐ Get 100k Free Tokens[/cyan]")
-            console.print("\nOpening GitHub in your browser...")
-
-            # Try to open the GitHub repo for starring
-            github_url = "https://github.com/openonion/connectonion"
-            try:
-                webbrowser.open(github_url)
-            except:
-                pass  # Browser opening might fail in some environments
-
-            # Keep asking until they confirm they've starred
-            while True:
-                already_starred = questionary.confirm(
-                    "\nHave you starred our repository?",
-                    default=False
-                ).ask()
-
-                if already_starred:
-                    console.print("[green]✓ Thank you for your support![/green]")
-
-                    # Create temporary project directory
-                    temp_name = "connectonion-temp-project"
-                    temp_dir = Path(temp_name)
-                    counter = 1
-                    while temp_dir.exists():
-                        temp_dir = Path(f"{temp_name}-{counter}")
-                        counter += 1
-
-                    console.print("\n[yellow]Setting up temporary project for authentication...[/yellow]")
-                    temp_dir.mkdir(parents=True)
-
-                    # Create .co directory and generate keys
-                    co_dir = temp_dir / ".co"
-                    co_dir.mkdir()
-
-                    try:
-                        # Generate keys for this project
-                        addr_data = address.generate()
-                        address.save(addr_data, co_dir)
-
-                        # Run direct registration with the project keys (no browser)
-                        console.print("\n[yellow]Activating your free credits...[/yellow]\n")
-
-                        from .auth_commands import authenticate
-                        if authenticate(co_dir):
-                            console.print("\n[green]✓ We verified your star. Thanks for supporting us![/green]")
-                            console.print("[green]You now have 100k free tokens![/green]")
-                            _print_managed_models()
-
-                            return "star", "connectonion", temp_dir  # Return the temp directory
-                        else:
-                            # Auth failed, clean up
-                            shutil.rmtree(temp_dir)
-                            console.print("[yellow]Authentication failed. Please try again.[/yellow]")
-                            return "", "", None
-                    except Exception as e:
-                        # Clean up on error
-                        if temp_dir.exists():
-                            shutil.rmtree(temp_dir)
-                        console.print(f"[red]Error: {e}[/red]")
-                        return "", "", None
-
-                    break  # Exit the loop
-                else:
-                    console.print("\n[yellow]Please star the repository to get your free tokens![/yellow]")
-                    console.print(f"\nIf the browser didn't open, visit: [cyan]{github_url}[/cyan]")
-                    console.print("You can copy and paste this URL into your browser.")
-                    console.print("\n[dim]We'll wait for you to star the repository...[/dim]")
-                    # Loop will continue to ask again
-
-            return "star", "connectonion", None  # Should not reach here
-
-        elif result == "skip":
-            # User chose to skip API setup
-            console.print("\n[yellow]⏭️  Skipping API setup[/yellow]")
-            console.print("[dim]You can add your API key later in the .env file[/dim]")
-            return "skip", "", None  # Return "skip" as api_key to indicate skip choice
-
-        else:
-            raise KeyboardInterrupt()
-
-    except ImportError:
-        # Fallback to simple menu
-        console.print("\n[cyan]🔑 API Key Setup[/cyan]")
-        console.print("1. BYO API key (OpenAI, Anthropic, Gemini)")
-        console.print("2. Star for $1 OpenOnion credit (100k free tokens)")
-        console.print("3. Skip (get $0.1 OpenOnion credit 10k free tokens)")
-
-        choice = IntPrompt.ask("Select option", choices=["1", "2", "3"], default="3")
-        choice = int(choice)
-
-        if choice == 1:
-            api_key = Prompt.ask("API key", password=True, default="")
-            if api_key:
-                provider, key_type = detect_api_provider(api_key)
-                console.print(f"[green]✓ {provider.title()} API key configured[/green]")
-                return api_key, provider, False  # No auth needed for own keys
-            return "", "", False
-        elif choice == 2:
-            import webbrowser
-
-            console.print("\n[cyan]⭐ Get 100k Free Tokens[/cyan]")
-            console.print("\nOpening GitHub in your browser...")
-
-            # Try to open the GitHub repo for starring
-            github_url = "https://github.com/openonion/connectonion"
-            try:
-                webbrowser.open(github_url)
-            except:
-                pass  # Browser opening might fail in some environments
-
-            # Keep asking until they confirm they've starred
-            while True:
-                already_starred = Confirm.ask("\nHave you starred our repository?", default=False)
-
-                if already_starred:
-                    console.print("[green]✓ Thank you for your support![/green]")
-                    console.print("\n[yellow]Authenticating to activate your free credits...[/yellow]\n")
-
-                    try:
-                        from .auth_commands import authenticate
-                        authenticate(Path(".co"))
-                        console.print("\n[green]✓ We verified your star. Thanks for supporting us![/green]")
-                        console.print("[green]You now have 100k free tokens![/green]")
-                        _print_managed_models()
-                        break  # Success, exit the loop
-                    except Exception as e:
-                        console.print(f"\n[red]Authentication failed: {e}[/red]")
-                        console.print("[yellow]Please try running: [bold]co auth[/bold][/yellow]")
-                        break  # Exit on auth failure
-                else:
-                    console.print("\n[yellow]Please star the repository to get your free tokens![/yellow]")
-                    console.print(f"\nIf the browser didn't open, visit: [cyan]{github_url}[/cyan]")
-                    console.print("You can copy and paste this URL into your browser.")
-                    console.print("\n[dim]We'll wait for you to star the repository...[/dim]")
-                    # Loop will continue to ask again
-
-            return "star", "connectonion", None
-
-        elif choice == 3:
-            # Skip - user will get free tokens
-            console.print("\n[yellow]⏭️  Skipping API setup[/yellow]")
-            console.print("[dim]You'll get $0.1 OpenOnion credit (10k tokens) to get started[/dim]")
-            console.print("[dim]Add your own API key to .env later for unlimited usage[/dim]")
-            return "skip", "", None
-
-        else:
-            return "", "", None
 
 
 def interactive_menu(options: List[Tuple[str, str, str]], prompt: str = "Choose an option:") -> str:
@@ -666,21 +434,6 @@ def configure_env_for_provider(provider: str, api_key: str) -> str:
 MODEL={DEFAULT_MODEL}
 # Available models: {DEFAULT_MODEL}, co/gemini-3.8-flash, co/gemini-3.7-flash, co/gemini-3.5-flash, co/gemini-2.5-pro, co/gemini-2.5-flash
 # With purchased credits: co/gpt-5, co/o4-mini, co/claude-sonnet-4
-
-# No API key needed - authentication handled via JWT token from 'co auth'
-
-# Optional: Override default settings
-# MAX_TOKENS=2000
-# TEMPERATURE=0.7
-"""
-        elif api_key == 'star':
-            return f"""# ConnectOnion Free Credits (100k tokens)
-# 1. Star us: https://github.com/openonion/connectonion
-# 2. Authenticate with: co auth
-# 3. Your GitHub star will be verified automatically
-
-# Model Configuration (use co/ prefix for managed models)
-MODEL={DEFAULT_MODEL}
 
 # No API key needed - authentication handled via JWT token from 'co auth'
 
@@ -1266,7 +1019,6 @@ __all__ = [
     'check_environment_for_api_keys',
     'detect_api_provider',
     'configure_env_for_provider',
-    'api_key_setup_menu',
     'get_template_info',
     'unknown_template_message',
     'get_template_suggested_name',

@@ -37,6 +37,11 @@ co auth logout    # asks, then removes OPENONION_API_KEY; the keypair stays
 - Any other word (`co auth foo`) exits 2 and lists the valid ones. It used to
   fall through to sign-in.
 
+### Free credit
+
+`co credit github`, `co credit gmail` and `co credit outlook` each add free credit once. They prove who
+you are and connect nothing; see [`co credit`](README.md#co-credit-account---free-credit-for-connecting-an-account).
+
 ### Google consent
 
 Run `co auth google` to open Google's official consent page directly. Choose

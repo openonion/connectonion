@@ -28,7 +28,7 @@ The part before the slash is the provider, the part after it the model.
 `co/gemini-3.6-flash`.
 
 `co init` fills it with what works on the machine: a logged-in Codex, then
-Claude Code, otherwise the managed default with its free credit. To change it,
+Claude Code, otherwise the managed default. To change it,
 edit the line and run `co host --background`. The frontend does not change.
 
 ### Serving Claude Code to other people: `restricted:`

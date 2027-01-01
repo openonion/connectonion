@@ -284,7 +284,7 @@ def handle_init(ai: Optional[bool], key: Optional[str], template: Optional[str],
     # Write .env
     if not env_existed:
         if keys_to_add or global_keys:
-            env_content = f"# Default model: {DEFAULT_MODEL} (managed keys with free credits)\n\n"
+            env_content = f"# Default model: {DEFAULT_MODEL} (managed keys)\n\n"
             # Add all global keys + detected keys
             all_keys = list(global_keys.values()) + [k for k in keys_to_add if k not in global_keys.values()]
             env_content += '\n'.join(all_keys) + '\n'

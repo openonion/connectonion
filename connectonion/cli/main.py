@@ -650,6 +650,13 @@ def status(
     handle_status(reveal=reveal)
 
 
+@app.command(epilog="Example:  co credit github  |  co credit gmail  |  co credit outlook")
+def credit(account: str = typer.Argument(..., help="The account to sign in with: github, gmail or outlook")):
+    """Get free credit by signing in with GitHub, a personal Gmail or a personal Outlook account, each once. Opens a sign-in page in your browser that shows who you are and gives no access to that account. Changes your credit balance and nothing on this computer."""
+    from .commands.credit_commands import handle_credit
+    handle_credit(account)
+
+
 @app.command(epilog="Example:  co approvals  |  co approvals --who 0x3f5a...c9e1  |  co approvals --class money")
 def approvals(
     who: str = typer.Option(None, "--who", help="Only this identity: 0x…, an email, provider:sender, or key:/email:/chat: form"),

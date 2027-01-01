@@ -121,11 +121,12 @@ write your agent; if that call fails there is a hardcoded stub that only echoes
 `Processing: {query}` (`project_cmd_lib.py:745-760`), and the generated code is never
 executed or validated.
 
-### $5 of credit, no API key
+### Managed models, no API key
 
 Managed models via the `co/` prefix point an OpenAI client at
 `https://oo.openonion.ai/v1` with your OpenOnion JWT (`core/llm.py:998-1015`), so the
-generated project runs without an OpenAI, Anthropic or Google key.
+generated project runs without an OpenAI, Anthropic or Google key. `co credit github`,
+`gmail` and `outlook` each add free credit once.
 
 **Default.** **Limit:** those requests route through OpenOnion's proxy. Put your own
 key in `.env` and change the model string at any time.
