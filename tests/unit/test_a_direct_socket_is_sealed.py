@@ -3,7 +3,7 @@
 #649: a signed CONNECT captured on a plaintext link could be replayed within
 its freshness window, so direct connections were limited to TLS or loopback,
 and every self-hosted agent needed a domain, a certificate and Caddy. The
-Melbourne rental host announced http://34.129.161.131:8001 and the 1.8.0b1
+Melbourne rental host announced http://203.0.113.20:8001 and the 1.8.0b1
 laptop refused it. Sealing the socket with one-time keys signed by both long
 term identities removes the TLS requirement without reopening #649.
 """
@@ -142,7 +142,7 @@ class _Socket:
 
 class TestTheClientSealsADirectSocket:
 
-    def _remote(self, monkeypatch, socket, keys, url="ws://34.129.161.131:8001/ws"):
+    def _remote(self, monkeypatch, socket, keys, url="ws://203.0.113.20:8001/ws"):
         import websockets
         from connectonion.network.connect import RemoteAgent
 
@@ -193,11 +193,11 @@ class TestTheClientSealsADirectSocket:
         monkeypatch.setattr(websockets, "connect", connect)
         remote = RemoteAgent(host["address"], keys=client, relay_url="wss://relay.example")
         remote._endpoint_resolved = True
-        remote._resolved_endpoint = "ws://34.129.161.131:8001/ws"
+        remote._resolved_endpoint = "ws://203.0.113.20:8001/ws"
 
         with pytest.raises(OSError):
             asyncio.run(remote._open_best_connection(websockets))
-        assert attempts == ["ws://34.129.161.131:8001/ws", "wss://relay.example/ws/input"]
+        assert attempts == ["ws://203.0.113.20:8001/ws", "wss://relay.example/ws/input"]
         assert remote._resolved_endpoint is None
 
 

@@ -129,9 +129,11 @@ A browser on a Google Cloud server, launched with the private egress policy and
 no direct fallback, egressing through a laptop in Sydney:
 
 ```text
-the server's own address        34.21.243.229
-what the site saw               129.94.43.159   (the laptop's)
+the server's own address        203.0.113.10
+what the site saw               198.51.100.24   (the laptop's)
 ```
+
+The addresses here are examples. The measured ones belonged to real machines.
 
 The same request without the share reports the server's address, which is the
 whole reason this command exists.

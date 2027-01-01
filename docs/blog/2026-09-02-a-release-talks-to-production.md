@@ -13,7 +13,7 @@ agent's own key, and ConnectOnion now installs and requires 0.0.13.
 ## The default that pointed the wrong way
 
 There was a second bug hiding behind the first. The unreleased 0.0.13 client
-defaulted to the *preview* channel — reasonable while every build of it was a
+defaulted to the *preview* channel, reasonable while every build of it was a
 `.devN`. Installed on a production server it asked `browser-preview` for a
 manifest, was told the channel did not match, and reported `manifest_invalid`.
 The channel that could have authorized the spend was never contacted.
@@ -33,19 +33,21 @@ from 0.0.12 to 0.0.13.
 
 ## Measured
 
-The two-machine Remote Browser acceptance — a laptop behind a home router
-lending its connection to a browser on a GCP host — had been stuck at exactly
+The two-machine Remote Browser acceptance (a laptop behind a home router
+lending its connection to a browser on a GCP host) had been stuck at exactly
 this point: attached, session started, page blocked. With a client that can
 pay, the run went through in one sitting:
 
 ```text
-Mac egress            129.94.43.159
-host egress           35.229.135.74
-tab → api.ipify.org   129.94.43.159
-tab → ifconfig.me/ip  129.94.43.159
+Mac egress            198.51.100.24
+host egress           203.0.113.10
+tab → api.ipify.org   198.51.100.24
+tab → ifconfig.me/ip  198.51.100.24
 co proxy stop; reload ERR_TUNNEL_CONNECTION_FAILED
 /api/v1/usage         total_cost_usd: 0.025
 ```
+
+The addresses are examples; the measured ones belonged to real machines.
 
 The last two lines are the ones worth keeping. Stopping the share breaks the
 tab instead of quietly sending it out of the data centre, and a session that
