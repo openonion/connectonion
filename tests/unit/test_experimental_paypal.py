@@ -122,20 +122,20 @@ def test_what_is_wrong_in_an_invoice_is_refused_before_anything_is_asked(account
 
 def test_invoice_output_protects_billing_details(account):
     made = paypal(*CREATE, "--yes")
-    assert made["to"] == ["s***@example.com"]
+    assert made["recipients"] == {"primary": 1, "copies": 0}
     invoice = account.invoices["INV2-1"]
     invoice["primary_recipients"][0]["billing_info"]["business_name"] = "Personal billing name"
     invoice["additional_recipients"] = ["x@example.com"]
     for result in (paypal("invoice", "show", "INV2-1"), paypal("invoice", "send", "INV2-1")):
-        assert result.get("body", result)["copy_to"] == ["***@example.com"]
-        assert not any(value in str(result) for value in ("sam@example.com", "x@example.com", "Personal billing name"))
+        assert result.get("body", result)["recipients"] == {"primary": 1, "copies": 1}
+        assert not any(value in str(result) for value in ("example.com", "Personal billing name"))
 
 
-def test_send_previews_everybody_who_gets_it_then_sends_once(account):
+def test_send_counts_all_recipients_then_sends_once(account):
     paypal(*CREATE, "--yes")
     account.invoices["INV2-1"]["additional_recipients"] = ["books@example.com"]
     preview = paypal("invoice", "send", "INV2-1")
-    assert preview["target"] == {"email": ["s***@example.com", "b***@example.com"]}
+    assert preview["target"] == {"invoice": "INV2-1"}
     assert account.invoices["INV2-1"]["status"] == "DRAFT"
     assert paypal("invoice", "send", "INV2-1", "--yes")["result"] == "Sent."
     assert "no second email" in paypal("invoice", "send", "INV2-1", "--yes")["result"]
@@ -143,7 +143,7 @@ def test_send_previews_everybody_who_gets_it_then_sends_once(account):
 
 
 @pytest.mark.parametrize("change,said", [({"status": "PAID"}, "it is paid"), ({"status": "CANCELLED"}, "it is cancelled"),
-                                         ({"primary_recipients": []}, "no email address")])
+                                         ({"primary_recipients": [], "additional_recipients": ["cc@example.com"]}, "no email address")])
 def test_an_invoice_that_should_not_go_out_is_refused(account, change, said):
     paypal(*CREATE, "--yes")
     account.invoices["INV2-1"].update(change)
