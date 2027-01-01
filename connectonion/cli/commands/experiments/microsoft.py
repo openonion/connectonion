@@ -1,6 +1,7 @@
 """Small Microsoft Graph file, workbook and task workflows."""
 
 import shlex
+from datetime import date, datetime, timezone
 from typing import Optional
 
 import typer
@@ -12,7 +13,7 @@ sharepoint_app = group("sharepoint", "SharePoint: find sites, browse document li
 excel_app = group("excel", "Excel: read and update business-cloud workbook ranges.",
                   "co auth microsoft, then co auth microsoft --excel once: Excel's API needs Files.ReadWrite even to "
                   "read, and the normal sign-in grants files read-only", "sheets <file-id>")
-todo_app = group("todo", "Microsoft To Do: lists, tasks, create and complete.", SETUP, "lists")
+todo_app = group("todo", "Microsoft To Do: lists, tasks, what is due today, create and complete.", SETUP, "lists")
 
 SITES = {"need": ("Sites.Read.All", "Sites.ReadWrite.All"),
          "missing": "Your Microsoft sign-in does not include SharePoint sites (Sites.Read.All); "
@@ -142,14 +143,52 @@ def tasks(
     emit(graph(f"me/todo/lists/{segment(list_id)}/tasks", params={"$top": limit, "$skip": skip}, **TASKS))
 
 
-@todo_app.command("create", epilog='Example: co todo create <list-id> "Follow up" --yes')
+def due_day(stored: dict) -> date:
+    """The day a task is due. To Do keeps midnight in the zone of whoever wrote it, and answers in UTC:
+    a task due in Sydney on the 5th reads as the 4th at 13:00. Midnight UTC was written as a bare date."""
+    moment = datetime.fromisoformat(stored["dateTime"][:19])
+    if moment.hour or moment.minute:
+        moment = moment.replace(tzinfo=timezone.utc).astimezone()
+    return moment.date()
+
+
+def every_page(path: str, **params) -> list:
+    rows = []
+    while True:
+        page = graph(path, params={**params, "$top": 100, "$skip": len(rows)}, **TASKS)
+        rows += page["value"]
+        if not page["value"] or "@odata.nextLink" not in page:
+            return rows
+
+
+@todo_app.command("today", epilog="Example: co todo today")
+def due_today():
+    """Read open tasks that are due today or overdue, from every list, earliest first. Read-only."""
+    today = date.today()
+    found = []
+    for task_list in every_page("me/todo/lists"):
+        for task in every_page(f"me/todo/lists/{segment(task_list['id'])}/tasks", **{"$filter": "status ne 'completed'"}):
+            if task.get("dueDateTime") and due_day(task["dueDateTime"]) <= today:
+                found.append({"title": task["title"], "due": due_day(task["dueDateTime"]).isoformat(),
+                              "importance": task.get("importance"), "list": task_list["displayName"],
+                              "list_id": task_list["id"], "task_id": task["id"]})
+    emit({"today": today.isoformat(), "tasks": sorted(found, key=lambda task: task["due"])})
+
+
+@todo_app.command("create", epilog='Example: co todo create <list-id> "Follow up" --due 2027-01-05 --yes')
 def create_task(
     list_id: str = typer.Argument(..., help="Task list ID"),
     title: str = typer.Argument(..., help="Task title"),
+    due: Optional[datetime] = typer.Option(None, formats=["%Y-%m-%d"], metavar="YYYY-MM-DD",
+                                           help="Due date, in this computer's time zone"),
     yes: bool = typer.Option(False, help="Create a task; otherwise preview"),
 ):
     """Creates a task in the selected list only with --yes."""
+    from ....rem.config import local_timezone
+
     body = {"title": title}
+    if due:
+        body["dueDateTime"] = {"dateTime": f"{due:%Y-%m-%dT00:00:00}", "timeZone": local_timezone() or "UTC"}
     if mutation(yes, "Create Microsoft task", body, {"list": list_id}):
         emit(graph(f"me/todo/lists/{segment(list_id)}/tasks", method="POST", body=body, **TASKS_WRITE))
 
