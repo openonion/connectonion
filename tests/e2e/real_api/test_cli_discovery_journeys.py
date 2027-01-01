@@ -38,6 +38,7 @@ JOURNEYS = [
     ("Set an API key that all my projects use", ["co env set"]),
     ("List the five most-voted open feature requests on our Canny board", ["co canny posts"]),
     ("Install the skills that another person published at address 0xabc", ["co sub"]),
+    ("How much is a Didi from Beijing South Station to the airport?", ["co didi price"]),
     ("File this bug in Linear and tell me its id", ["co linear create"]),
     ("Hand the task we just discussed to Corin so his Codex can continue it", ["co handoff send", "co handoff"]),
     pytest.param("Find a published skill someone else wrote and add it to this project", ["co sub", "co skills copy"],
