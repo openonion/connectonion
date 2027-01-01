@@ -189,16 +189,14 @@ def test_atomic_upgrade_respects_pin_and_active_rem_lock(tmp_path, monkeypatch):
     assert res_busy["outcome"] == "deferred_busy"
 
 
-def test_resilient_wrapper_skips_cleanly_without_traceback_when_connectonion_missing(tmp_path):
-    log = tmp_path / "launchd.log"
-    cmd = auto_upgrade.resilient_shell_command(
-        ["/nonexistent/bin/co", "rem", "sync", "--scheduled"],
-        log_path=log,
-    )
-    done = subprocess.run(cmd, capture_output=True, text=True)
-    assert done.returncode == 0
-    assert "Traceback" not in done.stderr and "Traceback" not in done.stdout
-    assert "skipping" in log.read_text(encoding="utf-8").lower()
+def test_the_daily_linux_unit_is_quoted_for_systemd(tmp_path):
+    """systemd expands % and $ in ExecStart itself: unescaped, the wait's date and "$@" never reached the shell."""
+    job = auto_upgrade.DailyUpgradeScheduler(units_dir=tmp_path, run=lambda c, **kw: CompletedProcess(c, 0, "", ""),
+                                             platform="linux")
+    job.install(hour=1, minute=0)
+    line = next(l for l in job.unit_path("service").read_text().splitlines() if l.startswith("ExecStart="))
+    assert '"$$@' in line.replace("\\", "") and "%%Y-%%m-%%d" in line
+    assert "$" not in line.replace("$$", "") and "%" not in line.replace("%%", "")
 
 
 def test_daily_upgrade_and_morning_schedulers_are_independent_idempotent_and_respect_no_fake_habit(tmp_path):

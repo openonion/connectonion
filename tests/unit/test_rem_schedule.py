@@ -2,6 +2,7 @@
 
 import os
 import plistlib
+import subprocess
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -191,8 +192,9 @@ def test_the_job_runs_the_installation_that_installed_it_not_the_first_co_on_pat
     scheduler = Launchd(agents_dir=tmp_path / "LaunchAgents", uid=501, run=Calls())
     root = tmp_path / "rem"
     plist = plistlib.loads(scheduler.render(root, default_config()).encode())
-    assert plist["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", "/work/venv/bin/python", "-m",
-                                         "connectonion.cli.main", "rem", "--root", str(root), "sync", "--scheduled"]
+    assert plist["ProgramArguments"][:4] == ["/usr/bin/caffeinate", "-i", "/bin/sh", "-c"]
+    assert plist["ProgramArguments"][6:] == ["/work/venv/bin/python", "-m", "connectonion.cli.main",
+                                             "rem", "--root", str(root), "sync", "--scheduled"]
     assert plist["EnvironmentVariables"]["PATH"].startswith("/work/venv/bin:")
 
 
@@ -217,6 +219,39 @@ def test_an_installed_package_s_job_has_no_pythonpath(tmp_path, monkeypatch):
     monkeypatch.setattr(connectonion, "__file__", "/venv/lib/python3.12/site-packages/connectonion/__init__.py")
     plist = plistlib.loads(scheduler.render(tmp_path / "rem", default_config()).encode())
     assert "PYTHONPATH" not in plist["EnvironmentVariables"]
+
+
+def _python_without_connectonion(tmp_path, after: int):
+    """A Python that cannot import connectonion for its first `after` tries, as during `uv tool install --force`."""
+    python = tmp_path / "python"
+    python.write_text(f"""#!/bin/sh
+if [ "$1" = -c ]; then
+  echo x >> {tmp_path}/tries
+  [ $(wc -l < {tmp_path}/tries) -gt {after} ] || {{ echo "No module named 'connectonion'" >&2; exit 1; }}
+  exit 0
+fi
+echo "ran $*"
+""")
+    python.chmod(0o755)
+    return str(python)
+
+
+def test_a_run_that_fires_during_an_upgrade_waits_for_the_package_and_then_runs(tmp_path):
+    """2026-11-22: co was missing for 24 minutes and the turn that fired then died in a traceback (#3363)."""
+    from connectonion.rem.schedule import wait_for_install
+    command = wait_for_install([_python_without_connectonion(tmp_path, 2), "-m", "connectonion.cli.main", "rem", "a b"], pause=0)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    assert done.returncode == 0 and done.stderr == ""
+    said, ran = done.stdout.splitlines()  # said once, however long the wait
+    assert "missing or being upgraded" in said and ran == "ran -m connectonion.cli.main rem a b"
+
+
+def test_a_package_that_never_comes_back_fails_the_run_in_words(tmp_path):
+    from connectonion.rem.schedule import wait_for_install
+    command = wait_for_install([_python_without_connectonion(tmp_path, 99), "-m", "connectonion.cli.main"], minutes=3, pause=0)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    assert done.returncode == 1 and "Traceback" not in done.stdout + done.stderr
+    assert "still missing after 3 minutes" in done.stdout and "ran" not in done.stdout.split()
 
 
 class SystemdCalls(Calls):
@@ -265,7 +300,7 @@ def test_systemd_defaults_to_co_command_and_omits_installed_package_pythonpath(t
     monkeypatch.setattr("connectonion.rem.runner.co_command", lambda: ["/venv/bin/python", "-m", "connectonion.cli.main"])
     monkeypatch.setattr("connectonion.rem.schedule._checkout_path", lambda: "")
     service = scheduler.render(tmp_path, default_config())["service"]
-    assert 'ExecStart="/venv/bin/python" "-m" "connectonion.cli.main" "rem"' in service
+    assert '"co-rem" "/venv/bin/python" "-m" "connectonion.cli.main" "rem"' in service
     assert "PYTHONPATH" not in service
 
 
