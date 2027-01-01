@@ -705,6 +705,22 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     return _today_data(data) if today else data
 
 
+def _remote_page_mail(root: Path, full: dict) -> dict:
+    """Freeze a bounded reserve for page queries after the shared excerpt budget fills."""
+    from .reader_model import _source_ids, cited_context
+
+    if full.get("shared") or not full.get("public_threads_only"):
+        return {}
+    missing = _source_ids(full["records"]) - full.get("source_context", {}).keys()
+    mail = sorted(key for key in missing if key.startswith(("gmail:", "outlook:")))
+    if not mail:
+        return {}
+    # Only the already redacted remote records may nominate IDs. Use the
+    # normal remote resolver, never the owner's unfiltered local reader.
+    citations = [{"category": "mail", "text": f"- [1] {key}"} for key in mail]
+    return cited_context(root, citations, budget=4_000_000, private=False)
+
+
 def _without_covered_sources(text, sources):
     """Drop quoted source definitions and claims citing them in this page's numbering."""
     from .reader_model import CITATION, SOURCE
@@ -1264,7 +1280,8 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
                 full[section][key] = [row for row in full[section].get(key, [])
                                       if "sensitive" not in privacy_marks(json.dumps(row, ensure_ascii=False))]
         texts = {REMOTE_PAGE: _page(full, live=False, compact=True, query_pages=True),
-                 "remote-data.json": json.dumps(full, ensure_ascii=False, default=str)}
+                 "remote-data.json": json.dumps({**full, "page_mail": _remote_page_mail(root, full)},
+                                                ensure_ascii=False, default=str)}
     else:
         texts = {"file.html": _page(full, live=False)}
     return texts, full["as_of"], time.monotonic() - began
