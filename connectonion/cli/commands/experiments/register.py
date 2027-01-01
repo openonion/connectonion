@@ -21,6 +21,7 @@ from .meituan import meituan_app
 from .meetings import meet_app, teams_meeting_app
 from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
+from .nod import nod_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
@@ -53,6 +54,7 @@ APPS = {
     "iphone": iphone_app,
     "watch": watch_app,
     "screen": screen_app,
+    "nod": nod_app,
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
