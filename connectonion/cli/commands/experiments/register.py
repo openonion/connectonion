@@ -23,6 +23,7 @@ from .microsoft import excel_app, sharepoint_app, todo_app
 from .native import dingtalk_app
 from .notes import airtable_app
 from .octoprint import octoprint_app
+from .otter import otter_app
 from .personal import anki_app, line_app, qq_app, ticktick_app
 from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
@@ -45,6 +46,7 @@ APPS = {
     "gtasks": gtasks_app,
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
+    "otter": otter_app,
     "maps": maps_app,
     "meituan": meituan_app,
     "amap": amap_app,
