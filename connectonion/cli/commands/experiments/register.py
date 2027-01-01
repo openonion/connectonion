@@ -13,6 +13,7 @@ from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
+from .heygen import heygen_app
 from .icloud import icloud_app
 from .jianying import jianying_app
 from .maps import maps_app
@@ -72,6 +73,7 @@ APPS = {
     "shopify": shopify_app,
     "elevenlabs": elevenlabs_app,
     "minimax": minimax_app,
+    "heygen": heygen_app,
     "dingtalk": dingtalk_app,
     "wecom": wecom_app,
     "hostaway": hostaway_app,
