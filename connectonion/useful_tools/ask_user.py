@@ -1,12 +1,13 @@
 """
 Purpose: Ask user a question during agent execution via io, after the Host's Trust Agent when there is one
 LLM-Note:
-  Dependencies: imports from [typing, core/interrupt.py, approvals.py] | imported by [useful_tools/__init__.py] | tested by [tests/unit/test_ask_user.py, tests/unit/test_ask_user_asks_the_trust_agent_first.py]
+  Dependencies: imports from [typing, core/interrupt.py, approvals.py] | imported by [useful_tools/__init__.py, useful_plugins/tool_approval (may_run)] | tested by [tests/unit/test_ask_user.py, tests/unit/test_ask_user_asks_the_trust_agent_first.py, tests/unit/test_tool_approval_asks_the_trust_agent_first.py]
   Data flow: agent calls ask_user tool → on a Host, in the owner's own session, agent._host_trust.answer() → a rule settled it: that answer, with the rule | otherwise sends ask_user event via io → waits for response → returns answer
   State/Effects: blocks until user responds via io | on a Host appends who answered, and why, to the record (co approvals)
   Integration: requires agent.io to be set | agent parameter injected by tool_executor | agent._host_trust set by network/host/server.py
 """
 
+from pathlib import Path
 from typing import List
 
 from ..core.interrupt import UserInterrupt
@@ -89,15 +90,44 @@ def _trust_agent(agent):
     return trust if not requester or requester.get('level') == 'admin' else None
 
 
+def may_run(agent, tool: str, args: dict) -> bool:
+    """Whether one of the owner's rules lets this tool call run now, asked before the owner is. False: ask him.
+
+    Raises ValueError when a rule of his says no.
+    """
+    trust = _trust_agent(agent)
+    if trust is None:
+        return False
+    from ..network.trust.judge import about_call
+    try:
+        where = Path.cwd().name
+    except OSError:  # the folder was deleted under the agent
+        where = ''
+    question = about_call(tool, args, where)
+    verdict = trust.answer(question, ['Yes', 'No'], call=(tool, args))
+    if verdict.outcome == 'ask':
+        return False
+    yes = verdict.outcome == 'answered' and verdict.answer == 'Yes'
+    _keep(agent, trust, question, 'Yes' if yes else 'No', f'Trust Agent, {verdict.basis}',
+          by='trust-agent', done=yes, tool=tool)
+    if not yes:
+        raise ValueError(_refused(verdict))
+    return True
+
+
+def _refused(verdict) -> str:
+    return (f"NO. Answered by the Trust Agent, not by the owner: {verdict.basis}. Do not do this, and do not try "
+            "another way to get the same thing done. Say that it was refused, and why.")
+
+
 def _settled(verdict) -> str:
     if verdict.outcome == 'refused':
-        return (f"NO. Answered by the Trust Agent, not by the owner: {verdict.basis}. Do not do this, and do not try "
-                "another way to get the same thing done. Say that it was refused, and why.")
+        return _refused(verdict)
     return f"{verdict.answer}\n\nAnswered by the Trust Agent, not by the owner. It goes by {verdict.basis}"
 
 
 def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'owner',
-          done: bool = True, choices=None) -> None:
+          done: bool = True, choices=None, tool: str = "ask_user") -> None:
     """One line in the record: the question, the answer, and who or what gave it."""
     from .. import approvals
     from ..network.trust.judge import asks_for_a_secret
@@ -108,7 +138,7 @@ def _keep(agent, trust, question: str, answer: str, reason: str, *, by: str = 'o
         "path": "ask",
         "who": approvals.identity((session.get("requester") or {}).get("address")),
         "session": session.get("session_id"),
-        "tool": "ask_user",
+        "tool": tool,
         "args": approvals.short(question),
         "choices": approvals.choice_id(choices),
         "decision": "done" if done else "declined",

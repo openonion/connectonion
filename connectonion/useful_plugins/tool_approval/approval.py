@@ -580,6 +580,16 @@ def check_approval(agent: 'Agent') -> None:
     if 'stop_signal' in agent.current_session:
         raise ValueError("User rejected this batch of tools. They want to provide input for the correct direction.")
 
+    # On a Host, the Trust Agent before the owner (#4163): one of his rules may
+    # settle this call, also while nobody is there. An edit that Auto takes
+    # anyway needs no judge, and who may use which tool is his to say.
+    if pending and not must_ask and not (agent.io and mode == AUTO and tool_name in FILE_EDIT_TOOLS):
+        from ...useful_tools.ask_user import may_run
+        if may_run(agent, tool_name, tool_args):
+            if getattr(getattr(agent, 'logger', None), 'console', None):
+                _log_permission_granted(agent, tool_name, tool_args, 'trust-agent', "one of the owner's rules")
+            return
+
     # No IO cannot open a dialog, so a call that reached here was granted by
     # nothing: refuse it, in every mode. This returned instead, which in
     # read-only (where the policy hook does not run) let every call through: a
