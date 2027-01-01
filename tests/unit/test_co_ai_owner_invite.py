@@ -105,3 +105,44 @@ def test_a_log_never_carries_the_invite_code(monkeypatch):
     show_owner_card("0x" + "a" * 64, stream=out)
     assert "ABCDE-FGHJK-MNPQR" not in out.text
     assert "co keys --reveal" in out.text
+
+
+class TestTheOwnersOwnBrowser:
+
+    def _card(self, co_dir, monkeypatch, tty=True, opens=False):
+        from connectonion.cli.co_ai.main import show_owner_card
+        monkeypatch.setenv("CO_INVITE_CODE", "ABCDE-FGHJK-MNPQR")
+        out = _Stream(tty=tty)
+        show_owner_card("0x" + "a" * 64, stream=out, co_dir=co_dir, opens=opens)
+        return out.text
+
+    def test_the_browser_co_ai_opens_brings_its_code_and_nothing_is_typed(self, monkeypatch, tmp_path):
+        from connectonion.cli.co_ai.main import owner_chat_link
+        from connectonion.rem.pairing import own_browser, redeem
+        (tmp_path / "contacts.txt").write_text("0x" + "b" * 64 + "\n")
+        link = owner_chat_link("0x" + "a" * 64, tmp_path)
+        card = self._card(tmp_path, monkeypatch, opens=True)
+        page, code = link.split("#pair=")
+        assert page == "https://chat.openonion.ai/0x" + "a" * 64
+        assert code not in card and "is known as yours" in card and "co trust admin add" not in card
+        assert redeem(own_browser(tmp_path), code), "the card must not replace the code in the link"
+
+    def test_the_code_on_the_card_makes_a_browser_the_owners_once(self, monkeypatch, tmp_path):
+        from connectonion.rem.pairing import own_browser, redeem
+        card = self._card(tmp_path, monkeypatch)
+        code = card.split("You ")[1].split()[0]
+        assert "already in" not in card
+        assert redeem(own_browser(tmp_path), code) and not redeem(own_browser(tmp_path), code)
+
+    def test_a_browser_that_came_in_before_is_told_how(self, monkeypatch, tmp_path):
+        (tmp_path / "contacts.txt").write_text("0x" + "b" * 64 + "\n")
+        assert "co trust admin add" in self._card(tmp_path, monkeypatch)
+
+    def test_nothing_is_said_once_a_browser_is_known(self, monkeypatch, tmp_path):
+        from connectonion.network.trust.tools import add_admin
+        add_admin("0x" + "b" * 64, tmp_path)
+        assert "  You " not in self._card(tmp_path, monkeypatch)
+
+    def test_a_log_never_carries_the_code(self, monkeypatch, tmp_path):
+        assert "  You " not in self._card(tmp_path, monkeypatch, tty=False)
+        assert not (tmp_path / "own-browser").exists()

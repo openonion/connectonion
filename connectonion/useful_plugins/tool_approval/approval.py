@@ -825,9 +825,12 @@ def load_permission_patterns(co_dir=None) -> dict:
 #
 # The trust lists decide who may reach the agent at all (#2408's authority
 # class): an agent that could write whitelist.txt could admit anyone.
+#
+# The same goes for the paired phones, which answer for the owner, and for the
+# one-time codes that make a phone or a browser the owner's.
 CONTROL_FILES = ("host.yaml", "schedule.yaml", "admins.txt", "approvals.jsonl",
-                 "contacts.txt", "whitelist.txt", "blocklist.txt")
-CONTROL_DIRS = ("keys",)
+                 "contacts.txt", "whitelist.txt", "blocklist.txt", "phones.json", "owner_questions.db")
+CONTROL_DIRS = ("keys", "phones", "own-browser")
 
 
 def _is_control_file(path: str) -> bool:
@@ -846,7 +849,7 @@ def _is_control_file(path: str) -> bool:
     tail = parts[parts.index(CO_DIR_NAME) + 1:]
     if not tail:
         return False
-    return tail[0] in CONTROL_FILES or tail[0] in CONTROL_DIRS
+    return tail[0] in CONTROL_FILES or tail[0] in CONTROL_DIRS or tail[-1] == "remote-pair.json"
 
 
 CO_DIR_NAME = ".co"
