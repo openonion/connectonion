@@ -58,12 +58,12 @@ Use `co auth google --tasks` or `co auth google --meet` to add one permission to
 ```python
 from connectonion import llm_do
 
-response = llm_do("Hello", model="co/gpt-5")
+response = llm_do("Hello", model="co/gemini-3.6-flash")
 ```
 
-Works across providers:
-- Paid, once the account has credits: `co/gpt-5`, `co/o4-mini`, `co/claude-sonnet-4`
-- `co/gemini-3.8-flash` (default), `co/llama` (free), `co/gemma` (free), `co/gemini-3.7-flash` (rollback), `co/gemini-3.6-flash`, `co/gemini-3.5-flash`, `co/gemini-2.5-pro`, `co/gemini-2.5-flash`
+Available models:
+- Free on every account: `co/gemini-3.6-flash` (default)
+- After a purchase: `co/gemini-3.8-flash`, `co/gemini-3.7-flash`, `co/gemini-3.5-flash`, `co/gemini-2.5-pro`, `co/gemini-2.5-flash`, `co/llama`, `co/gemma`
 
 ## Troubleshooting
 

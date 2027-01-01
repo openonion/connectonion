@@ -624,11 +624,11 @@ def configure_env_for_provider(provider: str, api_key: str) -> str:
     configs = {
         'openai': {
             'var': 'OPENAI_API_KEY',
-            'model': 'o4-mini'
+            'model': 'gpt-6-luna'
         },
         'anthropic': {
             'var': 'ANTHROPIC_API_KEY',
-            'model': 'claude-sonnet-4-20250514'
+            'model': 'claude-haiku-5-5'
         },
         'google': {
             'var': 'GEMINI_API_KEY',
@@ -636,7 +636,7 @@ def configure_env_for_provider(provider: str, api_key: str) -> str:
         },
         'groq': {
             'var': 'GROQ_API_KEY',
-            'model': 'groq/llama-3.3-70b-versatile'
+            'model': 'groq/openai/gpt-oss-120b'
         },
         'grok': {
             'var': 'XAI_API_KEY',
@@ -644,7 +644,7 @@ def configure_env_for_provider(provider: str, api_key: str) -> str:
         },
         'openrouter': {
             'var': 'OPENROUTER_API_KEY',
-            'model': 'openrouter/openai/o4-mini'
+            'model': 'openrouter/openai/gpt-6-luna'
         },
         'connectonion': {
             'var': 'CONNECTONION_API_KEY',
@@ -664,8 +664,7 @@ def configure_env_for_provider(provider: str, api_key: str) -> str:
 
 # Model Configuration (use co/ prefix for managed models)
 MODEL={DEFAULT_MODEL}
-# Available models: {DEFAULT_MODEL}, co/gemini-3.8-flash, co/gemini-3.7-flash, co/gemini-3.5-flash, co/gemini-2.5-pro, co/gemini-2.5-flash
-# With purchased credits: co/gpt-5, co/o4-mini, co/claude-sonnet-4
+# With purchased credits: {', '.join(PAID_MODELS)}
 
 # No API key needed - authentication handled via JWT token from 'co auth'
 

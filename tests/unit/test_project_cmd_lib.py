@@ -84,7 +84,7 @@ class TestApiProviderDetection:
 
         assert f"OPENROUTER_API_KEY={api_key}" in env_content
         assert "OPENAI_API_KEY=" not in env_content
-        assert "MODEL=openrouter/openai/o4-mini" in env_content
+        assert "MODEL=openrouter/openai/gpt-6-luna" in env_content
 
 
 class TestUpsertEnv:

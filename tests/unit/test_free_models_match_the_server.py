@@ -42,6 +42,10 @@ class TestTheLists:
         for name in ("co/gemini-3.8-flash", "co/gemini-3.7-flash", "co/llama", "co/gemma"):
             assert name in PAID_MANAGED_MODELS
 
+    def test_nothing_its_provider_shut_down_is_offered(self):
+        offered = set(FREE_MANAGED_MODELS) | set(PAID_MANAGED_MODELS)
+        assert offered.isdisjoint({"co/gpt-5", "co/o4-mini", "co/claude-sonnet-4"})
+
     def test_no_name_is_on_both_lists(self):
         assert set(FREE_MANAGED_MODELS).isdisjoint(PAID_MANAGED_MODELS)
 

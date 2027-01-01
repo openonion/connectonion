@@ -83,11 +83,11 @@ Supported Providers
 ------------------
 All providers from llm.py module:
 
-1. **OpenAI**: o4-mini, o3-mini
+1. **OpenAI**: gpt-6-luna
    - Native structured output via responses.parse()
    - Fastest structured output implementation
 
-2. **Anthropic**: claude-sonnet-4-20250514, claude-opus-4-20250514
+2. **Anthropic**: claude-haiku-5-5
    - Structured output via forced tool calling
    - Requires max_tokens parameter (default: 8192)
 
@@ -95,7 +95,7 @@ All providers from llm.py module:
    - Structured output via response_schema
    - Good balance of speed and quality
 
-4. **ConnectOnion**: co/gemini-3.6-flash (DEFAULT), co/gpt-5
+4. **ConnectOnion**: co/gemini-3.6-flash (DEFAULT), co/gemini-3.8-flash
    - Managed API keys (no env vars needed!)
    - Proxies to OpenAI with usage tracking
    - Requires: run `co auth` first
@@ -245,10 +245,10 @@ def llm_do(
     Make a one-shot LLM call with optional structured output.
 
     Supports multiple LLM providers:
-    - OpenAI: "o4-mini", "o3-mini"
-    - Anthropic: "claude-sonnet-4-20250514", "claude-opus-4-20250514"
+    - OpenAI: "gpt-6-luna"
+    - Anthropic: "claude-haiku-5-5"
     - Google: "gemini-3.8-flash"
-    - ConnectOnion Managed: "co/gemini-3.8-flash", "co/gpt-5" (no API keys needed!)
+    - ConnectOnion Managed: "co/gemini-3.8-flash" (no API keys needed!)
 
     Args:
         input: The input text/question to send to the LLM

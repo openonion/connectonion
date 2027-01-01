@@ -51,10 +51,14 @@ move a request to another model.
 
 Every model below works with your own API key. Managed keys (`co/` prefix) route
 exactly the models in `connectonion/core/usage.py`: free on every account,
-`co/gemini-3.6-flash` (default), `co/gemini-3.8-flash` (rollback), `co/gemini-4-hydrogen`,
+`co/gemini-3.6-flash` (default); after a purchase, `co/gemini-3.8-flash` (rollback),
 `co/llama`, `co/gemma`, `co/gemini-3.7-flash`, `co/gemini-3.5-flash`,
-`co/gemini-2.5-pro` and `co/gemini-2.5-flash`; paid, once the account has credits, `co/gpt-5`,
-`co/o4-mini` and `co/claude-sonnet-4`. Those are marked `# Managed` below.
+`co/gemini-2.5-pro` and `co/gemini-2.5-flash`.
+
+Their providers have shut down `gpt-5` (2026-12-11), `o4-mini` (2026-10-23) and
+`claude-sonnet-4` (2026-06-15). Examples below that name them no longer run,
+with `co/` or with your own key. With your own key, use `gpt-6-luna` or
+`claude-haiku-5-5`.
 
 The default is `co/gemini-3.6-flash` ($1.50 / $7.50), since 2026-12-25. The
 rollback is `co/gemini-3.8-flash` ($0.75 / $3.75 until 2027-01-01).
