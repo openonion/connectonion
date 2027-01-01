@@ -8,6 +8,7 @@ TERMS = 'the free service is for non-commercial use, under 10,000 calls a day (o
 PLACES = 'https://geocoding-api.open-meteo.com/v1/search'
 FORECAST = 'https://api.open-meteo.com/v1/forecast'
 DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+HOURLY = 'weather_code,temperature_2m,precipitation_probability,precipitation,wind_speed_10m'
 # WMO weather interpretation codes (WW) as Open-Meteo lists them (open-meteo.com/en/docs, read 2026-11-17),
 # folded into the eight conditions the page has a word and a picture for. Drizzle and freezing rain are rain.
 CONDITIONS = {'clear': (0, 1), 'partly cloudy': (2,), 'cloudy': (3,), 'fog': (45, 48),
@@ -29,10 +30,21 @@ def locate(name: str) -> dict:
 
 def forecast(place: dict, zone: str, unit: str, days: int) -> tuple[list[dict], str]:
     """Each day's condition word, high, low and chance of rain; and '', since it sets no time to wait."""
-    daily = fetch.get_json(FORECAST, {
+    rows, _, expires = outlook(place, zone, unit, days, 0)
+    return rows, expires
+
+
+def outlook(place: dict, zone: str, unit: str, days: int, hours: int) -> tuple[list[dict], list[dict], str]:
+    """The days, the hours from the present one on, and ''."""
+    answer = fetch.get_json(FORECAST, {
         'latitude': place['latitude'], 'longitude': place['longitude'], 'daily': DAILY, 'timezone': zone or 'auto',
-        'forecast_days': days, 'temperature_unit': 'fahrenheit' if unit == 'F' else 'celsius'})['daily']
+        'forecast_days': days, 'temperature_unit': 'fahrenheit' if unit == 'F' else 'celsius',
+        **({'hourly': HOURLY, 'forecast_hours': hours} if hours else {})})
+    daily, hourly = answer['daily'], answer.get('hourly') or {}
     rows = zip(daily['time'], daily['weather_code'], daily['temperature_2m_max'], daily['temperature_2m_min'],
                daily['precipitation_probability_max'])
     return [{'date': day, 'condition': condition(code), 'high': round(high), 'low': round(low), 'rain': rain}
-            for day, code, high, low, rain in rows if high is not None and low is not None], ''
+            for day, code, high, low, rain in rows if high is not None and low is not None], [
+                {'time': time, 'condition': condition(code), 'temperature': round(degrees), 'rain': rain, 'rain_mm': mm,
+                 'wind_kmh': round(wind)}
+                for time, code, degrees, rain, mm, wind in zip(*(hourly.get(name, []) for name in ('time', *HOURLY.split(','))))], ''

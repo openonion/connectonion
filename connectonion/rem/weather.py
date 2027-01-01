@@ -22,11 +22,8 @@ the notebook's timezone; `weather.place off` asks nobody.
 import traceback
 from datetime import datetime
 
-from ..forecast import DAYS, DEFAULT, PROVIDERS, PlaceNotFound
+from ..forecast import DAYS, DEFAULT, FAHRENHEIT, PROVIDERS, PlaceNotFound
 from .files import read_json, state_path, write_json
-
-# Units follow the place: the countries that read a forecast in Fahrenheit; everywhere else Celsius.
-FAHRENHEIT = {'US', 'BS', 'BZ', 'KY', 'LR', 'PW', 'FM', 'MH'}
 
 
 def place_name(config: dict) -> str:
