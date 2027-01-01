@@ -12,6 +12,7 @@ from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
+from .googlehome import googlehome_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "googlehome": googlehome_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
