@@ -297,6 +297,21 @@ group name. A name that matches nothing, or two groups with the same name, is
 refused with the ids to choose from and nothing is sent. `sent.jsonl` records
 the id the name resolved to.
 
+### Sending a picture or a file
+
+```bash
+co feishu send "Ops Room" --image chart.png
+co feishu send alex@example.com "The March invoice" --file invoice.pdf
+co feishu reply om_dc13 --file notes.docx
+```
+
+A picture is JPEG, PNG, GIF, WebP, BMP, TIFF or ICO, up to 10 MB. A file is
+anything up to 30 MB. Feishu has no captions, so the text goes first, as a
+message of its own, and the id printed is the attachment's. The upload comes
+before either message: if it is refused, nothing is posted. It needs the scope
+`im:resource`, which `co auth` now asks for; a bot made earlier is refused with
+the one link that grants it.
+
 To find people and groups without sending:
 
 ```bash
