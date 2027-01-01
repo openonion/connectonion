@@ -31,6 +31,7 @@ from .ros import ros_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
+from .smartthings import smartthings_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
 from .voice import elevenlabs_app, minimax_app
@@ -56,6 +57,7 @@ APPS = {
     "print": print_app,
     "scan": scan_app,
     "hass": hass_app,
+    "smartthings": smartthings_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
