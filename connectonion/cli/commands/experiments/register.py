@@ -12,6 +12,7 @@ from .china_maps import amap_app, baidumap_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
+from .luckin import luckin_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
@@ -46,6 +47,7 @@ APPS = {
     "meet": meet_app,
     "teams-meeting": teams_meeting_app,
     "maps": maps_app,
+    "luckin": luckin_app,
     "meituan": meituan_app,
     "amap": amap_app,
     "baidumap": baidumap_app,

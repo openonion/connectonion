@@ -117,6 +117,10 @@ NEXT = {
     "co jira show": HANDLER,
     "co jira projects": HANDLER,
     "co jira issues": HANDLER,
+    "co luckin stores": "co luckin search <store-id> <drink>   (store-id is deptId above)",
+    "co luckin search": "co luckin order <store-id> <product-id>   (previews the final price)",
+    "co luckin product": "co luckin order <store-id> <product-id> --option <word>",
+    "co luckin order": HANDLER,       # the preview names --yes; a placed order names its status command
     "co jianying status": "co jianying drafts",
     "co jianying drafts": 'co jianying edit "<what to change>" --draft <project_id>',
     "co jianying edit": HANDLER,      # the preview names --yes; a started edit names its task command

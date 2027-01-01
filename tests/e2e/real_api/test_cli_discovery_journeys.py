@@ -39,6 +39,7 @@ JOURNEYS = [
     ("List the five most-voted open feature requests on our Canny board", ["co canny posts"]),
     ("Install the skills that another person published at address 0xabc", ["co sub"]),
     ("File this bug in Linear and tell me its id", ["co linear create"]),
+    ("Order a latte from the nearest Luckin Coffee in Beijing", ["co luckin stores"]),
     ("Hand the task we just discussed to Corin so his Codex can continue it", ["co handoff send", "co handoff"]),
     pytest.param("Find a published skill someone else wrote and add it to this project", ["co sub", "co skills copy"],
                  marks=pytest.mark.xfail(reason="two steps, co sub sync then co skills copy --to-project; "
