@@ -53,6 +53,7 @@ Small, new connectors. Each one's `--help` starts with "Experimental:". If one d
 - **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co jianying` (剪映, edit a video in the app on your computer), `co shopify`, `co dingtalk`, `co wecom` (企业微信), `co clickup`, `co servicenow`, `co salesforce`
 - **Any other app:** `co zapier` (runs one action through your own [Zapier](zapier.md) account)
 - **Developer tools:** [`co sandbox`](sandbox.md) (private command execution through OpenOnion), `co gitlab`, `co cloudflare` (read-only), `co ga4` (read-only)
+- **Hire a person:** [`co rentahuman`](rentahuman.md) (a paid task for someone near the place), [`co uupt`](uupt.md) (UU跑腿, a courier in mainland China)
 - **Around you:** `co planes` (which plane is overhead)
 - **This computer:** `co screen` (macOS: a picture or a video of the screen, or of one window)
 - **Paper:** `co print`, `co scan` ([your own printer and scanner](print.md), macOS and Linux)
