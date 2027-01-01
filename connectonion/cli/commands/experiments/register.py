@@ -15,6 +15,7 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
+from .jobs import jobs_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
@@ -81,6 +82,7 @@ APPS = {
     "mastodon": mastodon_app,
     "reddit": reddit_app,
     "linkedin": linkedin_app,
+    "jobs": jobs_app,
     "cloudflare": cloudflare_app,
     "gitlab": gitlab_app,
     "clickup": clickup_app,
