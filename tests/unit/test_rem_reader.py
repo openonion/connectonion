@@ -917,14 +917,16 @@ def test_undated_quiet_citation_uses_number_instead_of_source_label(source):
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['citationDate', 'notebookZone', 'calendarDay', 'fmtDate'])
     result = _run_reader_js('\n'.join([
-        functions, 'const REM = {source_context: {}};',
+        functions, 'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: {}};',
         'const citationSource = () => ' + json.dumps(source) + ', citationId = citationSource;',
         'const chipLabel = () => ' + json.dumps(source) + ';',
         'const labels = [citationDate({}, "99")];',
         'REM.source_context[' + json.dumps(source) + '] = {time: "2026-10-20"};',
+        'labels.push(citationDate({}, "99"));',
+        'REM.as_of = "2027-01-01";',
         'labels.push(citationDate({}, "99")); console.log(JSON.stringify(labels));',
     ]))
-    assert result == ['source 99', 'Oct 20']
+    assert result == ['source 99', 'Oct 20', 'Oct 20, 2026']
 
 
 def test_reader_browser_evaluate_strings_compile():
@@ -1046,7 +1048,7 @@ def test_audited_chrome_uses_category_nouns_and_keeps_english_labels():
                           for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js('\n'.join([
         '(() => { let uiLanguage = "zh";', interface, functions,
-        'const REM = {source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
+        'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
         'const categories = ["people", "orgs", "projects", "skills", "decisions", "principles"];',
         'const zh = categories.map(c => categoryCount(c, {written: 3, mapped: 6}, 6));',
         'const emptyCounts = categories.map(c => categoryCount(c, null, 3));',
@@ -1108,7 +1110,7 @@ def test_source_labels_only_shorten_opaque_segments(source, dated, expected):
                           for name in ['sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     context = {source: {'time': '2026-09-03T12:00:00Z'}} if dated else {}
     result = _run_reader_js('\n'.join([
-        functions, 'const REM = {source_context: ' + json.dumps(context) + '};',
+        functions, 'const REM = {as_of: "2026-12-31", status: {timezone: "UTC"}, source_context: ' + json.dumps(context) + '};',
         'console.log(JSON.stringify(sourceLabel(' + json.dumps(source) + ')));',
     ]))
     assert result == expected
