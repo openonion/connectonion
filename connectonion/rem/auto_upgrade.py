@@ -231,8 +231,13 @@ def rem_turn_active(root: Path | None) -> bool:
     return False
 
 
-def _wait_for_idle_notebook(root: Path, *, scheduled: bool) -> bool:
-    deadline = time.monotonic() + (15 * 60 if scheduled else 0)
+# REM's own night can hold the notebook from before the upgrade's hour until morning. Fifteen minutes of waiting
+# gave up inside it every night, so the machine stayed on its old release (#4789).
+BUSY_WAIT_SECONDS = 12 * 60 * 60
+
+
+def _wait_for_idle_notebook(root: Path) -> bool:
+    deadline = time.monotonic() + BUSY_WAIT_SECONDS
     while rem_turn_active(root):
         if time.monotonic() >= deadline:
             return False
@@ -434,15 +439,24 @@ def run_atomic_upgrade(
         if target == installed:
             return write_upgrade_state({"outcome": "up_to_date", "current": installed, "target": target, "at": _now_iso()}, home_dir)
 
-    if not _wait_for_idle_notebook(rem_root, scheduled=scheduled and not dry_run):
-        result = {
-            "outcome": "deferred_busy",
+    if rem_turn_active(rem_root):
+        waits = scheduled and not dry_run
+        busy = {
+            "outcome": "waiting_for_rem" if waits else "deferred_busy",
             "current": installed,
             "target": target,
-            "reason": "A REM maintenance turn is currently running; upgrade deferred until idle.",
+            "reason": ("A REM maintenance turn is running; the upgrade installs when it ends." if waits else
+                       "A REM maintenance turn is currently running; upgrade deferred until idle."),
             "at": _now_iso(),
         }
-        return write_upgrade_state(result, home_dir)
+        write_upgrade_state(busy, home_dir)
+        if not waits:
+            return busy
+        if _wait_for_idle_notebook(rem_root):
+            # Hours may have passed: the install, the choice of release and the newest one are all read again.
+            return run_atomic_upgrade(home=home, root=root, prewarm=prewarm, run=run, fetch=fetch, scheduled=True)
+        return write_upgrade_state({**busy, "outcome": "deferred_busy", "at": _now_iso(),
+                                    "reason": "REM maintenance turns ran for 12 hours; the next daily check tries again."}, home_dir)
 
     if dry_run:
         return {"outcome": "dry_run", "from": installed, "to": target, "channel": config["channel"], "at": _now_iso()}
