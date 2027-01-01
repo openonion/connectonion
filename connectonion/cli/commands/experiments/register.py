@@ -9,6 +9,7 @@ from .agents import cue_app, dots_app, grokbot_app, muse_app
 from .business import confluence_app, hubspot_app, stripe_app, zendesk_app
 from .business_reads import guesty_app, hostaway_app, xero_app
 from .china_maps import amap_app, baidumap_app
+from .cityfix import cityfix_app
 from .developer import cloudflare_app, gitlab_app
 from .enterprise import clickup_app, ga4_app, salesforce_app, servicenow_app
 from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
@@ -88,6 +89,7 @@ APPS = {
     "salesforce": salesforce_app,
     "ga4": ga4_app,
     "planes": planes_app,
+    "cityfix": cityfix_app,
     "line": line_app,
     "qq": qq_app,
     "ros": ros_app,

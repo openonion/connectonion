@@ -64,6 +64,8 @@ def provider_reason(response, secrets) -> str:
         data = response.json()
     except ValueError:
         return ""
+    if isinstance(data, list) and data:  # Open311 answers with a list of errors
+        data = data[0]
     candidates = []
     if isinstance(data, dict):
         error = data.get("error")
