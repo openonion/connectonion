@@ -133,8 +133,8 @@ def session_handler(storage: SessionStorage, session_id: str,
 
 
 def sessions_handler(storage: SessionStorage, caller: str | None = None,
-                     is_admin: bool = False, registry=None) -> dict:
-    """GET /sessions — the caller's own, each with whether it waits for its owner's answer.
+                     is_admin: bool = False) -> dict:
+    """GET /sessions — the caller's own.
 
     This returned every conversation on the agent, to anyone who could reach
     the port (#683), and was where #696's attack got its session ids.
@@ -143,8 +143,7 @@ def sessions_handler(storage: SessionStorage, caller: str | None = None,
 
     mine = [s for s in storage.list()
             if _readable_by(session_owner(s), caller, is_admin)]
-    return {"sessions": [{**s.model_dump(), "waiting": bool(registry and registry.waiting(s.session_id))}
-                         for s in mine]}
+    return {"sessions": [s.model_dump() for s in mine]}
 
 
 def live_sessions_handler(registry, trust_agent, caller: str) -> dict:
@@ -513,7 +512,10 @@ async def _route_http(
         if path == "/sessions" and scope.get("query_string") == b"live=1" and registry and trust_agent:
             await send_json(send, live_sessions_handler(registry, trust_agent, caller))
         elif path == "/sessions":
-            await send_json(send, route_handlers["sessions"](storage, caller, is_admin=is_admin, registry=registry))
+            result = route_handlers["sessions"](storage, caller, is_admin=is_admin)
+            for row in result.get("sessions", []):
+                row["waiting"] = bool(registry and registry.waiting(row["session_id"]))
+            await send_json(send, result)
         else:
             result = route_handlers["session"](storage, path[10:], caller, is_admin=is_admin)
             await send_json(send, result or {"error": "not found"},

@@ -15,7 +15,6 @@ from .google import gdocs_app, gforms_app, gslides_app, gtasks_app
 from .hass import hass_app
 from .icloud import icloud_app
 from .jianying import jianying_app
-from .light import light_app
 from .maps import maps_app
 from .media import dropbox_app, figma_app, shopify_app
 from .meituan import meituan_app
@@ -29,6 +28,7 @@ from .phone import android_app, iphone_app, watch_app
 from .planes import planes_app
 from .printer import print_app
 from .ros import ros_app
+from .light import light_app
 from .sandbox import sandbox_app
 from .scanner import scan_app
 from .screen import screen_app
@@ -55,9 +55,9 @@ APPS = {
     "watch": watch_app,
     "screen": screen_app,
     "print": print_app,
+    "light": light_app,
     "scan": scan_app,
     "hass": hass_app,
-    "light": light_app,
     "sharepoint": sharepoint_app,
     "excel": excel_app,
     "todo": todo_app,
