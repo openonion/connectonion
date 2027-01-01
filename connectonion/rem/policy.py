@@ -8,7 +8,8 @@ append-only file). It turns an item into `what` and `to`, asks, and writes down 
 
 - the recipient's node is in the compiled index (it has a `<kind>/<slug>.policy.md`): `flow.should_flow`
   decides. `allow` goes out through the usual 10-minute hold; `ask` and `deny` leave the reply as the
-  ordinary Today card, with the rule that stopped it as its reason.
+  ordinary Today card, with the rule that stopped it as its reason. An ask only because nobody opened the
+  topic goes to the Trust Agent first: a rule the owner wrote in words may settle it (`_by_his_rules`).
 - otherwise the direct-send tier decides, exactly as before, and the delivery is recorded with
   `decided_by: rule, rule: direct-send tier`.
 
@@ -27,10 +28,11 @@ The owner's own Send is never gated: his click is the decision, and it is record
 """
 
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..network.trust import flow, nodes, record
+from ..network.trust import flow, judge, nodes, record
 from . import flows, page_store
 from .files import EMAIL, Notebook, read_json, state_path
 
@@ -150,8 +152,40 @@ def gate_reply(root, item: dict) -> flow.Flow | None:
             nodes.compile(root)
     elif not governed(root, to):
         return None
-    return flow.should_flow(root, _what(root, item, to), to, flows._via(item), judge=lambda brief: True,
-                            ref='decision:drafts:' + item['draft_id'])
+    decided = flow.should_flow(root, _what(root, item, to), to, flows._via(item), judge=lambda brief: True,
+                               ref='decision:drafts:' + item['draft_id'])
+    return _by_his_rules(root, item, to, decided)
+
+
+def _by_his_rules(root, item: dict, to: list, decided: flow.Flow) -> flow.Flow:
+    """The Trust Agent before the owner (#4163), when all that stops a reply is that nobody opened its topic: a rule
+    he wrote in words may still cover it. It reads the whole reply. What he marked ask-first, never, sensitive, a
+    red line or someone else's to release stays his. With no provider set, or no rule that covers it, he is asked."""
+    home = Path(root).parent
+    if decided.outcome != 'ask' or decided.why.get('code') != 'not-opened' or judge.provider(home) is None:
+        return decided
+    from ..network.host.config import load_host_config
+    from ..network.trust import TrustAgent
+    from . import drafts
+    saved = read_json(drafts.path(root, item['draft_id']), {})
+    if saved.get('files'):   # the judge reads the words, not what is attached
+        return decided
+    copies = ''.join(f'{name}: {saved[key]}\n' for name, key in (('Cc', 'cc'), ('Bcc', 'bcc')) if saved.get(key))
+    question = (f"May REM send this reply in the owner's name now?\nTo: {item.get('to', '')} ({', '.join(to)})\n{copies}"
+                f"Subject: {item.get('subject', '')}\n{item.get('body', '')}")
+    trust = TrustAgent(str(load_host_config(home).get('trust') or 'careful'), co_dir=home, notebook=root)
+    verdict = trust.answer(question, ['Yes', 'No'])
+    if verdict.outcome == 'ask':
+        return decided
+    yes = verdict.outcome == 'answered' and verdict.answer == 'Yes'
+    flow.answer(root, decided.id, yes, decided_by='agent', rule=verdict.basis)
+    return replace(decided, outcome='allow' if yes else 'deny', rule=verdict.basis)
+
+
+def _ruled(root, decision: dict | None) -> dict | None:
+    """The Trust Agent's answer to a decision row that was an ask, or None."""
+    return next((row for row in record.rows(root) if decision and row['flow'] == 'answer'
+                 and row['ref'] == decision['id'] and row['decided_by'] == 'agent'), None)
 
 
 def task_ref(row: dict) -> str:
@@ -190,6 +224,9 @@ def stopped(root, item: dict) -> str:
     if not governed(root, to) and item.get('topic') not in public_topics(root, item.get('keys', ())):
         return ''
     cls, rule, _ = flow.classify(nodes.index(root), nodes.red_lines(root), _what(root, item, to), to)
+    decision = _decision(root, 'decision:drafts:' + item['draft_id'])
+    if cls == 'high' and _ruled(root, decision) and rule == decision['rule']:
+        return ''   # nothing new: it is the reason one of his rules already answered
     return rule if cls in ('denied', 'high') else ''
 
 
@@ -219,6 +256,7 @@ def released(root, item: dict) -> dict:
     if item.get('by') != 'rem':
         return delivered(root, 'approvals:' + item['id'], item, kind=kind, to=to)
     decided = _decision(root, ref)
+    decided = _ruled(root, decided) or decided
     by, rule = (decided['decided_by'], decided['rule']) if decided else ('rule', 'direct-send tier')
     return delivered(root, 'approvals:' + item['id'], item, kind=kind, to=to, decided_by=by, rule=rule)
 

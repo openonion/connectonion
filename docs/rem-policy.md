@@ -185,6 +185,18 @@ After the night has rewritten the pages of whoever had activity that day, its `p
 
 `limits.policies_per_round` (default 24) bounds a round; a turn takes 8 counterparts on the level-2 model.
 
+## A rule in words, before you are asked
+
+A reply REM may send by itself can stop at one thing only: nobody opened its topic for that person. Then the
+[Trust Agent](cli/trust.md#test-a-decision-co-trust-ask) reads the whole reply before you do. If a rule in
+`policy.md`, a principle or an earlier decision of yours covers it, it goes out through the usual ten-minute hold
+with Undo, and its row in the record says `agent` and names the rule. If one says no, the reply is yours to send,
+with that rule on its card. Otherwise it is your question, as before.
+
+These are always yours: a topic marked ask-first or never, a red line, a sensitive fact, someone else's matter, a
+recipient nobody knows, a reply with a file, and anything about money, permanent deletion, passwords or trust.
+With no `trust_model:` in the `host.yaml` beside the notebook, nothing changes.
+
 ## What your answers teach it
 
 An agent's `ask_user` goes to the Trust Agent first, and to the owner when no rule settles it. It reads these

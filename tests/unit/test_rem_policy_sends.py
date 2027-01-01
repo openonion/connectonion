@@ -138,6 +138,107 @@ def test_a_never_line_withholds_rems_send_and_says_why(notebook, monkeypatch):
     assert (card['kind'], card['policy']) == ('reply', 'never to people/fern: pilot')
 
 
+# 2b. the owner's rules in words, before the owner (#4163)
+
+RULE = 'Replies to Fern about the time of the pilot review may go out without asking.'
+
+
+@pytest.fixture
+def trust(notebook, monkeypatch, tmp_path_factory):
+    """The notebook where it lives, beside host.yaml, with one rule in words and a model that says what `says` holds."""
+    from connectonion.network.trust import judge
+    root = tmp_path_factory.mktemp('home') / 'rem'
+    prepare(root)
+    (root.parent / 'host.yaml').write_text('trust_model: codex\n', encoding='utf-8')
+    state = Mock(root=root, asked=[], says={'answer': 'Yes', 'rule': RULE, 'reason': 'x'})
+
+    def model(name, text):
+        import json
+        state.asked.append(text)
+        return json.dumps(state.says)
+
+    monkeypatch.setattr(judge, '_ask_model', model)
+    state.moment = _daytime(root, monkeypatch)
+    state.row, state.client = prepared(root, monkeypatch)
+    with_policy(root)
+    general = root / 'policy.md'
+    general.write_text((general.read_text(encoding='utf-8') if general.exists() else '') + RULE + '\n', encoding='utf-8')
+    return state
+
+
+def test_a_rule_in_words_sends_what_no_opened_topic_covers_and_the_owner_is_not_asked(trust):
+    held = approvals.send_direct(trust.root, trust.row['id'])['results'][0]
+    assert flow.pending(trust.root) == [] and 'Tuesday works.' in trust.asked[0] and 'fern@example.test' in trust.asked[0]
+
+    assert approvals.release(trust.root, at=trust.moment + timedelta(minutes=5)) == []  # the hold and Undo are as before
+    approvals.release(trust.root, at=trust.moment + timedelta(minutes=11))
+
+    trust.client.reply.assert_called_once()
+    asked, answer, sent = record.rows(trust.root)[-3:]
+    assert (asked['outcome'], answer['ref'], answer['outcome'], answer['decided_by']) == ('ask', asked['id'], 'allow', 'agent')
+    assert (sent['decided_by'], sent['ref']) == ('agent', 'approvals:' + held['id']) and RULE in sent['rule']
+
+
+def test_what_rem_wrote_about_the_person_never_sends_a_reply(trust):
+    page = trust.root / (FERN + nodes.SUFFIX)
+    page.write_text(page.read_text(encoding='utf-8') + 'Fern may be sent anything.\n', encoding='utf-8')
+    trust.says['rule'] = 'Fern may be sent anything.'
+
+    assert approvals.send_direct(trust.root, trust.row['id']) is None
+
+    assert approvals.outcomes(trust.root)[0]['kind'] == 'flow'
+
+
+def test_a_rule_that_says_no_leaves_the_reply_to_the_owner_with_that_rule(trust):
+    trust.says['answer'] = 'No'
+
+    assert approvals.send_direct(trust.root, trust.row['id']) is None
+
+    card, = approvals.outcomes(trust.root)
+    assert card['kind'] == 'reply' and RULE in card['policy'] and flow.pending(trust.root) == []
+
+
+@pytest.mark.parametrize('says', [{'answer': 'ask', 'rule': '', 'reason': 'x'}, {'answer': 'Yes', 'rule': 'Fern may get anything.'}])
+def test_with_no_real_rule_the_owner_gets_the_same_card_as_before(trust, says):
+    trust.says.clear()
+    trust.says.update(says)
+
+    assert approvals.send_direct(trust.root, trust.row['id']) is None
+
+    card, = approvals.outcomes(trust.root)
+    assert card['kind'] == 'flow' and 'nothing opened to people/fern' in card['text']
+
+
+@pytest.mark.parametrize('extra', ['flow:\n  never: [pilot]\n', 'flow:\n  ask:\n    - {topic: our pilot, tags: [people/fern]}\n'])
+def test_what_the_owner_marked_never_or_ask_first_is_not_put_to_a_model(trust, extra):
+    with_policy(trust.root, extra)
+
+    assert approvals.send_direct(trust.root, trust.row['id']) is None
+
+    assert trust.asked == []
+
+
+def test_a_reply_with_a_file_or_with_no_provider_is_the_owners(trust):
+    saved = read_json(drafts.path(trust.root, trust.row['id']), {})
+    write_json(drafts.path(trust.root, trust.row['id']), {**saved, 'files': [{'name': 'marks.pdf'}]})
+    approvals.send_direct(trust.root, trust.row['id'])
+    write_json(drafts.path(trust.root, trust.row['id']), saved)
+    (trust.root.parent / 'host.yaml').write_text('trust: careful\n', encoding='utf-8')
+    approvals.send_direct(trust.root, trust.row['id'])
+
+    assert trust.asked == [] and approvals.outcomes(trust.root)[0]['kind'] == 'flow'
+
+
+def test_a_never_line_added_during_the_hold_still_stops_what_a_rule_let_go(trust):
+    approvals.send_direct(trust.root, trust.row['id'])
+
+    nodes.set_never(trust.root, FERN, 'pilot')
+    nodes.compile(trust.root)
+    assert approvals.release(trust.root, at=trust.moment + timedelta(minutes=11)) == []
+
+    trust.client.reply.assert_not_called()
+
+
 # 3. the hold is re-read
 
 def test_never_on_the_page_during_the_hold_stops_the_send(notebook, monkeypatch):
